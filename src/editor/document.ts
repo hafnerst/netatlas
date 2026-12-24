@@ -1472,6 +1472,16 @@ export class ModelDoc {
     });
   }
 
+  /** Where a Wi-Fi network is bridged to: a VLAN ID, or "untagged" (the uplink's untagged VLAN): the other key goes in the same step; '' removes both. */
+  setWifiVlan(netPath: Path, text: string): void {
+    const untagged = /^untagged$/i.test(text);
+    this.change(text ? 'Set the VLAN of the Wi-Fi network' : 'Remove the VLAN of the Wi-Fi network', () => {
+      this.removeAt(netPath.concat(untagged || !text ? 'vlan' : 'untagged'));
+      if (!text) this.removeAt(netPath.concat('untagged'));
+      else this.setAt(netPath.concat(untagged ? 'untagged' : 'vlan'), untagged ? boolNode(true) : autoNode(text), this.orderFor(netPath));
+    });
+  }
+
   /** A port group's guest tagging on (its VLANs and native VLAN go in the same step: the guest tags) or off. */
   setGuestTagging(pgPath: Path, on: boolean): void {
     this.change(on ? 'Guest tagging on' : 'Guest tagging off', () => {

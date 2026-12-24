@@ -24,7 +24,7 @@ import { el, icon, materialize } from './dom';
 import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
 import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
-import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES, WIFI_SECURITY } from '../model/types';
+import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES } from '../model/types';
 import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
 import { vlanTable } from '../analysis/device-summary';
@@ -47,7 +47,7 @@ import { DocEntry, attachDocSuggest, docEntries } from './doc-links';
 import { suggestedServices } from '../analysis/identity';
 import { OffRow, offRows, protocolLine } from './service-rows';
 import { CategorySpec, FormKit, FormModule, PortField } from './form-kit';
-import { NETWORK_FORM } from './form-network';
+import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
 import { DeviceForm, FormPart } from '../model/form-parts';
@@ -1791,6 +1791,11 @@ export class Editor {
     }
   }
 
+  /** The kit of the device being drawn, or a new one for another device. */
+  private kitOf(index: number): FormKit {
+    return this.kit && this.kit.index === index && this.kit.doc === this.doc ? this.kit : this.formKit(index, this.doc.deviceForm(index));
+  }
+
   /** The Inspector's helpers bound to one device, for the form's modules (ui/form-kit.ts). */
   private formKit(index: number, form: DeviceForm): FormKit {
     const doc = this.doc;
@@ -1818,6 +1823,7 @@ export class Editor {
       serviceFields: (def) => this.serviceFields(base.concat('services', def.id), def, index),
       serviceSwitch: (sid, label) => this.useToggle('remove-service', index, sid, label, id, `Turn ${label} off (asks first when it has values)`),
       simRows: (yaml) => this.simRows(index, yaml),
+      simSaid: (yaml) => this.simSaid(index, yaml),
     };
   }
 
@@ -1834,7 +1840,7 @@ export class Editor {
       case 'guest':
         return this.guestPart(kit, part);
       case 'wireless':
-        return spec([this.wirelessCard(base.concat('services', 'wireless'), index, true)], plural(this.itemsAt(base.concat('services', 'wireless', 'networks')), 'network'));
+        return spec([], '');
       case 'load_balancing':
       case 'inspection': {
         const def = serviceDef(part.key) as SvcDef;
@@ -3726,7 +3732,9 @@ export class Editor {
     const errs = iss.filter((i) => i.severity === 'error').length;
     const addrs = this.listTexts(p.concat('ip'));
     const dhcp = doc.dhcpOn(p);
-    const summary = [id || '(no id)', o === 'logical' && !entry.type ? '(no type)' : o === 'interface' && doc.text(p.concat('stack')) === 'opaque' ? 'Opaque port' : interfaceKindLabel(kind), doc.text(p.concat('label')), dhcp && !addrs.length ? 'DHCP' : addrs.slice(0, 2).join(', ') + (addrs.length > 2 ? ' …' : '')].filter((x) => !!x).join(' · ');
+    const kit = this.kitOf(devIndex);
+    const called = FORM_MODULES.map((m) => (m.portKind ? m.portKind(kit, entry) : null)).find((x) => !!x);
+    const summary = [id || '(no id)', called ? called : o === 'logical' && !entry.type ? '(no type)' : o === 'interface' && doc.text(p.concat('stack')) === 'opaque' ? 'Opaque port' : interfaceKindLabel(kind), doc.text(p.concat('label')), dhcp && !addrs.length ? 'DHCP' : addrs.slice(0, 2).join(', ') + (addrs.length > 2 ? ' …' : '')].filter((x) => !!x).join(' · ');
     const card = this.e('details', { class: 'card' + (errs ? ' has-err' : ''), 'data-card': J(p), 'data-iface': id || '', 'data-kind': kind });
     const selected = !!this.sel && !!this.sel.iface && J(this.sel.iface) === J(p);
     if (this.open.has(J(p)) || selected) card.setAttribute('open', '');
@@ -3762,13 +3770,12 @@ export class Editor {
     const l2port = o === 'interface' && (plain || (caps.switchFeatures && !caps.l3Forward));
     const written = (...keys: string[]): boolean => keys.some((k) => doc.get(p.concat(k)) !== undefined || doc.issuesAt(p.concat(k)).length > 0);
     // (the modules of the device types leave out what a port of theirs has no use for: ui/form-kit.ts)
-    const kit = this.kit && this.kit.index === devIndex && this.kit.doc === doc ? this.kit : this.formKit(devIndex, doc.deviceForm(devIndex));
     const without = new Set<PortField>(l2port ? ['ip', 'ipv6', 'ra', 'vrf'] : []);
     for (const m of FORM_MODULES) if (m.hidePortFields) for (const k of m.hidePortFields(kit, entry)) without.add(k);
     const has = (k: PortField, ...keys: string[]): boolean => !without.has(k) || written(k, ...keys);
     const withIp = has('ip', 'ipv4');
     // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
-    if (withIp) card.appendChild(this.addressField(p, loop, o));
+    if (withIp) card.appendChild(this.addressField(p, loop, o, !without.has('dhcp')));
     if (withIp && !loop && !dhcp && id) {
       const nf = this.nextFreeField(devIndex, p, id);
       if (nf) card.appendChild(nf);
@@ -3947,12 +3954,12 @@ export class Editor {
    * DHCP, so it has no switch, unless its file says "ipv4: dhcp": then the
    * switch is shown so that it can be turned off.
    */
-  private addressField(p: Path, loop: boolean, o: string): HTMLElement {
+  private addressField(p: Path, loop: boolean, o: string, dhcp = true): HTMLElement {
     const doc = this.doc;
     const on = doc.dhcpOn(p);
     const label = loop ? 'Addresses (IPv4 / IPv6 with prefix)' : 'Addresses';
     const example = loop ? '10.255.0.1/32 or 2001:db8::1/128' : '192.0.2.1/24';
-    if (!on && !doc.dhcpAllowed(p)) return this.listField(p.concat('ip'), label, o, example);
+    if (!on && (!dhcp || !doc.dhcpAllowed(p))) return this.listField(p.concat('ip'), label, o, example);
     const addrs = this.listTexts(p.concat('ip'));
     const locked = on && !addrs.length;
     const sw = this.e(
@@ -4823,7 +4830,7 @@ export class Editor {
     const builtIn = builtInServices(like).map((x) => x.id);
     for (const def of SERVICES) {
       if (OWN_UI.indexOf(def.id) >= 0 || builtIn.indexOf(def.id) >= 0 || !doc.get(sp.concat(def.id)) || serviceEligibility(def, like) !== null || (def.id === 'nat' && natRulesApply(like))) continue;
-      kids.push(def.id === 'wireless' ? this.wirelessCard(sp.concat('wireless'), devIndex, false) : this.serviceCardGeneric(sp.concat(def.id), def, devIndex));
+      kids.push(this.serviceCardGeneric(sp.concat(def.id), def, devIndex));
     }
     kids.push(offRows(this.d, { rows: this.offServices(devIndex, like), what: 'services', act: 'service-on', devIndex, device: dev, isOpen: (k) => this.open.has(k) }));
     return this.group('Services', kids, 'netservices');
@@ -4995,7 +5002,7 @@ export class Editor {
     const doc = this.doc;
     // one pattern for every service (FORM-8): a card folded to a summary line (what is set, how many list items), with its switch
     const head = this.e('summary', { class: 'svc-head' }, [
-      this.e('span', { class: 'svc-name card-title' }, [[def.label, ...this.serviceSaid(p, def)].join(' · ')]),
+      this.e('span', { class: 'svc-name card-title' }, [[def.label, ...(def.id === 'wireless' ? [wirelessSummary(this.kitOf(devIndex))] : this.serviceSaid(p, def))].join(' · ')]),
       this.useToggle('remove-service', devIndex, def.id, def.label, doc.text(['devices', devIndex, 'id']) || '', `Turn ${def.label} off (asks first when it has values)`),
     ]);
     const ck = J(p);
@@ -5024,6 +5031,7 @@ export class Editor {
 
   /** A service's fields from its parameters' definitions; `note`: its support note first (a built-in function has no card to carry it). */
   private serviceFields(p: Path, def: SvcDef, devIndex: number, note = true): HTMLElement[] {
+    if (def.id === 'wireless') return wirelessFields(this.kitOf(devIndex));
     const doc = this.doc;
     const order = def.id;
     const card = this.e('div');
@@ -5101,7 +5109,7 @@ export class Editor {
     const doc = this.doc;
     const p = base.concat(prm.key);
     const req = typeof prm.required === 'function' ? prm.required(this.valuesAt(base)) : !!prm.required;
-    const label = prm.label + (req ? ' *' : '');
+    const label = prm.label + (req ? ' *' : '') + (prm.unsimulated ? ' (not simulated)' : '');
     const ifaces = doc.interfaceEntries(devIndex).filter((e) => e.id).map((e) => e.id as string);
     switch (prm.type) {
       case 'int':
@@ -5132,64 +5140,6 @@ export class Editor {
     const out: { [k: string]: unknown } = {};
     if (n && n.kind === 'map') n.entries.forEach((e, k) => (out[k] = scalarText(e.value) !== undefined ? scalarText(e.value) : true));
     return out;
-  }
-
-  /**
-   * Wireless access: its Wi-Fi networks (SSID, the VLAN it is bridged to or
-   * untagged, its radio, its security and a placeholder passphrase), each
-   * with its clients; a controller-managed access point's controller. What a
-   * network still needs is an error at its field; nothing is chosen for it.
-   */
-  private wirelessCard(p: Path, devIndex: number, builtIn: boolean): HTMLElement {
-    const doc = this.doc;
-    const dev = doc.text(['devices', devIndex, 'id']) || '';
-    const card = this.e('div', { class: 'svc-card', 'data-svc-card': 'wireless', role: 'group', 'aria-label': 'Wireless access' }, [
-      this.e('div', { class: 'svc-head' }, [
-        this.e('span', { class: 'svc-name' }, ['Wireless access' + (builtIn ? ' (built in)' : '')]),
-        builtIn ? null : this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': 'wireless', 'data-index': String(devIndex), title: 'Remove Wireless access', 'aria-label': 'Remove Wireless access' }, ['×']),
-      ]),
-      this.e('p', { class: 'help' }, ['Each Wi-Fi network is bridged to its own VLAN; they share the radio and the uplink.']),
-      supportNote(this.d, (serviceDef('wireless') as SvcDef).support, 'Wireless access'),
-    ]);
-    if (!doc.get(p)) {
-      card.appendChild(this.e('p', { class: 'field-err' }, ['It needs its Wi-Fi networks: none is chosen for it.']));
-      card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-block', 'data-p': J(p), 'data-what': 'Wireless access' }, ['+ Configure Wireless access'])]));
-      return card;
-    }
-    if (doc.text(['devices', devIndex, 'mode']) === 'controller' || doc.get(p.concat('controller'))) {
-      const ctls = this.doc.entities('device').filter((d) => !!d.id && !!doc.get(['devices', d.index, 'services', 'wireless_controller'])).map((d) => d.id as string);
-      card.appendChild(this.field('Controller *', this.selectEl(p.concat('controller'), 'text', 'wireless', ctls, doc.text(p.concat('controller')) || '', 'Select controller'), p.concat('controller'), 'A device with the Wireless controller service.'));
-    }
-    const radios = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id).map((e) => e.id as string);
-    const lp = p.concat('networks');
-    const ln = doc.get(lp);
-    const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
-    for (let j = 0; j < n; j++) {
-      const np = lp.concat(j);
-      const id = doc.text(np.concat('id')) || '';
-      const ssid = doc.text(np.concat('ssid')) || '';
-      const clients = id ? doc.networkClients(dev, id) : [];
-      const sec = doc.text(np.concat('security')) || '';
-      const secret = (WIFI_SECURITY.find((x) => x.id === sec) || { secret: false }).secret;
-      const sub = this.e('div', { class: 'svc-card wifi-card', role: 'group', 'aria-label': `Wi-Fi network ${ssid || id || j + 1}` }, [
-        this.e('div', { class: 'svc-head' }, [
-          this.e('span', { class: 'svc-name' }, [`Wi-Fi network ${ssid ? `“${ssid}”` : id || j + 1}`]),
-          this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-wifi', 'data-p': J(np), 'data-index': String(devIndex), title: 'Delete this Wi-Fi network', 'aria-label': `Delete Wi-Fi network ${ssid || id || j + 1}` }, ['×']),
-        ]),
-        this.textField(np.concat('id'), 'Id *', 'wirelessNetwork', 'text', undefined, 'Its connections name it (SSIDs need not be unique).', 'staff'),
-        this.textField(np.concat('ssid'), 'SSID *', 'wirelessNetwork', 'text', undefined, 'The name clients see (at most 32 characters).', 'Staff'),
-        this.intField(np.concat('vlan'), doc.get(np.concat('untagged')) ? 'VLAN' : 'VLAN *', 'wirelessNetwork', 'The VLAN it is bridged to; never chosen for you.'),
-        this.field('Untagged', this.selectEl(np.concat('untagged'), 'yesno', 'wirelessNetwork', ['true'], doc.text(np.concat('untagged')) || '', 'no'), np.concat('untagged'), 'Bridged to the uplink’s untagged VLAN instead.'),
-        this.field('Radio *', this.selectEl(np.concat('radio'), 'text', 'wirelessNetwork', radios, doc.text(np.concat('radio')) || '', 'Select radio'), np.concat('radio'), 'A physical interface of the device.'),
-        this.field('Security *', this.labelledSelect(np.concat('security'), 'wirelessNetwork', WIFI_SECURITY.map((x) => [x.id, x.label]), 'Select security'), np.concat('security'), 'Not chosen for you.'),
-        secret || doc.get(np.concat('passphrase')) ? this.textField(np.concat('passphrase'), 'Passphrase *', 'wirelessNetwork', 'text', undefined, 'A placeholder, never the passphrase itself.', '<guest-psk>') : null,
-        doc.text(['devices', devIndex, 'mode']) === 'controller' || doc.get(np.concat('forwarding')) ? this.field('Forwarding', this.selectEl(np.concat('forwarding'), 'text', 'wirelessNetwork', ['local', 'tunneled'], doc.text(np.concat('forwarding')) || '', 'local (not written)'), np.concat('forwarding'), 'Tunneled to the controller is not simulated.') : null,
-        this.derivedField('Clients', 'wifi-clients', clients.length ? clients.map((x) => this.e('button', { type: 'button', class: 'ref', 'data-goto': 'link:' + x }, [x])).reduce((acc: Array<HTMLElement | string>, b, k) => acc.concat(k ? [', ', b] : [b]), []) : [this.e('span', { class: 'muted' }, ['none yet'])], 'Its wireless connections (each names this network).'),
-      ]);
-      card.appendChild(sub);
-    }
-    card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': 'Wi-Fi network' }, ['+ Add Wi-Fi network'])]));
-    return card;
   }
 
   // ------------------------------------------------- virtualization: guests, Hypervisor, Container engine
@@ -5735,6 +5685,18 @@ export class Editor {
     for (const x of defs) this.simTaken.add(x.yaml);
     const params = new SimParams(this.host.simParams ? this.host.simParams() : {}, new Map([[id, { type: live.type, values: live.simulation || new Map() }]]));
     return defs.map((def) => this.simAttrRow(o, def, params, this.doc.text(path.concat('simulation', def.yaml))));
+  }
+
+  /** A device's simulation parameter as it is in effect, as text ('' without one). */
+  private simSaid(devIndex: number, yaml: string): string {
+    const model = this.doc.result.model;
+    const id = this.doc.text(['devices', devIndex, 'id']) || '';
+    const live = model ? model.index.devices.get(id) : undefined;
+    const def = deviceParamByYaml(yaml);
+    if (!live || !def) return '';
+    const params = new SimParams(this.host.simParams ? this.host.simParams() : {}, new Map([[id, { type: live.type, values: live.simulation || new Map() }]]));
+    const own = params.deviceValue(id, def.key);
+    return formatValue(def, own !== undefined ? own : params.inherited(def.key, id).value);
   }
 
   /** An interface's Simulation subsection (a port's spanning tree settings, an interface's ARP timeout …), collapsed. */
@@ -7484,6 +7446,9 @@ export class Editor {
       case 'doc-link':
         // one link of an object's documentation links (written as a list); emptied, it is removed
         if (typeof p[p.length - 1] === 'number') doc.setDocLink(p.slice(0, -1), p[p.length - 1] as number, trimmed);
+        break;
+      case 'wifi-vlan':
+        doc.setWifiVlan(p.slice(0, -1), trimmed);
         break;
       case 'int':
         doc.setInteger(p, trimmed);

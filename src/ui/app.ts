@@ -3607,8 +3607,9 @@ export class App {
     if (this.protocolTargetBlocked()) return;
     this.tab = 'edit';
     this.renderSide();
-    const sel = this.doc.querySelector('#side-body select[data-t="enable-service"]') as HTMLSelectElement | null;
-    if (sel) this.focusInForm(sel, 'center');
+    // the first protocol that is off (above six they are in a fold, which opens)
+    const off = this.doc.querySelector('#side-body [data-off-rows="protocols"] [role="switch"]') as HTMLElement | null;
+    if (off) this.focusInForm(off, 'center');
   }
 
   /** The selected interface's entry in the document (path and kind), or why there is none. */
