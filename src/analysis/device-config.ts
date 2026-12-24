@@ -500,6 +500,16 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   return { device: dev.id, config: obj(top), blockers: [], notRepresented };
 }
 
+/**
+ * The export of one device of a loaded model: what validation refused about the device blocks it. The one way to
+ * decide "blocked", for the app's export and for the comparison of two models.
+ */
+export function exportDevice(model: Model, issues: ReadonlyArray<{ severity: string; path: string; message: string }>, id: string): DeviceConfigResult {
+  const dev = model.index.devices.get(id);
+  const errors = deviceErrors(issues, model.devices.map((d) => d.id), id, dev ? deviceErrorScopes(model, dev) : []);
+  return buildDeviceConfig(model, id, { errors });
+}
+
 /** A tree value as plain JavaScript (for tests and diffs): mappings become objects in entry order. */
 export function dcPlain(v: DcValue): unknown {
   if (isObj(v)) return Object.fromEntries(v.entries.map(([k, x]) => [k, dcPlain(x)]));
