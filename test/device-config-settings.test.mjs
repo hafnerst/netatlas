@@ -19,7 +19,7 @@ test('effective values: the profiles in order, the device’s own value over the
   assert.equal(c.settings.management.console_timeout, 5, 'the device’s own 5 over Hardening’s 10');
   assert.equal(c.settings.management.vty_timeout, 10);
   assert.equal(c.settings.l3.ecmp_max_paths, 4, 'from Core router');
-  assert.deepEqual(c.settings.logging.syslog_servers, ['10.1.30.10', '10.1.30.11']);
+  assert.deepEqual(c.settings.logging.syslog_servers, ['10.1.30.11', '10.1.30.12']);
   assert.equal(c.settings.management.banner_pre_login, 'Authorized access only.');
   const wan = c.interfaces.find((i) => i.id === 'Gi0/0');
   assert.equal(wan.settings.security.urpf, 'strict', 'the WAN port profile over the device default (loose)');

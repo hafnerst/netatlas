@@ -99,7 +99,7 @@ devices:
         banner_pre_login: "Authorized access only."
         allowed_networks: [10.1.30.0/24]
         console_timeout: 5
-      logging: {syslog_servers: [10.1.30.10, 10.1.30.11]}
+      logging: {syslog_servers: [10.1.30.11, 10.1.30.12]}
     users:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
     protocols:
