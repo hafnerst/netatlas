@@ -18,7 +18,7 @@
  * the files does not count, and the two loaded models are only read.
  */
 import { compareNames } from '../model/order';
-import { isSecretRef } from '../model/secret-ref';
+import { isSecretName, isSecretRef } from '../model/secret-ref';
 import { SERVICES } from '../model/service-registry';
 import type { Device, Model } from '../model/types';
 import { DepKind, DepState, ServiceDependency, evaluateDependency, serviceDependencies } from './dependencies';
@@ -147,6 +147,11 @@ export interface FunctionalDiff {
     changed: Array<{ before: FindingDiff; after: FindingDiff }>;
     /** how many are on both sides as they were */
     unchanged: number;
+    /**
+     * the sides whose consistency checks did not run: the loader runs them only on a file without format errors. With
+     * any, the checks' findings are not compared (none of them is in the lists above): only the format's own rules are
+     */
+    checksNotRun: Array<'before' | 'after'>;
   };
   /** functional changes, and what could not be compared, for the header */
   counts: { changes: number; notComparable: number };
@@ -162,6 +167,22 @@ function hide(t: string, config: boolean, key = ''): { text: string; secrets: st
   // every secret the export writes is a reference, wherever it is; free text and configuration lines may hold one
   const secret = isSecretRef(t) || holdsSecret(t, config) || (config && key !== '' && holdsSecret(key + ' ' + t, true));
   return secret ? { text: SECRET_SHOWN, secrets: [t] } : { text: t, secrets: [] };
+}
+
+/**
+ * An issue as it may be shown. A passthrough key is a command's head, and its path and its message quote it: a key with a
+ * secret in it ("snmp-server community x") is hidden in both. Every list of a comparison's issues goes through this.
+ */
+export function shownIssue<T extends { path: string; message: string }>(i: T): T {
+  // (after the object's id, which may start with "x-" itself: "devices.x-lab.x-cisco.…")
+  const from = i.path.indexOf('.') + 1;
+  const m = /\.x-[a-z0-9-]{1,40}\./.exec(i.path.slice(from));
+  if (!m) return i;
+  const at = from + m.index + m[0].length;
+  const key = i.path.slice(at);
+  // (a key that names a secret may hold it too: "snmp-server community S3cret", with nothing that says where it starts)
+  if (!holdsSecret(key, true) && !holdsSecret(key + ' x1', true) && !isSecretName(key)) return i;
+  return { ...i, path: i.path.slice(0, at) + SECRET_SHOWN, message: i.message.split(key).join(SECRET_SHOWN) };
 }
 
 /** The keys whose content is configuration lines. */
@@ -479,7 +500,13 @@ function configLines(ra: DeviceConfigResult, rb: DeviceConfigResult, da: Device,
   }
   // what a side does not state or does not represent, where the other side says something else about it
   const state = (path: string, n: ConfigNotes): ConfigSide => (n.notRepresented.has(path) ? { state: 'not_represented', text: n.notRepresented.get(path) } : n.notStated.has(path) ? { state: 'not_stated' } : ABSENT);
-  const written = (path: string): boolean => done.has(path);
+  // (a remark inside something that is new or gone as a whole is part of that one difference)
+  const whole = new Set(c.lines.filter((l) => l.change === 'added' || l.change === 'removed').map((l) => l.path));
+  const written = (path: string): boolean => {
+    if (done.has(path)) return true;
+    for (let i = path.indexOf('.'); i >= 0; i = path.indexOf('.', i + 1)) if (whole.has(path.slice(0, i))) return true;
+    return false;
+  };
   for (const path of Array.from(new Set([...na.notStated, ...nb.notStated, ...na.notRepresented.keys(), ...nb.notRepresented.keys()])).sort(byName)) {
     if (written(path)) continue;
     const x = state(path, na);
@@ -530,7 +557,9 @@ const ofIssue = (i: DiffIssue): FindingDiff => {
 const placeRef = (r: string): boolean => r.indexOf('route:') === 0;
 
 function diffFindings(a: FunctionalSide, b: FunctionalSide): FunctionalDiff['findings'] {
-  const list = (s: FunctionalSide): FindingDiff[] => [...s.errors, ...s.warnings, ...s.findings].filter((i) => i.severity !== 'info').map(ofIssue);
+  // (validation/validate.ts: no check runs while the file has an error; an empty list is then no result)
+  const checksNotRun = ([['before', a], ['after', b]] as Array<['before' | 'after', FunctionalSide]>).filter((x) => x[1].errors.length > 0).map((x) => x[0]);
+  const list = (s: FunctionalSide): FindingDiff[] => [...s.errors, ...s.warnings, ...(checksNotRun.length ? [] : s.findings)].filter((i) => i.severity !== 'info').map(ofIssue);
   // the check and the objects it names; a rule of the format has its path, whose list places don't count
   const key = (f: FindingDiff): string =>
     f.check !== undefined ? `check\n${f.check}\n${f.refs.map((r) => (placeRef(r) ? r.slice(0, r.lastIndexOf(':')) : r)).sort().join('\n')}` : `format\n${f.path.replace(/\[[0-9]+\]/g, '[]')}`;
@@ -546,7 +575,7 @@ function diffFindings(a: FunctionalSide, b: FunctionalSide): FunctionalDiff['fin
   };
   const ga = group(list(a));
   const gb = group(list(b));
-  const out: FunctionalDiff['findings'] = { added: [], resolved: [], changed: [], unchanged: 0 };
+  const out: FunctionalDiff['findings'] = { added: [], resolved: [], changed: [], unchanged: 0, checksNotRun };
   for (const k of new Set([...ga.keys(), ...gb.keys()])) {
     const restA: FindingDiff[] = [];
     // equal ones pair first, each once
@@ -585,8 +614,11 @@ function diffFindings(a: FunctionalSide, b: FunctionalSide): FunctionalDiff['fin
 
 // ------------------------------------------------------------------ all of it
 
-/** The functional differences from model `a` to model `b`. */
-export function functionalDiff(a: FunctionalSide, b: FunctionalSide): FunctionalDiff {
+/** The functional differences from the model `before` to the model `after`. */
+export function functionalDiff(before: FunctionalSide, after: FunctionalSide): FunctionalDiff {
+  const safe = (s: FunctionalSide): FunctionalSide => ({ model: s.model, errors: s.errors.map(shownIssue), warnings: s.warnings.map(shownIssue), findings: s.findings.map(shownIssue) });
+  const a = safe(before);
+  const b = safe(after);
   const dependencies = diffDependencies(a.model, b.model);
   const configurations = diffConfigurations(a, b);
   const findings = diffFindings(a, b);
@@ -597,7 +629,7 @@ export function functionalDiff(a: FunctionalSide, b: FunctionalSide): Functional
     findings,
     counts: {
       changes: dependencies.changes.length + configurations.filter((c) => !quiet.has(c.status)).length + findings.added.length + findings.resolved.length + findings.changed.length,
-      notComparable: configurations.filter((c) => c.status === 'not_comparable').length,
+      notComparable: configurations.filter((c) => c.status === 'not_comparable').length + (findings.checksNotRun.length ? 1 : 0),
     },
   };
 }

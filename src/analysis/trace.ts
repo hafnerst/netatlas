@@ -38,7 +38,7 @@
 import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from './net';
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
-import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
+import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
@@ -906,8 +906,30 @@ interface Holder {
   address: string;
 }
 
+const HOLDERS = new WeakMap<Model, Map<string, Holder[]>>();
+
+/** Every configured address and the interfaces that have it, built once per model (sorted by device and interface). */
+function holderIndex(model: Model): Map<string, Holder[]> {
+  let ix = HOLDERS.get(model);
+  if (ix) return ix;
+  ix = new Map();
+  for (const d of model.devices)
+    for (const c of connectedOf(model, d.id)) {
+      const k = addrKey(c.addr);
+      const l = ix.get(k);
+      const h: Holder = { device: d.id, iface: c.iface, vrf: c.vrf, address: formatAddr(c.addr) };
+      if (l) l.push(h);
+      else ix.set(k, [h]);
+    }
+  for (const l of ix.values()) l.sort((x, y) => cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+  HOLDERS.set(model, ix);
+  return ix;
+}
+
 /** The interfaces that have an address (and are up), other than on `except`; sorted by device and interface. */
 function holders(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): Holder[] {
+  // (without leased addresses the configured ones are all there are: no walk over every device per question)
+  if (!ctx.leases) return (holderIndex(model).get(addrKey(a)) || []).filter((h) => h.device !== except && up(ctx, h.device, h.iface)).map((h) => ({ ...h }));
   const out: Holder[] = [];
   for (const d of model.devices) {
     if (d.id === except) continue;

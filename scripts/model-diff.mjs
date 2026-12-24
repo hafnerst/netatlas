@@ -37,7 +37,7 @@ export function compareTexts(before, after, require = createRequire(import.meta.
   const b = loadModel(after);
   const reasons = M.notComparable(a, b);
   if (reasons.length) return { netatlas_diff: 1, comparable: false, reasons };
-  const errors = (x) => x.errors.map((e) => ({ path: e.path, message: e.message })).sort((p, q) => (p.path < q.path ? -1 : p.path > q.path ? 1 : p.message < q.message ? -1 : p.message > q.message ? 1 : 0));
+  const errors = (x) => x.errors.map(F.shownIssue).map((e) => ({ path: e.path, message: e.message })).sort((p, q) => (p.path < q.path ? -1 : p.path > q.path ? 1 : p.message < q.message ? -1 : p.message > q.message ? 1 : 0));
   const model = M.modelDiff(a, b);
   const functional = F.functionalDiff(a, b);
   return {
