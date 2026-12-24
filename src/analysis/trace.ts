@@ -162,6 +162,8 @@ export interface Hop {
   /** which of them this path takes (0: the first) */
   branch: number;
   notes: string[];
+  /** the way to the next hop is not drawn: the interface without a cable ("gw:mgmt0"), and the note that says so (also in `notes`) */
+  undrawn?: { iface: string; text: string };
   /** why this hop forwards as it does: the decision data the tracer used ("Why this hop?") */
   why?: HopWhy;
 }
@@ -739,6 +741,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     }
     if (seg.kind === 'uncabled') {
       hop.notes.push(seg.detail);
+      hop.undrawn = { iface: seg.iface, text: seg.detail };
       why.l2 = seg.detail;
     } else {
       hop.links = seg.links;
@@ -1081,7 +1084,7 @@ interface L2State {
 /** A frame on a cable: untagged (null) or with its 802.1Q tag; undefined: not known, and then not checked. */
 type Wire = number | null | undefined;
 
-type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
+type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string; iface: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
 
 /**
  * May a frame cross a Layer 2 device from one of its ports to another? Its
@@ -1197,7 +1200,7 @@ function cabled(
   }
   if (!startLinks.length || !anyAtB) {
     const side = !startLinks.length ? `${a.device}:${a.iface}` : `${b.device}:${b.iface}`;
-    return { kind: 'uncabled', detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
+    return { kind: 'uncabled', iface: side, detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
   }
   const linkUp = (l: Link): boolean => (!ctx.linkUp || ctx.linkUp(l.id)) && endUp(ctx, l.a) && endUp(ctx, l.b);
   // the frame as each cable carries it, by the port rules the simulation uses (net.ts carries, ingressVlan): a device
