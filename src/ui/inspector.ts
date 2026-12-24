@@ -4581,6 +4581,8 @@ export class Editor {
     const doc = this.doc;
     const dev = doc.text(base.concat('id')) || '';
     const allowed = this.allowedSides(base);
+    // (a guest has no port of its own to place)
+    const guest = !!this.capsAt(base[1] as number).canBeGuest && doc.get(base.concat('port_sides')) === undefined;
     const box = this.e('div', { class: 'port-sides-box', role: 'group', 'aria-label': 'Edges the ports may sit on in the Physical view' });
     for (const x of SIDES) {
       const id = `ps-${nextUid()}`;
@@ -4599,10 +4601,10 @@ export class Editor {
     if (!cur) sel.classList.add('unset');
     const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
     const tier = doc.text(base.concat('tier'));
-    const sum = `tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+    const sum = `tier ${tier || 'auto'}${guest ? '' : allowed.length === 4 ? ' · ports on every edge' : ' · ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
     const g = this.group(
       'Port placement',
-      [this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
+      [this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), guest ? null : ports, own],
       'placement',
       sum,
     );
@@ -5715,7 +5717,8 @@ export class Editor {
     const path: Path = ['devices', devIndex];
     // (running, the whole list is drawn in the Actions panel; a host polls others only with the Monitoring service)
     const written = this.writtenSim(path);
-    const polls = !capabilities(live).serviceHost || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
+    const c = capabilities(live);
+    const polls = !c.monitoring || c.passiveCopy || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
     const defs = deviceAttributes(model, live, written).filter((x) => (this.simOutside || !this.simTaken.has(x.yaml)) && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
     return this.simSection({ path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true }, defs);
   }
@@ -5805,24 +5808,22 @@ export class Editor {
       }
       params.setObject(o.at, o.device, own);
     }
+    // an endpoint's test traffic: one switch; what it sends shows while it is on (or is written)
+    const tt = defs.find((x) => x.yaml === 'test_traffic');
+    const own = tt && o.device ? params.deviceValue(o.device, tt.key) : undefined;
+    const sends = !!tt && !!o.device && String(own !== undefined ? own : params.inherited(tt.key, o.device).value) === 'on';
+    const shown = defs.filter((x) => !tt || sends || TEST_TRAFFIC.indexOf(x.yaml) < 0 || written.indexOf(x.yaml) >= 0);
     const key = 'sim-section|' + J(o.path);
     const open = this.open.has(key);
     const bodyId = `fg-sim-body-${o.idBase}`;
     const btnId = o.top ? 'fg-simulation' : `fg-sim-${o.idBase}`;
     const set = defs.filter((d) => written.indexOf(d.yaml) >= 0).length;
-    const btn = this.e('button', { type: 'button', class: 'fgroup-toggle', id: btnId, 'data-act': 'sim-toggle', 'data-key': key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId }, [`Simulation (${defs.length})`]);
+    const btn = this.e('button', { type: 'button', class: 'fgroup-toggle', id: btnId, 'data-act': 'sim-toggle', 'data-key': key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId }, [`Simulation (${shown.length})`]);
     const body = this.e('div', { class: 'sim-attrs', id: bodyId }, [
       this.e('p', { class: 'muted small' }, [`For Simulate ▾. Empty fields inherit; only values set here are saved.${o.note ? ' ' + o.note : ''}`]),
     ]);
     if (!open) body.hidden = true;
-    // an endpoint's test traffic: one switch; what it sends shows while it is on (or is written)
-    const tt = defs.find((x) => x.yaml === 'test_traffic');
-    const own = tt && o.device ? params.deviceValue(o.device, tt.key) : undefined;
-    const sends = !!tt && !!o.device && String(own !== undefined ? own : params.inherited(tt.key, o.device).value) === 'on';
-    for (const def of defs) {
-      if (tt && !sends && TEST_TRAFFIC.indexOf(def.yaml) >= 0 && written.indexOf(def.yaml) < 0) continue;
-      body.appendChild(this.simAttrRow(o, def, params, doc.text(o.path.concat('simulation', def.yaml))));
-    }
+    for (const def of shown) body.appendChild(this.simAttrRow(o, def, params, doc.text(o.path.concat('simulation', def.yaml))));
     return this.e('section', { class: 'fgroup sim-section' + (o.top ? '' : ' sim-sub') + (open ? '' : ' folded'), 'data-group': o.top ? 'simulation' : 'simulation-' + o.idBase, 'aria-labelledby': btnId }, [
       this.e(o.top ? 'h4' : 'h5', { class: 'fgroup-title fgroup-disclosure' }, [btn, this.e('span', { class: 'small muted' }, [set ? ` ${set} set on ${o.what}` : ' none set']) ]),
       body,
