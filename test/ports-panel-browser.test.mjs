@@ -87,7 +87,7 @@ test('VLAN on trunks changes only trunks; the preview groups the change and says
     const left = await preview(page, 'left');
     assert.equal(changes.length, 1, changes.join(' | '));
     assert.match(changes[0], /^1 port: .*\(p6\)$/);
-    assert.ok(left.some((l) => /^5 ports left alone: .*access port.*\(p1.*p5\)$/.test(l)), left.join(' | '));
+    assert.ok(left.some((l) => /^5 ports left alone: .*access port.*\(p1–5\)$/.test(l)), left.join(' | '));
     assert.equal(await text(page), before, 'nothing changes before Apply');
     await click(page, '#ports-apply');
     await page.settle(100);
@@ -113,7 +113,7 @@ test('Disable writes admin_state for every chosen port, grouped, as one undo ste
     await click(page, '#ports-panel [data-port-state="down"]');
     const changes = await preview(page, 'change');
     assert.equal(changes.length, 1, changes.join(' | '));
-    assert.match(changes[0], /^2 ports: .*\(p2.*p3\)$/);
+    assert.match(changes[0], /^2 ports: .*\(p2, p3\)$/);
     await click(page, '#ports-apply');
     await page.settle(100);
     assert.equal((await text(page)).match(/admin_state: down/g)?.length, 2);

@@ -76,7 +76,9 @@ const DEV = (extra) => `netatlas: 1\ndevices:\n  - id: s\n    type: server\n${ex
 test('a service’s parameters: required ones (always or by the others), written only where they apply, secrets as placeholders, references that exist', () => {
   assert.deepEqual(errs(DEV('    services:\n      ntp: {stratum: 2}\n')), []);
   assert.match(errs(DEV('    services:\n      ntp: {}\n')).join('\n'), /needs its stratum[\s\S]*needs its upstream servers/);
-  assert.match(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its shared secret[\s\S]*needs its clients/);
+  assert.match(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its shared secret/);
+  // (clients may name the server in their own settings, so the server's list is not required)
+  assert.doesNotMatch(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its clients/);
   assert.match(warns(DEV('    services:\n      aaa: {protocol: radius, secret: hunter2, clients: [r]}\n')).join('\n'), /write a placeholder for the shared secret/);
   assert.deepEqual(warns(DEV('    services:\n      aaa: {protocol: radius, secret: "<radius-secret>", clients: [r]}\n')), []);
   assert.match(errs(DEV('    services:\n      aaa: {protocol: radius, secret: "<x>", clients: [nobody]}\n')).join('\n'), /"nobody" is not a device of the model/);
@@ -214,7 +216,7 @@ test('NAT: PAT out of the outside interface, in the simulation and as a note of 
   const t2 = T.tracePath(m, { from: 'cpe:Vlan10', to: '9.9.9.9' });
   void t2;
   const n = T.tracePath(model(example('dmz-services.yaml')), { from: 'nas', to: '203.0.113.50' });
-  assert.ok(n.paths[0].hops.some((h) => h.notes.some((x) => /^PAT: source 10\.60\.0\.50 → 203\.0\.113\.2 \(fw's NAT, inside → outside: nat-3, TCP\)/.test(x))), T.traceText(n));
+  assert.ok(n.paths[0].hops.some((h) => h.notes.some((x) => /^PAT: source 10\.60\.0\.50 → 203\.0\.113\.2 \(fw's NAT, inside → outside: nat-3, TCP and UDP\)/.test(x))), T.traceText(n));
 });
 
 // ------------------------------------------------------------ the diagram, Find, the editor
