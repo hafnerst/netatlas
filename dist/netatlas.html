@@ -2883,9 +2883,6 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 tbody th[scope="row"] { text-align: left; font-weight: 400; }
 .cov-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
 .cov-word { color: var(--muted); }
-/* what the device is, under its name: the settings that apply differ by type */
-.cov-type { display: block; color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
-.cov-table tbody th { text-align: left; }
 .cov-na { color: var(--muted); text-align: center; }
 .cov-detail { font-size: 12px; overflow-wrap: anywhere; min-height: 1.4em; }
 .cmp { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 0; }
@@ -11942,12 +11939,10 @@ exports.MAC_AGING_DEFAULT = 300;
 __defs["model/settings-catalog"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.detailsOf = exports.offOf = exports.isToggle = exports.isSecretRef = exports.SECRET_SCHEMES = exports.AUTH_METHODS = exports.BUILTIN_ROLES = exports.PERMISSION_IDS = exports.PERMISSIONS = exports.catalogSetting = exports.SETTINGS = exports.VENDOR_KEY = exports.SETTING_ID = exports.SETTINGS_LIMITS = exports.GROUPS = exports.CATEGORIES = exports.SETTINGS_TYPES_TEXT = exports.CLASS_LABEL = exports.SETTINGS_CLASSES = void 0;
+exports.detailsOf = exports.offOf = exports.isToggle = exports.isSecretRef = exports.SECRET_SCHEMES = exports.AUTH_METHODS = exports.BUILTIN_ROLES = exports.PERMISSION_IDS = exports.PERMISSIONS = exports.catalogSetting = exports.SETTINGS = exports.VENDOR_KEY = exports.SETTING_ID = exports.SETTINGS_LIMITS = exports.GROUPS = exports.CATEGORIES = exports.CLASS_LABEL = exports.SETTINGS_CLASSES = void 0;
 exports.settingGroup = settingGroup;
 exports.roleOf = roleOf;
 exports.settingsClass = settingsClass;
-exports.portHoldsSettings = portHoldsSettings;
-exports.settingsDeviceText = settingsDeviceText;
 exports.applicable = applicable;
 exports.textProblems = textProblems;
 exports.parseVlanRange = parseVlanRange;
@@ -11968,16 +11963,11 @@ exports.gateOf = gateOf;
 exports.coverage = coverage;
 exports.settingsTableMarkdown = settingsTableMarkdown;
 const capabilities_1 = __req("model/capabilities");
-const device_types_1 = __req("model/device-types");
 const ip_1 = __req("model/ip");
 const ruleset_1 = __req("model/ruleset");
 const secret_ref_1 = __req("model/secret-ref");
-exports.SETTINGS_CLASSES = ['l2switch', 'l3switch', 'router', 'firewall', 'appliance_l3', 'appliance'];
-exports.CLASS_LABEL = {
-l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall',
-appliance_l3: 'VPN gateway / load balancer', appliance: 'Security appliance / access point',
-};
-exports.SETTINGS_TYPES_TEXT = 'routers, switches, firewalls, VPN gateways, load balancers, access points, IDS/IPS and Security gateways';
+exports.SETTINGS_CLASSES = ['l2switch', 'l3switch', 'router', 'firewall'];
+exports.CLASS_LABEL = { l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall' };
 exports.CATEGORIES = [
 { id: 'system', label: 'System' },
 { id: 'management', label: 'Management' },
@@ -12032,7 +12022,7 @@ vendorHints: 32,
 exports.SETTING_ID = /^[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,40}){1,3}$/;
 exports.VENDOR_KEY = /^x-[a-z0-9][a-z0-9-]{0,31}$/;
 const ALL = exports.SETTINGS_CLASSES;
-const L3 = ['l3switch', 'router', 'firewall', 'appliance_l3'];
+const L3 = ['l3switch', 'router', 'firewall'];
 const ROUTING = ['l3switch', 'router'];
 const SW = ['l2switch', 'l3switch'];
 const B = { kind: 'bool' };
@@ -12203,14 +12193,6 @@ return { id: c.id, label: c.label || c.id, meaning: c.description || (base ? `${
 exports.AUTH_METHODS = ['password', 'ssh-key', 'aaa'];
 function settingsClass(dev) {
 return (0, capabilities_1.capabilities)(dev).settingsClass;
-}
-function portHoldsSettings(dev, port) {
-const c = (0, capabilities_1.capabilities)(dev);
-return c.settingsClass !== null && (c.settingsPorts === 'all' || (dev.management || []).indexOf(port) >= 0);
-}
-function settingsDeviceText(dev) {
-const cls = settingsClass(dev);
-return `${cls === 'l2switch' || cls === 'l3switch' ? exports.CLASS_LABEL[cls] : (0, device_types_1.deviceTypeInText)(dev.type)} ${dev.id}`;
 }
 function applicable(cls, scope) {
 if (!cls)
@@ -12473,9 +12455,8 @@ if (!d || d.home || d.applies.indexOf(cls) < 0)
 return false;
 return port === undefined && !defaults ? d.scope !== 'interface' : d.scope === 'interface';
 };
-const holds = port === undefined || portHoldsSettings(dev, port);
 const take = (vals, origin) => {
-if (vals && holds)
+if (vals)
 for (const [id, v] of vals)
 if (want(id))
 out.set(id, { value: v, origin });
@@ -12600,13 +12581,11 @@ const cls = settingsClass(dev);
 if (!cls)
 return [];
 const own = effectiveSettings(model, dev);
-const held = dev.interfaces.filter((i) => portHoldsSettings(dev, i.id));
-const noPort = !held.length && (0, capabilities_1.capabilities)(dev).settingsPorts === 'management';
-const ports = held.map((i) => effectiveSettings(model, dev, i.id));
+const ports = dev.interfaces.map((i) => effectiveSettings(model, dev, i.id));
 const devLook = lookupFor(model, dev);
-const portLooks = held.map((i) => lookupFor(model, dev, i.id));
+const portLooks = dev.interfaces.map((i) => lookupFor(model, dev, i.id));
 const impliedOn = (s, l) => toggleState(s, l).implied;
-const na = (s) => (s.scope === 'interface' ? noPort || (portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls))) : ruledOut(s, devLook, cls));
+const na = (s) => (s.scope === 'interface' ? portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls)) : ruledOut(s, devLook, cls));
 const out = [];
 for (const c of exports.CATEGORIES) {
 const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface' && !na(s));
@@ -12641,7 +12620,7 @@ return t.kind;
 };
 const esc = (s) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const head = '| id | scope | applies to | value | meaning | example | simulated |\n|---|---|---|---|---|---|---|';
-const rows = exports.SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.length === exports.SETTINGS_CLASSES.length ? 'every class' : s.applies.map((c) => exports.CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
+const rows = exports.SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.map((c) => exports.CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
 return [head].concat(rows).join('\n');
 }
 
@@ -12687,7 +12666,6 @@ loadBalancing: false,
 needsPortPairs: false,
 managementInterfaces: false,
 settingsClass: null,
-settingsPorts: 'all',
 firewallPolicy: false,
 inspection: false,
 monitoring: false,
@@ -12726,13 +12704,13 @@ return mode === 'transparent'
 ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true, settingsClass: 'firewall' }
 : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true, settingsClass: 'firewall' };
 case 'access_point':
-return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true, settingsClass: 'appliance' };
+return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true };
 case 'load_balancer':
-return { ...ROUTER, sessionBreak: true, loadBalancing: true, settingsClass: 'appliance_l3' };
+return { ...ROUTER, sessionBreak: true, loadBalancing: true };
 case 'ids_ips':
-return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
+return mode === 'passive' ? { passiveCopy: true, inspection: true, managementInterfaces: true } : { inline: true, l2Transit: true, needsPortPairs: true, inspection: true, managementInterfaces: true };
 case 'vpn_gateway':
-return { ...ROUTER, vpnTermination: true, vpnOnlyTransit: true, settingsClass: 'appliance_l3' };
+return { ...ROUTER, vpnTermination: true, vpnOnlyTransit: true };
 case 'security_gateway':
 return separationCaps(d);
 case 'host':
@@ -12754,7 +12732,7 @@ return {};
 }
 function separationCaps(d) {
 const impl = d.separation && d.separation.implementation;
-const base = { securityGateway: true, policy: true, managementInterfaces: true, ipStack: true, settingsClass: 'appliance', settingsPorts: 'management' };
+const base = { securityGateway: true, policy: true, managementInterfaces: true, ipStack: true };
 if (impl === 'filtering_bridge')
 return { ...base, separation: impl, l2Forward: true, l2Transit: true, routingTable: true };
 if (impl === 'filtering_router')
@@ -20679,7 +20657,6 @@ const virtual_1 = __req("model/virtual");
 const inspection_1 = __req("analysis/inspection");
 const policy_1 = __req("analysis/policy");
 const nat_1 = __req("analysis/nat");
-const service_clients_1 = __req("analysis/service-clients");
 const separation_1 = __req("analysis/separation");
 const device_types_1 = __req("model/device-types");
 const routing_1 = __req("analysis/routing");
@@ -20818,8 +20795,6 @@ w.destDev = destDev;
 w.svc = svc;
 if (dnat)
 w.dnat = dnat;
-if (depthOf(req) > 0)
-w.transfer = true;
 out.paths = walk(w, { device: srcDev, vrf }, [], new Set());
 out.truncated = w.truncated;
 if (dst.kind === 'address' && !w.destDev && destDev !== undefined && !dnat) {
@@ -21033,8 +21008,7 @@ return redirectHops(w, hop, r, before, seen);
 }
 else if (before.length === 0) {
 const dev = model.index.devices.get(at.device);
-const held = w.svc && !w.outer && !w.transfer ? (0, service_clients_1.managementRefusal)(model, at.device, h.iface, w.dest, w.svc.proto, w.svc.port) : null;
-const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
+const denied = networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
 if (denied) {
 hop.via = { kind: 'none', text: denied };
 why.policy.push(denied);
@@ -25177,291 +25151,155 @@ return { inside: Array.from(inside).sort(), outside: Array.from(outside).sort() 
 }
 
 };
-__defs["analysis/service-clients"] = function (module, exports) {
+__defs["analysis/separation"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SERVER_SETTING = void 0;
-exports.hostDevices = hostDevices;
-exports.namedServers = namedServers;
-exports.runsService = runsService;
-exports.aaaProtocol = aaaProtocol;
-exports.serverOf = serverOf;
-exports.managementOnly = managementOnly;
-exports.managementRefusal = managementRefusal;
-exports.managementEnds = managementEnds;
-exports.serviceClients = serviceClients;
-exports.ntpUpstreams = ntpUpstreams;
-exports.ntpClients = ntpClients;
-exports.managedAccessPoints = managedAccessPoints;
-const capabilities_1 = __req("model/capabilities");
-const derive_1 = __req("model/derive");
-const dns_1 = __req("model/dns");
-const ip_1 = __req("model/ip");
-const order_1 = __req("model/order");
-const settings_catalog_1 = __req("model/settings-catalog");
+exports.domainOf = domainOf;
+exports.otherDomain = otherDomain;
+exports.directionPermitted = directionPermitted;
+exports.addressMatches = addressMatches;
+exports.portMatches = portMatches;
+exports.ruleMatches = ruleMatches;
+exports.ruleServiceText = ruleServiceText;
+exports.ruleText = ruleText;
+exports.decide = decide;
+exports.rulesBetween = rulesBetween;
+exports.profileAt = profileAt;
+exports.decideBreak = decideBreak;
+exports.separationSummary = separationSummary;
 const types_1 = __req("model/types");
+const ip_1 = __req("model/ip");
 const ipmath_1 = __req("analysis/ipmath");
-const routing_1 = __req("analysis/routing");
-const nobody = () => null;
-exports.SERVER_SETTING = {
-aaa: { setting: 'aaa.servers', feature: 'aaa.enabled' },
-syslog: { setting: 'logging.syslog_servers', feature: 'logging.syslog' },
-ntp: { setting: 'logging.ntp_servers', feature: 'logging.ntp' },
-};
-const cache = new WeakMap();
-function indexOf(model) {
-let ix = cache.get(model);
-if (ix)
-return ix;
-ix = { addresses: new Map(), names: new Map(), settings: new Map() };
-const put = (m, k, d) => {
-const l = m.get(k);
-if (!l)
-m.set(k, [d]);
-else if (l.indexOf(d) < 0)
-l.push(d);
-};
-for (const d of model.devices.slice().sort((a, b) => (0, order_1.compareNames)(a.id, b.id))) {
-for (const i of (0, types_1.deviceInterfaces)(d))
-for (const t of i.addresses) {
-const a = (0, ip_1.parseAddress)(t.split('/')[0]);
-if (a)
-put(ix.addresses, (0, ip_1.addrKey)(a), d.id);
+const port_spec_1 = __req("model/port-spec");
+function domainOf(sep, iface) {
+return sep.domains.find((d) => d.interfaces.indexOf(iface) >= 0);
 }
-if (d.hostname)
-put(ix.names, (0, dns_1.dnsNameKey)(d.hostname), d.id);
-for (const n of d.dnsNames)
-put(ix.names, (0, dns_1.dnsNameKey)(n.name), d.id);
+function otherDomain(sep, name) {
+return sep.domains.find((d) => d.name !== name);
 }
-cache.set(model, ix);
-return ix;
+function directionPermitted(sep, from, to) {
+return sep.directions.some((d) => d.from === from && d.to === to);
 }
-function hostDevices(model, host) {
-const t = host.trim();
-const a = (0, ip_1.parseAddress)(t);
-const ix = indexOf(model);
-return ((a ? ix.addresses.get((0, ip_1.addrKey)(a)) : ix.names.get((0, dns_1.dnsNameKey)(t))) || []).slice();
+function addressMatches(spec, a) {
+if (spec === 'any')
+return true;
+const p = (0, ip_1.parsePrefix)(spec, false);
+return !!p && p.version === a.version && (0, ipmath_1.inPrefix)(p, a);
 }
-function firstAddress(d, name) {
-const n = d.dnsNames.find((x) => (0, dns_1.dnsNameKey)(x.name) === (0, dns_1.dnsNameKey)(name));
-const all = (0, types_1.deviceInterfaces)(d);
-const own = n && n.interfaces && n.interfaces.length ? all.filter((i) => n.interfaces.indexOf(i.id) >= 0) : all;
-for (const i of own)
-for (const t of i.addresses)
-if ((0, ip_1.parseAddress)(t.split('/')[0]))
-return t.split('/')[0];
+function portMatches(spec, port) {
+if (spec === undefined || port === undefined)
+return false;
+if (spec.trim() === 'any')
+return true;
+return (0, port_spec_1.portInList)(spec, port);
+}
+function ruleMatches(rule, from, to, t) {
+if (rule.from !== from || rule.to !== to)
+return false;
+if (!addressMatches(rule.source, t.src) || !addressMatches(rule.destination, t.dst))
+return false;
+if (rule.protocol === 'any')
+return true;
+if (rule.protocol !== t.proto)
+return false;
+if (t.proto === 'tcp' || t.proto === 'udp')
+return portMatches(rule.ports, t.dport);
+return true;
+}
+function ruleServiceText(rule) {
+if (rule.protocol === 'any')
+return 'any protocol';
+return rule.ports !== undefined ? `${rule.protocol} ${rule.ports}` : rule.protocol;
+}
+function ruleText(rule) {
+return `rule ${rule.id}: ${rule.from} → ${rule.to}, ${rule.source} to ${rule.destination}, ${ruleServiceText(rule)}${rule.profile ? ` (profile ${rule.profile})` : ''}`;
+}
+function decide(dev, t) {
+const sep = dev.separation;
+if (!sep || !sep.implementation)
+return { ok: false, text: `${dev.id} has no complete Domain separation configuration: it transfers nothing` };
+const fromD = domainOf(sep, t.inIface);
+if (!fromD)
+return { ok: false, text: `${dev.id}:${t.inIface} is in neither domain (${sep.domains.map((d) => d.name).join(', ')}): nothing is transferred from it` };
+let to = t.toDomain;
+if (t.outIface !== undefined) {
+const toD = domainOf(sep, t.outIface);
+if (!toD)
+return { ok: false, from: fromD.name, text: `${dev.id}:${t.outIface} is in neither domain: nothing is transferred to it` };
+to = toD.name;
+}
+if (to === undefined) {
+const o = otherDomain(sep, fromD.name);
+to = o ? o.name : undefined;
+}
+if (to === undefined)
+return { ok: false, from: fromD.name, text: `${dev.id} has only one domain` };
+if (to === fromD.name)
+return { ok: false, from: fromD.name, to, text: `${dev.id} transfers between its two domains only: ${t.inIface} and ${t.outIface} are both in ${fromD.name}` };
+if (!directionPermitted(sep, fromD.name, to))
+return { ok: false, from: fromD.name, to, text: `${dev.id}: ${fromD.name} → ${to} is not a permitted direction (permitted: ${sep.directions.map((d) => `${d.from} → ${d.to}`).join(', ') || 'none'})` };
+for (const rule of sep.rules) {
+if (ruleMatches(rule, fromD.name, to, t))
+return { ok: true, rule, from: fromD.name, to, text: `${dev.id} permits it: ${ruleText(rule)}` };
+}
+return { ok: false, from: fromD.name, to, text: `${dev.id} denies it: no rule permits it ${fromD.name} → ${to} (${sep.rules.length ? 'the rules are checked in order, then everything else is denied' : 'it has no rules: an empty policy permits nothing'})` };
+}
+function rulesBetween(dev, inIface, outIface, src, dst) {
+const sep = dev.separation;
+if (!sep || !sep.implementation)
+return [];
+const fromD = domainOf(sep, inIface);
+const toD = outIface !== undefined ? domainOf(sep, outIface) : fromD ? otherDomain(sep, fromD.name) : undefined;
+if (!fromD || !toD || fromD.name === toD.name || !directionPermitted(sep, fromD.name, toD.name))
+return [];
+return sep.rules.filter((r) => r.from === fromD.name && r.to === toD.name && addressMatches(r.source, src) && addressMatches(r.destination, dst));
+}
+function profileAt(dev, iface, proto, port) {
+const sep = dev.separation;
+if (!sep || sep.implementation !== 'protocol_break')
+return undefined;
+for (const p of sep.profiles) {
+const kind = types_1.TRANSFER_PROFILES.find((k) => k.id === p.type);
+if (!kind || kind.transport !== proto || p.listenInterface !== iface || p.listenPort !== port)
+continue;
+return { profile: p, kind };
+}
 return undefined;
 }
-function namedServers(model, client) {
-const ix = indexOf(model);
-const known = ix.settings.get(client);
-if (known)
-return known;
-const d = model.index.devices.get(client);
-const out = [];
-ix.settings.set(client, out);
-if (!d || !(0, settings_catalog_1.settingsClass)(d) || (!d.settings && !d.profiles))
-return out;
-const look = (0, settings_catalog_1.lookupFor)(model, { ...d, interfaces: (0, types_1.deviceInterfaces)(d) });
-for (const service of ['aaa', 'syslog', 'ntp']) {
-const s = exports.SERVER_SETTING[service];
-const v = look(s.setting);
-if (!Array.isArray(v) || (0, settings_catalog_1.toggleState)((0, settings_catalog_1.catalogSetting)(s.feature), look).state === 'off')
-continue;
-for (const x of v) {
-const row = x instanceof Map ? x : null;
-const host = String(row ? row.get('host') || '' : x).trim();
-if (!host)
-continue;
-const holders = hostDevices(model, host);
-const n = { service, client, host, holders };
-const address = (0, ip_1.parseAddress)(host) ? host : holders.length === 1 ? firstAddress(model.index.devices.get(holders[0]), host) : undefined;
-if (address !== undefined)
-n.address = address;
-if (row && row.get('protocol') !== undefined)
-n.protocol = String(row.get('protocol'));
-out.push(n);
+function decideBreak(dev, inIface, src, profile) {
+const sep = dev.separation;
+const kind = types_1.TRANSFER_PROFILES.find((k) => k.id === profile.type);
+const fwd = profile.forwardAddress !== undefined ? (0, ip_1.parseAddress)(profile.forwardAddress) : null;
+if (!kind || !fwd || profile.forwardPort === undefined)
+return { ok: false, text: `${dev.id}: transfer profile ${profile.id} is incomplete or of a kind NetAtlas can't model, so nothing is transferred (a limitation, not a success)` };
+const d = decide(dev, { inIface, src, dst: fwd, proto: kind.transport, dport: profile.forwardPort });
+if (!d.ok)
+return d;
+if (d.rule.profile !== profile.id) {
+const fromD = domainOf(sep, inIface);
+const rule = sep.rules.find((r) => r.profile === profile.id && ruleMatches(r, fromD.name, d.to, { inIface, src, dst: fwd, proto: kind.transport, dport: profile.forwardPort }));
+if (!rule)
+return { ok: false, from: d.from, to: d.to, text: `${dev.id} denies it: no rule permits transfer profile ${profile.id} from ${d.from} to ${d.to} for this source` };
+return { ok: true, rule, from: d.from, to: d.to, text: `${dev.id} permits it: ${ruleText(rule)}`, forward: { address: fwd, port: profile.forwardPort } };
 }
+return { ...d, forward: { address: fwd, port: profile.forwardPort } };
 }
-return out;
-}
-function runsService(model, dev, service) {
-const d = model.index.devices.get(dev);
-return !!d && !!d.appServices && d.appServices.has(service);
-}
-function aaaProtocol(model, dev) {
-const d = model.index.devices.get(dev);
-const s = d && d.appServices ? d.appServices.get('aaa') : undefined;
-return s && s.values.protocol === 'tacacs' ? 'tacacs' : 'radius';
-}
-function serverOf(n, owner = nobody) {
-if (n.holders.length === 1)
-return n.holders[0];
-if (!n.holders.length || n.address === undefined)
-return null;
-const o = owner(n.client, n.address);
-return o !== null && n.holders.indexOf(o) >= 0 ? o : null;
-}
-function servicePorts(model, n) {
-if (n.service === 'ntp')
-return [{ proto: 'udp', port: 123 }];
-if (n.service === 'aaa') {
-const spoken = n.protocol !== undefined ? [n.protocol] : n.holders.length ? n.holders.map((h) => aaaProtocol(model, h)) : ['radius'];
-return spoken.map((p) => (p === 'tacacs' ? { proto: 'tcp', port: 49 } : { proto: 'udp', port: 1812 }));
-}
-const out = [];
-for (const h of n.holders) {
-const d = model.index.devices.get(h);
-const s = d && d.appServices ? d.appServices.get('syslog') : undefined;
-if (s)
-out.push({ proto: s.values.transport === 'tcp' ? 'tcp' : 'udp', port: typeof s.values.port === 'number' ? s.values.port : 514 });
-}
-return out.length ? out : [{ proto: 'udp', port: 514 }];
-}
-const SERVICE_WORD = { aaa: 'AAA', syslog: 'syslog', ntp: 'NTP' };
-function managementOnly(d) {
-const c = (0, capabilities_1.capabilities)(d);
-return c.securityGateway || c.inspection;
-}
-function isManagement(model, d, iface) {
-if (d.management.indexOf(iface) >= 0)
-return true;
-const i = model.index.interfaces.get(`${d.id}:${iface}`);
-const parent = i ? (0, derive_1.subinterfaceParent)(model, i) : undefined;
-return parent !== undefined && d.management.indexOf(parent) >= 0;
-}
-function managementRefusal(model, dev, out, dst, proto, port) {
-const d = model.index.devices.get(dev);
-if (!d || port === undefined || !managementOnly(d) || isManagement(model, d, out))
-return null;
-const to = (0, ipmath_1.formatAddr)(dst);
-for (const n of namedServers(model, dev)) {
-const a = n.address !== undefined ? (0, ip_1.parseAddress)(n.address) : null;
-if (!(a && (0, ipmath_1.compareAddr)(a, dst) === 0) && !hostDevices(model, to).some((h) => n.holders.indexOf(h) >= 0))
-continue;
-if (!servicePorts(model, n).some((x) => x.proto === proto && x.port === port))
-continue;
-return `${dev} asks the ${SERVICE_WORD[n.service]} server ${to} its settings name by a management interface only, and its route there leaves by ${out}: not sent`;
-}
-return null;
-}
-function managementEnds(model, client, service, server, asked) {
-const d = model.index.devices.get(client);
-if (!d || !managementOnly(d))
-return null;
-const same = (x) => {
-const p = (0, ip_1.parseAddress)(x);
-const q = asked !== undefined ? (0, ip_1.parseAddress)(asked) : null;
-return !!p && !!q && (0, ipmath_1.compareAddr)(p, q) === 0;
-};
-const n = namedServers(model, client).find((x) => x.service === service && x.address !== undefined && x.holders.indexOf(server) >= 0 && (asked === undefined || same(x.address)));
-const a = n ? (0, ip_1.parseAddress)(n.address) : null;
-if (!n || !a)
-return null;
-const own = (0, routing_1.connectedIn)(model, client).filter((c) => c.addr.version === a.version && isManagement(model, d, c.iface)).sort((x, y) => (0, order_1.compareNames)(x.iface, y.iface));
-const by = own.find((c) => (0, ipmath_1.inPrefix)(c.net, a)) || own.find((c) => {
-const r = (0, routing_1.lookup)(model, client, c.vrf, a);
-return r.kind === 'forward' && r.hops.some((h) => h.iface === c.iface);
-}) || own[0];
-return by ? { address: n.address, iface: by.iface } : { address: n.address };
-}
-function serviceClients(model, server, service, owner = nobody) {
-const d = model.index.devices.get(server);
-const s = d && d.appServices ? d.appServices.get(service) : undefined;
-if (!s)
+function separationSummary(dev) {
+const sep = dev.separation;
+if (!sep)
 return [];
-const v = service === 'aaa' ? s.values.clients : s.values.senders;
-const out = [];
-for (const id of Array.isArray(v) ? v.map(String) : [])
-if (id !== server && model.index.devices.has(id) && !out.some((x) => x.client === id))
-out.push({ client: id, listed: true, settings: false });
-const more = [];
-for (const c of model.devices) {
-if (c.id === server)
-continue;
-const names = namedServers(model, c.id).some((n) => n.service === service && serverOf(n, owner) === server && (service !== 'aaa' || n.protocol === undefined || n.protocol === aaaProtocol(model, server)));
-if (!names)
-continue;
-const l = out.find((x) => x.client === c.id);
-if (l)
-l.settings = true;
-else
-more.push({ client: c.id, listed: false, settings: true });
-}
-return out.concat(more.sort((a, b) => (0, order_1.compareNames)(a.client, b.client)));
-}
-function ntpUpstreams(model, client) {
-const d = model.index.devices.get(client);
-const s = d && d.appServices ? d.appServices.get('ntp') : undefined;
-const out = s && Array.isArray(s.values.upstreams) ? s.values.upstreams.map(String) : [];
-for (const n of namedServers(model, client)) {
-if (n.service !== 'ntp' || n.address === undefined || out.indexOf(n.address) >= 0)
-continue;
-const servers = n.holders.filter((h) => h !== client);
-if (!servers.some((h) => runsService(model, h, 'ntp')))
-continue;
-if (servers.length === 1 && out.some((u) => { const h = hostDevices(model, u); return h.length === 1 && h[0] === servers[0]; }))
-continue;
-out.push(n.address);
-}
+const impl = sep.implementation ? sep.implementation.replace(/_/g, ' ') : 'implementation not chosen (it transfers nothing)';
+const out = [`Implementation: ${impl}`];
+for (const d of sep.domains)
+out.push(`Domain ${d.name}: ${d.interfaces.join(', ') || 'no interfaces'}`);
+if (dev.management.length)
+out.push(`Management (no domain, never forwarded): ${dev.management.join(', ')}`);
+out.push(`Permitted directions: ${sep.directions.map((d) => `${d.from} → ${d.to}`).join(', ') || 'none'}`);
+if (!sep.rules.length)
+out.push('Rules: none (an empty policy permits nothing)');
+sep.rules.forEach((r, i) => out.push(`${i + 1}. ${ruleText(r).replace(/^rule /, '')}${r.description ? ' — ' + r.description : ''}`));
+out.push('Everything else: denied');
 return out;
-}
-function ntpClients(model, server) {
-if (!runsService(model, server, 'ntp'))
-return [];
-const is = (host) => { const h = hostDevices(model, host); return h.length === 1 && h[0] === server; };
-const out = [];
-for (const c of model.devices) {
-if (c.id === server)
-continue;
-const s = c.appServices ? c.appServices.get('ntp') : undefined;
-const listed = !!s && Array.isArray(s.values.upstreams) && s.values.upstreams.some((u) => is(String(u)));
-const settings = namedServers(model, c.id).some((n) => n.service === 'ntp' && serverOf(n) === server);
-if (listed || settings)
-out.push({ client: c.id, listed, settings });
-}
-return out.sort((a, b) => (0, order_1.compareNames)(a.client, b.client));
-}
-function managedAccessPoints(model, controller) {
-return model.devices.filter((d) => !!d.wireless && d.wireless.controller === controller).map((d) => d.id).sort(order_1.compareNames);
-}
-
-};
-__defs["model/dns"] = function (module, exports) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.DNS_NAME_MAX = void 0;
-exports.dnsNameProblem = dnsNameProblem;
-exports.dnsNameKey = dnsNameKey;
-const LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
-exports.DNS_NAME_MAX = 253;
-function dnsNameProblem(name) {
-if (!name)
-return 'the name is empty';
-if (/\s/.test(name))
-return 'a DNS name cannot contain spaces';
-const bare = name.charAt(name.length - 1) === '.' ? name.slice(0, -1) : name;
-if (!bare)
-return 'a DNS name needs at least one label';
-if (bare.length > exports.DNS_NAME_MAX)
-return `a DNS name has at most ${exports.DNS_NAME_MAX} characters`;
-const labels = bare.split('.');
-for (const l of labels) {
-if (!l)
-return 'a DNS name cannot contain an empty label (two dots in a row, or a leading dot)';
-if (l.length > 63)
-return `the label "${l.slice(0, 20)}…" is longer than 63 characters`;
-if (!LABEL_RE.test(l)) {
-return `the label "${l}" may only contain letters, digits and hyphens, and cannot start or end with a hyphen`;
-}
-}
-if (/^[0-9]+$/.test(labels[labels.length - 1]))
-return 'the last label of a DNS name cannot be all digits (an IP address is not a DNS name)';
-return null;
-}
-function dnsNameKey(name) {
-const n = name.toLowerCase();
-return n.charAt(n.length - 1) === '.' ? n.slice(0, -1) : n;
 }
 
 };
@@ -26830,158 +26668,6 @@ out.push({ address: (0, ipmath_1.formatAddr)(c.addr), device: d.id, iface: c.ifa
 }
 }
 return out.sort((p, q) => (0, ipmath_1.compareAddr)(p.a, q.a)).map(({ address, device: dv, iface, via }) => ({ address, device: dv, iface, via }));
-}
-
-};
-__defs["analysis/separation"] = function (module, exports) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.domainOf = domainOf;
-exports.otherDomain = otherDomain;
-exports.directionPermitted = directionPermitted;
-exports.addressMatches = addressMatches;
-exports.portMatches = portMatches;
-exports.ruleMatches = ruleMatches;
-exports.ruleServiceText = ruleServiceText;
-exports.ruleText = ruleText;
-exports.decide = decide;
-exports.rulesBetween = rulesBetween;
-exports.profileAt = profileAt;
-exports.decideBreak = decideBreak;
-exports.separationSummary = separationSummary;
-const types_1 = __req("model/types");
-const ip_1 = __req("model/ip");
-const ipmath_1 = __req("analysis/ipmath");
-const port_spec_1 = __req("model/port-spec");
-function domainOf(sep, iface) {
-return sep.domains.find((d) => d.interfaces.indexOf(iface) >= 0);
-}
-function otherDomain(sep, name) {
-return sep.domains.find((d) => d.name !== name);
-}
-function directionPermitted(sep, from, to) {
-return sep.directions.some((d) => d.from === from && d.to === to);
-}
-function addressMatches(spec, a) {
-if (spec === 'any')
-return true;
-const p = (0, ip_1.parsePrefix)(spec, false);
-return !!p && p.version === a.version && (0, ipmath_1.inPrefix)(p, a);
-}
-function portMatches(spec, port) {
-if (spec === undefined || port === undefined)
-return false;
-if (spec.trim() === 'any')
-return true;
-return (0, port_spec_1.portInList)(spec, port);
-}
-function ruleMatches(rule, from, to, t) {
-if (rule.from !== from || rule.to !== to)
-return false;
-if (!addressMatches(rule.source, t.src) || !addressMatches(rule.destination, t.dst))
-return false;
-if (rule.protocol === 'any')
-return true;
-if (rule.protocol !== t.proto)
-return false;
-if (t.proto === 'tcp' || t.proto === 'udp')
-return portMatches(rule.ports, t.dport);
-return true;
-}
-function ruleServiceText(rule) {
-if (rule.protocol === 'any')
-return 'any protocol';
-return rule.ports !== undefined ? `${rule.protocol} ${rule.ports}` : rule.protocol;
-}
-function ruleText(rule) {
-return `rule ${rule.id}: ${rule.from} → ${rule.to}, ${rule.source} to ${rule.destination}, ${ruleServiceText(rule)}${rule.profile ? ` (profile ${rule.profile})` : ''}`;
-}
-function decide(dev, t) {
-const sep = dev.separation;
-if (!sep || !sep.implementation)
-return { ok: false, text: `${dev.id} has no complete Domain separation configuration: it transfers nothing` };
-const fromD = domainOf(sep, t.inIface);
-if (!fromD)
-return { ok: false, text: `${dev.id}:${t.inIface} is in neither domain (${sep.domains.map((d) => d.name).join(', ')}): nothing is transferred from it` };
-let to = t.toDomain;
-if (t.outIface !== undefined) {
-const toD = domainOf(sep, t.outIface);
-if (!toD)
-return { ok: false, from: fromD.name, text: `${dev.id}:${t.outIface} is in neither domain: nothing is transferred to it` };
-to = toD.name;
-}
-if (to === undefined) {
-const o = otherDomain(sep, fromD.name);
-to = o ? o.name : undefined;
-}
-if (to === undefined)
-return { ok: false, from: fromD.name, text: `${dev.id} has only one domain` };
-if (to === fromD.name)
-return { ok: false, from: fromD.name, to, text: `${dev.id} transfers between its two domains only: ${t.inIface} and ${t.outIface} are both in ${fromD.name}` };
-if (!directionPermitted(sep, fromD.name, to))
-return { ok: false, from: fromD.name, to, text: `${dev.id}: ${fromD.name} → ${to} is not a permitted direction (permitted: ${sep.directions.map((d) => `${d.from} → ${d.to}`).join(', ') || 'none'})` };
-for (const rule of sep.rules) {
-if (ruleMatches(rule, fromD.name, to, t))
-return { ok: true, rule, from: fromD.name, to, text: `${dev.id} permits it: ${ruleText(rule)}` };
-}
-return { ok: false, from: fromD.name, to, text: `${dev.id} denies it: no rule permits it ${fromD.name} → ${to} (${sep.rules.length ? 'the rules are checked in order, then everything else is denied' : 'it has no rules: an empty policy permits nothing'})` };
-}
-function rulesBetween(dev, inIface, outIface, src, dst) {
-const sep = dev.separation;
-if (!sep || !sep.implementation)
-return [];
-const fromD = domainOf(sep, inIface);
-const toD = outIface !== undefined ? domainOf(sep, outIface) : fromD ? otherDomain(sep, fromD.name) : undefined;
-if (!fromD || !toD || fromD.name === toD.name || !directionPermitted(sep, fromD.name, toD.name))
-return [];
-return sep.rules.filter((r) => r.from === fromD.name && r.to === toD.name && addressMatches(r.source, src) && addressMatches(r.destination, dst));
-}
-function profileAt(dev, iface, proto, port) {
-const sep = dev.separation;
-if (!sep || sep.implementation !== 'protocol_break')
-return undefined;
-for (const p of sep.profiles) {
-const kind = types_1.TRANSFER_PROFILES.find((k) => k.id === p.type);
-if (!kind || kind.transport !== proto || p.listenInterface !== iface || p.listenPort !== port)
-continue;
-return { profile: p, kind };
-}
-return undefined;
-}
-function decideBreak(dev, inIface, src, profile) {
-const sep = dev.separation;
-const kind = types_1.TRANSFER_PROFILES.find((k) => k.id === profile.type);
-const fwd = profile.forwardAddress !== undefined ? (0, ip_1.parseAddress)(profile.forwardAddress) : null;
-if (!kind || !fwd || profile.forwardPort === undefined)
-return { ok: false, text: `${dev.id}: transfer profile ${profile.id} is incomplete or of a kind NetAtlas can't model, so nothing is transferred (a limitation, not a success)` };
-const d = decide(dev, { inIface, src, dst: fwd, proto: kind.transport, dport: profile.forwardPort });
-if (!d.ok)
-return d;
-if (d.rule.profile !== profile.id) {
-const fromD = domainOf(sep, inIface);
-const rule = sep.rules.find((r) => r.profile === profile.id && ruleMatches(r, fromD.name, d.to, { inIface, src, dst: fwd, proto: kind.transport, dport: profile.forwardPort }));
-if (!rule)
-return { ok: false, from: d.from, to: d.to, text: `${dev.id} denies it: no rule permits transfer profile ${profile.id} from ${d.from} to ${d.to} for this source` };
-return { ok: true, rule, from: d.from, to: d.to, text: `${dev.id} permits it: ${ruleText(rule)}`, forward: { address: fwd, port: profile.forwardPort } };
-}
-return { ...d, forward: { address: fwd, port: profile.forwardPort } };
-}
-function separationSummary(dev) {
-const sep = dev.separation;
-if (!sep)
-return [];
-const impl = sep.implementation ? sep.implementation.replace(/_/g, ' ') : 'implementation not chosen (it transfers nothing)';
-const out = [`Implementation: ${impl}`];
-for (const d of sep.domains)
-out.push(`Domain ${d.name}: ${d.interfaces.join(', ') || 'no interfaces'}`);
-if (dev.management.length)
-out.push(`Management (no domain, never forwarded): ${dev.management.join(', ')}`);
-out.push(`Permitted directions: ${sep.directions.map((d) => `${d.from} → ${d.to}`).join(', ') || 'none'}`);
-if (!sep.rules.length)
-out.push('Rules: none (an empty policy permits nothing)');
-sep.rules.forEach((r, i) => out.push(`${i + 1}. ${ruleText(r).replace(/^rule /, '')}${r.description ? ' — ' + r.description : ''}`));
-out.push('Everything else: denied');
-return out;
 }
 
 };
@@ -32232,6 +31918,44 @@ const q = placed.get(id);
 out.set(id, q ? { x: Math.round(q.x), y: Math.round(q.y) } : p);
 });
 return out;
+}
+
+};
+__defs["model/dns"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DNS_NAME_MAX = void 0;
+exports.dnsNameProblem = dnsNameProblem;
+exports.dnsNameKey = dnsNameKey;
+const LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+exports.DNS_NAME_MAX = 253;
+function dnsNameProblem(name) {
+if (!name)
+return 'the name is empty';
+if (/\s/.test(name))
+return 'a DNS name cannot contain spaces';
+const bare = name.charAt(name.length - 1) === '.' ? name.slice(0, -1) : name;
+if (!bare)
+return 'a DNS name needs at least one label';
+if (bare.length > exports.DNS_NAME_MAX)
+return `a DNS name has at most ${exports.DNS_NAME_MAX} characters`;
+const labels = bare.split('.');
+for (const l of labels) {
+if (!l)
+return 'a DNS name cannot contain an empty label (two dots in a row, or a leading dot)';
+if (l.length > 63)
+return `the label "${l.slice(0, 20)}…" is longer than 63 characters`;
+if (!LABEL_RE.test(l)) {
+return `the label "${l}" may only contain letters, digits and hyphens, and cannot start or end with a hyphen`;
+}
+}
+if (/^[0-9]+$/.test(labels[labels.length - 1]))
+return 'the last label of a DNS name cannot be all digits (an IP address is not a DNS name)';
+return null;
+}
+function dnsNameKey(name) {
+const n = name.toLowerCase();
+return n.charAt(n.length - 1) === '.' ? n.slice(0, -1) : n;
 }
 
 };
@@ -38321,7 +38045,6 @@ __defs["analysis/checks-settings"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SETTINGS_CHECKS = void 0;
 exports.configured = configured;
-const capabilities_1 = __req("model/capabilities");
 const derive_1 = __req("model/derive");
 const order_1 = __req("model/order");
 const ip_1 = __req("model/ip");
@@ -38398,8 +38121,6 @@ run(model, emit) {
 for (const d of model.devices) {
 if (!configured(d) || !(0, types_1.deviceInterfaces)(d).some((i) => !!i.vrf))
 continue;
-if ((0, capabilities_1.capabilities)(d).settingsPorts === 'management' && d.management.length)
-continue;
 const eff = (0, settings_catalog_1.effectiveSettings)(model, sd(d));
 const remote = ['management.ssh', 'management.https', 'management.http', 'management.telnet'].some((id) => {
 const v = eff.get(id);
@@ -38470,7 +38191,7 @@ if (!configured(d))
 continue;
 const dev = sd(d);
 const look = (0, settings_catalog_1.lookupFor)(sm(model), dev);
-const ports = d.interfaces.filter((i) => (0, settings_catalog_1.portHoldsSettings)(d, i.id)).map((i) => (0, settings_catalog_1.effectiveSettings)(sm(model), dev, i.id));
+const ports = d.interfaces.map((i) => (0, settings_catalog_1.effectiveSettings)(sm(model), dev, i.id));
 const open = (0, settings_catalog_1.applicable)((0, settings_catalog_1.settingsClass)(d)).filter((s) => s.secureOff && (s.scope === 'interface' ? ports.length > 0 && ports.some((p) => !p.has(s.id)) : look(s.id) === undefined));
 if (open.length)
 emit({ message: `${d.id} does not state ${open.map((s) => s.label).join(', ')}: the device’s own default decides, and it can be on. Write them off, or list a hardening profile`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings' } });
@@ -38922,6 +38643,186 @@ out.push({ peer, key: d.key, what: `${d.key === 'dh_group' ? 'DH group ' : ''}${
 }
 });
 return out;
+}
+
+};
+__defs["analysis/service-clients"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.SERVER_SETTING = void 0;
+exports.hostDevices = hostDevices;
+exports.namedServers = namedServers;
+exports.runsService = runsService;
+exports.aaaProtocol = aaaProtocol;
+exports.serverOf = serverOf;
+exports.serviceClients = serviceClients;
+exports.ntpUpstreams = ntpUpstreams;
+exports.ntpClients = ntpClients;
+exports.managedAccessPoints = managedAccessPoints;
+const dns_1 = __req("model/dns");
+const ip_1 = __req("model/ip");
+const order_1 = __req("model/order");
+const settings_catalog_1 = __req("model/settings-catalog");
+const types_1 = __req("model/types");
+const nobody = () => null;
+exports.SERVER_SETTING = {
+aaa: { setting: 'aaa.servers', feature: 'aaa.enabled' },
+syslog: { setting: 'logging.syslog_servers', feature: 'logging.syslog' },
+ntp: { setting: 'logging.ntp_servers', feature: 'logging.ntp' },
+};
+const cache = new WeakMap();
+function indexOf(model) {
+let ix = cache.get(model);
+if (ix)
+return ix;
+ix = { addresses: new Map(), names: new Map(), settings: new Map() };
+const put = (m, k, d) => {
+const l = m.get(k);
+if (!l)
+m.set(k, [d]);
+else if (l.indexOf(d) < 0)
+l.push(d);
+};
+for (const d of model.devices.slice().sort((a, b) => (0, order_1.compareNames)(a.id, b.id))) {
+for (const i of (0, types_1.deviceInterfaces)(d))
+for (const t of i.addresses) {
+const a = (0, ip_1.parseAddress)(t.split('/')[0]);
+if (a)
+put(ix.addresses, (0, ip_1.addrKey)(a), d.id);
+}
+if (d.hostname)
+put(ix.names, (0, dns_1.dnsNameKey)(d.hostname), d.id);
+for (const n of d.dnsNames)
+put(ix.names, (0, dns_1.dnsNameKey)(n.name), d.id);
+}
+cache.set(model, ix);
+return ix;
+}
+function hostDevices(model, host) {
+const t = host.trim();
+const a = (0, ip_1.parseAddress)(t);
+const ix = indexOf(model);
+return ((a ? ix.addresses.get((0, ip_1.addrKey)(a)) : ix.names.get((0, dns_1.dnsNameKey)(t))) || []).slice();
+}
+function firstAddress(d, name) {
+const n = d.dnsNames.find((x) => (0, dns_1.dnsNameKey)(x.name) === (0, dns_1.dnsNameKey)(name));
+const all = (0, types_1.deviceInterfaces)(d);
+const own = n && n.interfaces && n.interfaces.length ? all.filter((i) => n.interfaces.indexOf(i.id) >= 0) : all;
+for (const i of own)
+for (const t of i.addresses)
+if ((0, ip_1.parseAddress)(t.split('/')[0]))
+return t.split('/')[0];
+return undefined;
+}
+function namedServers(model, client) {
+const ix = indexOf(model);
+const known = ix.settings.get(client);
+if (known)
+return known;
+const d = model.index.devices.get(client);
+const out = [];
+ix.settings.set(client, out);
+if (!d || !(0, settings_catalog_1.settingsClass)(d) || (!d.settings && !d.profiles))
+return out;
+const look = (0, settings_catalog_1.lookupFor)(model, { ...d, interfaces: (0, types_1.deviceInterfaces)(d) });
+for (const service of ['aaa', 'syslog', 'ntp']) {
+const s = exports.SERVER_SETTING[service];
+const v = look(s.setting);
+if (!Array.isArray(v) || (0, settings_catalog_1.toggleState)((0, settings_catalog_1.catalogSetting)(s.feature), look).state === 'off')
+continue;
+for (const x of v) {
+const row = x instanceof Map ? x : null;
+const host = String(row ? row.get('host') || '' : x).trim();
+if (!host)
+continue;
+const holders = hostDevices(model, host);
+const n = { service, client, host, holders };
+const address = (0, ip_1.parseAddress)(host) ? host : holders.length === 1 ? firstAddress(model.index.devices.get(holders[0]), host) : undefined;
+if (address !== undefined)
+n.address = address;
+if (row && row.get('protocol') !== undefined)
+n.protocol = String(row.get('protocol'));
+out.push(n);
+}
+}
+return out;
+}
+function runsService(model, dev, service) {
+const d = model.index.devices.get(dev);
+return !!d && !!d.appServices && d.appServices.has(service);
+}
+function aaaProtocol(model, dev) {
+const d = model.index.devices.get(dev);
+const s = d && d.appServices ? d.appServices.get('aaa') : undefined;
+return s && s.values.protocol === 'tacacs' ? 'tacacs' : 'radius';
+}
+function serverOf(n, owner = nobody) {
+if (n.holders.length === 1)
+return n.holders[0];
+if (!n.holders.length || n.address === undefined)
+return null;
+const o = owner(n.client, n.address);
+return o !== null && n.holders.indexOf(o) >= 0 ? o : null;
+}
+function serviceClients(model, server, service, owner = nobody) {
+const d = model.index.devices.get(server);
+const s = d && d.appServices ? d.appServices.get(service) : undefined;
+if (!s)
+return [];
+const v = service === 'aaa' ? s.values.clients : s.values.senders;
+const out = [];
+for (const id of Array.isArray(v) ? v.map(String) : [])
+if (id !== server && model.index.devices.has(id) && !out.some((x) => x.client === id))
+out.push({ client: id, listed: true, settings: false });
+const more = [];
+for (const c of model.devices) {
+if (c.id === server)
+continue;
+const names = namedServers(model, c.id).some((n) => n.service === service && serverOf(n, owner) === server && (service !== 'aaa' || n.protocol === undefined || n.protocol === aaaProtocol(model, server)));
+if (!names)
+continue;
+const l = out.find((x) => x.client === c.id);
+if (l)
+l.settings = true;
+else
+more.push({ client: c.id, listed: false, settings: true });
+}
+return out.concat(more.sort((a, b) => (0, order_1.compareNames)(a.client, b.client)));
+}
+function ntpUpstreams(model, client) {
+const d = model.index.devices.get(client);
+const s = d && d.appServices ? d.appServices.get('ntp') : undefined;
+const out = s && Array.isArray(s.values.upstreams) ? s.values.upstreams.map(String) : [];
+for (const n of namedServers(model, client)) {
+if (n.service !== 'ntp' || n.address === undefined || out.indexOf(n.address) >= 0)
+continue;
+const servers = n.holders.filter((h) => h !== client);
+if (!servers.some((h) => runsService(model, h, 'ntp')))
+continue;
+if (servers.length === 1 && out.some((u) => { const h = hostDevices(model, u); return h.length === 1 && h[0] === servers[0]; }))
+continue;
+out.push(n.address);
+}
+return out;
+}
+function ntpClients(model, server) {
+if (!runsService(model, server, 'ntp'))
+return [];
+const is = (host) => { const h = hostDevices(model, host); return h.length === 1 && h[0] === server; };
+const out = [];
+for (const c of model.devices) {
+if (c.id === server)
+continue;
+const s = c.appServices ? c.appServices.get('ntp') : undefined;
+const listed = !!s && Array.isArray(s.values.upstreams) && s.values.upstreams.some((u) => is(String(u)));
+const settings = namedServers(model, c.id).some((n) => n.service === 'ntp' && serverOf(n) === server);
+if (listed || settings)
+out.push({ client: c.id, listed, settings });
+}
+return out.sort((a, b) => (0, order_1.compareNames)(a.client, b.client));
+}
+function managedAccessPoints(model, controller) {
+return model.devices.filter((d) => !!d.wireless && d.wireless.controller === controller).map((d) => d.id).sort(order_1.compareNames);
 }
 
 };
@@ -43318,7 +43219,6 @@ exports.withVendorKeys = withVendorKeys;
 exports.readSettingsTop = readSettingsTop;
 exports.readDeviceSettings = readDeviceSettings;
 exports.checkRelationSecrets = checkRelationSecrets;
-const device_types_1 = __req("model/device-types");
 const types_1 = __req("model/types");
 const settings_catalog_1 = __req("model/settings-catalog");
 const secret_ref_1 = __req("model/secret-ref");
@@ -43764,11 +43664,7 @@ const what = `${dev.id}:${iface.id}`;
 const pn = (0, reader_1.get)(m, 'profiles');
 const sn = (0, reader_1.get)(m, 'settings');
 if (!cls && (!(0, reader_1.isNull)(pn) || !(0, reader_1.isNull)(sn))) {
-c.error((pn || sn), path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no managed network device: port profiles and settings are for ${settings_catalog_1.SETTINGS_TYPES_TEXT} only`);
-return;
-}
-if (cls && !(0, settings_catalog_1.portHoldsSettings)(dev, iface.id) && (!(0, reader_1.isNull)(pn) || !(0, reader_1.isNull)(sn))) {
-c.error(((0, reader_1.isNull)(sn) ? pn : sn), path + ((0, reader_1.isNull)(sn) ? '.profiles' : '.settings'), `${what} is not a management interface of ${dev.id}: only ${(0, device_types_1.withArticle)((0, device_types_1.deviceTypeLabel)(dev.type))}’s management interfaces hold port settings and port profiles — delete them, or list "${iface.id}" under "management"`);
+c.error((pn || sn), path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no router, switch or firewall: the settings catalog applies to those only`);
 return;
 }
 const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', settings_catalog_1.SETTINGS_LIMITS.profilesPerObject);
@@ -43798,13 +43694,13 @@ const sn = (0, reader_1.get)(n, 'settings');
 const un = (0, reader_1.get)(n, 'users');
 if (!cls) {
 if (!(0, reader_1.isNull)(pn) || !(0, reader_1.isNull)(sn) || !(0, reader_1.isNull)(un))
-c.error((pn || sn || un), path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no managed network device: profiles, settings and users are for ${settings_catalog_1.SETTINGS_TYPES_TEXT} only`);
+c.error((pn || sn || un), path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no router, switch or firewall: profiles, settings and users apply to those only`);
 }
 else {
 const profiles = idList(r, c, pn, path + '.profiles', (x) => model.configProfiles.some((p) => p.id === x), 'device profile', settings_catalog_1.SETTINGS_LIMITS.profilesPerObject);
 if (profiles)
 dev.profiles = profiles;
-const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: (0, settings_catalog_1.settingsDeviceText)(dev), homes: false }, model.customSettings);
+const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: `${settings_catalog_1.CLASS_LABEL[cls].toLowerCase().replace('layer', 'Layer')} ${id}`, homes: false }, model.customSettings);
 if (vals)
 dev.settings = vals;
 const users = readUsers(r, c, un, path + '.users', roleKnown);
@@ -43851,9 +43747,6 @@ c.error(at, path + '.settings', `management.interface: "${String(mi.value)}" is 
 const ls = eff.get('logging.source_interface');
 if (ls && !(0, types_1.deviceInterfaces)(dev).some((x) => x.id === ls.value))
 c.error(at, path + '.settings', `logging.source_interface: "${String(ls.value)}" is no interface of ${dev.id}`);
-for (const [id, v] of [['management.interface', mi], ['logging.source_interface', ls]])
-if (v && (0, types_1.deviceInterfaces)(dev).some((x) => x.id === v.value) && !(0, settings_catalog_1.portHoldsSettings)(dev, String(v.value)))
-c.warn(at, path + '.settings', `${id}: ${dev.id}:${String(v.value)} is not a management interface: management traffic would use a port of the data path — choose one listed under "management"`);
 const count = (id) => {
 const v = eff.get(id);
 return v && Array.isArray(v.value) ? v.value.length : 0;
@@ -43897,8 +43790,8 @@ continue;
 const far = link.a.device === dev.id && link.a.iface === iface.id ? link.b.device : link.a.device;
 const fd = model.index.devices.get(far);
 const fc = fd ? (0, settings_catalog_1.settingsClass)(fd) : null;
-if (fd && fc && fc !== 'appliance' && fc !== 'appliance_l3')
-c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${(0, settings_catalog_1.settingsDeviceText)(fd)}: an uplink is no edge port`);
+if (fc)
+c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${settings_catalog_1.CLASS_LABEL[fc].toLowerCase().replace('layer', 'Layer')} ${far}: an uplink is no edge port`);
 }
 }
 function checkRelationSecrets(r, c, top, model) {
@@ -47419,7 +47312,6 @@ exports.formOf = formOf;
 exports.leftoverEntries = leftoverEntries;
 exports.leftoverText = leftoverText;
 exports.removeLeftover = removeLeftover;
-const settings_catalog_1 = __req("model/settings-catalog");
 const form_parts_1 = __req("model/form-parts");
 const switch_doc_1 = __req("editor/switch-doc");
 const mapKeys = (n) => (n && n.kind === 'map' ? Array.from(n.entries.keys()) : []);
@@ -47436,6 +47328,7 @@ let networkPorts = 0;
 let opaquePorts = 0;
 let logical = 0;
 let addressed = false;
+let portSettings = false;
 for (const e of doc.interfaceEntries(devIndex)) {
 if (e.kind === 'logical')
 logical++;
@@ -47446,11 +47339,12 @@ networkPorts++;
 const ip = doc.get(e.path.concat('ip'));
 if ((ip && !(ip.kind === 'seq' && !ip.items.length) && !(ip.kind === 'scalar' && ip.value === null)) || doc.text(e.path.concat('ipv4')) === 'dhcp' || doc.get(e.path.concat('ipv6')))
 addressed = true;
+if (doc.get(e.path.concat('settings')) || doc.get(e.path.concat('profiles')))
+portSettings = true;
 }
 const wp = dp.concat('services', 'wireless');
-const at = like || doc.deviceLike(devIndex);
 return {
-like: at,
+like: like || doc.deviceLike(devIndex),
 keys,
 services: mapKeys(doc.get(dp.concat('services'))),
 protocols: mapKeys(doc.get(dp.concat('protocols'))),
@@ -47458,51 +47352,10 @@ networkPorts,
 opaquePorts,
 logical,
 addressed,
-portSettings: refusedPortSettings(doc, devIndex, at).length > 0,
-unfitSettings: unfitSettings(doc, devIndex, at).length > 0,
+portSettings,
 wirelessController: !!doc.get(wp.concat('controller')),
 wirelessForwarding: networksWith(doc, wp, 'forwarding').length > 0,
 };
-}
-function managementOf(doc, devIndex) {
-const n = doc.get(['devices', devIndex, 'management']);
-return n && n.kind === 'seq' ? n.items.map((x) => (x.kind === 'scalar' && x.value !== null ? String(x.value) : '')) : [];
-}
-function refusedPortSettings(doc, devIndex, like) {
-const dev = { ...like, management: managementOf(doc, devIndex) };
-const out = [];
-for (const e of doc.interfaceEntries(devIndex))
-if (!(0, settings_catalog_1.portHoldsSettings)(dev, e.id || ''))
-for (const k of ['profiles', 'settings'])
-if (doc.get(e.path.concat(k)))
-out.push(e.path.concat(k));
-return out;
-}
-function unfitSettings(doc, devIndex, like) {
-const cls = (0, settings_catalog_1.settingsClass)(like);
-if (!cls)
-return [];
-const custom = (name) => {
-const list = doc.get(['custom_settings']);
-const k = list && list.kind === 'seq' ? list.items.findIndex((_x, i) => doc.text(['custom_settings', i, 'id']) === name) : -1;
-const a = k < 0 ? undefined : doc.get(['custom_settings', k, 'applies']);
-return !a || a.kind !== 'seq' || !a.items.length || a.items.some((x) => x.kind === 'scalar' && String(x.value) === cls);
-};
-const out = [];
-const at = (sp) => {
-for (const cat of mapKeys(doc.get(sp)))
-for (const name of mapKeys(doc.get(sp.concat(cat)))) {
-const def = (0, settings_catalog_1.catalogSetting)(`${cat}.${name}`);
-if (def ? !def.home && def.applies.indexOf(cls) < 0 : cat === 'custom' && !custom(name))
-out.push(sp.concat(cat, name));
-}
-};
-at(['devices', devIndex, 'settings']);
-const dev = { ...like, management: managementOf(doc, devIndex) };
-for (const e of doc.interfaceEntries(devIndex))
-if ((0, settings_catalog_1.portHoldsSettings)(dev, e.id || ''))
-at(e.path.concat('settings'));
-return out;
 }
 function networksWith(doc, wp, key) {
 const n = doc.get(wp.concat('networks'));
@@ -47514,14 +47367,12 @@ return (0, form_parts_1.deviceForm)(formFacts(doc, devIndex));
 function leftoverEntries(doc, devIndex, like) {
 const dp = ['devices', devIndex];
 return (0, form_parts_1.deviceForm)(formFacts(doc, devIndex, like)).leftovers.map((x) => {
-const paths = pathsOf(doc, devIndex, x.id, like || doc.deviceLike(devIndex));
+const paths = pathsOf(doc, devIndex, x.id);
 const n = doc.get(paths[0] || dp);
 if (x.id.indexOf('protocols.') === 0) {
 const id = x.id.slice('protocols.'.length);
 return { id: x.id, label: `Routing protocol ${(doc.servicesRegistry().get(id) || { label: id }).label}`, size: '', paths };
 }
-if (x.id === 'settings.unfit')
-return { id: x.id, label: x.label, size: `${paths.length} setting${paths.length === 1 ? '' : 's'}`, paths };
 if (x.id === 'ports.settings') {
 const ports = new Set(paths.map((p) => p.slice(0, 4).join('/'))).size;
 return { id: x.id, label: x.label, size: `${ports} port${ports === 1 ? '' : 's'}`, paths };
@@ -47545,13 +47396,17 @@ if (id === 'settings')
 return (0, switch_doc_1.removalText)(id, n);
 return c ? (n.kind === 'seq' ? `${c} ${c === 1 ? 'entry' : 'entries'}` : count('value')) : '';
 }
-function pathsOf(doc, devIndex, id, like) {
+function pathsOf(doc, devIndex, id) {
 const dp = ['devices', devIndex];
 const wp = dp.concat('services', 'wireless');
-if (id === 'ports.settings')
-return refusedPortSettings(doc, devIndex, like);
-if (id === 'settings.unfit')
-return unfitSettings(doc, devIndex, like);
+if (id === 'ports.settings') {
+const out = [];
+for (const e of doc.interfaceEntries(devIndex))
+for (const k of ['profiles', 'settings'])
+if (doc.get(e.path.concat(k)))
+out.push(e.path.concat(k));
+return out;
+}
 if (id === 'wireless.controller')
 return [wp.concat('controller')];
 if (id === 'wireless.forwarding')
@@ -47570,13 +47425,6 @@ return true;
 doc.change(`Remove ${x.label}`, () => {
 for (const p of x.paths)
 doc.removeAt(p);
-if (id === 'settings.unfit')
-for (const p of x.paths)
-for (const up of [p.slice(0, -1), p.slice(0, -2)]) {
-const n = doc.get(up);
-if (n && n.kind === 'map' && !n.entries.size)
-doc.removeAt(up);
-}
 const services = doc.get(['devices', devIndex, 'services']);
 if (services && services.kind === 'map' && !services.entries.size)
 doc.removeAt(['devices', devIndex, 'services']);
@@ -47620,7 +47468,7 @@ if (d.unmanaged && (0, capabilities_1.unmanagedOption)(d.type))
 return 'Ports';
 if (c.inspection || c.needsPortPairs || behaviour === 'equipment')
 return 'Ports';
-const vlans = c.switchFeatures || (c.settingsClass !== null && c.settingsClass !== 'appliance_l3' && c.settingsClass !== 'appliance' && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
+const vlans = c.switchFeatures || (c.settingsClass !== null && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
 return vlans ? 'Interfaces & VLANs' : 'Interfaces';
 }
 function policyTitle(d) {
@@ -47727,10 +47575,8 @@ out.push({ id: x.key, label: x.label });
 if (!c.settingsClass)
 for (const k of Array.from(f.keys).filter(unmanaged_1.isVendorKey).sort())
 out.push({ id: k, label: `Vendor block ${k}` });
-if (f.portSettings)
+if (!c.settingsClass && f.portSettings)
 out.push({ id: 'ports.settings', label: 'Port settings and profiles' });
-if (c.settingsClass && f.unfitSettings)
-out.push({ id: 'settings.unfit', label: 'Settings that do not apply' });
 if (!c.routingProtocols)
 for (const id of f.protocols)
 out.push({ id: `protocols.${id}`, label: `Protocol ${id}` });
@@ -50044,8 +49890,8 @@ figures: [['ruleset-editor', 'The communication matrix of edge1 in edge-router.y
 id: 'device-settings',
 title: 'Configure devices: settings, profiles, roles and users',
 steps: [
-'Select a router, switch, firewall, VPN gateway, load balancer, Security gateway, IDS/IPS or access point and open its **Configuration** category in the **Edit** tab. A VPN gateway and a load balancer have the settings a firewall has; a Security gateway, an IDS/IPS and an access point have the management ones only. Its settings are in groups (System, Remote access, Users & authentication, Monitoring, Switching, Routing & IP security, Custom), all headers in view with what is on in each; **Search settings…** looks in every group. Only the settings that suit the device’s kind are listed. Each row says where its value comes from: **Set here** (the device itself), **Inherited** (named with the profile it comes from) or **Not stated**. Nothing is filled in for you: a setting you never state stays *not stated*, which is not the same as off.',
-'A physical port’s card has its own **Configuration** card for the settings of one port (PortFast, BPDU guard, port security, storm control …). On an IDS/IPS and a Security gateway only the management interfaces have it: the other ports are inspected or domain ports. The order, weakest first: the device’s profiles, the device, the port’s profiles, the port. Each card has a list of **Profiles**: add a profile, move one with **↑** and **↓** (a later profile wins over an earlier one) or remove it with **×**.',
+'Select a device and open its **Configuration** category in the **Edit** tab. Its settings are in groups (System, Remote access, Users & authentication, Monitoring, Switching, Routing & IP security, Custom), all headers in view with what is on in each; **Search settings…** looks in every group. Only the settings that suit the device’s kind are listed. Each row says where its value comes from: **Set here** (the device itself), **Inherited** (named with the profile it comes from) or **Not stated**. Nothing is filled in for you: a setting you never state stays *not stated*, which is not the same as off.',
+'A physical port’s card has its own **Configuration** card for the settings of one port (PortFast, BPDU guard, port security, storm control …). The order, weakest first: the device’s profiles, the device, the port’s profiles, the port. Each card has a list of **Profiles**: add a profile, move one with **↑** and **↓** (a later profile wins over an earlier one) or remove it with **×**.',
 '**Find → Device configuration → Profiles…** (also **Profiles…** under the profile list of a device’s **Configuration** card) lists the model’s device profiles and port profiles, what each one sets and which devices or ports use it. **Add profile ▾** starts an empty one or copies a starter (Hardening, Campus access switch, Core router, User port, Uplink, AP port, Server port): a starter states no addresses, VLAN numbers, names or secrets, and is a starting point to review, not a claim of compliance. Each profile has **Edit settings**, **Apply…**, **Duplicate**, **Rename** and **Delete**. **Delete** names the devices and ports that lose the profile and asks first.',
 '**Apply…** on a profile lists the devices (or ports) it fits as tick boxes, and shows for each one what changes before anything is written. It adds the profile to the ones you tick; it never changes a value they state themselves.',
 '**Edit several ports…** also has **Port profile**: pick the ports, choose the profile, check the preview and press **Apply**. It appears once the model has port profiles.',
@@ -54870,16 +54716,6 @@ syslog: 'Syslog collector',
 aaa: 'AAA server',
 };
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-function serviceRequest(model, client, service, server) {
-var _a;
-const m = (0, service_clients_1.managementEnds)(model, client, service, server);
-if (!m)
-return { from: client, to: `${server}/${service}` };
-const d = model.index.devices.get(server);
-const v = service === 'syslog' && d && d.appServices ? (_a = d.appServices.get('syslog')) === null || _a === void 0 ? void 0 : _a.values : undefined;
-const at = service === 'aaa' ? ((0, service_clients_1.aaaProtocol)(model, server) === 'tacacs' ? 'tcp/49' : 'udp/1812') : `${v && v.transport === 'tcp' ? 'tcp' : 'udp'}/${v && typeof v.port === 'number' ? v.port : 514}`;
-return { from: m.iface !== undefined ? `${client}:${m.iface}` : client, to: m.address, service: at };
-}
 function serviceDependencies(model) {
 const out = [];
 for (const d of model.devices) {
@@ -54924,10 +54760,10 @@ out.push({ key: `timing-ptp:${d.id}`, kind: 'timing', method: 'ptp', consumer: d
 if (ntpUp)
 out.push({ key: `timing-ntp:${d.id}`, kind: 'timing', method: 'ntp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by NTP`, options: [{ text: 'its NTP upstreams' }], consequence: `${d.id} has no valid NTP source chain: its clock is not disciplined by NTP` });
 for (const { client: s } of (0, service_clients_1.serviceClients)(model, d.id, 'syslog')) {
-out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'syslog', d.id), text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
+out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: { from: s, to: `${d.id}/syslog` }, text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
 }
 for (const { client: s } of (0, service_clients_1.serviceClients)(model, d.id, 'aaa')) {
-out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'aaa', d.id), text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
+out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: { from: s, to: `${d.id}/aaa` }, text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
 }
 }
 const order = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'syslog', 'aaa'];
@@ -55387,10 +55223,8 @@ function ntpChains(model, dev, ctx, path, memo) {
 const cfg = ntpOf(model, dev);
 const out = [];
 for (const up of cfg ? cfg.upstreams : []) {
-const m = (0, service_clients_1.hostDevices)(model, up).map((h) => (0, service_clients_1.managementEnds)(model, dev, 'ntp', h, up)).find((x) => !!x && x.iface !== undefined);
-const from = m ? `${dev}:${m.iface}` : dev;
 const several = (0, names_1.addressHolders)(model, up).length > 1;
-const reached = several ? (0, communication_1.checkCommunication)(model, { from, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx) : null;
+const reached = several ? (0, communication_1.checkCommunication)(model, { from: dev, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx) : null;
 const ends = reached && reached.trace ? Array.from(new Set(reached.trace.paths.filter((p) => p.end && p.end.kind === 'reached').map((p) => p.end.device))) : [];
 const owner = several ? (ends.length === 1 ? ends[0] : undefined) : (0, names_1.addressOwner)(model, up);
 if (several && !owner) {
@@ -55412,7 +55246,7 @@ if (ctx && ctx.up && oif && !ctx.up(owner, oif.id)) {
 out.push({ upstream: up, state: 'unreachable', chain: path.concat([owner]), text: `${up} (${owner}:${oif.id}) is down under this failure condition` });
 continue;
 }
-const c = (0, communication_1.checkCommunication)(model, { from, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx);
+const c = (0, communication_1.checkCommunication)(model, { from: dev, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx);
 if (c.verdict !== 'satisfied') {
 out.push({ upstream: up, state: c.verdict === 'indeterminate' || c.verdict === 'beyond' ? 'unknown' : 'unreachable', chain: path.concat([owner]), text: `${dev} → ${owner} (${up}, UDP 123): ${c.headline}` });
 continue;
@@ -58314,7 +58148,6 @@ const cable_parts_1 = __req("model/cable-parts");
 const inspection_1 = __req("analysis/inspection");
 const capabilities_1 = __req("model/capabilities");
 const separation_1 = __req("analysis/sim/separation");
-const service_clients_1 = __req("analysis/service-clients");
 const separation_2 = __req("analysis/separation");
 const policy_1 = __req("analysis/policy");
 const nat_1 = __req("analysis/nat");
@@ -61007,15 +60840,6 @@ if (came && sd.caps.vpnOnlyTransit && !this.vpnTransit(sd, came.l3, out, pkt))
 return;
 if (came && (sd.caps.firewallPolicy || !!sd.dev.policy) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, came.l3, out, hop.gateway || null, { inVlan: came.l3.kind === 'svi' ? came.l3.vlan : undefined, outVlan: out.kind === 'svi' ? out.vlan : undefined }))
 return;
-if (!came && (sd.caps.securityGateway || sd.caps.inspection) && pkt.l4 && !(pkt.msg.data && pkt.msg.data.breakLeg)) {
-const why = (0, service_clients_1.managementRefusal)(this.model, dev, out.id, pkt.dst, pkt.l4.proto, pkt.l4.dport);
-if (why) {
-this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `${why} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-sent', iface: out.id }, pkt) });
-if (this.protocols && this.protocols.localError)
-this.protocols.localError(dev, pkt, 'net', why);
-return;
-}
-}
 if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, out, out, hop.gateway || null, { traffic: 'output' }))
 return;
 if (came)
@@ -64804,7 +64628,6 @@ const params_1 = __req("analysis/sim/params");
 const trace_1 = __req("analysis/trace");
 const service_relations_1 = __req("analysis/sim/service-relations");
 const relation_profile_1 = __req("analysis/relation-profile");
-const service_clients_1 = __req("analysis/service-clients");
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const LINK_LOCAL = ['ospf', 'isis', 'eigrp', 'rip', 'pim', 'ldp', 'bfd', 'igmp'];
 function sameRec(a, b) {
@@ -64979,19 +64802,6 @@ if (l.kind !== 'loopback' && x.addr.version === target.version)
 return { a: { dev: a, l3: l, addr: x.addr }, b: server, shared: false };
 return null;
 }
-managementSides(profile, r, a, b) {
-const service = profile.id === 'radius' ? 'aaa' : profile.id === 'syslog' || profile.id === 'ntp' ? profile.id : undefined;
-const ends = service ? (0, service_clients_1.managementEnds)(this.m, a, service, b, (0, service_relations_1.upstreamOf)(r)) : null;
-const to = ends ? (0, ip_1.parseAddress)(ends.address) : null;
-if (!ends || !to || !this.sd(a) || !this.sd(b))
-return null;
-const own = ends.iface !== undefined ? this.sd(a).l3.get(ends.iface) : undefined;
-const from = own ? own.addrs.find((x) => x.addr.version === to.version && (0, ipmath_1.inPrefix)(x.net, to)) || own.addrs.find((x) => x.addr.version === to.version) : undefined;
-const l3 = Array.from(this.sd(b).l3.values()).find((l) => l.addrs.some((x) => (0, ipmath_1.compareAddr)(x.addr, to) === 0));
-if (!own || !from || !l3)
-return null;
-return { a: { dev: a, l3: own, addr: from.addr }, b: { dev: b, l3, addr: to }, shared: (0, ipmath_1.inPrefix)(from.net, to) };
-}
 linkSides(r, a, b) {
 const sa = this.sd(a);
 const sb = this.sd(b);
@@ -65049,7 +64859,7 @@ this.e.forgetRoutingContexts();
 }
 buildPair(r, profile, a, b) {
 const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
-const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b);
+const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.exactSides(r, a, b) || this.pairSides(r, a, b);
 if (!sides) {
 const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
 if (lease) {
@@ -71781,8 +71591,6 @@ if (s.mark)
 data.tcpMark = { id: s.mark.id, end: s.mark.end, kind: s.mark.msg.kind, bytes: s.mark.msg.kind === 'app' ? s.mark.msg.app.bytes : s.mark.msg.bytes, label: app ? app.label : undefined, detail: app ? app.detail : undefined };
 if (app)
 data.appType = app.type;
-if (this.transfers(c))
-data.breakLeg = true;
 const msg = { protocol: (app ? app.protocol : sh ? sh.protocol : 'tcp'), type: app ? app.type : type, label, detail, data, relation: app && app.relation ? app.relation : sh ? sh.relation : undefined };
 if (app && app.waited && s.sent === 0)
 msg.waited = app.waited;
@@ -71793,9 +71601,6 @@ this.lastPkt = p.id;
 if (app && app.carried)
 app.carried(p.id);
 return p;
-}
-transfers(c) {
-return !!c.test && c.test.source === 'upstream' && this.P.sd(c.dev).caps.securityGateway;
 }
 segText(c, l4, bytes) {
 return `TCP ${(0, ipmath_1.formatAddr)(c.local)}:${c.lport} → ${(0, ipmath_1.formatAddr)(c.remote)}:${c.rport} ${(0, tcp_1.tcpFlagsText)(l4.flags)} seq ${l4.seq}${l4.ack !== undefined ? ', ack ' + l4.ack : ''}${bytes ? ', ' + bytes + ' bytes' : ''}${l4.mss !== undefined ? ', MSS ' + l4.mss : ''}`;
@@ -71809,8 +71614,6 @@ m.protocol = sh.protocol;
 if (sh.relation)
 m.relation = sh.relation;
 }
-if (this.transfers(c))
-m.data.breakLeg = true;
 this.sendPkt(c.dev, c.local, c.remote, c.vrf, m, l4, (0, tcp_1.tcpHeaderLen)(l4), true, this.e.ownerOf(c.remote) || '', c.conv);
 }
 ackSeg(c, what, probe = false) {
@@ -105743,7 +105546,7 @@ return out;
 configGroup(d, port) {
 const model = this.doc.result.model;
 const cls = (0, settings_catalog_1.settingsClass)(d);
-if (!model || !cls || (port && !(0, settings_catalog_1.portHoldsSettings)(d, port)))
+if (!model || !cls)
 return null;
 const key = port ? `${d.id}:${port}` : d.id;
 const state = this.cfgStates.get(key) || { search: '' };
@@ -105829,8 +105632,7 @@ const n = model.networks.find((x) => x.vlan === v);
 vlans.push({ id: v, name: n ? (n.label && n.label !== n.id ? `${n.label} (${n.id})` : n.id) : '' });
 }
 const target = (p) => `${dev.id}:${p}`;
-const holds = (p) => (0, settings_catalog_1.portHoldsSettings)(now(), p);
-const profiles = dev.interfaces.some((i) => holds(i.id)) ? model.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [];
+const profiles = (0, settings_catalog_1.settingsClass)(dev) ? model.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [];
 const preview = (ports, op) => {
 if (op.kind !== 'profile') {
 const g = (0, bulk_ports_1.groupPortPlan)((0, bulk_ports_1.planPortEdit)(now(), ports, op));
@@ -105838,8 +105640,7 @@ return { changes: g.changes.map((x) => x.text), left: g.left.map((x) => x.text) 
 }
 const by = new Map();
 const had = [];
-const none = ports.filter((p) => !holds(p));
-for (const c of this.doc.applyProfilePreview('port', op.id, ports.filter(holds).map(target))) {
+for (const c of this.doc.applyProfilePreview('port', op.id, ports.map(target))) {
 const port = c.target.slice(dev.id.length + 1);
 const what = c.changes.map((x) => `${x.id}: ${x.from ? (0, settings_catalog_1.valueText)(x.from.value) : 'not stated'} → ${x.to ? (0, settings_catalog_1.valueText)(x.to.value) : 'not stated'}`);
 const text = what.length ? what.slice(0, 6).join('; ') + (what.length > 6 ? `; and ${what.length - 6} more` : '') : 'no value in effect changes';
@@ -105850,10 +105651,7 @@ by.set(text, (by.get(text) || []).concat(port));
 }
 return {
 changes: Array.from(by, ([text, ps]) => `${(0, plural_1.plural)(ps.length, 'port')}: ${op.id} added; ${text} (${(0, bulk_ports_1.portNames)(ps)})`),
-left: [
-...(had.length ? [`${(0, plural_1.plural)(had.length, 'port')} left alone: ${op.id} is already there (${(0, bulk_ports_1.portNames)(had)})`] : []),
-...(none.length ? [`${(0, plural_1.plural)(none.length, 'port')} left alone: only management interfaces hold settings here (${(0, bulk_ports_1.portNames)(none)})`] : []),
-],
+left: had.length ? [`${(0, plural_1.plural)(had.length, 'port')} left alone: ${op.id} is already there (${(0, bulk_ports_1.portNames)(had)})`] : [],
 };
 };
 return (0, ports_panel_1.renderPortsPanel)({
@@ -105867,7 +105665,7 @@ preview,
 apply: (ports, op) => (this.host.guarded || ((run) => run()))(() => {
 let n;
 if (op.kind === 'profile')
-n = this.doc.applyProfile('port', op.id, ports.filter(holds).map(target));
+n = this.doc.applyProfile('port', op.id, ports.map(target));
 else {
 const rows = (0, bulk_ports_1.planPortEdit)(now(), ports, op);
 n = rows.filter((r) => r.write).length;
@@ -115402,7 +115200,6 @@ exports.cardGroups = cardGroups;
 exports.renderConfigCard = renderConfigCard;
 exports.renderOverview = renderOverview;
 const settings_catalog_1 = __req("model/settings-catalog");
-const capabilities_1 = __req("model/capabilities");
 const dom_1 = __req("ui/dom");
 function renderProfilePicker(host, pick, owner) {
 const d = host.doc;
@@ -115566,7 +115363,7 @@ const own = shown.filter((s) => !(deviceCard && s.scope === 'interface'));
 const ports = shown.filter((s) => deviceCard && s.scope === 'interface');
 appendRows(body, own);
 if (ports.length) {
-body.appendChild((0, dom_1.el)(d, 'h5', { class: 'cfg-sub' }, [(0, capabilities_1.capabilities)(host.dev).settingsPorts === 'management' ? 'Default of every management interface' : 'Default of every port']));
+body.appendChild((0, dom_1.el)(d, 'h5', { class: 'cfg-sub' }, ['Default of every port']));
 appendRows(body, ports);
 }
 }
@@ -122694,7 +122491,7 @@ if (!model)
 return (0, dom_1.el)(d, 'p', { class: 'help' }, ['Open or create a model first.']);
 const devs = model.devices.filter((x) => (0, settings_catalog_1.settingsClass)(x));
 if (devs.length < 2)
-return (0, dom_1.el)(d, 'p', { class: 'help', 'data-cmp-empty': '' }, ['Compare needs two devices that hold settings (' + settings_catalog_1.SETTINGS_TYPES_TEXT + ').']);
+return (0, dom_1.el)(d, 'p', { class: 'help', 'data-cmp-empty': '' }, ['Compare needs two devices that hold settings (routers, switches or firewalls).']);
 const st = { a: devs[0].id, b: devs[1].id, same: false, ...state };
 const mk = (which, label) => {
 const s = (0, dom_1.el)(d, 'select', { 'aria-label': label, 'data-cmp-pick': which }, devs.map((x) => (0, dom_1.el)(d, 'option', { value: x.id }, [x.label && x.label !== x.id ? `${x.id} (${x.label})` : x.id])));
@@ -122753,7 +122550,6 @@ exports.renderCoverage = renderCoverage;
 const checks_rulesets_1 = __req("analysis/checks-rulesets");
 const settings_catalog_1 = __req("model/settings-catalog");
 const types_1 = __req("model/types");
-const device_types_1 = __req("model/device-types");
 const dom_1 = __req("ui/dom");
 const WORD = { stated: 'all stated', partly: 'partly stated', none: 'none stated' };
 function renderCoverage(host) {
@@ -122765,7 +122561,7 @@ return (0, dom_1.el)(d, 'p', { class: 'help' }, ['Open or create a model first.'
 const devs = model.devices.filter((x) => (0, settings_catalog_1.settingsClass)(x));
 root.appendChild((0, dom_1.el)(d, 'p', { class: 'help' }, ['What each device states, per category. Nothing is defaulted: a setting nobody states stays "not stated" (and is listed so in the device configuration export). Choose a cell to see what is missing.']));
 if (!devs.length) {
-root.appendChild((0, dom_1.el)(d, 'p', { class: 'help', 'data-cov-empty': '' }, ['No device in this model holds settings (' + settings_catalog_1.SETTINGS_TYPES_TEXT + ' do).']));
+root.appendChild((0, dom_1.el)(d, 'p', { class: 'help', 'data-cov-empty': '' }, ['No router, switch or firewall in this model holds settings.']));
 return root;
 }
 const cats = [];
@@ -122784,7 +122580,7 @@ const body = (0, dom_1.el)(d, 'tbody', {});
 for (const r of rows) {
 const name = (0, dom_1.el)(d, 'button', { type: 'button', class: 'link', 'data-cov-device': r.dev.id }, [r.dev.id]);
 name.addEventListener('click', () => host.select(r.dev.id));
-const tr = (0, dom_1.el)(d, 'tr', { 'data-cov-row': r.dev.id }, [(0, dom_1.el)(d, 'th', { scope: 'row' }, [name, (0, dom_1.el)(d, 'span', { class: 'cov-type', 'data-cov-type': r.dev.type }, [(0, device_types_1.deviceTypeLabel)(r.dev.type) || r.dev.type])])]);
+const tr = (0, dom_1.el)(d, 'tr', { 'data-cov-row': r.dev.id }, [(0, dom_1.el)(d, 'th', { scope: 'row' }, [name])]);
 for (const c of order) {
 const x = r.cv.find((y) => y.category === c.id);
 if (!x) {
@@ -122828,7 +122624,6 @@ if (kind === 'config')
 out.push({ group: '', id: d.id, label: d.label ? `${d.id} (${d.label})` : d.id });
 else
 for (const i of d.interfaces)
-if ((0, settings_catalog_1.portHoldsSettings)(d, i.id))
 out.push({ group: d.id, id: `${d.id}:${i.id}`, label: i.id });
 }
 return out;
