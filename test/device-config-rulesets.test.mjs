@@ -27,7 +27,7 @@ test('the complete router: nothing blocks, both rulesets are in, in the order th
   assert.deepEqual(c.communication_matrix.map((x) => x.id), ['cm-1', 'cm-2', 'cm-3', 'cm-4', 'cm-5', 'cm-6', 'cm-7', 'cm-8'], 'authored order');
   assert.deepEqual(c.communication_matrix.map((x) => x.action), ['ACCEPT_LOG', 'ACCEPT', 'LOG_ONLY', 'ACCEPT', 'ACCEPT', 'DENY_LOG', 'REJECT_LOG', 'ACCEPT']);
   assert.equal(c.communication_matrix[4].dir, 'BI');
-  assert.deepEqual(c.nat_rules.map((x) => [x.id, x['nat-type']]), [['nat-1', 'SNAT'], ['nat-2', 'SNAT'], ['nat-3', 'DNAT']]);
+  assert.deepEqual(c.nat_rules.map((x) => [x.id, x['nat-type']]), [['nat-1', 'SNAT'], ['nat-3', 'DNAT']]);
   assert.deepEqual(c.policy, {
     enabled: true,
     default_action: 'deny',
@@ -35,7 +35,9 @@ test('the complete router: nothing blocks, both rulesets are in, in the order th
     zones: [{ name: 'inside', interfaces: ['Gi0/1.10', 'Gi0/1.20'] }, { name: 'wan', interfaces: ['Gi0/0'] }],
     filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }],
   });
-  assert.deepEqual(c.nat, { enabled: true, inside: ['Gi0/1.10', 'Gi0/1.20'], outside: ['Gi0/0'] });
+  // inside and outside are worked out from the NAT rows: the SNAT row's way in and the DNAT row's way out; the interface
+  // whose network holds translation-ip (SNAT) or nat-ip (DNAT)
+  assert.deepEqual(c.nat, { enabled: true, inside: ['Gi0/1.10', 'Gi0/3'], outside: ['Gi0/0'] });
   // interfaces: physical, then logical; speed and duplex from the cable end; the sub-interfaces with their VRRP group
   assert.deepEqual(c.interfaces.map((i) => i.id), ['Gi0/0', 'Gi0/1', 'Gi0/2', 'Gi0/3', 'lo0', 'Gi0/1.10', 'Gi0/1.20'], 'physical in natural order, then the logical ones by type');
   const wan = c.interfaces.find((i) => i.id === 'Gi0/0');
@@ -82,7 +84,7 @@ test('a disabled feature keeps its rules and says enabled: false; a feature that
   assert.equal(c.policy.enabled, false);
   assert.equal(c.nat.enabled, false);
   assert.equal(c.communication_matrix.length, 8, 'the rules stay');
-  assert.equal(c.nat_rules.length, 3);
+  assert.equal(c.nat_rules.length, 2);
   // not stated: neither enabled nor disabled, and no file
   const unstated = EDGE.replace('policy:\n      enabled: true\n', 'policy:\n');
   const u = DC.buildDeviceConfig(validate.loadModel(unstated).model, 'edge1');
