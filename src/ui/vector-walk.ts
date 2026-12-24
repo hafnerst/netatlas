@@ -16,10 +16,11 @@
  *
  * It reads the element through a small interface (`SvgNode`), so a unit
  * test runs it on a hand-made tree; in the app it gets the real element.
+ * What the automatic connections' groups hold (diagram/auto-lines.ts) is marked with their layer.
  * Deterministic: the same SVG gives the same list. Numbers are rounded to
  * 1/1000 of a unit.
  */
-import { PathOp, Rgb, VectorItem, VectorPicture } from '../model/vector-picture';
+import { PathOp, Rgb, VectorItem, VectorLayer, VectorPicture } from '../model/vector-picture';
 
 /** What the walker reads of an element (a DOM `Element` has all of it). */
 export interface SvgNode {
@@ -333,6 +334,9 @@ export function parsePathData(d: string, p = new PathBuilder()): PathBuilder {
   return p;
 }
 
+/** The groups that hold the automatic connections and their labels. */
+const AUTO_LAYER = /^layer-auto(-labels)?$/;
+
 /** Turns the SVG of a document's diagram into a vector picture. */
 export function svgToVectors(svg: SvgNode): VectorPicture {
   const items: VectorItem[] = [];
@@ -383,6 +387,10 @@ export function svgToVectors(svg: SvgNode): VectorPicture {
     if (e.getAttribute('marker-start') || e.getAttribute('marker-mid') || e.getAttribute('marker-end')) omitted.add('a line-end marker');
   };
 
+  /** the layer of the group being walked */
+  let layer: VectorLayer | undefined;
+  const push = (it: VectorItem): void => void items.push(layer === undefined ? it : { ...it, layer });
+
   const walk = (e: SvgNode, m: Matrix, parent: Style, alpha: number): void => {
     const name = e.localName;
     if (name === 'title' || name === 'desc' || name === 'metadata') return;
@@ -400,7 +408,12 @@ export function svgToVectors(svg: SvgNode): VectorPicture {
       case 'svg':
       case 'g':
       case 'a':
-        for (let i = 0; i < e.children.length; i++) walk(e.children[i], mm, s, a);
+        {
+          const outer = layer;
+          if (AUTO_LAYER.test(e.getAttribute('class') || '')) layer = 'auto';
+          for (let i = 0; i < e.children.length; i++) walk(e.children[i], mm, s, a);
+          layer = outer;
+        }
         return;
       case 'text':
         if (s.visibility !== 'hidden' && s.visibility !== 'collapse') text(e, mm, s, a);
@@ -475,7 +488,7 @@ export function svgToVectors(svg: SvgNode): VectorPicture {
     if (!fill && !stroke) return;
     const dash = s.dash === 'none' ? [] : numbers(s.dash).map((d) => Math.max(0, d));
     const dashOk = dash.length && dash.some((d) => d > 0);
-    items.push({
+    push({
       kind: 'shape',
       ops: p.ops.map((o): PathOp => {
         if (o[0] === 'Z') return ['Z'];
@@ -509,7 +522,7 @@ export function svgToVectors(svg: SvgNode): VectorPicture {
       const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
       const angle = (Math.atan2(m[1], m[0]) * 180) / Math.PI;
       const weight = st.fontWeight.toLowerCase();
-      items.push({
+      push({
         kind: 'text',
         x: r3(m[0] * x + m[2] * y + m[4]),
         y: r3(m[1] * x + m[3] * y + m[5]),
