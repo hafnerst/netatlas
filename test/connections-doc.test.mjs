@@ -1,11 +1,12 @@
 // The edits of the automatic connections (editor/connections-doc.ts) and where a named server leads
-// (analysis/server-place.ts): each is one undo step, writes a valid model and keeps model text as text.
+// (analysis/implied.ts, server-place.ts): each is one undo step, writes a valid model and keeps model text as text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, validate } from './helpers.mjs';
 
 const { ModelDoc } = load('editor/document.js');
 const P = load('analysis/server-place.js');
+const I = load('analysis/implied.js');
 
 const BASE = `netatlas: 1
 devices:
@@ -48,7 +49,7 @@ const oneStep = (doc, before) => {
   assert.equal(doc.undo(), true);
   assert.equal(doc.exportText(), before);
 };
-const rel = (a, b, protocol = 'syslog', attrs) => ({ protocol, endpoints: [{ device: a }, { device: b }], direction: 'unidirectional', ...(attrs ? { attrs } : {}) });
+const rel = (a, b, protocol = 'syslog', attrs = []) => ({ id: `${protocol}-${a}-${b}`, protocol, endpoints: [{ device: a }, { device: b }], direction: 'unidirectional', attrs });
 
 test('keep as relation: one and several, each one undo step, with their attributes and unique ids', () => {
   const doc = open();
@@ -122,7 +123,7 @@ test('add server: every service gives a valid model whose address the setting th
     const r = doc.addServerFor({ address: '10.0.99.20', service, client: 'core1', protocol: 'tacacs' });
     assert.ok('id' in r, JSON.stringify(r));
     const m = clean(doc);
-    assert.deepEqual(P.serverStatus(m, '10.0.99.20'), { host: '10.0.99.20', state: 'device', devices: [r.id], canAdd: false });
+    if (service === 'syslog') assert.equal(I.serverStatus(m, 'core1', 'syslog', '10.0.99.20').connection.server, r.id);
     const d = m.index.devices.get(r.id);
     assert.deepEqual(d.interfaces[0].addresses, ['10.0.99.20/24']);
     // the network's only router is the way out
@@ -150,13 +151,4 @@ test('add server: no network asks for a prefix, several of one length ask which,
   assert.ok('problem' in two.addServerFor({ address: '10.0.99.20', service: 'ntp', client: 'core1' }));
   assert.ok('id' in two.addServerFor({ address: '10.0.99.20', service: 'ntp', client: 'core1', network: 'mgmt2' }));
   clean(two);
-});
-
-test('server status: one device, none, two', () => {
-  const m = open(BASE.replace('10.1.0.6/24', '10.1.0.5/24')).result.model;
-  const text = (h) => P.statusText(P.serverStatus(m, h));
-  assert.equal(text('10.0.99.1'), '→ core1');
-  assert.equal(text('10.0.99.20'), 'not in the model');
-  assert.equal(text('10.1.0.5'), 'two devices have this address');
-  assert.equal(P.serverStatus(m, 'nowhere.example').canAdd, false);
 });

@@ -1,8 +1,7 @@
 /**
- * Where the servers a device's settings name lead, and where a missing one would go: what the settings card and the
- * device's DNS servers show beside each entry ("→ log1", "not in the model", "two devices have this address"), and
- * the plan of + Add server (the network whose subnet holds the address, the way out). Pure: the plan is written by
- * editor/connections-doc.ts, and NetAtlas never guesses: several fitting networks, or none, are the person's choice.
+ * Where a server that a device's settings name, and the model doesn't have, would go: the plan of + Add server (the
+ * network whose subnet holds the address, the way out). Pure: editor/connections-doc.ts writes it. NetAtlas never
+ * guesses: several fitting networks, or none, are the person's choice. Where a named server is: implied.ts.
  */
 import { networkMembers } from '../model/derive';
 import { capabilities } from '../model/capabilities';
@@ -10,45 +9,23 @@ import { parseAddress, parsePrefix } from '../model/ip';
 import { compareNames } from '../model/order';
 import { Model, deviceInterfaces } from '../model/types';
 import { addrBig, compareAddr, formatAddr, inPrefix, networkOf, prefixText, reservedOf } from './ipmath';
+import type { ImpliedKind } from './implied';
 import { hostDevices } from './service-clients';
 
 /** The services + Add server switches on. */
 export type AddedService = 'syslog' | 'ntp' | 'aaa' | 'monitoring' | 'dns';
 
-/** The settings whose entries name servers, with the service a server for one runs. */
-export const SERVER_FIELDS: ReadonlyMap<string, AddedService> = new Map<string, AddedService>([
-  ['logging.syslog_servers', 'syslog'],
-  ['logging.ntp_servers', 'ntp'],
-  ['aaa.servers', 'aaa'],
-  ['snmp.trap_receivers', 'monitoring'],
-  ['dns_servers', 'dns'],
+/** The fields whose entries name servers: the connection each implies (implied.ts), and the service an added server runs. */
+export const SERVER_FIELDS: ReadonlyMap<string, { kind: ImpliedKind; service: AddedService }> = new Map<string, { kind: ImpliedKind; service: AddedService }>([
+  ['logging.syslog_servers', { kind: 'syslog', service: 'syslog' }],
+  ['logging.ntp_servers', { kind: 'ntp', service: 'ntp' }],
+  ['aaa.servers', { kind: 'aaa', service: 'aaa' }],
+  ['snmp.trap_receivers', { kind: 'snmp-trap', service: 'monitoring' }],
+  ['dns_servers', { kind: 'dns', service: 'dns' }],
 ]);
 
 /** What the added server is, in words ("Add a syslog collector …"). */
 export const ADDED_WORD: { readonly [k in AddedService]: string } = { syslog: 'syslog collector', ntp: 'NTP server', aaa: 'AAA server', monitoring: 'SNMP manager', dns: 'DNS server' };
-
-export interface ServerStatus {
-  /** as written */
-  host: string;
-  state: 'device' | 'missing' | 'ambiguous';
-  /** the devices that have it, by name */
-  devices: string[];
-  /** an address no device has: + Add server can make one (a name has no address to give it) */
-  canAdd: boolean;
-}
-
-/** Where one entry of a server field leads. */
-export function serverStatus(model: Model, host: string): ServerStatus {
-  const devices = hostDevices(model, host);
-  return { host, state: devices.length === 1 ? 'device' : devices.length ? 'ambiguous' : 'missing', devices, canAdd: !devices.length && !!parseAddress(host.trim()) };
-}
-
-/** What a status says beside its entry. */
-export function statusText(s: ServerStatus): string {
-  if (s.state === 'device') return `→ ${s.devices[0]}`;
-  if (s.state === 'missing') return 'not in the model';
-  return `${s.devices.length === 2 ? 'two' : s.devices.length} devices have this address`;
-}
 
 export interface ServerPlace {
   /** the address in its usual form, without a prefix length */

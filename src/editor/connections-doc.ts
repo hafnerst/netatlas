@@ -5,6 +5,7 @@
  * through ModelDoc's methods and never builds YAML; every value is written as a string node, so model text stays text.
  */
 import type { ModelDoc } from './document';
+import type { NewRelation } from '../analysis/implied';
 import { AddedService, soleGateway, serverPlace } from '../analysis/server-place';
 import { inPrefix, networkOf, prefixText } from '../analysis/ipmath';
 import { parseAddress, parsePrefix } from '../model/ip';
@@ -12,17 +13,6 @@ import { cellText } from '../model/ruleset';
 import { YNode, YSeq, mapNode, numNode, seqNode, strNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { setKey } from './tree';
-
-/** A relation to write: what a connection already says; no label, category or underlay is made up. */
-export interface NewRelation {
-  protocol: string;
-  /** client first, server last */
-  endpoints: ReadonlyArray<{ device: string; iface?: string }>;
-  direction: 'unidirectional' | 'bidirectional';
-  attrs?: ReadonlyArray<readonly [string, string]>;
-  /** the id wanted (made unique); default: "<protocol>-<client>-<server>" */
-  id?: string;
-}
 
 /** A relation for matrix rows, and the rows that then name it. */
 export interface RowsRelation {
@@ -39,18 +29,16 @@ function endNode(e: { device: string; iface?: string }): YNode {
 }
 
 function relationNode(id: string, r: NewRelation): YNode {
-  const e: Array<[string, YNode]> = [['id', strNode(id)], ['protocol', strNode(r.protocol)], ['endpoints', seqNode(r.endpoints.map(endNode), true)]];
+  const e: Array<[string, YNode]> = [['id', strNode(id)], ['protocol', strNode(r.protocol)], ...(r.category ? [['category', strNode(r.category)] as [string, YNode]] : []), ['endpoints', seqNode(r.endpoints.map(endNode), true)]];
   // (bidirectional is the format's default)
   if (r.direction === 'unidirectional') e.push(['direction', strNode('unidirectional')]);
-  if (r.attrs && r.attrs.length) e.push(['attrs', mapNode(r.attrs.map(([k, v]) => [k, strNode(v)] as [string, YNode]), true)]);
+  if (r.attrs.length) e.push(['attrs', mapNode(r.attrs.map(([k, v]) => [k, strNode(v)] as [string, YNode]), true)]);
   return mapNode(e);
 }
 
 /** A free id for a relation, and mark it taken. */
 function takeId(doc: ModelDoc, r: NewRelation, taken: Set<string>): string {
-  const last = r.endpoints[r.endpoints.length - 1];
-  const want = r.id || [r.protocol, r.endpoints[0].device, last.device].join('-');
-  const id = doc.uniqueId(want.replace(/[^A-Za-z0-9_.-]+/g, '-').slice(0, ID_ROOM), taken);
+  const id = doc.uniqueId(r.id.replace(/[^A-Za-z0-9_.-]+/g, '-').slice(0, ID_ROOM), taken);
   taken.add(id);
   return id;
 }

@@ -39,6 +39,7 @@ import * as HD from './hosts-doc';
 import * as SW from './switch-doc';
 import * as FD from './form-doc';
 import * as CD from './connections-doc';
+import type { NewRelation } from '../analysis/implied';
 import type { DeviceForm, FormFacts } from '../model/form-parts';
 import type { OtherRuleset } from '../model/host-draft';
 import type { HostCellChange, RuleHost } from '../model/host-list';
@@ -2534,7 +2535,7 @@ export class ModelDoc {
   // ------------------------------------------------------------ connections (editor/connections-doc.ts)
 
   /** Keep automatic connections as relations (one, a selection or all; one undo step); returns their ids. */
-  keepAsRelations(relations: readonly CD.NewRelation[]): string[] {
+  keepAsRelations(relations: readonly NewRelation[]): string[] {
     return CD.keepAsRelations(this, relations);
   }
   /** Create the relations of communication matrix rows and name them in the rows (one undo step, or part of the step `joinSerial`); returns their ids. */
