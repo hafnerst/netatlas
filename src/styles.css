@@ -1477,6 +1477,31 @@ body.tw-docked { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .toolwin.docked .tw-grip::before { content: ""; }
 .toolwin h3 { font-size: 13.5px; margin: 14px 0 6px; }
 .table-wrap { overflow-x: auto; max-width: 100%; }
+/* the Compare with model window (ui/compare-models.ts): two columns, one under the other when the window is narrow;
+   a change is always a word, its colour only repeats it */
+.cmp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.cmp-what { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.cmp-win .an-outdated { margin: 8px 0; }
+.cmp-errors { margin: 8px 0; padding: 4px 8px; border-left: 3px solid var(--error); background: var(--raised); }
+.cmp-errors ul { margin: 4px 0; max-height: 160px; overflow: auto; }
+.cmp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; align-items: start; }
+.cmp-col { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px 10px; }
+.cmp-col > h3 { margin: 10px 0 4px; }
+.cmp-col > h4 { margin: 12px 0 2px; font-size: 12px; color: var(--muted); }
+.cmp-list { list-style: none; margin: 0; padding: 0; }
+.cmp-list li { padding: 4px 0; overflow-wrap: anywhere; }
+.cmp-list .cmp-list { margin-left: 14px; }
+.cmp-list span.cmp-name { font-weight: 600; }
+.cmp-list button.cmp-name { padding: 0; border: 0; background: none; color: var(--link); text-decoration: underline; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.cmp-list li[data-kind="unchanged"] .cmp-name, .cmp-list li[data-kind="note"] .cmp-name { font-weight: 400; }
+.cmp-line { margin-left: 14px; font-size: 12.5px; white-space: pre-wrap; }
+.cmp-note, .cmp-warn { color: var(--warn); }
+.cmp-chip { display: inline-block; padding: 0 7px; border: 1px solid currentColor; border-radius: 9px; font-size: 11px; line-height: 16px; }
+.cmp-added { color: var(--ok); }
+.cmp-removed { color: var(--error); }
+.cmp-changed, .cmp-moved { color: var(--warn); }
+.cmp-layout { margin-top: 8px; }
+.cmp-layout > summary, .cmp-errors > summary { cursor: pointer; }
 /* the Trace path window: the form in a grid that wraps, the hops as tables */
 .trace-form .tf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 6px 14px; }
 table.hop-table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
