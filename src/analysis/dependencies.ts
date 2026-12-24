@@ -28,7 +28,8 @@
  *                 configured for (analysis/timing.ts): a PTP source path,
  *                 an NTP source chain to a modeled reference;
  *   syslog, AAA   the senders of a syslog collector, the clients of an AAA
- *                 server (the services' own lists).
+ *                 server: the services' own lists and the devices whose
+ *                 settings name them (service-clients.ts), each once.
  *
  * A dependency is evaluated by communication checks (the source to the
  * provider's service): available, unavailable, or not determinable. Under a
@@ -48,6 +49,7 @@ import { RoutingCtx } from './routing';
 import { segmentInfo, segmentOf } from './scope';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { formatAddr, inPrefix } from './ipmath';
+import { ntpUpstreams, serviceClients } from './service-clients';
 import { timingSource } from './timing';
 import { pathRefs } from './trace';
 
@@ -131,22 +133,17 @@ export function serviceDependencies(model: Model): ServiceDependency[] {
     // timing: a PTP clock's or an NTP client's source path
     const svc = d.appServices;
     const ptp = svc ? svc.get('ptp') : undefined;
-    const ntp = svc ? svc.get('ntp') : undefined;
     // (a clock that may become the grandmaster is a source, not a dependant: only receivers and boundary clocks depend)
     const ptpOrdinary = !!ptp && (ptp.values.clock === 'boundary' || (ptp.values.clock === 'ordinary' && ptp.values.role === 'receiver_only'));
-    const ntpUp = !!ntp && Array.isArray(ntp.values.upstreams) && (ntp.values.upstreams as string[]).length > 0;
+    const ntpUp = ntpUpstreams(model, d.id).length > 0;
     // (each method it is configured for is a dependency of its own: NTP is never hidden behind PTP, no precedence between them is inferred)
     if (ptpOrdinary) out.push({ key: `timing-ptp:${d.id}`, kind: 'timing', method: 'ptp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by PTP`, options: [{ text: 'a compatible PTP source' }], consequence: `${d.id} has no compatible PTP source path: its clock is not disciplined by PTP (holdover is not modeled)` });
     if (ntpUp) out.push({ key: `timing-ntp:${d.id}`, kind: 'timing', method: 'ntp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by NTP`, options: [{ text: 'its NTP upstreams' }], consequence: `${d.id} has no valid NTP source chain: its clock is not disciplined by NTP` });
-    // syslog senders, AAA clients (the services' own lists)
-    const log = svc ? svc.get('syslog') : undefined;
-    for (const s of log && Array.isArray(log.values.senders) ? (log.values.senders as string[]) : []) {
-      if (!model.index.devices.has(s)) continue;
+    // syslog senders, AAA clients (service-clients.ts)
+    for (const { client: s } of serviceClients(model, d.id, 'syslog')) {
       out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: { from: s, to: `${d.id}/syslog` }, text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
     }
-    const aaa = svc ? svc.get('aaa') : undefined;
-    for (const s of aaa && Array.isArray(aaa.values.clients) ? (aaa.values.clients as string[]) : []) {
-      if (!model.index.devices.has(s)) continue;
+    for (const { client: s } of serviceClients(model, d.id, 'aaa')) {
       out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: { from: s, to: `${d.id}/aaa` }, text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
     }
   }

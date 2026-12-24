@@ -37,6 +37,7 @@ import { PTP_DEFAULTS } from '../model/ptp';
 import { Model, TIMING_METHODS, TimingMethod } from '../model/types';
 import { checkCommunication } from './communication';
 import { addressHolders, addressOwner } from './names';
+import { ntpUpstreams } from './service-clients';
 import { Verdict } from './result';
 import { RoutingCtx } from './routing';
 import { segmentOf } from './scope';
@@ -170,12 +171,13 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
   return { verdict: 'violated', protocol: 'PTP', text: `No PTP clock of domain ${me.domain} with a compatible profile is on ${dev}’s segments or behind a boundary clock there`, chain: [dev], detail, refs: ['device:' + dev] };
 }
 
-/** The NTP configuration of a device: its own stratum (a reference) and its upstreams. */
-function ntpOf(model: Model, dev: string): { stratum?: number; upstreams: string[] } | null {
+/** The NTP configuration of a device: its own stratum (a reference) and its upstreams (its device settings' servers too, service-clients.ts); `serves`: it runs the NTP service. */
+function ntpOf(model: Model, dev: string): { stratum?: number; upstreams: string[]; serves: boolean } | null {
   const d = model.index.devices.get(dev);
   const svc = d && d.appServices ? d.appServices.get('ntp') : undefined;
-  if (!svc) return null;
-  return { stratum: typeof svc.values.stratum === 'number' ? (svc.values.stratum as number) : undefined, upstreams: Array.isArray(svc.values.upstreams) ? (svc.values.upstreams as string[]).slice() : [] };
+  const upstreams = ntpUpstreams(model, dev);
+  if (!svc && !upstreams.length) return null;
+  return { stratum: svc && typeof svc.values.stratum === 'number' ? (svc.values.stratum as number) : undefined, upstreams, serves: !!svc };
 }
 
 /** At most this many hops are followed up an NTP chain (NTP's stratum ceiling). */
@@ -206,7 +208,7 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
       continue;
     }
     const oc = ntpOf(model, owner);
-    if (!oc) {
+    if (!oc || !oc.serves) {
       out.push({ upstream: up, state: 'no-ntp', chain: path.concat([owner]), text: `${up} (${owner}) runs no NTP service` });
       continue;
     }
@@ -254,7 +256,7 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
   return out;
 }
 
-/** The NTP source chain of a device (see the module comment), or null when it has no NTP service. */
+/** The NTP source chain of a device (see the module comment), or null when it takes no time by NTP and serves none. */
 export function ntpSource(model: Model, dev: string, ctx?: RoutingCtx, snap?: AnalysisSnapshot | null): TimingCheck | null {
   const cfg = ntpOf(model, dev);
   if (!cfg) return null;

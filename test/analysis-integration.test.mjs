@@ -1411,22 +1411,43 @@ test('collapsed groups: one box per outermost group; boundary cables and relatio
 test('bulk port edit: planned with a preview (before, after, what is left and why), applied as one undo step', () => {
   const BP = load('model/bulk-ports.js');
   const ED = load('editor/document.js');
-  const y = 'netatlas: 1\ntitle: Bulk\ndevices:\n  - id: sw\n    type: switch\n    interfaces:\n      - {id: p1, vlans: 10}\n      - {id: p2, vlans: 10}\n      - {id: p3, vlans: [10, 20], native: 10}\n      - {id: p4, vlans: 30}\n';
+  const y = 'netatlas: 1\ntitle: Bulk\ndevices:\n  - id: sw\n    type: switch\n    layer3: true\n    interfaces:\n      - {id: p1, vlans: 10}\n      - {id: p2, vlans: 10}\n      - {id: p3, vlans: [10, 20], native: 10}\n      - {id: p4, vlans: 30}\n      - {id: p5, vlans: [10, 30, 40]}\n      - {id: p6, routed: true}\n';
   const d = ED.ModelDoc.fromText(y, 'b.yaml', 'file').doc;
   const sw = d.result.model.index.devices.get('sw');
-  const add = BP.planPortEdit(sw, ['p1', 'p2', 'p3'], { kind: 'add', vlan: 20 });
+  const add = BP.planPortEdit(sw, ['p1', 'p2', 'p3', 'p5', 'p6'], { kind: 'add', vlan: 20 });
   assert.deepEqual(add.map((r) => [r.port, r.before, r.after, r.note || '']), [
-    ['p1', 'access 10', 'trunk 10, 20 (native 10)', ''],
-    ['p2', 'access 10', 'trunk 10, 20 (native 10)', ''],
+    ['p1', 'access 10', 'access 10', 'an access port'],
+    ['p2', 'access 10', 'access 10', 'an access port'],
     ['p3', 'trunk 10, 20 (native 10)', 'trunk 10, 20 (native 10)', 'already carries VLAN 20'],
-  ], 'an access port keeps its untagged VLAN as the native');
+    ['p5', 'trunk 10, 30, 40', 'trunk 10, 20, 30, 40', ''],
+    ['p6', 'routed', 'routed', 'a routed port carries no VLAN'],
+  ], 'only trunks change: an access port is never made a trunk');
+  assert.deepEqual(BP.groupPortPlan(add).left.map((g) => g.text), ['2 ports left alone: an access port (p1–2)', '1 port left alone: already carries VLAN 20 (p3)', '1 port left alone: a routed port carries no VLAN (p6)']);
+  const acc = BP.planPortEdit(sw, ['p2', 'p1', 'p4', 'p5'], { kind: 'access', vlan: 20 });
   const before = d.exportText();
-  assert.equal(d.applyPortPlan(0, add, 'Add VLAN 20 to 3 ports'), 2);
-  assert.match(d.exportText(), /- \{id: p1, vlans: \[10, 20\], native: 10\}\n {6}- \{id: p2, vlans: \[10, 20\], native: 10\}/);
+  assert.equal(d.applyPortPlan(0, acc, 'Access VLAN 20'), 4);
+  assert.deepEqual(BP.groupPortPlan(acc).changes.map((g) => g.text), ['2 ports: access 10 → access 20 (p1–2)', '1 port: access 30 → access 20 (p4)', '1 port: trunk 10, 30, 40 → access 20 (p5)']);
+  assert.match(d.exportText(), /- \{id: p1, vlans: 20\}\n {6}- \{id: p2, vlans: 20\}/);
   d.undo();
   assert.equal(d.exportText(), before, 'one undo step for every port');
-  const rm = BP.planPortEdit(sw, ['p3', 'p4'], { kind: 'remove', vlan: 10 });
-  assert.deepEqual(rm.map((r) => [r.port, r.after, r.note || '']), [['p3', 'access 20', ''], ['p4', 'access 30', 'does not carry VLAN 10']]);
+  const rm = BP.planPortEdit(sw, ['p3', 'p4', 'p5'], { kind: 'remove', vlan: 10 });
+  assert.deepEqual(rm.map((r) => [r.port, r.after, r.note || '']), [['p3', 'trunk 10, 20 (native 10)', 'only VLAN 20 would be left, which makes it an access port'], ['p4', 'access 30', 'an access port'], ['p5', 'trunk 30, 40', '']]);
+  // the administrative state: any port, a routed one too; one step
+  const off = BP.planPortEdit(sw, ['p1', 'p6'], { kind: 'state', state: 'down' });
+  assert.deepEqual(BP.groupPortPlan(off).changes.map((g) => g.text), ['2 ports: not stated → disabled (p1, p6)']);
+  assert.equal(d.applyPortPlan(0, off, 'Disable 2 ports'), 2);
+  assert.match(d.exportText(), /id: p1, admin_state: down, vlans: 10/);
+  d.undo();
+  assert.equal(d.exportText(), before);
+  // an aggregate's member takes the aggregate's VLANs
+  const lag = ED.ModelDoc.fromText('netatlas: 1\ndevices:\n  - id: sw\n    type: switch\n    interfaces: [{id: p1}, {id: p2}]\n    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: 10}]\n', 'l.yaml', 'file').doc.result.model.index.devices.get('sw');
+  assert.deepEqual(BP.planPortEdit(lag, ['p1'], { kind: 'access', vlan: 20 }).map((r) => r.note), ['a member of po1: it takes the VLANs of po1']);
+  assert.equal(BP.portNames(['Gi1/0/1', 'Gi1/0/2', 'Gi1/0/3', 'Gi1/0/7', 'Gi2/0/8', 'mgmt', 'p01', 'p02']), 'Gi1/0/1–3, Gi1/0/7, Gi2/0/8, mgmt, p01, p02');
+  // a plan runs on every key: 400 full trunks (it-security F1: it was quadratic in a port's VLANs)
+  const full = { interfaces: Array.from({ length: 400 }, (_, k) => ({ id: `p${k}`, vlans: [{ from: 1, to: 4094 }] })), logical: [] };
+  const t0 = performance.now();
+  assert.equal(BP.planPortEdit(full, full.interfaces.map((i) => i.id), { kind: 'remove', vlan: 7 }).filter((r) => r.write).length, 400);
+  assert.ok(performance.now() - t0 < 2000, `${Math.round(performance.now() - t0)} ms`);
   const tr = BP.planPortEdit(sw, ['p4'], { kind: 'trunk', vlans: [30, 31, 32, 33], native: 99 });
   d.applyPortPlan(0, tr, 'trunk');
   assert.match(d.exportText(), /- \{id: p4, vlans: \["?30-33"?, 99\], native: 99\}/);

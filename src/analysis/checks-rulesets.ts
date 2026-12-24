@@ -10,6 +10,7 @@ import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
 import { vlanIds } from '../model/derive';
 import type { FilterGroup } from '../model/net-policy';
 import { CheckDef } from './checks';
+import { unreachablePlace } from './policy';
 
 export const RULESET_CHECKS: CheckDef[] = [
   {
@@ -60,6 +61,21 @@ export const RULESET_CHECKS: CheckDef[] = [
     run(model: Model, emit) {
       for (const d of model.devices) {
         for (const x of groupsFilteringNothing(d)) emit({ message: `${d.id} filter group ${x.group.name}${x.group.kind ? ' (' + x.group.kind + ')' : ''} filters nothing on ${d.id}: none of its bindings (${x.group.bind.map((b) => b.at).join(', ')}) names ${x.group.kind === 'vlan' ? 'a VLAN' : 'a port, interface or zone'} of it`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `policy.filter_groups.${x.index}.bind` } });
+      }
+    },
+  },
+  {
+    id: 'rule-place-unreachable',
+    severity: 'warning',
+    title: 'A rule whose place its filter group is never bound to: it never matches',
+    reads: 'communication_matrix: ingress, egress, dir, filter-group; policy: zones, filter_groups (kind, bind)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!d.policy || d.policy.enabled === false) continue;
+        d.policy.rules.forEach((r, k) => {
+          const u = unreachablePlace(d, r);
+          if (u) emit({ message: `${d.id} ${r.id}: its ${u.column} is ${u.place}, but its group ${r.group} is bound to ${u.bound.slice(0, 5).join(', ')}${u.bound.length > 5 ? ` and ${u.bound.length - 5} more` : ''} (${u.column === 'ingress' ? 'in' : 'out'}): the rule never matches`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `communication_matrix.${k}.${u.column}` } });
+        });
       }
     },
   },
