@@ -151,7 +151,8 @@ function settingSource(model: Model, dev: string, setting: string): ImpliedSourc
   const known = of.get(key);
   if (known) return known;
   const d = model.index.devices.get(dev) as Device;
-  const e = effectiveSettings(model as unknown as SettingsModel, settingsDevice(d)).get(setting);
+  // (only a profile's value needs the resolution: the device's own is stronger)
+  const e = d.profiles && !(d.settings && d.settings.has(setting)) ? effectiveSettings(model as unknown as SettingsModel, settingsDevice(d)).get(setting) : undefined;
   const out: ImpliedSource = { device: dev, text: `${dev} › ${SETTING_WORDS[setting]}`, at: { ref: 'device:' + dev, field: 'settings.' + setting } };
   if (e && e.origin.kind === 'profile') {
     out.profile = e.origin.profile;
@@ -166,8 +167,18 @@ const fieldSource = (dev: string, words: string, field: string): ImpliedSource =
 const bySource = (a: ImpliedSource, b: ImpliedSource): number => compareNames(a.text, b.text) || cmp(a.at.ref, b.at.ref) || cmp(a.at.field, b.at.field);
 const controllerSource = (dev: string): ImpliedSource => fieldSource(dev, 'Wireless access › Controller', 'services.wireless.controller');
 
+const trapCache = new WeakMap<Model, Map<string, string[]>>();
+
 /** The trap receivers a device's effective settings name, in their order (none while SNMP is off). */
 function trapReceivers(model: Model, d: Device): string[] {
+  let of = trapCache.get(model);
+  if (!of) trapCache.set(model, (of = new Map()));
+  let known = of.get(d.id);
+  if (!known) of.set(d.id, (known = readTrapReceivers(model, d)));
+  return known;
+}
+
+function readTrapReceivers(model: Model, d: Device): string[] {
   if (!settingsClass(d) || (!d.settings && !d.profiles)) return [];
   const look = lookupFor(model as unknown as SettingsModel, settingsDevice(d));
   const v = look(TRAPS.setting);
