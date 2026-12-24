@@ -36,11 +36,30 @@ export function upstreamOf(r: Relation): string | undefined {
  */
 export function serviceRelations(model: Model, owner: (client: string, address: string) => string | null = () => null): Relation[] {
   const out: Relation[] = [];
-  const has = (protocol: string, a: string, b: string, upstream?: string): boolean =>
-    model.relations.some((r) => protocolBase(model.protocols, r.protocol) === protocol && relationDevices(r).indexOf(a) >= 0 && relationDevices(r).indexOf(b) >= 0) ||
-    out.some((r) => r.protocol === protocol && r.endpoints[0].device === a && r.endpoints[1].device === b && upstreamOf(r) === upstream);
+  // (looked up by key: a collector can list thousands of senders)
+  const drawn = new Map<string, Set<Relation>>();
+  for (const r of model.relations) {
+    const base = protocolBase(model.protocols, r.protocol);
+    for (const d of relationDevices(r)) {
+      const k = JSON.stringify([base, d]);
+      const s = drawn.get(k);
+      if (s) s.add(r);
+      else drawn.set(k, new Set([r]));
+    }
+  }
+  const made = new Set<string>();
+  const madeKey = (protocol: string, a: string, b: string, upstream?: string): string => JSON.stringify([protocol, a, b, upstream === undefined ? null : upstream]);
+  const has = (protocol: string, a: string, b: string, upstream?: string): boolean => {
+    if (made.has(madeKey(protocol, a, b, upstream))) return true;
+    const x = drawn.get(JSON.stringify([protocol, a]));
+    const y = drawn.get(JSON.stringify([protocol, b]));
+    if (!x || !y) return false;
+    const [few, many] = x.size <= y.size ? [x, y] : [y, x];
+    return Array.from(few).some((r) => many.has(r));
+  };
   const add = (id: string, protocol: string, client: string, server: string, label: string, upstream?: string, proto?: string): void => {
     if (client === server || !model.index.devices.has(client) || !model.index.devices.has(server) || has(protocol, client, server, upstream)) return;
+    made.add(madeKey(protocol, client, server, upstream));
     const attrs: Array<[string, string]> = [];
     if (upstream) attrs.push(['upstream', upstream]);
     if (proto) attrs.push([SERVICE_PROTO_ATTR, proto]);

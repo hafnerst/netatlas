@@ -3150,6 +3150,7 @@ export class App {
       version,
       currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
       suggest: suggest as never,
+      groups: dev.policy ? dev.policy.filterGroups : [],
       dialog: (o) => this.dialog(o),
       // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
       exchange: {

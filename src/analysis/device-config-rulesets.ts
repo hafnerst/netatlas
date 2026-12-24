@@ -92,6 +92,8 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
   if (n) {
     if (n.enabled === undefined) blockers.push({ what: 'nat.enabled', why: 'the NAT feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
     entries.push(['nat', pairs([['enabled', n.enabled], ['inside', n.inside.length ? n.inside.slice().sort() : undefined], ['outside', n.outside.length ? n.outside.slice().sort() : undefined]])]);
+    // two rows can put one interface on both sides (one row alone is a warning of the row)
+    for (const i of n.inside.filter((x) => n.outside.indexOf(x) >= 0).sort()) notRepresented.push({ what: `nat.inside.${i}`, why: `the NAT rows make ${i} both an inside and an outside interface (written in both lists)` });
   } else if (nat.length) blockers.push({ what: 'nat_rules', why: 'the device has NAT rows but no NAT feature that owns them' });
 
   // the rows

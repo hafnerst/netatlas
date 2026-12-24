@@ -206,10 +206,11 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         for (const n of namedServers(model, d.id)) {
           if (!n.holders.length) continue;
           const setting = SERVER_SETTING[n.service].setting;
-          const say = (text: string): void => emit({ message: `${d.id} (${setting}): ${text}`, refs: [`device:${d.id}`].concat(n.holders.filter((h) => h !== d.id).map((h) => `device:${h}`)), at: { ref: `device:${d.id}`, field: `settings.${setting}` } });
+          const say = (text: string): void => emit({ message: `${d.id} (${setting}): ${text}`, refs: [`device:${d.id}`].concat(n.holders.filter((h) => h !== d.id).slice(0, 5).map((h) => `device:${h}`)), at: { ref: `device:${d.id}`, field: `settings.${setting}` } });
+          const names = (h: string[]): string => (h.length > 5 ? `${h.slice(0, 5).join(', ')} and ${h.length - 5} more` : h.join(' and '));
           const runs = n.holders.filter((h) => runsService(model, h, n.service));
-          if (!runs.length) say(`${n.host} is ${n.holders.join(' and ')}’s, which run${n.holders.length === 1 ? 's' : ''} no ${WHAT[n.service]}`);
-          else if (n.service === 'aaa' && n.protocol !== undefined && runs.every((h) => aaaProtocol(model, h) !== n.protocol)) say(`it asks ${n.host} (${runs.join(' and ')}) by ${PROTO[n.protocol] || n.protocol}, but that server speaks ${PROTO[aaaProtocol(model, runs[0])]}`);
+          if (!runs.length) say(`${n.host} is ${names(n.holders)}’s, which run${n.holders.length === 1 ? 's' : ''} no ${WHAT[n.service]}`);
+          else if (n.service === 'aaa' && n.protocol !== undefined && runs.every((h) => aaaProtocol(model, h) !== n.protocol)) say(`it asks ${n.host} (${names(runs)}) by ${PROTO[n.protocol] || n.protocol}, but that server speaks ${PROTO[aaaProtocol(model, runs[0])]}`);
         }
       }
     },

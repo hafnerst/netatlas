@@ -8,7 +8,6 @@
  * `PortsState`, so the panel is the same after the Inspector is drawn again. Nothing is chosen for the person: an action's
  * values start empty and the preview says what is missing. Model text reaches the page only as text nodes and attributes.
  */
-import { portRuns } from '../model/derive';
 import { el } from './dom';
 import { plural } from './plural';
 
@@ -36,10 +35,10 @@ export type PortsOp =
   | { kind: 'state'; state: 'up' | 'down' }
   | { kind: 'profile'; id: string };
 
-/** What an operation does to the chosen ports: the ports of each change, and of each reason to leave a port alone. */
+/** What an operation does to the chosen ports, as finished lines: one per change, one per reason to leave ports alone. */
 export interface PortsPreview {
-  changes: Array<{ text: string; ports: string[] }>;
-  left: Array<{ reason: string; ports: string[] }>;
+  changes: string[];
+  left: string[];
 }
 
 export interface PortsPanelHost {
@@ -152,8 +151,6 @@ export function shortPort(id: string): string {
 const TAG = { access: '', trunk: 'T', routed: 'R', none: '–' } as const;
 
 export const tileName = (t: PortTile): string => `${t.id}, ${t.text}, ${t.peer ? `cable to ${t.peer}` : 'no cable'}${t.down ? ', disabled' : ''}`;
-
-const runs = (ports: string[]): string => portRuns(ports).map((r) => r.text).join(', ');
 
 export function renderPortsPanel(h: PortsPanelHost, s: PortsState): HTMLElement {
   const d = h.doc;
@@ -460,13 +457,10 @@ export function renderPortsPanel(h: PortsPanelHost, s: PortsState): HTMLElement 
     apply.disabled = true;
     if (ps.length && 'op' in o) {
       const p = h.preview(ps, o.op);
-      const line = (kind: 'change' | 'left', ports: string[], what: string): string => {
-        const head = kind === 'change' ? `${plural(ports.length, 'port')}: ${what}` : `${plural(ports.length, 'port')} left alone: ${what}`;
-        prev.appendChild(e('li', { 'data-preview': kind, class: kind === 'left' ? 'muted' : '' }, [`${head} (${runs(ports)})`]));
-        return head;
-      };
-      const lines = p.changes.map((c) => line('change', c.ports, c.text)).concat(p.left.map((c) => line('left', c.ports, c.reason)));
-      done = (p.changes.length ? '' : 'Nothing changes. ') + lines.join('. ');
+      const line = (kind: 'change' | 'left', text: string): void => void prev.appendChild(e('li', { 'data-preview': kind, class: kind === 'left' ? 'muted' : '' }, [text]));
+      p.changes.forEach((x) => line('change', x));
+      p.left.forEach((x) => line('left', x));
+      done = (p.changes.length ? '' : 'Nothing changes. ') + p.changes.concat(p.left).join('. ');
       apply.disabled = !!h.locked || !p.changes.length;
     }
     if (done !== said && !quiet) h.announce(`${plural(ps.length, 'port')} chosen. ${done}`);
