@@ -33,8 +33,10 @@ export interface FormFacts {
   logical: number;
   /** an interface has an address (written, or by DHCP) */
   addressed: boolean;
-  /** a port has `settings` or `profiles` */
+  /** a port that may hold none (model/settings-catalog.ts `portHoldsSettings`) has `settings` or `profiles` */
   portSettings: boolean;
+  /** settings (the device's own or a port's) that don't apply to the class of the device (`like`) */
+  unfitSettings: boolean;
   /** an access point's `services.wireless.controller`, and a network of it with `forwarding` */
   wirelessController: boolean;
   wirelessForwarding: boolean;
@@ -72,7 +74,7 @@ export interface FormPart {
 
 /** A value of the file that the device can't use: validation refuses it (or it has no effect), and only Remove is offered. */
 export interface Leftover {
-  /** stable: `key`, `services.<id>`, `protocols.<id>`, `ports.settings`, `wireless.controller`, `wireless.forwarding` */
+  /** stable: `key`, `services.<id>`, `protocols.<id>`, `ports.settings`, `settings.unfit`, `wireless.controller`, `wireless.forwarding` */
   id: string;
   label: string;
 }
@@ -115,7 +117,7 @@ export function interfacesTitle(d: DeviceLike): string {
   if (d.unmanaged && unmanagedOption(d.type)) return 'Ports';
   if (c.inspection || c.needsPortPairs || behaviour === 'equipment') return 'Ports';
   // (VLANs matter where it switches or routes between networks of its own; not on an appliance that forwards one service)
-  const vlans = c.switchFeatures || (c.settingsClass !== null && c.settingsClass !== 'appliance_l3' && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
+  const vlans = c.switchFeatures || (c.settingsClass !== null && c.settingsClass !== 'appliance_l3' && c.settingsClass !== 'appliance' && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
   return vlans ? 'Interfaces & VLANs' : 'Interfaces';
 }
 
@@ -237,7 +239,8 @@ function leftoversOf(f: FormFacts, c: Capabilities): Leftover[] {
   const out: Leftover[] = [];
   for (const x of DEVICE_KEYS) if (f.keys.has(x.key) && !x.fits(c, d)) out.push({ id: x.key, label: x.label });
   if (!c.settingsClass) for (const k of Array.from(f.keys).filter(isVendorKey).sort()) out.push({ id: k, label: `Vendor block ${k}` });
-  if (!c.settingsClass && f.portSettings) out.push({ id: 'ports.settings', label: 'Port settings and profiles' });
+  if (f.portSettings) out.push({ id: 'ports.settings', label: 'Port settings and profiles' });
+  if (c.settingsClass && f.unfitSettings) out.push({ id: 'settings.unfit', label: 'Settings that do not apply' });
   if (!c.routingProtocols) for (const id of f.protocols) out.push({ id: `protocols.${id}`, label: `Protocol ${id}` });
   for (const id of f.services) {
     const def = serviceDef(id);

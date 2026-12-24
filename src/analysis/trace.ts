@@ -49,6 +49,7 @@ import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, relationTransport, undecided } from './policy';
 import { dnatFor, natOf, snatFor } from './nat';
+import { managementRefusal } from './service-clients';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
@@ -286,6 +287,8 @@ interface Walk {
   svc?: TraceService | null;
   /** the walk of a tunnel's outer packet: its protocol is known — UDP to its port (svc), else an IP protocol without ports (GRE, ESP …), 'other' to a policy */
   outer?: boolean;
+  /** the second leg of a protocol break: a transfer the gateway passes on, not a request of its own */
+  transfer?: boolean;
 }
 
 interface Dnat {
@@ -391,6 +394,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   if (destDev !== undefined && (dst.kind !== 'address' || holders(model, destAddr, ctx, null).length === 1)) w.destDev = destDev;
   w.svc = svc;
   if (dnat) w.dnat = dnat;
+  if (depthOf(req) > 0) w.transfer = true;
   out.paths = walk(w, { device: srcDev, vrf }, [], new Set());
   out.truncated = w.truncated;
   // an address several devices have: the destination is the device the paths reach (all of them the same one), else none
@@ -610,7 +614,9 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
   } else if (before.length === 0) {
     // what the source device sends itself passes its output groups where it leaves (decision 17)
     const dev = model.index.devices.get(at.device) as Device;
-    const denied = networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
+    // (first: a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only)
+    const held = w.svc && !w.outer && !w.transfer ? managementRefusal(model, at.device, h.iface, w.dest, w.svc.proto, w.svc.port) : null;
+    const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
     if (denied) {
       hop.via = { kind: 'none', text: denied };
       why.policy.push(denied);
