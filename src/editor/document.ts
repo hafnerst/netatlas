@@ -3899,6 +3899,11 @@ export class ModelDoc {
     return this.change('Add interface', () => this.newIface(devIndex, 'interfaces', fields, base));
   }
 
+  /** Add an opaque port (no network stack) to a device; returns its index in the `interfaces` list. */
+  addOpaquePort(devIndex: number): number {
+    return this.addInterface(devIndex, [['stack', strNode('opaque')]], 'p1');
+  }
+
   /**
    * What "+ Port Range" would create on a device: the ports of the range,
    * checked against the device's existing interfaces. A name or id that is

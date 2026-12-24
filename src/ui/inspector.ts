@@ -35,7 +35,7 @@ import { CHECKS } from '../analysis/checks';
 import { nextFreeChoices } from '../analysis/addressing';
 import { builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { SelectionContext, contextState } from '../model/queries';
-import { DEVICE_TYPES, TYPE_GROUPS, isDeviceType, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES } from '../model/device-types';
+import { DEVICE_TYPES, TYPE_GROUPS, isDeviceType, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES, typeDef } from '../model/device-types';
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, IcClass, IcRole, PartKind, endpointText } from '../model/types';
@@ -5983,12 +5983,14 @@ export class Editor {
     if (kinds.length || doc.get(kp)) {
       const cur = doc.text(kp) || '';
       const sel = this.e('select', { 'data-p': J(kp), 'data-t': 'text', 'data-o': o }) as HTMLSelectElement;
-      sel.appendChild(this.e('option', { value: '' }, ['No kind']));
+      // (a type named by its kind, a Component, has no "No kind": only the unchosen state)
+      if (!(typeDef(type) || { kindRequired: false }).kindRequired) sel.appendChild(this.e('option', { value: '' }, ['No kind']));
+      else if (!cur) sel.appendChild(this.e('option', { value: '' }, ['Select a kind']));
       if (cur && !kinds.some((k) => k.id === cur)) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a kind of this type)']));
       for (const k of kinds) sel.appendChild(this.e('option', { value: k.id }, [k.label]));
       sel.value = cur;
       if (!cur) sel.classList.add('unset');
-      out.push(this.field('Kind', sel, kp, 'Optional: what kind it is (some kinds have their own icon). Other: name it below.'));
+      out.push(this.field('Kind', sel, kp, (typeDef(type) || { kindRequired: false }).kindRequired ? 'Required: Other, named below.' : 'Optional: what kind it is (some kinds have their own icon). Other: name it below.'));
       if (cur === 'other') out.push(this.textField(base.concat('kind_label'), 'Kind name *', o, 'text', undefined, 'The name of its kind (with Other).', 'e.g. Console server'));
     }
     out.push(this.textField(base.concat('role'), 'Role', o, 'text', ROLES.map((r) => r.id), 'Optional: suggested or your own. Auto-arrange and Find use it.', 'core, access, spine …'));
@@ -6789,7 +6791,8 @@ export class Editor {
     }
     for (const en of doc.interfaceEntries(devIndex)) {
       const id = en.id;
-      if (!id) continue;
+      // (an opaque port has no VLANs)
+      if (!id || (en.kind === 'interface' && doc.text(en.path.concat('stack')) === 'opaque')) continue;
       const mem = en.kind === 'logical' ? doc.get(en.path.concat('members')) : undefined;
       const members = mem && mem.kind === 'seq' ? mem.items.length : 0;
       const aggregate = members > 0;
@@ -8099,8 +8102,9 @@ export class Editor {
         this.host.changed('Deleted.');
         return true;
       }
+      case 'add-opaque':
       case 'add-iface': {
-        const k = doc.addInterface(index);
+        const k = act === 'add-opaque' ? doc.addOpaquePort(index) : doc.addInterface(index);
         const path: Path = ['devices', index, 'interfaces', k];
         this.didCreate(path, `Interface ${doc.text(path.concat('id')) || ''} added to ${this.devName(index)}.`, btn, { sel: { kind: 'device', index, iface: path } });
         return true;
