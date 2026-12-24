@@ -563,7 +563,7 @@ const MANUAL: Section[] = [
     steps: [
       'Select a device and open the **Edit** tab. Its *Identity* card says what it is, in order: **Type**, then **Kind** (optional: the type’s kinds, such as *NGFW* for a firewall or *PLC* for an endpoint, or **Other** with a **Kind name** of your own), then **Role** (optional: *core*, *access*, *spine*, *leaf*, *border* … or your own).',
       'A firewall, an IDS/IPS and an access point have a **Mode**: a firewall *Routed* or *Transparent* (it bridges its data ports and filters what passes), an IDS/IPS *Inline* (between its paired ports) or *Passive* (it receives copies). A System has a **Purpose**, required and not preselected (host, Layer 2 or Layer 3 forwarder, inline, passive monitor, pass-through, external network), and an **Icon** among its purpose’s.',
-      'An inline device and a pass-through System have a **Port pairs** card: press **+ Add port pair**, choose its two ports, its direction, and the monitor ports that get a **copy** (a TAP). A firewall, an IDS/IPS or a Security gateway lists its **Management interfaces**: never forwarded.',
+      'An inline device and a pass-through System have **Port pairs** above their ports: press **+ Add port pair**, choose its two ports and its direction, and on a System the monitor ports that get a **copy** (a TAP). A firewall, an IDS/IPS or a Security gateway lists its **Management interfaces**: never forwarded.',
       'Changing the type, the mode or the purpose asks first when something would no longer fit, lists it and what stays but is then reported, and does it in one step you can undo. Nothing new is chosen for you.',
     ],
     notes: [
@@ -613,7 +613,7 @@ const MANUAL: Section[] = [
     id: 'vpn-gateway',
     title: 'Configure a VPN gateway',
     steps: [
-      'Give a device the type **VPN gateway**. Its **VPN gateway** card is built in and can’t be removed; press **+ Configure the VPN gateway**. Nothing is chosen for you: its **Operation** and **Technology** are errors until you set them.',
+      'Give a device the type **VPN gateway**. Its **VPN** category is built in, so it has no switch. Nothing is chosen for you: its **Operation** and **Technology** are errors until you set them.',
       '**Site to site:** add its **Tunnels**, tunnel interfaces of the device, each with its source (the local end) and destination (the peer). **Remote access:** its **Listener** (the interface its clients connect to) and its **Client pool**. Both: the **Protected networks** behind it.',
       'For an IPsec or WireGuard peer that is a gateway of the model, **Fill from the model** proposes its subnets or allowed addresses from the two gateways’ protected networks. It changes nothing until you press it.',
       'Route the protected networks through the tunnel (a static route via the peer’s tunnel address, or a routing protocol over it), and trace a path across: the trace shows the encapsulation and its underlay.',
@@ -624,7 +624,7 @@ const MANUAL: Section[] = [
     id: 'separation',
     title: 'Separate two security domains',
     steps: [
-      'Give a device the type **Security gateway**. Its **Domain separation** card is built in. Choose its **Implementation**, which has no default: a **filtering bridge** (permitted frames pass unchanged; one network on both sides), a **filtering router** (permitted packets are routed) or a **protocol break** (nothing passes through: a transfer ends at the gateway, which starts a new one of its own).',
+      'Give a device the type **Security gateway**. Its **Domain separation** category is built in. Choose its **Implementation**, which has no default: a **filtering bridge** (permitted frames pass unchanged; one network on both sides), a **filtering router** (permitted packets are routed) or a **protocol break** (nothing passes through: a transfer ends at the gateway, which starts a new one of its own).',
       'Add its two **domains**: a name each (*Red* and *Black* are only suggestions) and their data interfaces. Tick the **Permitted directions**. List the gateway’s **Management interfaces** apart: they are never forwarded.',
       'Add **rules**: each permits a transfer from one domain to the other, for a source, a destination, a protocol and ports — every field written (*any* when you mean any). The first matching rule permits; everything else is denied, both ways. A protocol break needs a **transfer profile** for each permitted transfer (HTTPS, DNS or syslog: where it listens and where it sends the new transfer).',
       'Check it with **Analyze → Trace path…** and a **Service** (*tcp/443*): a permitted transfer passes (a protocol break shows **Leg 2**, its own transfer), anything else stops at the gateway with the reason. Start a simulation to see both legs and the denials in the timeline.',
@@ -635,7 +635,7 @@ const MANUAL: Section[] = [
     ],
     figures: [
       ['separation', 'cdg in cross-domain.yaml: the protocol break between Red and Black, each port with its domain, the management network apart.'],
-      ['separation-edit', 'cdg’s Domain separation card: its implementation, the two domains, the permitted direction and the transfer profile web.'],
+      ['separation-edit', 'cdg’s Domain separation: its implementation, the two domains, the permitted direction and the transfer profile web.'],
       ['separation-trace', 'Communication from red-ws to the gateway with the service tcp/443: leg 1 ends at cdg, leg 2 is the gateway’s own transfer to black-web.'],
     ],
   },
