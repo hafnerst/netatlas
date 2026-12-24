@@ -191,3 +191,14 @@ test('the list does not depend on the order of the file: devices, relations, int
   assert.equal(by('ntp').keep.length, 2, 'two addresses: two associations');
   assert.equal(x.unresolved.length, 4);
 });
+
+test('many devices with many servers: the address of each is looked up in an index, not searched (it was quadratic)', () => {
+  const N = 1000;
+  const ips = Array.from({ length: 8 }, (_, k) => `10.99.0.${k + 1}`);
+  const m = model(`netatlas: 1\ndevices:\n${Array.from({ length: N }, (_, k) => (k < 8 ? `  - {id: s${k}, type: server, services: {syslog: {senders: []}, ntp: {stratum: 1}}, interfaces: [{id: e, ip: ${ips[k]}/16}]}` : `  - {id: d${k}, type: router, settings: {logging: {syslog_servers: [${ips.join(', ')}], ntp_servers: [${ips.join(', ')}]}}, interfaces: [{id: e, ip: 10.${1 + (k >> 8)}.${k & 255}.1/24}]}`)).join('\n')}\n`);
+  // (counted, not timed: how often the list of devices is walked)
+  let walks = 0;
+  const counted = { ...m, devices: new Proxy(m.devices, { get: (t, p) => { if (p === 'map' || p === 'filter' || p === 'slice' || p === Symbol.iterator) walks++; const v = Reflect.get(t, p); return typeof v === 'function' ? v.bind(t) : v; } }) };
+  assert.equal(I.impliedConnections(counted).connections.length, (N - 8) * 16);
+  assert.ok(walks < 50, `${walks} walks of the devices`);
+});

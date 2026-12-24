@@ -14,12 +14,11 @@
  * (the path tracer's), and caches, TTLs and timeouts are runtime behaviour.
  * Pure and deterministic.
  */
-import { parseAddress } from '../model/ip';
+import { addrKey, parseAddress } from '../model/ip';
 import { DnsZone, Model, deviceInterfaces } from '../model/types';
 import { dnsNameKey } from '../model/dns';
 import { derivedRecords, inZone, recordFqdn } from '../model/netservices';
 import { linkNetworks } from '../model/derive';
-import { compareAddr } from './ipmath';
 import { connectedOf } from './routing';
 
 export interface ZoneRecord {
@@ -60,22 +59,33 @@ export interface NameAnswer {
   why: string;
 }
 
-/** The device that has an address (configured), if exactly one does; else the first by id. */
+const holderIndexes = new WeakMap<Model, Map<string, string[]>>();
+
+/** The devices of every configured address, each list sorted by id; built once per model. */
+function holderIndex(model: Model): Map<string, string[]> {
+  let ix = holderIndexes.get(model);
+  if (ix) return ix;
+  ix = new Map();
+  for (const d of model.devices.map((x) => x.id).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)))
+    for (const c of connectedOf(model, d)) {
+      const k = addrKey(c.addr);
+      const l = ix.get(k);
+      if (!l) ix.set(k, [d]);
+      else if (l[l.length - 1] !== d) l.push(d);
+    }
+  holderIndexes.set(model, ix);
+  return ix;
+}
+
 /** Every device that has an address on one of its interfaces (an address two VRFs both have: both), sorted by id. */
 export function addressHolders(model: Model, address: string): string[] {
   const a = parseAddress(address);
-  if (!a) return [];
-  return model.devices
-    .map((d) => d.id)
-    .sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))
-    .filter((d) => connectedOf(model, d).some((c) => compareAddr(c.addr, a) === 0));
+  return a ? (holderIndex(model).get(addrKey(a)) || []).slice() : [];
 }
 
+/** The device that has an address (configured): the only one, else the first by id. */
 export function addressOwner(model: Model, address: string): string | undefined {
-  const a = parseAddress(address);
-  if (!a) return undefined;
-  for (const d of model.devices.slice().sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) if (connectedOf(model, d.id).some((c) => compareAddr(c.addr, a) === 0)) return d.id;
-  return undefined;
+  return addressHolders(model, address)[0];
 }
 
 /** The answer of a server for a name and type (A, AAAA), as its zones and forwarders give it (forwarders followed once). */
