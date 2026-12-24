@@ -8,38 +8,21 @@
  * page only as text nodes and attributes. A secret is a reference: the card says only that one is set, never which, and
  * text that is no reference is refused here before it can reach the file.
  */
+import type { FormHost, FormPath, MainPart } from './form-host';
 import { SECRET_REF_HINT, isSecretRef } from '../model/secret-ref';
 import { VPN_OPERATIONS, VPN_TECHNOLOGIES } from '../model/types';
 import type { VpnFill } from '../analysis/vpn-fill';
 import { VPN_BLOCKS, VPN_BLOCK_LABEL, VpnBlock, VpnParam, WIREGUARD_PARAMS, isAead, vpnPeerParams } from '../model/vpn-params';
 
-type Path = Array<string | number>;
+type Path = FormPath;
 const J = (p: Path): string => JSON.stringify(p);
 
-/** What the card needs from the Editor: reading the text of the model, and its field builders. */
-export interface VpnCardHost {
-  d: Document;
-  /** the scalar at a path, as text ('' when not written) */
-  text(p: Path): string;
-  /** is anything written at a path? */
-  has(p: Path): boolean;
-  /** how many entries the list at a path has */
-  count(p: Path): number;
-  textField(p: Path, label: string, order: string, help: string, placeholder: string): HTMLElement;
-  intField(p: Path, label: string, order: string, help: string): HTMLElement;
-  listField(p: Path, label: string, order: string, placeholder: string, help: string): HTMLElement;
-  chipsField(p: Path, label: string, options: string[], help: string, addLabel: string): HTMLElement;
-  select(p: Path, order: string, options: Array<[string, string]>, emptyLabel: string): HTMLSelectElement;
-  /** a labelled field around a control, with the problems at its path */
-  field(label: string, control: HTMLElement, p: Path, help: string): HTMLElement;
-  /** the problems at a path that no field shows (a block's own) */
-  issues(p: Path): HTMLElement[];
+/** What the card needs from the Editor besides the fields (ui/form-host.ts): the prefixes the model says. */
+export interface VpnCardHost extends FormHost {
   /** the prefixes the model says for a peer (its index), or why it says none; null: no model to ask */
   fill(k: number): VpnFill | null;
   /** write them (the peer's path and index): one undo step */
   applyFill(peer: Path, k: number): void;
-  /** did the person open this fold? (`data-card`, Editor.onToggle) */
-  isOpen(card: string): boolean;
 }
 
 export interface VpnCardOptions {
@@ -48,10 +31,6 @@ export interface VpnCardOptions {
   devIndex: number;
   /** the device's name, for the accessible names */
   device: string;
-  /** the type's own function (a VPN gateway): it can't be turned off */
-  builtIn: boolean;
-  /** it forwards only to and from its VPN (a VPN gateway) */
-  onlyTransit: boolean;
   /** its tunnel interfaces, and every interface a listener can be */
   tunnels: string[];
   interfaces: string[];
@@ -210,35 +189,29 @@ function parameters(h: VpnCardHost, o: VpnCardOptions): HTMLElement[] {
   return out;
 }
 
-/**
- * The card: `data-group="vpn"`. Off (nothing written): one line with its switch. On: a fold with everything. The switch
- * uses the Editor's own actions (`add-block`, `remove-service`, which asks before it loses values).
- */
-export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
-  const d = h.d;
-  const on = h.has(o.path);
-  const knob = el(d, 'span', { class: 'feat-knob', 'aria-hidden': 'true' });
-  const name = 'VPN';
-  if (!on) {
-    return el(d, 'section', { class: 'card vpn-card vpn-off', 'data-group': 'vpn' }, [
-      el(d, 'div', { class: 'vpn-line' }, [
-        el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [name]),
-        el(d, 'span', { class: 'help small' }, [o.builtIn ? '' : 'Not in the configuration']),
-        el(d, 'button', { type: 'button', class: 'feat-tog small', role: 'switch', 'aria-checked': 'false', 'aria-label': `${name} on ${o.device}: off`, 'data-act': 'add-block', 'data-p': J(o.path), 'data-what': 'VPN' }, [knob, 'Off']),
-      ]),
-      o.builtIn ? el(d, 'p', { class: 'field-err' }, ['A VPN gateway needs the configuration of its VPN: turn it on, then choose. Nothing is chosen for it.']) : null,
-    ]);
-  }
+const labelIn = (list: ReadonlyArray<{ id: string; label: string }>, id: string): string => (list.find((x) => x.id === id) || { label: '' }).label;
+// (the registry's label of ipsec names IKEv2; here the version is a field of each peer)
+const TECHS = VPN_TECHNOLOGIES.map((x) => (x.id === 'ipsec' ? { id: x.id, label: VPN_BLOCK_LABEL.ipsec } : x));
+
+/** "WireGuard · Remote access" */
+function saysOf(h: VpnCardHost, o: VpnCardOptions): string[] {
+  return [labelIn(TECHS, h.text(o.path.concat('technology'))), labelIn(VPN_OPERATIONS, h.text(o.path.concat('operation')))].filter((x) => x !== '');
+}
+
+/** The two choices everything else follows from. */
+function choices(h: VpnCardHost, o: VpnCardOptions): HTMLElement[] {
+  const at = (k: string): Path => o.path.concat(k);
+  return [
+    h.field('Operation *', h.select(at('operation'), 'vpn', VPN_OPERATIONS.map((x): [string, string] => [x.id, x.label]), 'Select operation'), at('operation'), 'Site to site: tunnels to fixed peers. Remote access: clients connect to it.'),
+    h.field('Technology *', h.select(at('technology'), 'vpn', TECHS.map((x): [string, string] => [x.id, x.label]), 'Select technology'), at('technology'), 'Not chosen for you.'),
+  ];
+}
+
+/** Every field of a VPN that is written. */
+function vpnFields(h: VpnCardHost, o: VpnCardOptions): Child[] {
   const at = (k: string): Path => o.path.concat(k);
   const op = h.text(at('operation'));
-  const tech = h.text(at('technology'));
-  const label = (list: ReadonlyArray<{ id: string; label: string }>, id: string): string => (list.find((x) => x.id === id) || { label: '' }).label;
-  // (the registry's label of ipsec names IKEv2; here the version is a field of each peer)
-  const techs = VPN_TECHNOLOGIES.map((x) => (x.id === 'ipsec' ? { id: x.id, label: VPN_BLOCK_LABEL.ipsec } : x));
-  const kids: Child[] = [
-    h.field('Operation *', h.select(at('operation'), 'vpn', VPN_OPERATIONS.map((x): [string, string] => [x.id, x.label]), 'Select operation'), at('operation'), 'Site to site: tunnels to fixed peers. Remote access: clients connect to it.'),
-    h.field('Technology *', h.select(at('technology'), 'vpn', techs.map((x): [string, string] => [x.id, x.label]), 'Select technology'), at('technology'), 'Not chosen for you.'),
-  ];
+  const kids: Child[] = choices(h, o);
   if (op === 'site_to_site' || h.has(at('tunnels'))) kids.push(h.chipsField(at('tunnels'), 'Tunnels *', o.tunnels, 'Its tunnel interfaces, each with its source (local end) and destination (peer).', 'Add a tunnel interface'));
   if (op === 'remote_access' || h.has(at('listener'))) {
     const now = h.text(at('listener'));
@@ -247,17 +220,54 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   }
   if (op === 'remote_access' || h.has(at('pool'))) kids.push(h.textField(at('pool'), 'Client pool *', 'vpn', 'The clients’ addresses: a prefix.', '10.250.0.0/24'));
   kids.push(h.listField(at('protected'), 'Protected networks *', 'vpn', 'a network id or a prefix', 'The networks behind it that its VPN reaches.'));
-  if (o.onlyTransit) kids.push(el(d, 'p', { class: 'help' }, ['It forwards only to and from its VPN: traffic between its other interfaces is refused.']));
   kids.push(...parameters(h, o), o.support);
-  const sum = [label(techs, tech), label(VPN_OPERATIONS, op)].filter((x) => !!x).join(' · ');
+  return kids;
+}
+
+/**
+ * A VPN gateway's own VPN (EDIT-UX2): its main function's category. Built in, so no switch: until something is written the
+ * two choices stand there with the problem that they are missing, and choosing one writes the block.
+ */
+export function vpnPart(h: VpnCardHost, o: VpnCardOptions): MainPart {
+  const on = h.has(o.path);
+  const says = saysOf(h, o);
+  const tech = h.text(o.path.concat('technology'));
+  const block = VPN_BLOCKS.find((b) => b === tech);
+  const n = block ? h.count(o.path.concat(block, 'peers')) : 0;
+  const kids: Array<HTMLElement | null> = [...h.issues(o.path), ...(on ? vpnFields(h, o) : [...choices(h, o), o.support])].map((x) => (typeof x === 'string' ? null : (x as HTMLElement | null)));
+  return {
+    title: 'VPN',
+    summary: says.length ? says.concat(block ? [`${n} peer${n === 1 ? '' : 's'}`] : []).join(' · ') : 'operation and technology not chosen',
+    warn: !says.length,
+    info: 'Built in: the VPN this gateway ends. It forwards only to and from its VPN: traffic between its other interfaces is refused.',
+    kids,
+  };
+}
+
+/**
+ * The card of a router's or firewall's VPN: `data-group="vpn"`. Off (nothing written): one line with its switch. On: a fold
+ * with everything. The switch uses the Editor's own actions (`add-block`, `remove-service`, which asks before it loses
+ * values).
+ */
+export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
+  const d = h.d;
+  const knob = el(d, 'span', { class: 'feat-knob', 'aria-hidden': 'true' });
+  const name = 'VPN';
+  if (!h.has(o.path)) {
+    return el(d, 'section', { class: 'card vpn-card vpn-off', 'data-group': 'vpn' }, [
+      el(d, 'div', { class: 'vpn-line' }, [
+        el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [name]),
+        el(d, 'span', { class: 'help small' }, ['Not in the configuration']),
+        el(d, 'button', { type: 'button', class: 'feat-tog small', role: 'switch', 'aria-checked': 'false', 'aria-label': `${name} on ${o.device}: off`, 'data-act': 'add-block', 'data-p': J(o.path), 'data-what': 'VPN' }, [knob, 'Off']),
+      ]),
+    ]);
+  }
   const card = el(d, 'details', { class: 'card svc-fold vpn-card', 'data-group': 'vpn', 'data-card': 'grp|vpn' }, [
     el(d, 'summary', {}, [
-      el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [sum ? `${name} · ${sum}` : name]),
-      o.builtIn
-        ? el(d, 'span', { class: 'help small' }, ['built in'])
-        : el(d, 'button', { type: 'button', class: 'feat-tog small on', role: 'switch', 'aria-checked': 'true', 'aria-label': `${name} on ${o.device}: on`, 'data-act': 'remove-service', 'data-svc': 'vpn', 'data-index': String(o.devIndex), title: 'Turn the VPN off: its configuration is removed (Ctrl+Z brings it back)' }, [knob, 'On']),
+      el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [[name].concat(saysOf(h, o)).join(' · ')]),
+      el(d, 'button', { type: 'button', class: 'feat-tog small on', role: 'switch', 'aria-checked': 'true', 'aria-label': `${name} on ${o.device}: on`, 'data-act': 'remove-service', 'data-svc': 'vpn', 'data-index': String(o.devIndex), title: 'Turn the VPN off: its configuration is removed (Ctrl+Z brings it back)' }, [knob, 'On']),
     ]),
-    ...kids,
+    ...vpnFields(h, o),
   ]);
   if (h.isOpen('grp|vpn') || card.querySelector('.field-err:not([hidden]), .field.invalid')) card.setAttribute('open', '');
   return card;
