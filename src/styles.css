@@ -2872,6 +2872,8 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 tbody th[scope="row"] { text-align: left; font-weight: 400; }
 .cov-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
 .cov-word { color: var(--muted); }
+/* what the device is, under its name: the settings that apply differ by type */
+.cov-type { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
 .cov-na { color: var(--muted); text-align: center; }
 .cov-detail { font-size: 12px; overflow-wrap: anywhere; min-height: 1.4em; }
 .cmp { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 0; }
