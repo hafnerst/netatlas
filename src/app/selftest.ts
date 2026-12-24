@@ -76,6 +76,7 @@ import { rulesetHostlist } from './selftest/ruleset-hostlist';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
 import { autoConnections } from './selftest/auto-connections';
+import { modelDiff } from './selftest/model-diff';
 import { editCategories } from './selftest/edit-categories';
 import { editForms } from './selftest/edit-forms';
 import { formAccess } from './selftest/form-access';
@@ -179,6 +180,7 @@ export const SECTIONS: Section[] = [
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'auto-connections', model: null, run: autoConnections },
+  { name: 'model-diff', model: null, run: modelDiff },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
 
