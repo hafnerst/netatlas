@@ -1760,7 +1760,7 @@ export class Editor {
     const guest = isGuest({ type: dtype });
     const devId = doc.text(base.concat('id')) || '';
     const devNow = doc.result.model ? doc.result.model.index.devices.get(devId) : undefined;
-    const caps = capabilities({ type: dtype, mode: doc.text(base.concat('mode')), layer3: doc.text(base.concat('layer3')) === 'true', unmanaged: doc.switchKind(index) === 'unmanaged' });
+    const caps = this.capsAt(index);
     const unmanaged = doc.switchKind(index) === 'unmanaged';
     // parts built as today, into a box, then moved into their categories (by their data-group / data-list keys)
     const box = this.e('div');
@@ -2255,15 +2255,7 @@ export class Editor {
 
   /** What the device at a path is, as written: its type, Supports Layer 3, mode, purpose and separation implementation. */
   private likeAt(b: Path): DeviceLike {
-    const doc = this.doc;
-    return {
-      type: doc.text(b.concat('type')) || '',
-      layer3: doc.text(b.concat('layer3')) === 'true' ? true : undefined,
-      unmanaged: doc.text(b.concat('unmanaged')) === 'true' ? true : undefined,
-      mode: doc.text(b.concat('mode')) || undefined,
-      purpose: doc.text(b.concat('purpose')) || undefined,
-      separation: { implementation: doc.text(b.concat('services', 'separation', 'implementation')) || undefined },
-    };
+    return this.doc.deviceLike(b[1] as number);
   }
 
   /** The MAC field with a Generate button: a random, locally administered unicast address no interface has, in the model's style. */
@@ -2561,13 +2553,12 @@ export class Editor {
   private protocolsGroup(base: Path, devIndex: number): HTMLElement | null {
     const doc = this.doc;
     const reg = doc.servicesRegistry();
-    const type = doc.text(base.concat('type')) || '';
     const devId = doc.text(base.concat('id')) || '';
     const block = doc.get(base.concat('protocols'));
     const enabled = block && block.kind === 'map' ? Array.from(block.entries.keys()).sort() : [];
     const kids: Array<HTMLElement | null> = [];
     const label = (id: string): string => (reg.get(id) || { label: id }).label;
-    if (capabilities({ type: type }).switchFeatures && doc.text(base.concat('layer3')) !== 'true') {
+    if (this.capsAt(devIndex).switchFeatures && !this.capsAt(devIndex).l3Forward) {
       // a Layer 2 switch runs no routing protocol: only what its file still has is listed, to turn it off
       if (!enabled.length && !doc.get(base.concat('router_id'))) return null;
       kids.push(this.e('p', { class: 'field-err' }, ['Routing protocols, multicast routing and VRRP / HSRP require Layer 3: turn them off, or make it a Layer 3 switch (Identity).']));
@@ -5508,12 +5499,8 @@ export class Editor {
   /** A host's DNS servers (`dns_servers:`, static): what it asks unless a DHCP lease gives others. */
   private dnsClientGroup(base: Path): HTMLElement | null {
     const doc = this.doc;
-    const type = doc.text(base.concat('type')) || '';
-    const role = deviceRoutingRole(this.likeAt(base));
-    if ((role === 'router' && !(capabilities({ type: type }).switchFeatures && doc.text(base.concat('layer3')) !== 'true')) && !doc.get(base.concat('dns_servers'))) return null;
-    if ((capabilities({ type: type }).externalTransit || capabilities({ type: type }).switchFeatures)) {
-      if (!doc.get(base.concat('dns_servers'))) return null;
-    }
+    // (only a client asks a resolver: model/form-parts.ts; elsewhere what the file has)
+    if (doc.deviceForm(base[1] as number).dns.resolvers === 'no') return null;
     const srvs = this.serviceAddrs('dns');
     const f = this.withHelpers(this.listField(base.concat('dns_servers'), 'DNS servers', 'device', '10.0.0.53', 'The DNS servers it asks (a DHCP client gets them from its lease as well).'), base.concat('dns_servers'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DNS server ${x.d}` })), 'DNS servers', doc.text(base.concat('id')) || '');
     return this.group('Name resolution (DNS client)', [f], 'dnsclient');
@@ -5824,6 +5811,19 @@ export class Editor {
     return out;
   }
 
+  /** Turning a service off: asks when values would go with it or something still names it (both listed); true: go on. */
+  private async confirmServiceOff(devIndex: number, id: string, label: string): Promise<boolean> {
+    const plan = this.doc.appServiceRemoval(devIndex, id);
+    if (!plan.values.length && !plan.kept.length) return true;
+    const list = (xs: string[]): HTMLElement => this.e('ul', { class: 'removal-list' }, xs.map((x) => this.e('li', {}, [x])));
+    const body: Array<string | HTMLElement> = [];
+    if (plan.values.length) body.push('Its configuration goes with it:', list(plan.values));
+    if (plan.kept.length) body.push('These stay and are reported until you change them:', list(plan.kept));
+    body.push('You can undo this with Ctrl+Z.');
+    const dev = this.doc.text(['devices', devIndex, 'id']) || 'the device';
+    return (await this.host.dialog({ help: 'services-wifi', title: `Disable ${label} of “${dev}”?`, body: body as unknown as string[], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Disable', value: 'disable', kind: 'danger' }] })) === 'disable';
+  }
+
   /** A change of type, mode, purpose or implementation: a confirmation when something has to go (what, and what stays but is reported); one undo step. */
   private async changeDeviceModel(devIndex: number, key: DeviceModelKey, value: string): Promise<void> {
     const doc = this.doc;
@@ -5833,7 +5833,7 @@ export class Editor {
     if (plan.removed.length || plan.kept.length) {
       const body: Array<string | HTMLElement> = [];
       if (plan.removed.length) body.push(`These values no longer fit ${dev} and are removed with the change (nothing is kept hidden in the model):`, this.e('ul', { class: 'removal-list' }, plan.removed.map((x) => this.e('li', {}, [x.text]))));
-      if (plan.kept.length) body.push('These stay and are reported until you change them:', this.e('ul', { class: 'removal-list' }, plan.kept.map((x) => this.e('li', {}, [x]))));
+      if (plan.kept.length) body.push('These stay and are reported until you change or remove them:', this.e('ul', { class: 'removal-list' }, plan.kept.map((x) => this.e('li', {}, [x]))));
       body.push('Nothing new is chosen for it. You can undo this with Ctrl+Z.');
       const a = await this.host.dialog({
         title: `Change the ${what} of ${dev}?`,
@@ -7402,11 +7402,12 @@ export class Editor {
         const dev = doc.text(['devices', index, 'id']) || 'the switch';
         const what = to === 'l2' ? 'a Layer 2 switch' : to === 'l3' ? 'a Layer 3 switch' : 'an unmanaged switch';
         const plan = doc.switchKindPlan(index, to);
-        if (plan.removed.length || plan.relations.length) {
+        if (plan.removed.length || plan.relations.length || plan.kept.length) {
           const list = (xs: string[]): HTMLElement => this.e('ul', { class: 'removal-list' }, xs.map((x) => this.e('li', {}, [x])));
           const body: Array<string | HTMLElement> = [];
           if (plan.removed.length) body.push('These no longer apply and are removed (nothing is kept hidden in the model):', list(plan.removed));
           if (plan.relations.length) body.push(`These relations end at ${dev}; they stay and are reported until you change them:`, list(plan.relations));
+          if (plan.kept.length) body.push('These stay and are reported until you remove them:', list(plan.kept));
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({ help: 'switches', title: `Make ${dev} ${what}?`, body: body as unknown as string[], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: `Make it ${to === 'unmanaged' ? 'unmanaged' : what.slice(2)}`, value: 'go', kind: 'danger' }] });
           if (a !== 'go') {
@@ -7442,28 +7443,10 @@ export class Editor {
         const box = (act === 'netsvc-off' ? { checked: false } : btn) as unknown as HTMLInputElement;
         const id = btn.getAttribute('data-svc') as 'dhcp' | 'dns' | 'hypervisor' | 'container_engine';
         const name = id === 'hypervisor' ? 'Hypervisor' : id === 'container_engine' ? 'Container engine' : id === 'dhcp' ? 'DHCP server' : 'DNS server';
-        // disabling the service its guests run on: asks first, and lists them (their host references then break and are reported)
-        if (!box.checked && (id === 'hypervisor' || id === 'container_engine')) {
-          const hostId = doc.text(['devices', index, 'id']) || '';
-          const guests = doc.guestsOfHost(hostId).filter((x) => (id === 'hypervisor' ? isVm(x) : isContainer(x)));
-          if (guests.length) {
-            const answer = await this.host.dialog({
-              help: 'services-wifi', title: `Disable the ${name} of “${hostId}”?`,
-              body: [
-                `${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it; ${guests.length === 1 ? 'its host reference' : 'their host references'} will become invalid and will be listed as errors so you can move or delete ${guests.length === 1 ? 'it' : 'them'}:`,
-                this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`]))),
-                ' You can undo this with Ctrl+Z.',
-              ],
-              buttons: [
-                { label: 'Cancel', value: 'cancel' },
-                { label: 'Disable', value: 'disable', kind: 'danger' },
-              ],
-            });
-            if (answer !== 'disable') {
-              this.host.changed();
-              return true;
-            }
-          }
+        // off takes its values with it: asks first, and lists them with what still names it (its guests)
+        if (!box.checked && !(await this.confirmServiceOff(index, id, `the ${name}`))) {
+          this.host.changed();
+          return true;
         }
         doc.setNetService(index, id, box.checked);
         if (box.checked) this.open.add(J(['devices', index, 'services', id]));
@@ -7604,15 +7587,7 @@ export class Editor {
         const id = btn.getAttribute('data-svc') as string;
         const def = serviceDef(id);
         const label = def ? def.label : id;
-        const plan = doc.appServiceRemoval(index, id);
-        if (plan.values.length || plan.kept.length) {
-          const body: Array<string | HTMLElement> = [];
-          if (plan.values.length) body.push('Its configuration goes with it:', this.e('ul', { class: 'removal-list' }, plan.values.map((x) => this.e('li', {}, [x]))));
-          if (plan.kept.length) body.push('These stay and are reported until you change them:', this.e('ul', { class: 'removal-list' }, plan.kept.map((x) => this.e('li', {}, [x]))));
-          body.push('You can undo this with Ctrl+Z.');
-          const a = await this.host.dialog({ title: `Remove ${label}?`, body: body as unknown as string[], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'go', kind: 'danger' }] });
-          if (a !== 'go') return true;
-        }
+        if (!(await this.confirmServiceOff(index, id, label))) return true;
         doc.removeService(index, id, label);
         this.host.changed(`${label} removed.`);
         return true;
@@ -7954,27 +7929,30 @@ export class Editor {
       case 'layer3': {
         const box = btn as unknown as HTMLInputElement;
         const dev = doc.text(['devices', index, 'id']) || '';
+        const vm = isVm({ type: doc.text(['devices', index, 'type']) || '' });
+        const less = vm ? 'a host' : 'a Layer 2 switch';
         if (box.checked) {
           doc.setLayer3(index, true);
-          this.host.changed(`${dev} is a Layer 3 switch now.`);
+          this.host.changed(`${dev} is ${vm ? 'a virtual router or firewall' : 'a Layer 3 switch'} now.`);
           return true;
         }
         const plan = doc.layer2Removal(index);
-        if (plan.removed.length || plan.relations.length) {
+        if (plan.removed.length || plan.relations.length || plan.kept.length) {
           const list = this.e('ul', { class: 'removal-list' });
           for (const l of plan.removed) list.appendChild(this.e('li', {}, [l]));
           const rels = this.e('ul', { class: 'removal-list' });
           for (const l of plan.relations) rels.appendChild(this.e('li', {}, [l]));
           const body: string[] = [];
-          if (plan.removed.length) body.push('A Layer 2 switch routes nothing. These values are removed with its Layer 3 role (nothing is kept hidden in the model):', list as unknown as string);
+          if (plan.removed.length) body.push(`${vm ? 'A host' : 'A Layer 2 switch'} routes nothing. These values are removed with its Layer 3 role (nothing is kept hidden in the model):`, list as unknown as string);
           if (plan.relations.length) body.push(`These relations need routing at ${dev}; they stay and are reported until you change them:`, rels as unknown as string);
+          if (plan.kept.length) body.push('These stay and are reported until you remove them:', this.e('ul', { class: 'removal-list' }, plan.kept.map((x) => this.e('li', {}, [x]))) as unknown as string);
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({
-            help: 'switches', title: `Make ${dev} a Layer 2 switch?`,
+            help: 'switches', title: `Make ${dev} ${less}?`,
             body,
             buttons: [
               { label: 'Cancel', value: 'cancel' },
-              { label: 'Make it Layer 2', value: 'l2', kind: 'danger' },
+              { label: vm ? 'Make it a host' : 'Make it Layer 2', value: 'l2', kind: 'danger' },
             ],
           });
           if (a !== 'l2') {
@@ -7983,7 +7961,7 @@ export class Editor {
           }
         }
         doc.setLayer3(index, false);
-        this.host.changed(`${dev} is a Layer 2 switch now${plan.removed.length ? '; its Layer 3 values were removed' : ''}.`);
+        this.host.changed(`${dev} is ${less} now${plan.removed.length ? '; its Layer 3 values were removed' : ''}.`);
         return true;
       }
       case 'disable-service': {

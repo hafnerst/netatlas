@@ -35,7 +35,7 @@ export function switchKind(doc: ModelDoc, devIndex: number): SwitchKind | null {
 }
 
 /** The words of a device key's removal ("3 static routes"); '' for what is said elsewhere or says nothing (an empty list). */
-function removalText(key: string, n: YNode): string {
+export function removalText(key: string, n: YNode): string {
   const size = n.kind === 'seq' ? n.items.length : n.kind === 'map' ? n.entries.size : 1;
   if (!size) return '';
   switch (key) {
@@ -128,16 +128,17 @@ function unmanagedPlan(doc: ModelDoc, devIndex: number): { paths: Path[]; remove
 
 /**
  * What changing a switch's kind takes away, in words, for the confirmation (nothing: change it without asking), and
- * the relations that stay and are then reported.
+ * the relations and the rulesets (`kept`) that stay and are then reported.
  */
-export function switchKindPlan(doc: ModelDoc, devIndex: number, kind: SwitchKind): { removed: string[]; relations: string[] } {
-  if (kind === switchKind(doc, devIndex) || kind === 'l3') return { removed: [], relations: [] };
-  if (kind === 'l2') return switchKind(doc, devIndex) === 'l3' ? doc.layer2Removal(devIndex) : { removed: [], relations: [] };
+export function switchKindPlan(doc: ModelDoc, devIndex: number, kind: SwitchKind): { removed: string[]; relations: string[]; kept: string[] } {
+  if (kind === switchKind(doc, devIndex) || kind === 'l3') return { removed: [], relations: [], kept: [] };
+  if (kind === 'l2') return switchKind(doc, devIndex) === 'l3' ? doc.layer2Removal(devIndex) : { removed: [], relations: [], kept: [] };
   const id = doc.text(device(devIndex).concat('id'));
   const model = doc.result.model;
   return {
     removed: unmanagedPlan(doc, devIndex).removed,
     relations: model && id ? model.relations.filter((r) => r.endpoints.some((e) => e.device === id)).map((r) => `${r.id} (${r.protocol})`) : [],
+    kept: [],
   };
 }
 

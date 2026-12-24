@@ -13,7 +13,7 @@
  *
  * It BLOCKS the export (leaving it out could change the policy) when:
  *   - a feature the device has does not state `enabled`;
- *   - an ACL / firewall feature that is not off has no `default_action` (off, it filters nothing and needs none);
+ *   - an ACL / firewall feature that is not off has no `default_action`;
  *   - rows exist but their feature does not (nobody owns them);
  *   - a row has an error (bad grammar, a reference that does not resolve,
  *     DENY_REDIRECT without a physical egress, a missing or wrong id);
@@ -76,7 +76,8 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
   const p = input.policy;
   if (p) {
     if (p.enabled === undefined) blockers.push({ what: 'policy.enabled', why: 'the ACL / firewall feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
-    if (p.defaultAction === undefined && p.enabled !== false) blockers.push({ what: 'policy.default_action', why: 'the ACL / firewall feature has no default action (allow or deny); none is ever assumed' });
+    // (a policy that is off filters nothing: its state is complete without one)
+    if (p.enabled !== false && p.defaultAction === undefined) blockers.push({ what: 'policy.default_action', why: 'the ACL / firewall feature has no default action (allow or deny); none is ever assumed' });
     entries.push([
       'policy',
       pairs([

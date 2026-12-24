@@ -58,6 +58,10 @@ export interface SvcParam {
   placeholder?: string;
   /** shown in the collapsed Advanced section of its card (an infrequently changed setting, a modelling default) */
   advanced?: boolean;
+  /** one of several parameters is enough: what the service needs, in words, said once at this one */
+  either?: string;
+  /** … and at the others, the key of the one that says it */
+  saidAt?: string;
 }
 
 /** A list of entries of a service (a NAT's rules, a Wireless access's networks), each with its parameters. */
@@ -144,8 +148,8 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     types: ['router', 'switch', 'firewall', 'server', 'vm', 'system'],
     needs: systemHost,
     params: [
-      { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },
-      { key: 'upstreams', label: 'Upstream servers', type: 'addresses', required: (v) => v.stratum === undefined, help: 'The NTP servers it asks (addresses).' },
+      { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, either: 'a stratum or an upstream server', help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },
+      { key: 'upstreams', label: 'Upstream servers', type: 'addresses', required: (v) => v.stratum === undefined, saidAt: 'stratum', help: 'The NTP servers it asks (addresses).' },
     ],
   },
   {
@@ -209,15 +213,15 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Load balancing',
     badge: 'LB',
     help: 'Spreads a virtual service over its healthy backends.',
-    support: { level: 'modeled', does: 'Spreads connections over its healthy backends by its algorithm, with health checks, persistence and source NAT.', not: 'layer 7 rules, TLS offload.' },
+    support: { level: 'modeled', does: 'Spreads connections over its healthy backends by its algorithm, with health checks and persistence; each backend sees the load balancer’s own address.', not: 'its virtual address (nothing answers at it: clients connect to an address of its interfaces) and the Source NAT choice, layer 7 rules, TLS offload.' },
     types: ['load_balancer', ...SERVERS],
     builtIn: ['load_balancer'],
     params: [
-      { key: 'virtual_address', label: 'Virtual address', type: 'address', help: 'The address clients connect to (its own if empty).' },
+      { key: 'virtual_address', label: 'Virtual address', type: 'address', help: 'Not simulated: nothing answers at it. Clients connect to its own address.' },
       { key: 'port', label: 'Service port', type: 'port', ...PORT, help: 'The service’s port (its relations’ if empty).', placeholder: '443' },
       { key: 'backends', label: 'Backends', type: 'devices', help: 'Its pool (its service relations’ servers if empty).' },
       { key: 'algorithm', label: 'Algorithm', type: 'enum', options: [{ id: 'round-robin', label: 'Round robin' }, { id: 'least-connections', label: 'Least connections' }, { id: 'source-hash', label: 'Source hash' }], help: 'The simulation attribute’s if empty.' },
-      { key: 'snat', label: 'Source NAT', type: 'bool', help: 'Backends see its address, not the client’s.' },
+      { key: 'snat', label: 'Source NAT', type: 'bool', help: 'Not simulated: either way, backends see its address, not the client’s.' },
     ],
   },
   {
