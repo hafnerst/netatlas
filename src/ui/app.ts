@@ -262,6 +262,7 @@ export class App {
         this.pickedPorts = { device, ports };
         drawPortMarks(this.viewport, this.doc, device, ports);
       },
+      guarded: (run) => this.guarded(run),
       announce: (t) => {
         const live = this.$('ports-live');
         if (live.textContent !== t) live.textContent = t;

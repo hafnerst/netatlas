@@ -250,6 +250,12 @@ export function renderPortsPanel(h: PortsPanelHost, s: PortsState): HTMLElement 
   });
   strip.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    // (from the tile that has the focus, whatever put it there)
+    const on = tileAt(ev.target);
+    if (on && on !== s.at) {
+      s.at = s.anchor = on;
+      s.before = new Set(s.chosen);
+    }
     const i = ids.indexOf(s.at);
     const all = Array.from(tiles.values());
     const top = all[0].offsetTop;
@@ -507,9 +513,11 @@ export function drawPortMarks(viewport: Element, doc: Document, device: string, 
   const layer = doc.createElementNS(ns, 'g');
   layer.setAttribute('id', PORT_MARKS_ID);
   layer.setAttribute('aria-hidden', 'true');
-  viewport.querySelectorAll('rect.port[data-ref], rect.lport[data-ref]').forEach((r) => {
-    const p = want.get(r.getAttribute('data-ref') as string);
-    if (p === undefined) return;
+  // a cabled port is a square on the edge; one without a cable a chip inside the box (a group around its frame)
+  viewport.querySelectorAll('rect.port[data-ref], rect.lport[data-ref], g.port-chip[data-ref]').forEach((x) => {
+    const p = want.get(x.getAttribute('data-ref') as string);
+    const r = x.tagName.toLowerCase() === 'g' ? x.querySelector('rect') : x;
+    if (p === undefined || !r) return;
     const n = (k: string): number => Number(r.getAttribute(k)) || 0;
     const m = doc.createElementNS(ns, 'rect');
     const at: { [k: string]: string } = { class: 'port-pick-mark', 'data-port': p, x: String(n('x') - 3), y: String(n('y') - 3), width: String(n('width') + 6), height: String(n('height') + 6), rx: '3' };

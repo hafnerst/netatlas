@@ -123,6 +123,8 @@ export interface EditorHost {
   deviceView?(device: string): void;
   /** the ports chosen in Edit several ports changed (none: the panel is closed): their marks in the diagram */
   portsChosen?(device: string, ports: string[]): void;
+  /** run an edit made outside `onClick` / `onChange`; one the lock refuses only says why */
+  guarded?(run: () => void): void;
   /** say something to a screen reader, from a live region outside the panels that are redrawn */
   announce?(text: string): void;
   /** how the model's file is saved, in words (for the model settings) */
@@ -2178,7 +2180,7 @@ export class Editor {
       profiles,
       locked: this.doc.readOnly,
       preview,
-      apply: (ports, op) => {
+      apply: (ports, op) => (this.host.guarded || ((run: () => void): void => run()))(() => {
         let n: number;
         if (op.kind === 'profile') n = this.doc.applyProfile('port', op.id, ports.map(target));
         else {
@@ -2190,7 +2192,7 @@ export class Editor {
         // the panel stays open for the next change; Apply is off now, so the keyboard goes back to the ports
         const p = this.d.getElementById('ports-panel');
         if (p) focusPortsPanel(p);
-      },
+      }),
       selected: (ports) => this.host.portsChosen && this.host.portsChosen(dev.id, ports),
       close: () => {
         this.closePorts();
