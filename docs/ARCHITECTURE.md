@@ -56,6 +56,17 @@ Each layer has one responsibility and may only import the layers below it.
 third-party modules at all; imports must be relative, and the build refuses
 anything else.
 
+### Comparing two models
+
+*Compare with model…* and `npm run diff` read one core. `analysis/model-diff.ts` lists what was edited: it compares the
+parsed trees that `loadModel` returns (the caller loads both files, since `analysis/` may not import `validation/`),
+matches objects by id, reports a ruleset's moved rows and keeps `layout`, `views` and `show_attrs` apart. A new key of
+the format is compared without a change there; a new list of objects gets an entry in `LISTS`, or it is compared as one
+value. `analysis/diff-parts.ts` holds what the functional differences share with it: which rows moved, and how a value
+is shown without its secrets. A file with errors is compared too, so a secret written as text can be in the tree: show
+a value only through those functions. Whether a device's configuration is blocked is decided by `exportDevice`
+(`analysis/device-config.ts`), for the export and the comparison alike.
+
 ### The simulation facade
 
 The protocol simulation (`analysis/sim/`) is reached through its facade,
