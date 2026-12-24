@@ -106,6 +106,9 @@ devices:
           kind: forward
           bind:
             - {at: e99, dir: in}
+        - name: from-r1
+          bind:
+            - {at: e0, dir: in}
     communication_matrix:
       - id: cm-1                                              # redirect-port: e9 has no cable
         s-host: ANY
@@ -122,6 +125,21 @@ devices:
         description: mail to the scanner
         filter-group: all
         source: mail policy
+      - id: cm-3                                              # rule-place-unreachable: from-r1 filters what comes in at e0
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "80"
+        p-type: TCP
+        dir: UNI
+        action: DENY
+        ingress: e4
+        egress: ANY
+        description: no web from here
+        filter-group: from-r1
+        source: web policy
   # the ports' VLANs: one deliberate mismatch per cable between sw1 and sw2 (see the links t1 … t6)
   - id: sw1
     type: switch
@@ -268,7 +286,8 @@ devices:
       management: {ssh: true}                                 # management-in-band: no management.vrf
       # secure-off-not-stated: nobody states Telnet, HTTP, CDP …
       users: {lockout_attempts: 0, lockout_time: 60}          # setting-no-effect: no lockout, yet a lockout time
-      logging: {ntp: true}                                    # feature-incomplete: NTP on without a server
+      # feature-incomplete: NTP on without a server; server-setting-mismatch: r3 (10.0.31.2) is no syslog collector
+      logging: {ntp: true, syslog_servers: [10.0.31.2]}
       crypto: {fips_mode: true, ssh_kex: [curve25519-sha256]} # fips-algorithms: a key exchange FIPS doesn't approve
     users:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
