@@ -1208,7 +1208,7 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 .sel-rect { pointer-events: none; fill: var(--sel); fill-opacity: 0.12; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 4 3; }
 .multi-list { list-style: none; margin: 6px 0 10px; padding: 0; }
 /* automatic connections: the selected one's card, the lists to keep some as relations, a device's Connections */
-.badge[data-kind="auto"] { border-style: dashed; }
+.badge[data-kind="auto"] { border: 1px dashed var(--accent); }
 .auto-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
 .auto-kv dt { color: var(--muted); }
 .auto-kv dd { margin: 0; overflow-wrap: anywhere; }
