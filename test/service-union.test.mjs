@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, validate } from './helpers.mjs';
 
-const SR = load('analysis/sim/service-relations.js');
+const SR = load('analysis/implied.js');
 const Dep = load('analysis/dependencies.js');
 
 const NET = ({ settings, lists = '[other]' }) => `netatlas: 1

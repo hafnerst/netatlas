@@ -2,7 +2,7 @@
  * Who uses a device's AAA, syslog or NTP service, from both places the model can say it, read as one: the service's
  * own list on the server (`services.aaa.clients`, `services.syslog.senders`; NTP: the client's `services.ntp.upstreams`)
  * and the client's device settings (`aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`, profiles
- * included). The simulation (sim/service-relations.ts, sim/ntp.ts), the dependencies, the timing chains, the checks
+ * included). The simulation (implied.ts, sim/ntp.ts), the dependencies, the timing chains, the checks
  * and the server's card all read this one definition.
  *
  * A host in a setting is a device by an address one of its interfaces has, exactly; or by a name: its `hostname` or

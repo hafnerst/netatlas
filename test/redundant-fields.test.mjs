@@ -205,7 +205,7 @@ test('many devices: a mismatch names five holders and how many more (F4), and ma
   const f = many.findings.filter((x) => x.check === 'server-setting-mismatch');
   assert.equal(f.length, 12);
   assert.ok(f.every((x) => /and 7 more/.test(x.message) && x.refs.length <= 6));
-  const SR = load('analysis/sim/service-relations.js');
+  const SR = load('analysis/implied.js');
   const ids = Array.from({ length: 300 }, (_, k) => `s${k}`);
   const big = model(`netatlas: 1\ndevices:\n${ids.map((d) => `  - {id: ${d}, type: server}`).join('\n')}\n${Array.from({ length: 40 }, (_, k) => `  - {id: c${k}, type: server, services: {syslog: {senders: [${ids.join(', ')}]}}}`).join('\n')}\n`).model;
   const t0 = performance.now();
