@@ -10,12 +10,20 @@
  * A host that several devices have is left to the caller's `owner` (the simulation knows which one the client reaches),
  * else to nobody. A feature the settings turn off (`aaa.enabled: false` …) names no server. An AAA entry for the
  * other protocol than the server speaks makes no client (a check says so). Pure; the host index is cached per model.
+ *
+ * A Security gateway and an IDS/IPS ask the servers their settings name by a management interface only: never through a
+ * security domain or a data port, whatever their routes say (`managementRefusal`, `managementEnds`). The path tracer
+ * and the simulation both ask these two, so they agree.
  */
+import { capabilities } from '../model/capabilities';
+import { subinterfaceParent } from '../model/derive';
 import { dnsNameKey } from '../model/dns';
-import { addrKey, parseAddress } from '../model/ip';
+import { IpAddr, addrKey, parseAddress } from '../model/ip';
 import { compareNames } from '../model/order';
 import { SettingDef, SettingsDevice, SettingsModel, catalogSetting, lookupFor, settingsClass, toggleState } from '../model/settings-catalog';
 import { Device, Model, deviceInterfaces } from '../model/types';
+import { compareAddr, formatAddr, inPrefix } from './ipmath';
+import { connectedIn, lookup } from './routing';
 
 export type ClientService = 'aaa' | 'syslog' | 'ntp';
 
@@ -139,6 +147,81 @@ export function serverOf(n: NamedServer, owner: OwnerOf = nobody): string | null
   if (!n.holders.length || n.address === undefined) return null;
   const o = owner(n.client, n.address);
   return o !== null && n.holders.indexOf(o) >= 0 ? o : null;
+}
+
+/** The transport and port a service's client asks a server at (the default ones where no device of the model serves it). */
+function servicePorts(model: Model, n: NamedServer): Array<{ proto: string; port: number }> {
+  if (n.service === 'ntp') return [{ proto: 'udp', port: 123 }];
+  if (n.service === 'aaa') {
+    const spoken = n.protocol !== undefined ? [n.protocol] : n.holders.length ? n.holders.map((h) => aaaProtocol(model, h)) : ['radius'];
+    return spoken.map((p) => (p === 'tacacs' ? { proto: 'tcp', port: 49 } : { proto: 'udp', port: 1812 }));
+  }
+  const out: Array<{ proto: string; port: number }> = [];
+  for (const h of n.holders) {
+    const d = model.index.devices.get(h);
+    const s = d && d.appServices ? d.appServices.get('syslog') : undefined;
+    if (s) out.push({ proto: s.values.transport === 'tcp' ? 'tcp' : 'udp', port: typeof s.values.port === 'number' ? s.values.port : 514 });
+  }
+  return out.length ? out : [{ proto: 'udp', port: 514 }];
+}
+
+const SERVICE_WORD: { readonly [k in ClientService]: string } = { aaa: 'AAA', syslog: 'syslog', ntp: 'NTP' };
+
+/** Does a device ask the servers its settings name by its management interfaces only (a Security gateway, an IDS/IPS)? */
+export function managementOnly(d: Device): boolean {
+  const c = capabilities(d);
+  return c.securityGateway || c.inspection;
+}
+
+/** Is an interface one of the device's management interfaces, or a subinterface of one? */
+function isManagement(model: Model, d: Device, iface: string): boolean {
+  if (d.management.indexOf(iface) >= 0) return true;
+  const i = model.index.interfaces.get(`${d.id}:${iface}`);
+  const parent = i ? subinterfaceParent(model, i) : undefined;
+  return parent !== undefined && d.management.indexOf(parent) >= 0;
+}
+
+/**
+ * Why a device does not send a packet of its own out of an interface (null: it does): the packet asks an AAA, syslog or
+ * NTP server its settings name, and the interface is none of its management interfaces. Never asked for what the
+ * device forwards, nor for a protocol break's transfers (a permitted syslog transfer may go to the same collector).
+ */
+export function managementRefusal(model: Model, dev: string, out: string, dst: IpAddr, proto: string, port: number | undefined): string | null {
+  const d = model.index.devices.get(dev);
+  if (!d || port === undefined || !managementOnly(d) || isManagement(model, d, out)) return null;
+  const to = formatAddr(dst);
+  for (const n of namedServers(model, dev)) {
+    const a = n.address !== undefined ? parseAddress(n.address) : null;
+    if (!(a && compareAddr(a, dst) === 0) && !hostDevices(model, to).some((h) => n.holders.indexOf(h) >= 0)) continue;
+    if (!servicePorts(model, n).some((x) => x.proto === proto && x.port === port)) continue;
+    return `${dev} asks the ${SERVICE_WORD[n.service]} server ${to} its settings name by a management interface only, and its route there leaves by ${out}: not sent`;
+  }
+  return null;
+}
+
+/**
+ * The two ends of what such a device asks a server its settings name: the address they name, and the management
+ * interface it asks from — one on the server's network, else the one its route leaves by, else the first by name with an
+ * address of the family (none: undefined). Null: another device, or a server its settings don't name. As configured: the
+ * choice doesn't move when an interface fails.
+ */
+export function managementEnds(model: Model, client: string, service: ClientService, server: string, asked?: string): { address: string; iface?: string } | null {
+  const d = model.index.devices.get(client);
+  if (!d || !managementOnly(d)) return null;
+  const same = (x: string): boolean => {
+    const p = parseAddress(x);
+    const q = asked !== undefined ? parseAddress(asked) : null;
+    return !!p && !!q && compareAddr(p, q) === 0;
+  };
+  const n = namedServers(model, client).find((x) => x.service === service && x.address !== undefined && x.holders.indexOf(server) >= 0 && (asked === undefined || same(x.address)));
+  const a = n ? parseAddress(n.address as string) : null;
+  if (!n || !a) return null;
+  const own = connectedIn(model, client).filter((c) => c.addr.version === a.version && isManagement(model, d, c.iface)).sort((x, y) => compareNames(x.iface, y.iface));
+  const by = own.find((c) => inPrefix(c.net, a)) || own.find((c) => {
+    const r = lookup(model, client, c.vrf, a);
+    return r.kind === 'forward' && r.hops.some((h) => h.iface === c.iface);
+  }) || own[0];
+  return by ? { address: n.address as string, iface: by.iface } : { address: n.address as string };
 }
 
 export interface ServiceClient {

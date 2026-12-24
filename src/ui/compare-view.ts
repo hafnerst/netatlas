@@ -4,7 +4,7 @@
  * the other does not, two different values, or one that applies to only one of the two device classes. Nothing is defaulted, so
  * "not stated" is shown as a state of its own. Model text reaches the page as text nodes only.
  */
-import { CATEGORIES, SETTINGS, SettingDef, settingOf, effectiveSettings, originText, settingsClass, sameValue, valueText } from '../model/settings-catalog';
+import { CATEGORIES, SETTINGS, SETTINGS_TYPES_TEXT, SettingDef, settingOf, effectiveSettings, originText, settingsClass, sameValue, valueText } from '../model/settings-catalog';
 import type { Model } from '../model/types';
 import { deviceInterfaces } from '../model/types';
 import { el } from './dom';
@@ -80,7 +80,7 @@ export function renderCompare(host: CompareHost, state?: Partial<CompareState>):
   const model = host.model();
   if (!model) return el(d, 'p', { class: 'help' }, ['Open or create a model first.']);
   const devs = model.devices.filter((x) => settingsClass(x));
-  if (devs.length < 2) return el(d, 'p', { class: 'help', 'data-cmp-empty': '' }, ['Compare needs two devices that hold settings (routers, switches or firewalls).']);
+  if (devs.length < 2) return el(d, 'p', { class: 'help', 'data-cmp-empty': '' }, ['Compare needs two devices that hold settings (' + SETTINGS_TYPES_TEXT + ').']);
   const st: CompareState = { a: devs[0].id, b: devs[1].id, same: false, ...state };
   const mk = (which: 'a' | 'b', label: string): HTMLSelectElement => {
     const s = el(d, 'select', { 'aria-label': label, 'data-cmp-pick': which }, devs.map((x) => el(d, 'option', { value: x.id }, [x.label && x.label !== x.id ? `${x.id} (${x.label})` : x.id]))) as HTMLSelectElement;

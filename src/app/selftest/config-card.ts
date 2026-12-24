@@ -184,3 +184,55 @@ devices:
   check('the direction offers in, out and both', Array.from(dir.options).map((o) => o.value).join() === ',in,out,both', Array.from(dir.options).map((o) => o.value).join());
   check('a control-plane group keeps its direction choice; ANY is marked as existing', row(1)!.querySelector('[data-np-bind-note]')!.getAttribute('data-state') === 'any', '');
 }
+
+// The Configuration of the other managed network devices: a VPN gateway and a load balancer have the firewall's groups, the
+// access point, IDS/IPS and Security gateway the management ones; an IDS/IPS has a port's settings on its management
+// interface only; a server has none; Coverage lists them.
+export async function configTypes(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
+  app.loadText(`netatlas: 1
+title: config types
+devices:
+  - {id: vpn1, type: vpn_gateway, interfaces: [{id: e0, ip: 10.0.0.1/24}]}
+  - {id: lb1, type: load_balancer, interfaces: [{id: e0, ip: 10.0.0.2/24}]}
+  - {id: ap1, type: ap, interfaces: [{id: e0, ip: 10.0.0.3/24}]}
+  - id: ids1
+    type: ids_ips
+    mode: inline
+    port_pairs: [{a: e0, b: e1}]
+    management: [mgmt0]
+    interfaces: [{id: e0}, {id: e1}, {id: mgmt0, ip: 10.0.0.4/24}]
+  - {id: sg1, type: security_gateway, management: [mgmt0], interfaces: [{id: mgmt0, ip: 10.0.0.5/24}]}
+  - {id: srv1, type: server, interfaces: [{id: e0, ip: 10.0.0.6/24}]}
+`, 'config-types.yaml', 'file');
+  await tick(40);
+  const groupsOf = async (dev: string): Promise<string> => {
+    app.select(`device:${dev}`);
+    await tick(40);
+    const cat = q('#side-body details[data-group="config"]') as HTMLDetailsElement | null;
+    if (cat && !cat.open) (cat.querySelector('summary') as HTMLElement).click();
+    await tick(20);
+    return all('#side-body [data-group="config"] .cfg-group').map((g) => g.getAttribute('data-cfg-group')).join();
+  };
+  for (const dev of ['vpn1', 'lb1']) {
+    const g = await groupsOf(dev);
+    check(`${dev} has a Configuration category with the management and routing groups, no Switching`, g === 'system,access,auth,monitoring,routing', g);
+  }
+  for (const dev of ['ap1', 'ids1', 'sg1']) {
+    const g = await groupsOf(dev);
+    check(`${dev} has a Configuration category with the management groups only`, g === 'system,access,auth,monitoring', g);
+  }
+  await groupsOf('srv1');
+  check('a server has no Configuration category', !q('#side-body [data-group="config"]'), '');
+  app.select('iface:ids1:e0');
+  await tick(40);
+  check('an inspected port of an IDS/IPS has no configuration card', !q('#side-body [data-iface="e0"] .cfg-card'), '');
+  app.select('iface:ids1:mgmt0');
+  await tick(40);
+  check('its management interface has one', !!q('#side-body [data-iface="mgmt0"] .cfg-card'), '');
+  app.openProfiles('coverage');
+  await tick(40);
+  const rows = all('[data-cov-row]').map((r) => r.getAttribute('data-cov-row')).join();
+  check('Coverage lists each of them and not the server', rows === 'vpn1,lb1,ap1,ids1,sg1', rows);
+}

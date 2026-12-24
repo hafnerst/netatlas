@@ -8,12 +8,12 @@
  * cabled to a switch or router, the management interface and VRF. Maps keyed by model text are read into `Map`s.
  * Profiles are a flat list: a profile never lists profiles.
  */
+import { deviceTypeLabel, withArticle } from '../model/device-types';
 import { Device, Interface, Model, deviceInterfaces } from '../model/types';
 import {
   AUTH_METHODS,
   BUILTIN_ROLES,
   CATEGORIES,
-  CLASS_LABEL,
   CustomRole,
   CustomSettingDef,
   LocalUser,
@@ -21,6 +21,7 @@ import {
   SETTINGS,
   SETTINGS_CLASSES,
   SETTINGS_LIMITS,
+  SETTINGS_TYPES_TEXT,
   SettingScope,
   SettingValue,
   SettingValues,
@@ -30,9 +31,11 @@ import {
   checkValue,
   effectiveSettings,
   effectiveUsers,
+  portHoldsSettings,
   roleOf,
   settingOf,
   settingsClass,
+  settingsDeviceText,
   textProblems,
 } from '../model/settings-catalog';
 import { SECRET_REF_HINT, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from '../model/secret-ref';
@@ -433,7 +436,11 @@ function readIfaceSettings(r: Reader, c: Ctx, m: YMap, path: string, model: Mode
   const pn = get(m, 'profiles');
   const sn = get(m, 'settings');
   if (!cls && (!isNull(pn) || !isNull(sn))) {
-    c.error((pn || sn) as YNode, path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no router, switch or firewall: the settings catalog applies to those only`);
+    c.error((pn || sn) as YNode, path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no managed network device: port profiles and settings are for ${SETTINGS_TYPES_TEXT} only`);
+    return;
+  }
+  if (cls && !portHoldsSettings(dev, iface.id) && (!isNull(pn) || !isNull(sn))) {
+    c.error((isNull(sn) ? pn : sn) as YNode, path + (isNull(sn) ? '.profiles' : '.settings'), `${what} is not a management interface of ${dev.id}: only ${withArticle(deviceTypeLabel(dev.type))}’s management interfaces hold port settings and port profiles — delete them, or list "${iface.id}" under "management"`);
     return;
   }
   const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', SETTINGS_LIMITS.profilesPerObject);
@@ -462,11 +469,11 @@ export function readDeviceSettings(r: Reader, c: Ctx, top: YMap, model: Model): 
     const sn = get(n, 'settings');
     const un = get(n, 'users');
     if (!cls) {
-      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no router, switch or firewall: profiles, settings and users apply to those only`);
+      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no managed network device: profiles, settings and users are for ${SETTINGS_TYPES_TEXT} only`);
     } else {
       const profiles = idList(r, c, pn, path + '.profiles', (x) => model.configProfiles.some((p) => p.id === x), 'device profile', SETTINGS_LIMITS.profilesPerObject);
       if (profiles) dev.profiles = profiles;
-      const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: `${CLASS_LABEL[cls].toLowerCase().replace('layer', 'Layer')} ${id}`, homes: false }, model.customSettings);
+      const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: settingsDeviceText(dev), homes: false }, model.customSettings);
       if (vals) dev.settings = vals;
       const users = readUsers(r, c, un, path + '.users', roleKnown);
       if (users) dev.users = users;
@@ -505,6 +512,8 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
   if (mi && !deviceInterfaces(dev).some((x) => x.id === mi.value)) c.error(at, path + '.settings', `management.interface: "${String(mi.value)}" is no interface of ${dev.id}`);
   const ls = eff.get('logging.source_interface');
   if (ls && !deviceInterfaces(dev).some((x) => x.id === ls.value)) c.error(at, path + '.settings', `logging.source_interface: "${String(ls.value)}" is no interface of ${dev.id}`);
+  // on an IDS/IPS or a Security gateway management belongs on a management interface, never on a data or domain port
+  for (const [id, v] of [['management.interface', mi], ['logging.source_interface', ls]] as const) if (v && deviceInterfaces(dev).some((x) => x.id === v.value) && !portHoldsSettings(dev, String(v.value))) c.warn(at, path + '.settings', `${id}: ${dev.id}:${String(v.value)} is not a management interface: management traffic would use a port of the data path — choose one listed under "management"`);
   // the hardening guides' cross-checks (it-security's HO-DS-HARDENING.md): stated values that leave a single point
   // of failure or a weak choice
   const count = (id: string): number => {
@@ -539,7 +548,8 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
     const far = link.a.device === dev.id && link.a.iface === iface.id ? link.b.device : link.a.device;
     const fd = model.index.devices.get(far);
     const fc = fd ? settingsClass(fd) : null;
-    if (fc) c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${CLASS_LABEL[fc].toLowerCase().replace('layer', 'Layer')} ${far}: an uplink is no edge port`);
+    // (an appliance's or an access point's port is an edge port like a host's: it runs no spanning tree)
+    if (fd && fc && fc !== 'appliance' && fc !== 'appliance_l3') c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${settingsDeviceText(fd)}: an uplink is no edge port`);
   }
 }
 

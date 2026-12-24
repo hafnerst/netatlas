@@ -5,9 +5,10 @@
  * selects it. Filter groups whose bindings name nothing of the device (they filter nothing) are listed per device.
  */
 import { groupsFilteringNothing } from '../analysis/checks-rulesets';
-import { CATEGORIES, CategoryId, coverage, settingsClass } from '../model/settings-catalog';
+import { CATEGORIES, CategoryId, SETTINGS_TYPES_TEXT, coverage, settingsClass } from '../model/settings-catalog';
 import type { Model } from '../model/types';
 import { deviceInterfaces } from '../model/types';
+import { deviceTypeLabel } from '../model/device-types';
 import { el } from './dom';
 
 export interface CoverageHost {
@@ -26,7 +27,7 @@ export function renderCoverage(host: CoverageHost): HTMLElement {
   const devs = model.devices.filter((x) => settingsClass(x));
   root.appendChild(el(d, 'p', { class: 'help' }, ['What each device states, per category. Nothing is defaulted: a setting nobody states stays "not stated" (and is listed so in the device configuration export). Choose a cell to see what is missing.']));
   if (!devs.length) {
-    root.appendChild(el(d, 'p', { class: 'help', 'data-cov-empty': '' }, ['No router, switch or firewall in this model holds settings.']));
+    root.appendChild(el(d, 'p', { class: 'help', 'data-cov-empty': '' }, ['No device in this model holds settings (' + SETTINGS_TYPES_TEXT + ' do).']));
     return root;
   }
   const cats: CategoryId[] = [];
@@ -43,7 +44,7 @@ export function renderCoverage(host: CoverageHost): HTMLElement {
   for (const r of rows) {
     const name = el(d, 'button', { type: 'button', class: 'link', 'data-cov-device': r.dev.id }, [r.dev.id]);
     name.addEventListener('click', () => host.select(r.dev.id));
-    const tr = el(d, 'tr', { 'data-cov-row': r.dev.id }, [el(d, 'th', { scope: 'row' }, [name])]);
+    const tr = el(d, 'tr', { 'data-cov-row': r.dev.id }, [el(d, 'th', { scope: 'row' }, [name, el(d, 'span', { class: 'cov-type', 'data-cov-type': r.dev.type }, [deviceTypeLabel(r.dev.type) || r.dev.type])])]);
     for (const c of order) {
       const x = r.cv.find((y) => y.category === c.id);
       if (!x) { tr.appendChild(el(d, 'td', { class: 'cov-na', 'data-cov-state': 'na' }, ['—'])); continue; }

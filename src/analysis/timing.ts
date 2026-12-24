@@ -37,7 +37,7 @@ import { PTP_DEFAULTS } from '../model/ptp';
 import { Model, TIMING_METHODS, TimingMethod } from '../model/types';
 import { checkCommunication } from './communication';
 import { addressHolders, addressOwner } from './names';
-import { ntpUpstreams } from './service-clients';
+import { hostDevices, managementEnds, ntpUpstreams } from './service-clients';
 import { Verdict } from './result';
 import { RoutingCtx } from './routing';
 import { segmentOf } from './scope';
@@ -194,9 +194,12 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
   const cfg = ntpOf(model, dev);
   const out: NtpAlternative[] = [];
   for (const up of cfg ? cfg.upstreams : []) {
+    // (a Security gateway or an IDS/IPS asks a server its settings name from its management interface)
+    const m = hostDevices(model, up).map((h) => managementEnds(model, dev, 'ntp', h, up)).find((x) => !!x && x.iface !== undefined);
+    const from = m ? `${dev}:${m.iface}` : dev;
     // (an address several devices have: the one the client's traffic reaches, as the trace finds it — never the first listed)
     const several = addressHolders(model, up).length > 1;
-    const reached = several ? checkCommunication(model, { from: dev, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx) : null;
+    const reached = several ? checkCommunication(model, { from, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx) : null;
     const ends = reached && reached.trace ? Array.from(new Set(reached.trace.paths.filter((p) => p.end && p.end.kind === 'reached').map((p) => p.end.device as string))) : [];
     const owner = several ? (ends.length === 1 ? ends[0] : undefined) : addressOwner(model, up);
     if (several && !owner) {
@@ -219,7 +222,7 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
       out.push({ upstream: up, state: 'unreachable', chain: path.concat([owner]), text: `${up} (${owner}:${oif.id}) is down under this failure condition` });
       continue;
     }
-    const c = checkCommunication(model, { from: dev, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx);
+    const c = checkCommunication(model, { from, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx);
     if (c.verdict !== 'satisfied') {
       out.push({ upstream: up, state: c.verdict === 'indeterminate' || c.verdict === 'beyond' ? 'unknown' : 'unreachable', chain: path.concat([owner]), text: `${dev} → ${owner} (${up}, UDP 123): ${c.headline}` });
       continue;

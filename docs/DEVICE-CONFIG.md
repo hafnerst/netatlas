@@ -164,7 +164,8 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 
 ## Device settings
 
-The settings of a router, switch or firewall (see
+The settings of a managed network device: a router, a switch, a firewall, a VPN
+gateway, a load balancer, an access point, an IDS/IPS or a Security gateway (see
 [FORMAT.md](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles))
 are written by the same rules as everything else in this file.
 
@@ -191,6 +192,10 @@ are written by the same rules as everything else in this file.
 * **A setting of another class is not written.** A port setting from a device
   profile reaches only the ports of devices it applies to; a switch-only setting
   in Hardening never appears in a router's file.
+* **An IDS/IPS's and a Security gateway's data ports carry no `settings`.** Only
+  their management interfaces do: a port setting of the device or of a profile
+  (LLDP, CDP) is written on those, and never on an inspected or a domain port.
+  Without a management interface the category is not in `not_stated` either.
 * **Secrets are never written.** A user's `secret`, an SNMP community, an AAA key
   or an NTP key is written only as the reference the model holds
   (`vault:net/netadmin`), never as a value. A literal in a secret field is an
