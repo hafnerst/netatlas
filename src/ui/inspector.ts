@@ -51,7 +51,6 @@ import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
 import { DeviceForm, FormPart } from '../model/form-parts';
-import { formOf, leftoverEntries, removeLeftover } from '../editor/form-doc';
 import { askAssignVlans, AssignPort } from './assign-vlans';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
@@ -1764,7 +1763,7 @@ export class Editor {
    */
   private renderDevice(w: HTMLElement, base: Path, index: number): void {
     const doc = this.doc;
-    const form = formOf(doc, index);
+    const form = doc.deviceForm(index);
     const kit = (this.kit = this.formKit(index, form));
     this.simTaken = new Set();
     const unmanaged = doc.switchKind(index) === 'unmanaged';
@@ -1794,7 +1793,7 @@ export class Editor {
 
   /** The kit of the device being drawn, or a new one for another device. */
   private kitOf(index: number): FormKit {
-    return this.kit && this.kit.index === index && this.kit.doc === this.doc ? this.kit : this.formKit(index, formOf(this.doc, index));
+    return this.kit && this.kit.index === index && this.kit.doc === this.doc ? this.kit : this.formKit(index, this.doc.deviceForm(index));
   }
 
   /** The Inspector's helpers bound to one device, for the form's modules (ui/form-kit.ts). */
@@ -1964,11 +1963,8 @@ export class Editor {
     const kids: Array<HTMLElement | null> = svcs ? this.partKids(svcs) : [];
     const off = kids.findIndex((x) => !!x && (x.classList.contains('off-fold') || x.classList.contains('off-rows')));
     const rows = off < 0 ? [] : kids.splice(off);
-    // (a VPN that is on stands with the services in use, one that is off with those that are off)
-    const vpnOff = !!vpn && vpn.classList.contains('vpn-off');
-    if (vpn && !vpnOff) kids.unshift(vpn);
+    if (vpn) kids.unshift(vpn);
     if (form.dns.at === 'netservices') kids.push(this.dnsPart(kit));
-    if (vpnOff) kids.push(vpn);
     kids.push(...rows);
     return { key: part.key, title: part.title, kids, summary: this.servicesSummary(index), info: 'The services this device runs, those in use first. A switch turned on writes the service and asks for what it needs; turned off, it asks before values go.' };
   }
@@ -2026,10 +2022,13 @@ export class Editor {
 
   /** What the file has that this device can't use: one line each, with its size, its message and Remove (one undo step each). */
   private unusedPart(kit: FormKit, part: FormPart): CategorySpec {
-    const list = leftoverEntries(kit.doc, kit.index);
+    const list = kit.doc.leftovers(kit.index);
+    const placed = new Set<Issue>();
     const kids = list.map((x) => {
       const seen = new Set<Issue>();
-      for (const p of x.paths) for (const is of kit.doc.issuesAt(p)) seen.add(is);
+      // (a message about the whole block, such as `protocols`, stands at the first of its entries)
+      for (const p of x.paths) for (const is of kit.doc.issuesAt(p).concat(p.length > 3 ? kit.doc.issuesAt(p.slice(0, -1), true) : [])) if (!placed.has(is)) seen.add(is);
+      seen.forEach((is) => placed.add(is));
       return this.e('div', { class: 'unused-row', 'data-unused': x.id }, [
         this.e('div', { class: 'unused-line' }, [
           this.e('span', { class: 'unused-name' }, [x.label]),
@@ -4965,12 +4964,10 @@ export class Editor {
     const label = def ? def.label : id;
     const dev = this.devName(devIndex);
     const plan = doc.appServiceRemoval(devIndex, id);
-    const guests = id === 'hypervisor' || id === 'container_engine' ? doc.guestsOfHost(dev).filter((x) => (id === 'hypervisor' ? isVm(x) : isContainer(x))) : [];
-    if (plan.values.length || plan.kept.length || guests.length) {
+    if (plan.values.length || plan.kept.length) {
       const list = (xs: string[]): HTMLElement => this.e('ul', { class: 'removal-list' }, xs.map((x) => this.e('li', {}, [x])));
       const body: Array<string | HTMLElement> = [];
       if (plan.values.length) body.push('Its configuration goes with it:', list(plan.values));
-      if (guests.length) body.push(`${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it; ${guests.length === 1 ? 'its host reference' : 'their host references'} will become invalid and will be listed as errors so you can move or delete ${guests.length === 1 ? 'it' : 'them'}:`, list(guests.map((x) => `${x.id} (${isVm(x) ? 'VM' : 'container'})`)));
       if (plan.kept.length) body.push('These stay and are reported until you change them:', list(plan.kept));
       body.push('You can undo this with Ctrl+Z.');
       const a = await this.host.dialog({ help: 'services-wifi', title: `Turn ${label} off on ${dev}?`, body: body as unknown as string[], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Turn off', value: 'go', kind: 'danger' }] });
@@ -4985,12 +4982,12 @@ export class Editor {
   }
 
   /**
-   * The services a device could run and does not, in the registry's order: each gets an Off line. NAT and, on a router or
-   * a firewall, the VPN have a line of their own; a built-in function is never off.
+   * The services a device could run and does not, in the registry's order: each gets an Off line. NAT has a
+   * category of its own where its rules apply; a built-in function is never off.
    */
   private offServices(devIndex: number, like: DeviceLike): OffRow[] {
     const sp: Path = ['devices', devIndex, 'services'];
-    const own = (id: string): boolean => id === 'separation' || (id === 'nat' && natRulesApply(like)) || (id === 'vpn' && vpnHasOwnLine(like.type));
+    const own = (id: string): boolean => id === 'separation' || (id === 'nat' && natRulesApply(like));
     return SERVICES.filter((x) => !own(x.id) && !this.doc.get(sp.concat(x.id)) && !isBuiltIn(x, like) && serviceEligibility(x, like) === null).map((x) => ({ id: x.id, label: x.label, line: x.help }));
   }
 
@@ -5666,9 +5663,9 @@ export class Editor {
     const live = model.index.devices.get(id);
     if (!live) return null;
     const path: Path = ['devices', devIndex];
-    // (running, the whole list is drawn in the Actions panel; a System that is a host polls others only with the Monitoring service)
+    // (running, the whole list is drawn in the Actions panel; a host polls others only with the Monitoring service)
     const written = this.writtenSim(path);
-    const polls = !(live.type === 'system' && live.purpose === 'host') || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
+    const polls = !capabilities(live).serviceHost || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
     const defs = deviceAttributes(model, live, written).filter((x) => (this.simOutside || !this.simTaken.has(x.yaml)) && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
     return this.simSection({ path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true }, defs);
   }
@@ -6053,11 +6050,10 @@ export class Editor {
     const out: HTMLElement[] = [];
     const ports = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id).map((e) => e.id as string);
     const logical = doc.interfaceEntries(devIndex).filter((e) => e.kind !== 'interface' && e.id);
-    // the VPN (ui/vpn-card.ts): on every VPN gateway, router and firewall, and wherever one is written
+    // the VPN (ui/vpn-card.ts): on every VPN gateway, and wherever one is written; elsewhere it is off, a line like any service
     const vp = base.concat('services', 'vpn');
     const vpnDef = serviceDef('vpn') as SvcDef;
-    const vpnType = doc.text(base.concat('type')) || '';
-    if (doc.get(vp) || ((vpnType === 'vpn_gateway' || vpnHasOwnLine(vpnType)) && serviceEligibility(vpnDef, this.likeAt(base)) === null)) {
+    if (doc.get(vp) || isBuiltIn(vpnDef, this.likeAt(base))) {
       const host: VpnCardHost = {
         d: this.d,
         text: (p) => doc.text(p) || '',
@@ -8200,8 +8196,8 @@ export class Editor {
       }
       case 'unused-remove': {
         const id = btn.getAttribute('data-v') as string;
-        const x = leftoverEntries(doc, index).find((y) => y.id === id);
-        if (x && removeLeftover(doc, index, id)) this.host.changed(`${x.label} removed from ${this.devName(index)} (Ctrl+Z brings it back).`);
+        const x = doc.leftovers(index).find((y) => y.id === id);
+        if (x && doc.removeLeftover(index, id)) this.host.changed(`${x.label} removed from ${this.devName(index)} (Ctrl+Z brings it back).`);
         return true;
       }
       case 'service-on': {
@@ -8480,9 +8476,6 @@ const TEST_TRAFFIC = ['test_interval', 'test_type', 'app_timeout', 'test_targets
 
 /** The device types' own hands on the form (ui/form-kit.ts), in turn. */
 const FORM_MODULES: readonly FormModule[] = [NETWORK_FORM, SECURITY_FORM, EQUIPMENT_FORM];
-
-/** Routers and firewalls show the VPN with its own switch (ui/vpn-card.ts), not among the other services' Off lines. */
-const vpnHasOwnLine = (type: string): boolean => type === 'router' || type === 'firewall';
 
 /** The form controls in `root`, itself included. */
 function controlsIn(root: HTMLElement): HTMLElement[] {

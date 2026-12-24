@@ -3211,14 +3211,15 @@ button.ports-action[aria-checked="true"], .ports-choice button[aria-pressed="tru
 .inspector .off-fold { margin-top: 4px; }
 .inspector .off-fold > summary { cursor: pointer; font-size: 12.5px; padding: 3px 2px; }
 .inspector .off-fold > .off-rows { margin: 2px 0 0 14px; }
-.inspector .vpn-card.vpn-off { border: 0; background: none; padding: 4px 2px; }
 .inspector .fold-sum.warn, .inspector .cat-wrap.is-off .fold-sum.warn { color: var(--warn); }
 .inspector .unused-row { display: grid; gap: 3px; padding: 5px 0; border-top: 1px solid var(--border); }
 .inspector .unused-row:first-of-type { border-top: 0; }
 .inspector .unused-line { display: flex; align-items: center; gap: 8px; }
 .inspector .unused-line > .mini { margin-left: auto; }
 .inspector .unused-name { font-size: 12.5px; overflow-wrap: anywhere; }
-.inspector .host-routes { display: grid; gap: 8px; border-top: 0; margin-top: 0; padding-top: 0; }
+.inspector .host-routes { display: grid; gap: 8px; }
+.inspector .cat-wrap .cat > .fold-head + .sub, .inspector .cat-wrap .cat > .cat-info + .sub, .inspector .cat-wrap .cat > .host-routes { border-top: 0; margin-top: 0; padding-top: 2px; }
+.inspector .cat-wrap .cat > .field + .field { margin-top: 8px; }
 .inspector .purpose-note { margin: 0; }
 
 /* ---- the Edit form of load balancers and clouds (ui/form-network.ts) */
