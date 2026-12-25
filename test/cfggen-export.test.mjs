@@ -576,3 +576,47 @@ test('an out-of-band port on a Layer 2 switch, a static aggregate and written VR
   assert.ok(c.vlans.includes(30), 'the voice VLAN is among the VLANs');
   assert.deepEqual(c.vrf_settings, [{ name: 'oob', rd: '65000:1', import: ['65000:1'], export: ['65000:1'] }]);
 });
+
+// ------------------------------------------------------------ PR E: data-centre fabric (the fourth scenario)
+
+const ARISTA = scenario('arista-evpn');
+
+test('the fabric scenario exports leaf1, leaf2 and spine1, the same bytes twice, with nothing left out', () => {
+  for (const id of ['leaf1', 'leaf2', 'spine1']) {
+    assert.deepEqual(exportOf(ARISTA, id).blockers, [], id);
+    assert.equal(yamlOf(ARISTA, id), yamlOf(ARISTA, id), id);
+    assert.deepEqual(exportOf(ARISTA, id).notRepresented, [], id);
+  }
+});
+
+test('MLAG: domain, peer, peer link, peer address, reload delay and the dual-homed aggregate', () => {
+  assert.deepEqual(plainOf(ARISTA, 'leaf1').mlag, { domain_id: 'DC-A', peer: 'leaf2', peer_link: 'Port-Channel1000', peer_interface: 'Vlan4094', peer_address: '10.255.254.2', reload_delay: 300, interfaces: ['Port-Channel10'] });
+  assert.equal(plainOf(ARISTA, 'leaf2').mlag.peer_address, '10.255.254.1');
+});
+
+test('VTEP source, VNIs of VLANs and VRFs, and the targets derived from them', () => {
+  const c = plainOf(ARISTA, 'leaf1');
+  assert.equal(itf(c, 'Vxlan1').vtep_source, 'Loopback1');
+  assert.deepEqual(c.vnis.map((v) => [v.vlan, v.vni, v.rd, v.route_target]), [110, 120, 130, 210].map((v) => [v, 10000 + v, `10.255.0.11:${10000 + v}`, `65000:${10000 + v}`]));
+  assert.deepEqual(c.vrf_settings.map((v) => [v.name, v.vni, v.rd, v.import, v.export]), [['TENANT-A', 50001, '10.255.0.11:50001', ['65000:50001'], ['65000:50001']], ['TENANT-B', 50002, '10.255.0.11:50002', ['65000:50002'], ['65000:50002']]]);
+});
+
+test('EVPN and BFD on the sessions, the anycast gateway and its MAC', () => {
+  const c = plainOf(ARISTA, 'leaf1');
+  const [spine, border] = c.protocols.bgp.neighbors;
+  assert.deepEqual([spine.address_families, spine.bfd, spine['max-prefix']], [['evpn'], true, 12000]);
+  assert.deepEqual([border.address_families, border.bfd, border['max-prefix']], [undefined, true, 1000]);
+  assert.equal(c.protocols.ospf.interfaces.find((i) => i.id === 'Ethernet49/1').bfd, true);
+  for (const id of ['Vlan110', 'Vlan120', 'Vlan210']) assert.equal(itf(c, id).anycast, true, id);
+  assert.equal(c.settings.l3.anycast_mac, '00:1c:73:00:00:99');
+  assert.deepEqual(plainOf(ARISTA, 'spine1').protocols.bgp.neighbors.map((n) => [n.address_families, n['rr-client']]), [[['evpn'], 'true'], [['evpn'], 'true']]);
+});
+
+test('QoS classes and port trust, sFlow with its collector and rates', () => {
+  const c = plainOf(ARISTA, 'leaf1');
+  assert.deepEqual(c.settings.qos, { enabled: true, classes: [{ dscp: '46', queue: 5, schedule: 'strict' }, { dscp: '10,12,14', queue: 3, schedule: 'weighted', share: 40 }] });
+  assert.equal(itf(c, 'Ethernet49/1').settings.qos.trust, 'dscp');
+  const l = c.settings.logging;
+  assert.deepEqual([l.sflow, l.sflow_collectors, l.sflow_sample_rate, l.sflow_interval], [true, ['10.0.99.50'], 16384, 20]);
+  assert.equal(itf(c, 'Ethernet49/1').settings.logging.sflow_port, true);
+});
