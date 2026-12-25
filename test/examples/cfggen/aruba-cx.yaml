@@ -280,6 +280,36 @@ devices:
         description: SSH from OOB
         filter-group: MGMT-CP
         source: T-4
+      - id: cm-7
+        s-host: oob
+        s-ip: 10.0.99.0/24
+        s-port: ANY
+        d-host: agg1
+        d-ip: 10.0.99.101/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: mgmt
+        egress: ANY
+        description: HTTPS from OOB
+        filter-group: MGMT-CP
+        source: T-4
+      - id: cm-8
+        s-host: oob
+        s-ip: 10.0.99.0/24
+        s-port: ANY
+        d-host: agg1
+        d-ip: 10.0.99.101/32
+        d-port: "161"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: mgmt
+        egress: ANY
+        description: SNMP from OOB
+        filter-group: MGMT-CP
+        source: T-4
     x-aruba-cx: {cli-session max-per-user: "5"}
   - id: acc1
     hostname: acc1
