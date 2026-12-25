@@ -26,7 +26,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   distinguishers and targets. What the simulation uses (OSPF passive, BGP
   peer address, FHRP tracking, NAT values, "came through IPsec") agrees with
   the path analysis; the rest is configuration only. The device export
-  carries all of it.
+  carries all of it. The Edit form has fields for them, with VRFs as a list.
 - **Data-centre fabric for configuration:** VLAN and VRF VNIs, VTEP, EVPN and
   BFD on BGP and OSPF sessions, MLAG, anycast gateways, quality of service and
   sFlow. Values that follow from the model (route distinguishers, targets,
@@ -529,6 +529,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+- Clearing a relation's value for one end no longer leaves an empty block in
+  the file.
 - SNMPv2c communities and SNMPv3 users were not shown on the Configuration
   card, although a file could state them.
 - Device export: conflicting relation values are no longer exported; eBGP and
