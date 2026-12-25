@@ -31,6 +31,7 @@ test('the complete router: nothing blocks, both rulesets are in, in the order th
   assert.deepEqual(c.policy, {
     enabled: true,
     default_action: 'deny',
+    default_action_scope: 'transit',
     stateful: true,
     zones: [{ name: 'inside', interfaces: ['Gi0/1.10', 'Gi0/1.20'] }, { name: 'wan', interfaces: ['Gi0/0'] }],
     filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }],
@@ -138,7 +139,7 @@ test('the minimal access switch states only its ports: nothing absent is written
   const r = cfg(SWITCH(), 'acc1');
   assert.deepEqual(r.blockers, []);
   const c = plain(r);
-  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping', 'not_stated']);
+  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'vlan_names', 'interfaces', 'igmp_mld_snooping', 'not_stated']);
   // what nobody wrote is listed by category, never written as a value (decision 3)
   assert.ok(Object.keys(c.not_stated).length > 5 && Object.values(c.not_stated).every((x) => Array.isArray(x) && x.length > 0));
   assert.ok(!('settings' in c) && c.not_stated.l2.includes('stp_mode') && !('security' in c.not_stated), 'Layer 3 security does not apply to a Layer 2 switch');

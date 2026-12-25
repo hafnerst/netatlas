@@ -305,10 +305,10 @@ const ABSENT: ConfigSide = { state: 'absent' };
  * Lists whose order says nothing: those the export sorts itself, and `igmp_mld_snooping`, which follows the order of a
  * mapping's VLAN keys (key order never counts). Every other list is as the model wrote it.
  */
-const SORTED_LISTS = new Set(['interfaces', 'routes', 'users', 'roles', 'scopes', 'reservations', 'zones', 'igmp_mld_snooping']);
+const SORTED_LISTS = new Set(['interfaces', 'routes', 'users', 'roles', 'scopes', 'reservations', 'zones', 'igmp_mld_snooping', 'neighbors', 'vlan_names']);
 
 /** What names an entry of a list of mappings: the first of these that every entry has, no two the same. */
-const NAME_KEYS: ReadonlyArray<readonly string[]> = [['id'], ['name'], ['mac'], ['host', 'protocol'], ['host', 'protocol', 'port'], ['public_key'], ['vlans'], ['network'], ['range'], ['prefix'], ['vrf', 'prefix'], ['vrf', 'prefix', 'via', 'interface']];
+const NAME_KEYS: ReadonlyArray<readonly string[]> = [['id'], ['name'], ['mac'], ['address'], ['vrf', 'address'], ['host', 'protocol'], ['host', 'protocol', 'port'], ['public_key'], ['vlans'], ['network'], ['range'], ['prefix'], ['vrf', 'prefix'], ['vrf', 'prefix', 'via', 'interface']];
 
 const entry = (o: DcObj, key: string): DcValue | undefined => {
   const e = o.entries.find((x) => x[0] === key);

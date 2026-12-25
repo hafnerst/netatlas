@@ -9,9 +9,11 @@
  *     filled from a default; absent is not empty and not disabled. Defaults of
  *     the registries (`ParamDef.dflt`, `paramDefault`, the simulation's) are
  *     never read here.
- *   - Not exported at all: labels, descriptions, `attrs`, documentation links,
- *     kind and role, layout, `simulation` blocks, anything learned or observed,
- *     and secrets (a secret is never printed, only reported as present).
+ *   - Not exported: labels, documentation links, kind and role, layout,
+ *     anything learned or observed. Not exported and reported: `attrs`, the
+ *     device's description, `simulation` blocks (but an aggregate's LACP and a
+ *     port's spanning tree values are configuration), relations the document
+ *     has no place for, and secrets (never printed, only reported as present).
  *   - Other devices appear only as names or addresses, never as objects.
  *   - Deterministic: the same model gives the same bytes, whatever the order of
  *     the file. What the format treats as ordered (the rows of a ruleset, once
@@ -26,7 +28,7 @@
 import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
 import { deviceSettingsBlock } from './device-config-settings';
-import { relParam } from './routing';
+import { bgpNeighbours, endpointValue, fhrpPreempt, lacpEntry, modelGaps, policyEntries, relationsOf, stpEntry, unsafeText, vlanNames } from './device-config-relations';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
 import { compareNames } from '../model/order';
@@ -135,12 +137,18 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
       notRep.push({ what: at('protocols.' + s.id), why: 'a protocol of the model’s own definition has no registry here' });
       continue;
     }
-    ifaceProtocols.push([s.id, serviceValues(s, paramsAt(def, 'interface'))]);
+    const v = serviceValues(s, paramsAt(def, 'interface'));
+    const preempt = fhrpPreempt(model, i, s.id, notRep);
+    if (preempt !== undefined) v.entries.push(['preempt', preempt]);
+    ifaceProtocols.push([s.id, v]);
   }
   if (i.ra) notRep.push({ what: at('ipv6_ra'), why: 'router advertisements are not part of the document yet' });
+  const badText = i.description ? unsafeText(i.description) : '';
+  if (badText) notRep.push({ what: at('description'), why: badText });
   const e: Array<[string, DcValue | undefined]> = [
     ['id', i.id],
     ['type', physical ? 'physical' : i.type],
+    ['description', badText ? undefined : text(i.description)],
     ['parent', parentOf(dev, i)],
     ['admin_state', i.adminState],
     ['mtu', i.mtu],
@@ -157,6 +165,8 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
     ['vlan', i.vlan],
     ['members', i.members.length ? i.members.slice().sort(compareNames) : undefined],
     ['min_links', i.minLinks],
+    ['lacp', lacpEntry(model, i, notRep)],
+    ['stp', stpEntry(i)],
     ['source', i.source ? i.source.text : undefined],
     ['destination', i.destination ? i.destination.text : undefined],
     ['protocols', ifaceProtocols.length ? obj(ifaceProtocols) : undefined],
@@ -180,33 +190,31 @@ const isIntParam = (p: ParamDef): boolean => p.type === 'int' || p.type === 'are
 /** The bindings of a protocol on this device: the relations of the protocol that name one of its interfaces, with the endpoint settings they write. */
 function bindings(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[]): DcValue[] {
   const params = paramsAt(def, 'endpoint');
-  const byIface = new Map<string, Map<string, string>>();
-  for (const r of model.relations) {
-    if (r.protocol !== def.id) continue;
+  // per interface and parameter, every value the relations write: one is exported, several are a conflict
+  const byIface = new Map<string, Map<string, Set<string | number>>>();
+  for (const r of relationsOf(model, dev.id, def.id)) {
     for (const ep of r.endpoints) {
       if (ep.device !== dev.id) continue;
       if (!ep.iface) {
         notRep.push({ what: `protocols.${def.id}.relation.${r.id}`, why: 'the relation names the device, not one of its interfaces: no binding to write' });
         continue;
       }
-      const cur = byIface.get(ep.iface) || new Map<string, string>();
+      const cur = byIface.get(ep.iface) || new Map<string, Set<string | number>>();
       for (const p of params) {
-        const v = relParam(r, p.key, dev.id);
-        if (v === undefined) continue;
-        const prev = cur.get(p.key);
-        if (prev !== undefined && prev !== v) notRep.push({ what: `protocols.${def.id}.interfaces.${ep.iface}.${p.key}`, why: `two relations write different values (${prev}, ${v}); neither is exported` });
-        else cur.set(p.key, v);
+        const v = endpointValue(r, p, dev.id);
+        if (v !== undefined) cur.set(p.key, (cur.get(p.key) || new Set<string | number>()).add(v));
       }
       byIface.set(ep.iface, cur);
     }
   }
   const out: DcValue[] = [];
   for (const id of Array.from(byIface.keys()).sort(compareNames)) {
-    const vals = byIface.get(id) as Map<string, string>;
+    const vals = byIface.get(id) as Map<string, Set<string | number>>;
     const e: Array<[string, DcValue | undefined]> = [['id', id]];
     for (const p of params) {
-      const v = vals.get(p.key);
-      if (v !== undefined) e.push([p.key, isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
+      const v = Array.from(vals.get(p.key) || []);
+      if (v.length === 1) e.push([p.key, v[0]]);
+      else if (v.length) notRep.push({ what: `protocols.${def.id}.interfaces.${id}.${p.key}`, why: `the relations write different values (${v.map(String).sort(compareNames).join(', ')}); none is exported here${def.id === 'bgp' ? ', each session’s is in neighbors' : ''}` });
     }
     out.push(obj(e));
   }
@@ -271,7 +279,12 @@ function genericService(def: SvcDef, inst: { values: SvcValues; lists: { [k: str
       notRep.push({ what: where + '.' + p.key, why: 'a secret is set; it is never exported' });
       return null;
     }
-    const x = plain(v);
+    if (p.simulationOnly) {
+      notRep.push({ what: where + '.' + p.key, why: 'a value of the simulation: no device has such a setting' });
+      return null;
+    }
+    // (the registry keeps a duration in milliseconds: written with its unit)
+    const x = p.type === 'duration' && typeof v === 'number' ? (v % 1000 ? `${v}ms` : `${v / 1000}s`) : plain(v);
     return x === undefined ? null : [p.key, x];
   };
   for (const p of def.params) {
@@ -387,7 +400,9 @@ function protocolsBlock(model: Model, dev: Device, notRep: DcFinding[]): DcObj |
     if (s.routerId) e.push(['router_id', s.routerId.text]);
     const b = def.sessions ? bindings(model, dev, def, notRep) : [];
     if (b.length) e.push(['interfaces', b]);
-    if (s.policy) notRep.push({ what: 'protocols.' + s.id + '.policy', why: 'route policy lists (advertise, redistribute and the prefix filters in and out) are not part of the document' });
+    const nb = s.id === 'bgp' ? bgpNeighbours(model, dev, def, notRep) : [];
+    if (nb.length) e.push(['neighbors', nb]);
+    if (s.policy) e.push(['policy', policyEntries(model, dev, s.id, s.policy, notRep)]);
     items.push([s.id, obj(e)]);
   }
   return items.length ? obj(items) : undefined;
@@ -432,7 +447,14 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     if (i.vlan !== undefined) vlanSet.add(i.vlan);
     if (i.native !== undefined) vlanSet.add(i.native);
   }
+  // the VLAN unused ports are parked in has to exist too
+  const own = settings.entries.find((e) => e[0] === 'settings');
+  const l2 = own && isObj(own[1]) ? own[1].entries.find((e) => e[0] === 'l2') : undefined;
+  const parking = l2 && isObj(l2[1]) ? l2[1].entries.find((e) => e[0] === 'unused_ports_vlan') : undefined;
+  if (parking && typeof parking[1] === 'number') vlanSet.add(parking[1]);
   const vlans = Array.from(vlanSet).filter((v) => v >= 1 && v <= VLAN_MAX).sort((a, b) => a - b);
+
+  const named = vlanNames(model, dev, vlans, notRep);
 
   const vrfSet = new Set<string>();
   for (const i of physical.concat(exported)) if (i.vrf) vrfSet.add(i.vrf);
@@ -465,6 +487,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   if (dev.portPairs.length) notRep.push({ what: 'port_pairs', why: 'inline port pairs are not part of the document yet' });
 
   const protocols = protocolsBlock(model, dev, notRep);
+  notRep.push(...modelGaps(model, dev));
   const snoop = dev.snooping && dev.snooping.length ? dev.snooping.map((s) => obj([['vlans', s.from === s.to ? String(s.from) : `${s.from}-${s.to}`], ['enabled', s.enabled]])) : undefined;
 
   const list = (f: DcFinding[]): DcFinding[] => {
@@ -486,6 +509,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     ['router_id', dev.routerId ? dev.routerId.text : undefined],
     ['vrfs', vrfSet.size ? Array.from(vrfSet).sort() : undefined],
     ['vlans', vlans.length ? vlanItems(vlans) : undefined],
+    ['vlan_names', named.length ? named : undefined],
     ['interfaces', interfaces.length ? interfaces : undefined],
     ['routes', routes.length ? routes : undefined],
     ['igmp_mld_snooping', snoop],

@@ -23,9 +23,12 @@
  * does not take (`matchingGaps`).
  */
 import { inspectionList } from './inspection';
+import { pairedAddressColumn } from '../model/host-list';
 import { groupsFilteringNothing } from './checks-rulesets';
 import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
-import { rulesetCtx } from '../model/ruleset-ctx';
+import { hostRefOf, modelHostIndex, refAddressesOf, rulesetCtx } from '../model/ruleset-ctx';
+import { IpPrefix, parsePrefix } from '../model/ip';
+import { formatAddr, networkOf } from './ipmath';
 import { natSides } from '../model/nat-ways';
 import { capabilities } from '../model/capabilities';
 import { builtInServices } from '../model/service-registry';
@@ -49,15 +52,22 @@ export interface RulesetFeatureInput {
   /** every row id of the whole model, with repeats: an id is unique per model */
   allIds: Iterable<string>;
   ctx: RulesetDeviceCtx;
+  /** the addresses a NAT row's host name stands for in the model; null: nothing resolves it; undefined: no name (empty, ANY) */
+  natPrefixes?: (row: RulesetRow, column: 's-host' | 'd-host') => string[] | null | undefined;
 }
 
 const pairs = (e: Array<[string, DcValue | undefined]>): DcObj => ({ entries: e.filter((x): x is [string, DcValue] => x[1] !== undefined) });
 
-function rowObj(kind: RulesetKind, row: RulesetRow): DcObj {
+function rowObj(kind: RulesetKind, row: RulesetRow, prefixes?: RulesetFeatureInput['natPrefixes']): DcObj {
   const e: Array<[string, DcValue | undefined]> = [['id', row.id]];
   for (const c of COLUMNS[kind]) {
     const t = cellText(row[c.id]);
     if (t !== '') e.push([c.id, canonicalCell(kind, c.id, t)]);
+    // the prefixes behind a NAT row's name: the file has no table of networks to look it up in
+    if (kind === 'nat_rules' && prefixes && (c.id === 's-host' || c.id === 'd-host')) {
+      const p = prefixes(row, c.id);
+      if (p && p.length) e.push([c.id === 's-host' ? 's-prefix' : 'd-prefix', p]);
+    }
   }
   return pairs(e);
 }
@@ -84,11 +94,14 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
       pairs([
         ['enabled', p.enabled],
         ['default_action', p.defaultAction],
+        ['default_action_scope', p.defaultAction === undefined ? undefined : 'transit'],
         ['stateful', p.stateful],
         ['zones', p.zones.length ? p.zones.map((z) => pairs([['name', z.name], ['interfaces', z.interfaces.slice().sort()]])) : undefined],
         ['filter_groups', p.filterGroups.length ? p.filterGroups.map((g) => pairs([['name', g.name], ['kind', g.kind], ['default_action', g.defaultAction], ['bind', g.bind.length ? g.bind.map((b) => pairs([['at', b.at], ['dir', b.dir]])) : undefined]])) : undefined],
       ]),
     ]);
+    // the default action decides transit only: without a group for the device's own traffic, its services are open
+    if (p.enabled !== false && !p.filterGroups.some((g) => g.kind === 'input' || g.kind === 'control-plane')) notRepresented.push({ what: 'policy.input', why: 'no filter group of kind input or control-plane: traffic to the device itself is not filtered (default_action covers transit traffic only)' });
     // a group whose bindings name nothing filters nothing: said, so a hardening review sees it (it-security)
     for (const name of p.filtersNothing || []) notRepresented.push({ what: `policy.filter_groups.${name}`, why: 'none of its bindings names a port, interface, zone or VLAN of the device: it filters nothing (exported as written)' });
   } else if (cm.length) blockers.push({ what: 'communication_matrix', why: 'the device has communication matrix rows but no ACL / firewall feature that owns them' });
@@ -112,9 +125,17 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
       }
       if (kind === 'communication_matrix' && parseEnum(ACTIONS, row.action || '') === 'DENY_REDIRECT' && cellText(row.egress) === '') blockers.push({ what: at('egress'), why: 'DENY_REDIRECT needs its target: a physical port of the device in egress' });
       if (id !== '' && (counts.get(id) || 0) > 1) blockers.push({ what: `${kind}.${id}.id`, why: `the id "${id}" is used by more than one row; an id is unique in the model` });
+      if (kind === 'nat_rules' && input.natPrefixes) {
+        for (const c of ['s-host', 'd-host'] as const) {
+          // (the row's own address of that end says it without the name)
+          const pair = pairedAddressColumn('nat_rules', row, c);
+          const said = !!pair && cellText(row[pair]) !== '';
+          if (!said && input.natPrefixes(row, c) === null) notRepresented.push({ what: at(c), why: 'the name stands for no IPv4 address or network of the model: the file has only the name' });
+        }
+      }
       for (const g of matchingGaps(kind, row)) notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
     }
-    if (rows.length) entries.push([kind, rows.map((r) => rowObj(kind, r))]);
+    if (rows.length) entries.push([kind, rows.map((r) => rowObj(kind, r, input.natPrefixes))]);
   }
   return { entries, blockers, notRepresented };
 }
@@ -123,6 +144,25 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
 function pinned(cell: string | undefined, addresses: readonly string[]): boolean {
   const a = cellText(cell).split('/')[0];
   return addresses.some((x) => x.split('/')[0] === a);
+}
+
+/** The IPv4 prefixes a NAT row's host name stands for: a network's, a device's or interface's addresses, or a host of the host list. */
+function natPrefixes(model: Model, row: RulesetRow, column: 's-host' | 'd-host'): string[] | null | undefined {
+  const t = cellText(row[column]);
+  if (t === '' || t.toUpperCase() === 'ANY') return undefined;
+  let found = hostRefOf(model, t) ? refAddressesOf(model, t) : [];
+  if (!hostRefOf(model, t)) {
+    const ix = modelHostIndex(model);
+    const h = ix.exact.get(t) || ix.aliases.get(t);
+    found = [h ? h.ip : t];
+  }
+  const v4 = found.map((x) => parsePrefix(x, false)).filter((p): p is IpPrefix => !!p && p.version === 4).map((p) => `${formatAddr(networkOf(p))}/${p.prefix}`);
+  // several addresses: the one the row's own address names, when it does
+  const pair = pairedAddressColumn('nat_rules', row, column);
+  const own = pair ? cellText(row[pair]) : '';
+  const one = v4.length > 1 && own !== '' ? v4.filter((x) => x === own.split('/')[0] + '/32') : [];
+  const out = Array.from(new Set(one.length ? one : v4)).sort();
+  return out.length ? out : null;
 }
 
 /** The security function of a device that the document leaves out and that blocks nothing (its rows or block list would). */
@@ -168,6 +208,7 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
     rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
     allIds,
     ctx,
+    natPrefixes: (row, column) => natPrefixes(model, row, column),
   });
   const blockers = out.blockers.slice();
   const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
@@ -177,11 +218,12 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   // a host name that stands for several addresses
   for (const [kind, rows] of [['communication_matrix', dev.commMatrix || []], ['nat_rules', dev.natRules || []]] as Array<[RulesetKind, RulesetRow[]]>) {
     for (const row of rows) {
-      for (const [host, ip] of kind === 'communication_matrix' ? [['s-host', 's-ip'], ['d-host', 'd-ip']] : [['s-host', 'nat-ip'], ['d-host', 'translation-ip']]) {
+      for (const host of ['s-host', 'd-host'] as const) {
+        const ip = pairedAddressColumn(kind, row, host);
         const t = cellText(row[host]);
         const ref = t !== '' && ctx.host ? ctx.host(t) : null;
-        if (ref && ref.addresses && ref.addresses.length > 1 && !pinned(row[ip], ref.addresses)) {
-          blockers.push({ what: `${kind}.${cellText(row.id) || '(no id)'}.${host}`, why: `"${t}" stands for ${ref.addresses.length} addresses and ${ip} names none of them: the file would not say which one the row means` });
+        if (ref && ref.addresses && ref.addresses.length > 1 && !pinned(ip ? row[ip] : undefined, ref.addresses)) {
+          blockers.push({ what: `${kind}.${cellText(row.id) || '(no id)'}.${host}`, why: `"${t}" stands for ${ref.addresses.length} addresses and ${ip ? `${ip} names none of them` : 'no field of the row names one of them'}: the file would not say which one the row means` });
         }
       }
     }
