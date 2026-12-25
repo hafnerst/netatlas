@@ -21,7 +21,7 @@ export const SCHEMA = {
   netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
   wirelessNetwork: ['id', 'ssid', 'vlan', 'untagged', 'radio', 'security', 'passphrase', 'forwarding'],
-  ntp: ['stratum', 'upstreams'],
+  ntp: ['stratum', 'upstreams', 'allowed_networks', 'listen', 'nts'],
   aaa: ['protocol', 'secret', 'clients'],
   syslog: ['port', 'transport', 'senders'],
   monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
@@ -31,7 +31,7 @@ export const SCHEMA = {
   wireless_controller: [],
   storage: ['protocols'],
   mqtt_broker: ['port', 'retry_interval'],
-  ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'clock_offset', 'drift', 'timestamping'],
+  ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'transport', 'delay_mechanism', 'clock_step', 'clock_offset', 'drift', 'timestamping'],
   /** an application instance: an entry of `services.applications` (the order of model/applications.ts APP_PARAMS) */
   application: ['id', 'name', 'profile', 'port', 'peer', 'broker', 'client_id', 'publish', 'subscribe', 'qos', 'interval', 'count', 'start', 'payload_size', 'request_size', 'response_size', 'response_delay', 'timeout', 'retries', 'ip_version', 'keepalive', 'retry_interval', 'bind', 'description'],
   inspection: ['block'],

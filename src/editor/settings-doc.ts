@@ -6,7 +6,7 @@
  * never builds YAML. Values are written as the catalog types them (`settingNode`).
  */
 import type { ModelDoc } from './document';
-import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingValue, SettingsDevice, SettingsModel, catalogSetting, effectiveSettings, holdsLiteralSecret, sameValue } from '../model/settings-catalog';
+import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingRow, SettingValue, SettingsDevice, SettingsModel, catalogSetting, effectiveSettings, holdsLiteralSecret, sameValue } from '../model/settings-catalog';
 import { isSecretRef, literalSecretIn } from '../model/secret-ref';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { YMap, YNode, boolNode, cloneNode, mapNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -32,9 +32,9 @@ export function settingNode(v: SettingValue): YNode {
     return n;
   }
   if (v instanceof Map) return mapNode(Array.from(v, ([k, x]) => [k, numNode(x)] as [string, YNode]), true);
-  if (v.length && v[0] instanceof Map)
+  if ((v as unknown[]).some((r) => r instanceof Map))
     return seqNode(
-      (v as Array<Map<string, string | number | boolean>>).map((r) => mapNode(Array.from(r, ([k, x]) => [k, typeof x === 'boolean' ? boolNode(x) : typeof x === 'number' ? numNode(x) : strNode(x)] as [string, YNode]), true)),
+      (v as Array<string | SettingRow>).map((r) => (r instanceof Map ? mapNode(Array.from(r, ([k, x]) => [k, typeof x === 'boolean' ? boolNode(x) : typeof x === 'number' ? numNode(x) : strNode(x)] as [string, YNode]), true) : strNode(r))),
       false,
     );
   return seqNode((v as string[]).map((x) => strNode(x)), true);

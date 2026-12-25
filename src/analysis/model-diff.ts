@@ -334,6 +334,12 @@ function secretUnder(at: string, key: string, v: CNode, c: Cx): boolean {
   // (written nested, `settings: {users: {password_min_length: 14}}`: the id is the category and the name)
   const id = /(?:^|\.)settings\.([^.]+\.[^.]+)$/.exec(at);
   if (c.secretKeys.has(key) || (id && c.secretKeys.has(id[1]))) return true;
+  // (a table's column says itself whether it holds a secret: `ca` does, an NTP server's `key` is the number of one)
+  const cell = /(?:^|\.)settings\.([^.]+\.[^.]+)\.([^.]+)$/.exec(at);
+  const table = cell ? settingOf(cell[1], c.before.customSettings.concat(c.after.customSettings)) : undefined;
+  const col = table && table.type.kind === 'table' && cell ? table.type.columns.find((x) => x.id === cell[2]) : undefined;
+  if (col && col.type === 'secret') return true;
+  if (col && col.type === 'number') return !(typeof v === 'string' && /^[0-9]{1,5}$/.test(v)) && isSecretKey(key);
   const def = id ? settingOf(id[1], c.before.customSettings.concat(c.after.customSettings)) : undefined;
   if (!def) return isSecretKey(key);
   const t = def.type;

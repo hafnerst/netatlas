@@ -29,6 +29,7 @@ import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
 import { deviceSettingsBlock } from './device-config-settings';
 import { bgpNeighbours, endpointValue, fhrpPreempt, lacpEntry, modelGaps, policyEntries, relationsOf, stpEntry, unsafeText, vlanNames } from './device-config-relations';
+import { mergedNtpServers } from './service-clients';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
 import { compareNames } from '../model/order';
@@ -476,7 +477,8 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
         notRep.push({ what: 'services.' + def.id, why: `${def.label} has its own structure, which the document does not carry yet` });
         continue;
       }
-      svc.push([def.id, genericService(def, inst, notRep)]);
+      const merged = def.id === 'ntp' && mergedNtpServers(model, deviceId) !== null;
+      svc.push([def.id, genericService(merged ? { ...def, params: def.params.filter((p) => p.key !== 'upstreams') } : def, inst, notRep)]);
     }
   }
   netServices(model, dev, svc);

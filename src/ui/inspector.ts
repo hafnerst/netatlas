@@ -5184,6 +5184,8 @@ export class Editor {
       case 'bool':
         return this.field(label, this.selectEl(p, 'yesno', order, ['true', 'false'], doc.text(p) || '', 'not set'), p, prm.help);
       case 'addresses':
+      case 'hosts':
+      case 'prefixes':
         return this.listField(p, label, order, prm.placeholder || 'an address', prm.help);
       case 'devices':
         return this.chipsField(p, label, this.ids('device').filter((x) => x !== doc.text(['devices', devIndex, 'id'])), prm.help, 'Add a device');

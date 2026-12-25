@@ -21,6 +21,7 @@ import { portL2, isBridgePort } from '../model/derive';
 import { parseAddress, parsePrefix } from '../model/ip';
 import { SERVICES, SvcDef, SvcParam, SvcValues, isBuiltIn, serviceDef, serviceEligibility } from '../model/service-registry';
 import { Device, Interface, Model, ServiceInstance, WIFI_SECURITY, WirelessNetwork, WirelessService, deviceInterfaces, ifaceKey } from '../model/types';
+import { isHostName, settingsClass } from '../model/settings-catalog';
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, get, isNull, suggest } from './reader';
@@ -65,7 +66,9 @@ export function readServiceBlock(r: Reader, c: Ctx, n: YNode | undefined, path: 
       if (def.id === 'wireless') readWireless(r, c, get(m, key) as YNode, `${path}.${key}`, dev, nodes);
       else if (def.id === 'applications') nodes.apps = readApplications(r, c, get(m, key) as YNode, `${path}.${key}`, dev, nodes);
       else if (!def.custom) {
-        const inst = readGeneric(r, c, def, get(m, key) as YNode, `${path}.${key}`, nodes);
+        // (a managed network device's servers can be in its settings, which are read later: settings.ts asks then)
+        const d = def.id === 'ntp' && settingsClass(dev) ? { ...def, params: def.params.map((p) => ({ ...p, required: false })) } : def;
+        const inst = readGeneric(r, c, d, get(m, key) as YNode, `${path}.${key}`, nodes);
         if (inst) {
           if (!dev.appServices) dev.appServices = new Map();
           dev.appServices.set(def.id, inst);
@@ -167,6 +170,24 @@ function readValue(r: Reader, c: Ctx, p: SvcParam, n: YNode, path: string, nodes
         const a = parseAddress(t.trim());
         if (!a) c.error(n, path, `"${t}" is not an IP address`);
         else out.push(formatAddr(a));
+      }
+      return out;
+    }
+    case 'hosts': {
+      const out: string[] = [];
+      for (const t of list()) {
+        const a = parseAddress(t.trim());
+        const x = a ? formatAddr(a) : t.trim();
+        if (!a && !isHostName(x)) c.error(n, path, `"${t}" is not an IP address or a host name`);
+        else out.push(x);
+      }
+      return out;
+    }
+    case 'prefixes': {
+      const out: string[] = [];
+      for (const t of list()) {
+        if (!parsePrefix(t.trim())) c.error(n, path, `"${t}" is no network (CIDR)`);
+        else out.push(t.trim());
       }
       return out;
     }
@@ -316,6 +337,14 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
       }
     }
     if (sn.wireless) checkWireless(c, model, d, sn.wireless);
+    // an NTP server answers on its own addresses only (one that DHCP gives is not known here)
+    const ntp = d.appServices ? d.appServices.get('ntp') : undefined;
+    const nm = sn.map ? get(sn.map, 'ntp') : undefined;
+    const ln = nm && nm.kind === 'map' ? get(nm, 'listen') : undefined;
+    if (ntp && ln && Array.isArray(ntp.values.listen) && !deviceInterfaces(d).some((i) => i.dhcp)) {
+      const own = new Set(deviceInterfaces(d).flatMap((i) => i.addresses.map((a) => a.split('/')[0])).map((t) => parseAddress(t)).filter((a): a is NonNullable<typeof a> => !!a).map((a) => formatAddr(a)));
+      for (const a of ntp.values.listen as string[]) if (!own.has(a)) c.error(ln, `${sn.path}.ntp.listen`, `${a} is no address of ${d.id}: it can answer only on its own`);
+    }
   }
   // a controller-managed access point's controller runs the service (the only entry: the controller's list is derived)
   for (const d of model.devices) {

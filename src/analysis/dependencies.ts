@@ -49,7 +49,7 @@ import { RoutingCtx } from './routing';
 import { segmentInfo, segmentOf } from './scope';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { formatAddr, inPrefix } from './ipmath';
-import { ClientService, aaaProtocol, managementEnds, ntpUpstreams, serviceClients } from './service-clients';
+import { ClientService, aaaProtocol, collectorAt, managementEnds, ntpUpstreams, serviceClients } from './service-clients';
 import { timingSource } from './timing';
 import { Hop, pathRefs } from './trace';
 
@@ -103,9 +103,8 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 function serviceRequest(model: Model, client: string, service: Exclude<ClientService, 'ntp'>, server: string): CommRequest {
   const m = managementEnds(model, client, service, server);
   if (!m) return { from: client, to: `${server}/${service}` };
-  const d = model.index.devices.get(server);
-  const v = service === 'syslog' && d && d.appServices ? d.appServices.get('syslog')?.values : undefined;
-  const at = service === 'aaa' ? (aaaProtocol(model, server) === 'tacacs' ? 'tcp/49' : 'udp/1812') : `${v && v.transport === 'tcp' ? 'tcp' : 'udp'}/${v && typeof v.port === 'number' ? v.port : 514}`;
+  const log = collectorAt(model, server);
+  const at = service === 'aaa' ? (aaaProtocol(model, server) === 'tacacs' ? 'tcp/49' : 'udp/1812') : log ? `${log.proto}/${log.port}` : 'udp/514';
   return { from: m.iface !== undefined ? `${client}:${m.iface}` : client, to: m.address, service: at };
 }
 

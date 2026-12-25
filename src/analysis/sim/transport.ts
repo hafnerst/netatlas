@@ -310,6 +310,8 @@ export interface AppMessage {
 
 /** What an application's connection tells it. */
 export interface AppSocketHandlers {
+  /** the device's written `listening` ports decide whether it is open (a service's; a speaker's or a broker's port is open while it runs) */
+  byPorts?: boolean;
   /** a client's connection is established */
   open?(s: AppSocket): void;
   /** a listener accepted a connection (established) */
@@ -645,7 +647,11 @@ export class Transport {
    */
   private open(dev: string, proto: 'tcp' | 'udp', port: number, dst?: IpAddr): boolean {
     // an application's own listener (an MQTT broker, a BGP speaker) listens while it runs
-    if (proto === 'tcp' && this.appListening.has(dev + '|' + port)) return true;
+    const app = proto === 'tcp' ? this.appListening.get(dev + '|' + port) : undefined;
+    if (app) {
+      const own = this.listening(dev);
+      return !app.h.byPorts || !own.written || portsMatch(own.rules, proto, port);
+    }
     // a routing session's port (BGP 179, LDP 646) is open only while its speaker runs there (its relations alone open nothing)
     if (proto === 'tcp' && this.sessionPorts(dev).has(port)) return false;
     const ls = this.listening(dev);

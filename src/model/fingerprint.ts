@@ -13,6 +13,8 @@ import type { Model } from './types';
 const TOP_SKIP = new Set(['layout', 'index', 'services', 'showAttrs']);
 /** keys of the model that are left out while empty (added after the fingerprints were pinned: a model without them keeps its fingerprint) */
 const EMPTY_SKIP = new Set(['configProfiles', 'portProfiles', 'customSettings', 'roles', 'hosts']);
+/** built-in protocols added after the fingerprints were pinned: the same in every model, so not among its facts (one a file defines itself is) */
+const LATER_PROTOCOLS = new Set(['nts-ke']);
 const cache = new WeakMap<Model, string>();
 
 /** A short identity of a model's fingerprint (two FNV-1a hashes, 16 hex digits): what an export names the model by. */
@@ -37,6 +39,7 @@ export function modelFingerprint(model: Model): string {
     if (k === 'line') return undefined;
     if (typeof v === 'function') return undefined;
     if (typeof v === 'bigint') return v.toString();
+    if (this === model && k === 'protocols') return Array.from((v as Model['protocols']).entries()).filter(([id, p]) => p.custom || !LATER_PROTOCOLS.has(id));
     if (v instanceof Map) return Array.from(v.entries());
     if (v instanceof Set) return Array.from(v.values());
     if (v && typeof v === 'object') {

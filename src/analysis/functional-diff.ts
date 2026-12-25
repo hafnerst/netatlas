@@ -308,7 +308,7 @@ const ABSENT: ConfigSide = { state: 'absent' };
 const SORTED_LISTS = new Set(['interfaces', 'routes', 'users', 'roles', 'scopes', 'reservations', 'zones', 'igmp_mld_snooping', 'neighbors', 'vlan_names']);
 
 /** What names an entry of a list of mappings: the first of these that every entry has, no two the same. */
-const NAME_KEYS: ReadonlyArray<readonly string[]> = [['id'], ['name'], ['mac'], ['address'], ['vrf', 'address'], ['host', 'protocol'], ['host', 'protocol', 'port'], ['public_key'], ['vlans'], ['network'], ['range'], ['prefix'], ['vrf', 'prefix'], ['vrf', 'prefix', 'via', 'interface']];
+const NAME_KEYS: ReadonlyArray<readonly string[]> = [['id'], ['name'], ['mac'], ['address'], ['vrf', 'address'], ['host', 'protocol'], ['host', 'protocol', 'port'], ['public_key'], ['vlans'], ['network'], ['range'], ['prefix'], ['vrf', 'prefix'], ['vrf', 'prefix', 'via', 'interface'], ['host']];
 
 const entry = (o: DcObj, key: string): DcValue | undefined => {
   const e = o.entries.find((x) => x[0] === key);
