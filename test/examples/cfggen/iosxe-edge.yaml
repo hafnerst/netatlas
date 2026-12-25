@@ -1,0 +1,407 @@
+# Cisco IOS-XE edge router pair (ISR 4451 / Catalyst 8300) at a head office, two IPsec branches, one ISP.
+# Purpose: does the device export carry what a config generator needs (REVIEW-CFGGEN-architecture.md)?
+netatlas: 1
+title: IOS-XE edge router pair
+networks:
+  - {id: lan10, label: Staff, cidr: 10.1.10.0/24, vlan: 10}
+  - {id: lan20, label: Servers, cidr: 10.1.20.0/24, vlan: 20}
+  - {id: mgmt-net, label: Management, cidr: 10.0.99.0/24}
+  - {id: core-link, label: Core link, cidr: 10.0.0.0/30}
+config_profiles:
+  - id: hardening
+    label: IOS-XE hardening
+    settings:
+      management:
+        ssh: true
+        ssh_version: "2"
+        ssh_timeout: 60
+        ssh_auth_retries: 3
+        telnet: false
+        http: false
+        https: false
+        console_timeout: 5
+        vty_timeout: 10
+        session_limit: 5
+        aux_port: false
+        tcp_keepalives: true
+      users:
+        password_min_length: 14
+        password_complexity: true
+        password_min_upper: 1
+        password_min_lower: 1
+        password_min_digits: 1
+        password_min_special: 1
+        password_hash: scrypt
+        lockout_attempts: 5
+        lockout_time: 900
+      crypto:
+        ssh_host_key_type: rsa-4096
+        ssh_ciphers: [aes256-gcm, aes256-ctr]
+        ssh_kex: [ecdh-sha2-nistp384, diffie-hellman-group16-sha512]
+        ssh_macs: [hmac-sha2-256-etm, hmac-sha2-512-etm]
+        tls_min_version: "1.2"
+      logging: {config_changes: true, login_events: true, syslog_severity: informational, buffer_size: 1048576, timestamps: datetime-ms}
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: false
+        icmp_mask_reply: false
+        source_routing: false
+        ip_options: drop
+        ipv6_rh0_drop: true
+        urpf: loose
+      discovery: {cdp: false, lldp: false}
+port_profiles:
+  - id: wan
+    label: WAN port
+    settings: {security: {urpf: strict}}
+roles:
+  - {id: noc, label: NOC, base: operator, add: [logs.manage], vendor_hints: {cisco-ios: privilege 7}}
+devices:
+  - id: isp-pe
+    type: router
+    router_id: 198.51.100.1
+    protocols: {bgp: {asn: 64510}}
+    interfaces: [{id: xe0, ip: 198.51.100.1/29}]
+    logical_interfaces: [{id: lo0, type: loopback, ip: 192.0.2.1/32}]
+  - id: rtr1
+    label: HQ edge router 1
+    hostname: hq-rtr1
+    type: router
+    router_id: Loopback0
+    profiles: [hardening]
+    settings:
+      system: {domain_name: example.net, timezone: Europe/Berlin, contact: noc@example.net, location: "HQ, rack E1"}
+      management:
+        banner_pre_login: |-
+          Authorized access only.
+          Activity is monitored.
+        banner_post_login: Changes need a ticket.
+        vrf: Mgmt-intf
+        interface: GigabitEthernet0
+        allowed_networks: [10.0.99.0/24]
+        enable_secret: vault:net/hq/enable
+      aaa:
+        enabled: true
+        servers:
+          - {host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}
+          - {host: 10.0.99.6, protocol: tacacs, key: "vault:net/tacacs"}
+          - {host: 10.0.99.7, protocol: radius, key: "vault:net/radius", port: 1812}
+        authentication_order: [tacacs, local]
+        accounting: true
+      logging:
+        ntp: true
+        ntp_servers: [10.0.99.10, 10.0.99.11]
+        ntp_key: vault:net/ntp
+        syslog: true
+        syslog_servers: [10.0.99.20, 10.0.99.21]
+        source_interface: GigabitEthernet0
+      snmp:
+        enabled: true
+        version: v3
+        v3_users:
+          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp#auth", priv: aes-256, priv_key: "vault:net/snmp#priv"}
+        allowed_networks: [10.0.99.0/24]
+        trap_receivers: [10.0.99.30]
+      l3: {ip_routing: true, ipv6_unicast_routing: false, ecmp_max_paths: 4}
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/hq/netadmin"}
+      - {name: nocuser, role: noc, auth: password, secret: "vault:net/hq/nocuser"}
+      - {name: auditor1, role: auditor, auth: password, secret: "vault:net/hq/auditor1"}
+      - {name: backup, role: read-only, auth: ssh-key, secret: "vault:net/hq/backup-pubkey"}
+    x-cisco-ios:
+      ip nat translation: "timeout 3600"
+    dns_servers: [10.0.99.10]
+    protocols:
+      ospf: {process: 1, redistribute: [static], default_route: if_installed}
+      bgp:
+        asn: 64500
+        advertise: [203.0.113.0/28]
+        export:
+          - {prefix: 203.0.113.0/28, action: permit}
+          - {action: deny}
+        import:
+          - {prefix: 0.0.0.0/0, action: permit}
+          - {action: deny}
+      hsrp: {}
+      bfd: {}
+    interfaces:
+      - {id: GigabitEthernet0, ip: 10.0.99.2/24, vrf: Mgmt-intf, admin_state: up, description: Management}
+      - {id: GigabitEthernet0/0/0, ip: 198.51.100.2/29, admin_state: up, mtu: 1500, description: ISP uplink, profiles: [wan]}
+      - {id: GigabitEthernet0/0/1, admin_state: up, description: LAN trunk}
+      - {id: GigabitEthernet0/0/2, ip: 10.0.0.1/30, admin_state: up, description: to core1}
+      - {id: GigabitEthernet0/0/3, admin_state: down}
+    logical_interfaces:
+      - {id: Loopback0, type: loopback, ip: 10.255.0.1/32}
+      - id: GigabitEthernet0/0/1.10
+        type: virtual
+        vlan: 10
+        ip: 10.1.10.2/24
+        dhcp_relay: [10.1.20.10]
+        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 110}}
+      - id: GigabitEthernet0/0/1.20
+        type: virtual
+        vlan: 20
+        ip: 10.1.20.2/24
+        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 110}}
+      - id: Tunnel10
+        type: tunnel
+        ip: 172.16.10.1/30
+        mtu: 1400
+        source: GigabitEthernet0/0/0
+        destination: 192.0.2.10
+        description: VTI to branch 1
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1, distance: 250, name: ISP-backup}
+      - {prefix: 203.0.113.0/28, blackhole: true, name: NAT-pool-anchor}
+      - {prefix: 10.3.0.0/16, via: 198.51.100.1, name: branch2-cryptomap}
+      - {prefix: 0.0.0.0/0, via: 10.0.99.1, vrf: Mgmt-intf, name: mgmt-default}
+    services:
+      ntp: {upstreams: [10.0.99.10, 10.0.99.11]}
+      nat: {enabled: true}
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [Tunnel10]
+        protected: [lan10, lan20]
+        ipsec:
+          peers:
+            - name: branch1
+              tunnel: Tunnel10
+              ike_version: 2
+              auth: certificate
+              certificate: "vault:vpn/hq/rtr1-cert"
+              encryption: aes-256-gcm
+              integrity: sha-384
+              dh_group: 20
+              ike_lifetime: 28800
+              ipsec_lifetime: 3600
+            - name: branch2
+              ike_version: 2
+              local: 198.51.100.2
+              remote: 192.0.2.34
+              auth: psk
+              psk: "vault:vpn/branch2#psk"
+              local_subnets: [10.1.10.0/24, 10.1.20.0/24]
+              remote_subnets: [10.3.0.0/16]
+              encryption: aes-256-cbc
+              integrity: sha-256
+              dh_group: 14
+              ike_lifetime: 86400
+              ipsec_lifetime: 3600
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      zones:
+        - {name: INSIDE, interfaces: [GigabitEthernet0/0/1.10, GigabitEthernet0/0/1.20, GigabitEthernet0/0/2]}
+        - {name: OUTSIDE, interfaces: [GigabitEthernet0/0/0]}
+        - {name: VPN, interfaces: [Tunnel10]}
+      filter_groups:
+        - {name: IN-OUT, bind: [{at: INSIDE, dir: in}]}
+        - {name: OUT-IN, bind: [{at: OUTSIDE, dir: in}]}
+        - {name: TO-SELF, kind: control-plane, default_action: deny, bind: [{at: OUTSIDE}]}
+        - {name: VPN-IN, bind: [{at: VPN, dir: in}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "80,443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: INSIDE
+        egress: OUTSIDE
+        description: staff web access
+        filter-group: IN-OUT
+        source: CHG-1
+      - id: cm-2
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: INSIDE
+        egress: OUTSIDE
+        description: DNS
+        filter-group: IN-OUT
+        source: CHG-1
+      - id: cm-3
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: web1
+        d-ip: 10.1.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: OUTSIDE
+        egress: INSIDE
+        description: published web
+        filter-group: OUT-IN
+        source: CHG-2
+      - id: cm-4
+        s-host: branch2-peer
+        s-ip: 192.0.2.34/32
+        s-port: ANY
+        d-host: rtr1-wan
+        d-ip: 198.51.100.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: OUTSIDE
+        egress: ANY
+        description: IKE from branch 2 to this router
+        filter-group: TO-SELF
+        source: CHG-3
+      - id: cm-5
+        s-host: branch2-peer
+        s-ip: 192.0.2.34/32
+        d-host: rtr1-wan
+        d-ip: 198.51.100.2/32
+        p-type: ESP
+        dir: UNI
+        action: ACCEPT
+        ingress: OUTSIDE
+        egress: ANY
+        description: ESP from branch 2
+        filter-group: TO-SELF
+        source: CHG-3
+      - id: cm-8
+        s-host: isp-peer
+        s-ip: 198.51.100.1/32
+        s-port: ANY
+        d-host: rtr1-wan
+        d-ip: 198.51.100.2/32
+        d-port: "179"
+        p-type: TCP
+        dir: BI
+        action: ACCEPT
+        ingress: OUTSIDE
+        egress: ANY
+        description: BGP with the ISP
+        filter-group: TO-SELF
+        source: CHG-3
+      - id: cm-6
+        s-host: branch1-lan
+        s-ip: 10.2.0.0/16
+        d-host: lan20
+        d-ip: 10.1.20.0/24
+        p-type: IPV4
+        dir: BI
+        action: ACCEPT
+        ingress: VPN
+        egress: INSIDE
+        description: branch 1 to the servers
+        filter-group: VPN-IN
+        source: CHG-4
+      - id: cm-7
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: IPV4
+        dir: UNI
+        action: DENY_LOG
+        ingress: OUTSIDE
+        egress: ANY
+        description: log the rest
+        filter-group: OUT-IN
+        source: CHG-2
+    nat_rules:
+      - id: nat-1
+        nat-type: SNAT
+        s-host: lan10
+        d-host: ANY
+        translation-ip: 198.51.100.2
+        p-type: "TCP,UDP"
+        network-interface: GigabitEthernet0/0/1.10
+        Comment: PAT on the WAN address
+      - id: nat-2
+        nat-type: DNAT
+        s-host: ANY
+        d-host: web1
+        nat-ip: 198.51.100.3
+        translation-ip: 10.1.20.10
+        p-type: TCP
+        nat-port: "443"
+        translation-port: "443"
+        network-interface: GigabitEthernet0/0/1.20
+        Comment: published web server
+  - id: rtr2
+    hostname: hq-rtr2
+    type: router
+    router_id: Loopback0
+    protocols: {hsrp: {}, bgp: {asn: 64500}}
+    interfaces: [{id: GigabitEthernet0/0/1}]
+    logical_interfaces:
+      - {id: Loopback0, type: loopback, ip: 10.255.0.2/32}
+      - id: GigabitEthernet0/0/1.10
+        type: virtual
+        vlan: 10
+        ip: 10.1.10.3/24
+        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 90}}
+      - id: GigabitEthernet0/0/1.20
+        type: virtual
+        vlan: 20
+        ip: 10.1.20.3/24
+        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 90}}
+  - id: core1
+    type: router
+    router_id: 10.255.0.10
+    protocols: {ospf: {process: 1}}
+    interfaces: [{id: Te1, ip: 10.0.0.2/30}]
+  - id: sw1
+    type: switch
+    interfaces: [{id: p1, vlans: [10, 20]}, {id: p2, vlans: [10, 20]}, {id: p3, vlans: 20}]
+  - id: web1
+    type: server
+    interfaces: [{id: eth0, ip: 10.1.20.10/24}]
+    routes: [{prefix: 0.0.0.0/0, via: 10.1.20.1}]
+  - id: mgmt-sw
+    type: switch
+    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]
+  - id: ntp1
+    type: server
+    interfaces: [{id: eth0, ip: 10.0.99.10/24}]
+    services: {ntp: {stratum: 2}}
+links:
+  - {id: l1, a: "rtr1:GigabitEthernet0/0/0", b: "isp-pe:xe0", medium: fiber}
+  - {id: l2, a: {device: rtr1, interface: GigabitEthernet0/0/1, speed: 1G, duplex: full}, b: "sw1:p1", medium: copper}
+  - {id: l3, a: "rtr2:GigabitEthernet0/0/1", b: "sw1:p2", medium: copper}
+  - {id: l4, a: "rtr1:GigabitEthernet0/0/2", b: "core1:Te1", medium: fiber}
+  - {id: l5, a: "web1:eth0", b: "sw1:p3", medium: copper}
+  - {id: l6, a: "rtr1:GigabitEthernet0", b: "mgmt-sw:p1", medium: copper}
+  - {id: l7, a: "ntp1:eth0", b: "mgmt-sw:p2", medium: copper}
+relations:
+  - {id: hsrp10, protocol: hsrp, endpoints: ["rtr1:GigabitEthernet0/0/1.10", "rtr2:GigabitEthernet0/0/1.10"], attrs: {preempt: true}}
+  - id: bgp-isp
+    protocol: bgp
+    endpoints: ["rtr1:GigabitEthernet0/0/0", "isp-pe:xe0"]
+    attrs: {peer-as: {rtr1: 64510, isp-pe: 64500}, hold: 90, keepalive: 30, auth: md5, auth-key: "vault:net/bgp-isp", ttl-security: 1}
+  - id: ibgp-rtr2
+    protocol: bgp
+    endpoints: ["rtr1:Loopback0", "rtr2:Loopback0"]
+    attrs: {peer-as: 64500}
+  - id: ospf-core
+    protocol: ospf
+    endpoints: ["rtr1:GigabitEthernet0/0/2", "core1:Te1"]
+    attrs:
+      area: 0
+      network-type: point-to-point
+      cost: 10
+      hello: 10
+      dead: 40
+      auth: hmac-sha-256
+      auth-key: "vault:net/ospf-core"
+      auth-key-id: 1

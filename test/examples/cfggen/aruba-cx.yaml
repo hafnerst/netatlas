@@ -1,0 +1,319 @@
+# Config-generator review: Aruba CX 6300 (AOS-CX 10.13). agg1: Layer 3 aggregation (boundary clock), acc1: access switch (transparent clock).
+netatlas: 1
+title: CX 6300 config generator review
+config_profiles:
+  - id: cx-base
+    label: CX baseline
+    settings:
+      system: {domain_name: plant.example.net, timezone: Europe/Berlin, contact: noc@example.net}
+      management:
+        banner_pre_login: |
+          Authorized access only.
+          All sessions are logged.
+        banner_post_login: Changes need a ticket.
+        ssh: true
+        ssh_version: "2"
+        telnet: false
+        http: false
+        https: true
+        vrf: mgmt
+        interface: mgmt
+        allowed_networks: [10.0.99.0/24]
+        console_timeout: 10
+        vty_timeout: 10
+        session_limit: 5
+      users:
+        password_min_length: 14
+        password_complexity: true
+        password_min_upper: 1
+        password_min_lower: 1
+        password_min_digits: 1
+        password_min_special: 1
+        password_hash: strongest
+        lockout_attempts: 5
+        lockout_time: 900
+      aaa:
+        enabled: true
+        servers:
+          - {host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}
+          - {host: 10.0.99.6, protocol: tacacs, key: "vault:net/tacacs"}
+          - {host: 10.0.99.7, protocol: radius, key: "vault:net/radius", port: 1812}
+        authentication_order: [tacacs, local]
+        accounting: true
+      logging:
+        ntp: true
+        ntp_servers: [10.0.99.10, 10.0.99.11]
+        ntp_key: "vault:net/ntp"
+        syslog: true
+        syslog_servers: [10.0.99.20, 10.0.99.21]
+        source_interface: mgmt
+        syslog_severity: notice
+        config_changes: true
+        login_events: true
+        timestamps: datetime-ms
+      snmp:
+        enabled: true
+        version: v3
+        v3_users:
+          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-256, priv_key: "vault:net/snmp-priv"}
+        allowed_networks: [10.0.99.0/24]
+        trap_receivers: [10.0.99.30]
+      discovery: {lldp: true, cdp: false}
+      crypto:
+        ssh_host_key_type: ecdsa-p256
+        ssh_ciphers: [aes256-gcm, aes256-ctr]
+        ssh_kex: [curve25519-sha256, ecdh-sha2-nistp384]
+        ssh_macs: [hmac-sha2-256-etm, hmac-sha2-512-etm]
+        tls_min_version: "1.2"
+      l2:
+        stp_mode: mstp
+        dhcp_snooping: true
+        dhcp_snooping_vlans: ["10", "20"]
+        arp_inspection: true
+        arp_inspection_vlans: ["10"]
+        unused_ports_vlan: 999
+        unused_ports_shutdown: true
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
+      - {name: helpdesk, role: noc, auth: password, secret: "vault:net/helpdesk"}
+      - {name: audit, role: auditor, auth: password, secret: "vault:net/audit"}
+      - {name: ansible, role: network-engineer, auth: ssh-key, secret: "vault:net/ansible-pubkey"}
+port_profiles:
+  - id: user-port
+    label: User port
+    settings:
+      l2:
+        portfast: true
+        bpdu_guard: true
+        root_guard: true
+        port_auth: dot1x-mab
+        port_security: true
+        port_security_max_macs: 2
+        port_security_violation: shutdown
+        storm_control: 5
+        ip_source_guard: true
+        dhcp_snooping_trusted: false
+  - id: uplink
+    label: Uplink
+    settings:
+      l2: {loop_guard: true, dhcp_snooping_trusted: true, arp_inspection_trusted: true, udld: aggressive}
+roles:
+  - {id: noc, label: NOC, base: operator, add: [logs.manage], remove: [interfaces.shutdown], vendor_hints: {aruba-cx: "group operators"}}
+networks:
+  - {id: users, label: Users, cidr: 10.0.10.0/24, vlan: 10}
+  - {id: voice, label: Voice, cidr: 10.0.20.0/24, vlan: 20}
+  - {id: timing, label: Timing, cidr: 10.0.30.0/24, vlan: 30}
+  - {id: swmgmt, label: Switch management, cidr: 10.0.98.0/24, vlan: 98}
+  - {id: oob, label: Out-of-band management, cidr: 10.0.99.0/24}
+  - {id: gmnet, label: Grandmaster link, cidr: 10.0.40.0/30}
+devices:
+  - id: agg1
+    hostname: agg1
+    type: switch
+    layer3: true
+    profiles: [cx-base]
+    settings:
+      system: {location: "Hall 1, rack A"}
+      l2: {stp_priority: 4096, stp_vlan_priority: {10: 4096, 20: 4096}}
+      l3: {ip_routing: true}
+      security: {icmp_redirects: false, proxy_arp: false}
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 98: disabled}
+    interfaces:
+      - {id: 1/1/1, vlans: [10, 20, 30, 98], native: 98, description: acc1 1/1/25, admin_state: up}
+      - {id: 1/1/2, routed: true, ip: 10.0.40.2/30, description: grandmaster, admin_state: up, mtu: 1500}
+      - {id: 1/1/3, vlans: 30, description: spare timing port, admin_state: down}
+      - {id: 1/1/49, description: LAG member to acc1}
+      - {id: 1/1/50, description: LAG member to acc1}
+      - {id: mgmt, routed: true, ip: 10.0.99.101/24, vrf: mgmt, admin_state: up}
+    logical_interfaces:
+      - {id: loopback0, type: loopback, ip: 10.255.0.1/32}
+      - id: lag1
+        type: virtual
+        members: [1/1/49, 1/1/50]
+        min_links: 1
+        vlans: [10, 20, 30, 98]
+        native: 98
+        description: LACP to acc1
+        profiles: [uplink]
+        simulation: {lacp_rate: fast, lacp_mode: active, stp_cost: 2000}
+      - {id: vlan10, type: virtual, vlan: 10, ip: 10.0.10.1/24, description: users gateway, dhcp_relay: [10.0.99.40]}
+      - {id: vlan20, type: virtual, vlan: 20, ip: 10.0.20.1/24}
+      - {id: vlan30, type: virtual, vlan: 30, ip: 10.0.30.1/24}
+      - {id: vlan98, type: virtual, vlan: 98, ip: 10.0.98.1/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.0.99.1, vrf: mgmt}
+    services:
+      ptp:
+        clock: boundary
+        profile: default_e2e_udp4
+        domain: 10
+        interfaces: [1/1/2, vlan30]
+        priority1: 120
+        priority2: 130
+        announce_interval: 1s
+        sync_interval: 0.5s
+        delay_req_interval: 1s
+        announce_receipt_timeout: 3
+        timestamping: hardware
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: false
+      filter_groups:
+        - {name: USERS-IN, kind: forward, bind: [{at: vlan10, dir: in}]}
+        - {name: VLAN20-IN, kind: vlan, bind: [{at: "20", dir: in}]}
+        - {name: UPLINK-IN, kind: port, bind: [{at: 1/1/1, dir: in}]}
+        - {name: MGMT-CP, kind: control-plane, default_action: deny, bind: [{at: mgmt}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: users
+        s-ip: 10.0.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: vlan10
+        egress: ANY
+        description: users to web
+        filter-group: USERS-IN
+        source: T-1
+      - id: cm-2
+        s-host: users
+        s-ip: 10.0.10.0/24
+        s-port: ANY
+        d-host: voice
+        d-ip: 10.0.20.0/24
+        d-port: ANY
+        p-type: UDP
+        dir: UNI
+        action: DENY_LOG
+        ingress: vlan10
+        egress: vlan20
+        description: no users to voice
+        filter-group: USERS-IN
+        source: T-1
+      - id: cm-3
+        s-host: voice
+        s-ip: 10.0.20.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "5060"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: SIP
+        filter-group: VLAN20-IN
+        source: T-2
+      - id: cm-6
+        s-host: voice
+        s-ip: 10.0.20.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: 16384-32767
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: RTP
+        filter-group: VLAN20-IN
+        source: T-2
+      - id: cm-4
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "23"
+        p-type: TCP
+        dir: UNI
+        action: REJECT_LOG
+        ingress: 1/1/1
+        egress: ANY
+        description: no telnet
+        filter-group: UPLINK-IN
+        source: T-3
+      - id: cm-5
+        s-host: oob
+        s-ip: 10.0.99.0/24
+        s-port: ANY
+        d-host: agg1
+        d-ip: 10.0.99.101/32
+        d-port: "22"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: mgmt
+        egress: ANY
+        description: SSH from OOB
+        filter-group: MGMT-CP
+        source: T-4
+  - id: acc1
+    hostname: acc1
+    type: switch
+    profiles: [cx-base]
+    settings:
+      system: {location: "Hall 1, rack B"}
+      management: {interface: vlan98, vrf: default}
+      logging: {source_interface: vlan98}
+      l2: {stp_priority: 32768}
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 98: disabled}
+    interfaces:
+      - {id: 1/1/1, vlans: 10, profiles: [user-port], description: desk 1, admin_state: up}
+      - {id: 1/1/2, vlans: [10, 20], native: 10, profiles: [user-port], description: desk 2 with phone, admin_state: up}
+      - {id: 1/1/3, vlans: 30, description: PLC, admin_state: up}
+      - {id: 1/1/25, vlans: [10, 20, 30, 98], native: 98, profiles: [uplink], admin_state: up}
+      - {id: 1/1/49}
+      - {id: 1/1/50}
+    logical_interfaces:
+      - {id: lag1, type: virtual, members: [1/1/49, 1/1/50], min_links: 1, vlans: [10, 20, 30, 98], native: 98, profiles: [uplink]}
+      - {id: vlan98, type: virtual, vlan: 98, vrf: default, ip: 10.0.98.11/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.0.98.1, vrf: default}
+    services:
+      ptp: {clock: transparent, profile: default_e2e_udp4, interfaces: [1/1/3, lag1]}
+    x-aruba-cx: {ip dns server-address: "10.0.99.53 vrf mgmt"}
+  - id: gm
+    type: server
+    interfaces: [{id: eth0, ip: 10.0.40.1/30}]
+    services:
+      ptp:
+        clock: ordinary
+        profile: default_e2e_udp4
+        domain: 10
+        interfaces: [eth0]
+        role: source_capable
+        priority1: 100
+        clock_class: 6
+  - id: ntp1
+    type: server
+    interfaces: [{id: eth0, ip: 10.0.99.10/24}]
+    services: {ntp: {stratum: 1}}
+  - id: log1
+    type: server
+    interfaces: [{id: eth0, ip: 10.0.99.20/24}]
+    services: {syslog: {port: 6514, transport: tcp}}
+  - id: pc1
+    type: endpoint
+    interfaces: [{id: eth0, ip: 10.0.10.50/24}]
+links:
+  - {id: l1, a: "agg1:1/1/1", b: "acc1:1/1/25", speed: 1G}
+  - id: l2
+    a: {device: agg1, interface: 1/1/49, speed: 10G, duplex: full}
+    b: {device: acc1, interface: 1/1/49, speed: 10G, duplex: full}
+    speed: 10G
+  - id: l3
+    a: {device: agg1, interface: 1/1/50, speed: 10G, duplex: full}
+    b: {device: acc1, interface: 1/1/50, speed: 10G, duplex: full}
+    speed: 10G
+  - {id: l4, a: "agg1:1/1/2", b: "gm:eth0", speed: 1G}
+  - {id: l5, a: "acc1:1/1/1", b: "pc1:eth0", speed: 1G}
+relations:
+  - {id: lacp1, protocol: lacp, endpoints: ["agg1:lag1", "acc1:lag1"], over: [l2, l3]}

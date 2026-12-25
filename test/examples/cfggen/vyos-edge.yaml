@@ -1,0 +1,382 @@
+# TASK-CFGGEN-REVIEW (it-security): two VyOS 1.4/1.5 edge firewalls.
+# hq-fw1: VLANs, zones, NAT, IPsec (VTI + PSK, policy based + x509), NTP, PTP, syslog, users, SNMPv3, DHCP server.
+# br-fw1: WireGuard, DHCP relay (a device holds one VPN technology, so WireGuard needs a second device).
+netatlas: 1
+title: VyOS edge firewalls (config generator review)
+networks:
+  - {id: users, label: Users, cidr: 10.10.10.0/24, vlan: 10}
+  - {id: servers, label: Servers, cidr: 10.10.20.0/24, vlan: 20}
+  - {id: mgmt, label: Management, cidr: 10.10.99.0/24, vlan: 99}
+  - {id: br-lan, label: Branch LAN, cidr: 10.20.10.0/24}
+hosts:
+  - {name: WEB01, ip: 10.10.20.10, description: Published web server}
+config_profiles:
+  - id: vyos-hardening
+    label: VyOS hardening
+    settings:
+      management:
+        ssh: true
+        ssh_version: "2"
+        ssh_timeout: 60
+        ssh_auth_retries: 3
+        telnet: false
+        http: false
+        https: false
+        vty_timeout: 10
+        console_timeout: 10
+        session_limit: 4
+        tcp_keepalives: true
+        banner_pre_login: "Authorized access only."
+        banner_post_login: "Changes need a ticket."
+      users:
+        password_min_length: 14
+        password_complexity: true
+        password_min_upper: 1
+        password_min_lower: 1
+        password_min_digits: 1
+        password_min_special: 1
+        password_hash: sha512
+        lockout_attempts: 5
+        lockout_time: 900
+      logging: {config_changes: true, login_events: true, syslog_severity: notice, timestamps: datetime-ms}
+      crypto:
+        ssh_host_key_type: ed25519
+        ssh_ciphers: [aes256-gcm, aes256-ctr]
+        ssh_kex: [curve25519-sha256, ecdh-sha2-nistp384]
+        ssh_macs: [hmac-sha2-256-etm, hmac-sha2-512-etm]
+      security:
+        source_routing: false
+        icmp_redirects: false
+        proxy_arp: false
+        directed_broadcast: false
+      discovery: {lldp: false}
+    users:
+      - {name: netadmin, role: admin, auth: ssh-key, secret: "vault:net/vyos/netadmin#pubkey"}
+      - {name: breakglass, role: admin, auth: password, secret: "vault:net/vyos/breakglass"}
+      - {name: noc, role: noc, auth: ssh-key, secret: "vault:net/vyos/noc#pubkey"}
+      - {name: audit1, role: auditor, auth: password, secret: "vault:net/vyos/audit1"}
+port_profiles:
+  - {id: wan-port, label: WAN port, settings: {security: {urpf: strict}, discovery: {lldp: false}}}
+  - {id: lan-port, label: LAN port, settings: {security: {urpf: loose}, discovery: {lldp: true}}}
+roles:
+  - {id: noc, label: NOC, base: operator, add: [logs.manage], remove: [interfaces.shutdown], vendor_hints: {vyos: "level operator"}}
+custom_settings:
+  - {id: password_history, label: Password history, type: number, min: 0, max: 24, scope: device, applies: [firewall]}
+  - {id: password_max_age, label: Password maximum age (days), type: number, min: 0, max: 365, scope: device, applies: [firewall]}
+devices:
+  - id: isp
+    label: Provider
+    type: router
+    interfaces:
+      - {id: ge0, ip: 203.0.113.1/29}
+      - {id: ge1, ip: 198.51.100.1/30}
+      - {id: ge2, ip: 192.0.2.1/30}
+  - id: hq-fw1
+    label: HQ edge firewall
+    hostname: hq-fw1
+    type: firewall
+    profiles: [vyos-hardening]
+    settings:
+      system: {domain_name: corp.example, timezone: Europe/Berlin, contact: noc@corp.example, location: "HQ, rack 3"}
+      management:
+        allowed_networks: [10.10.99.0/24]
+        interface: eth1.99
+      aaa:
+        servers:
+          - {host: 10.10.99.20, protocol: radius, key: "vault:net/radius", port: 1812}
+        authentication_order: [radius, local]
+      logging:
+        ntp_servers: [ptbtime1.ptb.de, nts.netnod.se]
+        ntp_key: vault:net/ntp
+        syslog_servers: [10.10.99.30, 10.10.99.31]
+        source_interface: lo
+      snmp:
+        enabled: true
+        version: v3
+        v3_users:
+          - {name: nms, auth: sha, auth_key: "vault:net/snmp#auth", priv: aes-128, priv_key: "vault:net/snmp#priv"}
+        allowed_networks: [10.10.99.0/24]
+        trap_receivers: [10.10.99.40]
+      custom: {password_history: 10, password_max_age: 180}
+    dns_servers: [10.10.20.53]
+    x-vyos:
+      service ntp server ptbtime1.ptb.de: "nts"
+      system conntrack modules: "ftp"
+    interfaces:
+      - {id: eth0, description: WAN, ip: [203.0.113.2/29, 203.0.113.3/29], mtu: 1500, admin_state: up, profiles: [wan-port]}
+      - {id: eth1, description: LAN trunk, admin_state: up, profiles: [lan-port]}
+      - {id: eth2, description: spare, admin_state: down}
+    logical_interfaces:
+      - {id: lo, type: loopback, ip: 10.255.0.1/32}
+      - {id: eth1.10, type: virtual, vlan: 10, ip: 10.10.10.1/24, description: Users}
+      - {id: eth1.20, type: virtual, vlan: 20, ip: 10.10.20.1/24, description: Servers}
+      - {id: eth1.99, type: virtual, vlan: 99, ip: 10.10.99.1/24, description: Management}
+      - {id: vti1, type: tunnel, source: 203.0.113.2, destination: 192.0.2.2, ip: 10.254.1.1/30, mtu: 1400}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 203.0.113.1, name: provider}
+      - {prefix: 10.30.0.0/16, interface: vti1, name: partner A}
+      - {prefix: 10.0.0.0/8, blackhole: true, distance: 254, name: unused private space}
+    services:
+      ntp: {upstreams: [192.0.2.123]}
+      ptp:
+        clock: boundary
+        profile: default_e2e_udp4
+        domain: 24
+        interfaces: [eth1.10, eth1.20]
+        priority1: 128
+        priority2: 128
+        timestamping: hardware
+      nat: {enabled: true}
+      dhcp:
+        scopes:
+          - network: users
+            range: 10.10.10.100-10.10.10.199
+            gateway: 10.10.10.1
+            dns: [10.10.20.53]
+            lease: 8h
+            exclude: [10.10.10.150]
+            reservations: [{mac: "02:00:00:00:10:21", ip: 10.10.10.21}]
+            domain: corp.example
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [vti1]
+        protected: [servers]
+        ipsec:
+          peers:
+            - name: partner-a
+              tunnel: vti1
+              ike_version: 2
+              auth: psk
+              psk: "vault:vpn/partner-a"
+              encryption: aes-256-gcm
+              integrity: sha-384
+              dh_group: 20
+              ike_lifetime: 28800
+              ipsec_lifetime: 3600
+            - name: partner-b
+              ike_version: 2
+              local: 203.0.113.3
+              remote: vpn.partner-b.example
+              auth: certificate
+              certificate: "vault:vpn/hq-fw1"
+              local_subnets: [10.10.20.0/24]
+              remote_subnets: [10.40.0.0/16, 10.41.0.0/16]
+              encryption: aes-256-cbc
+              integrity: sha-256
+              dh_group: 19
+              ike_lifetime: 28800
+              ipsec_lifetime: 3600
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      zones:
+        - {name: WAN, interfaces: [eth0]}
+        - {name: USERS, interfaces: [eth1.10]}
+        - {name: SERVERS, interfaces: [eth1.20]}
+        - {name: MGMT, interfaces: [eth1.99]}
+        - {name: VPN, interfaces: [vti1]}
+      filter_groups:
+        - {name: from-users, kind: forward, bind: [{at: USERS, dir: in}]}
+        - {name: from-wan, kind: forward, bind: [{at: WAN, dir: in}]}
+        - {name: from-vpn, kind: forward, bind: [{at: VPN, dir: in}]}
+        - {name: to-self, kind: input, default_action: deny}
+        - {name: from-self, kind: output, default_action: allow}
+    communication_matrix:
+      - id: cm-1
+        s-host: users
+        s-ip: 10.10.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "80,443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: USERS
+        egress: WAN
+        description: Web access
+        filter-group: from-users
+        source: ticket 100
+      - id: cm-2
+        s-host: users
+        s-ip: 10.10.10.0/24
+        s-port: ANY
+        d-host: servers
+        d-ip: 10.10.20.0/24
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: USERS
+        egress: SERVERS
+        description: DNS
+        filter-group: from-users
+        source: ticket 100
+      - id: cm-3
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: WEB01
+        d-ip: 10.10.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: WAN
+        egress: SERVERS
+        description: Published web
+        filter-group: from-wan
+        source: ticket 101
+      - id: cm-4
+        s-host: partner-a
+        s-ip: 10.30.0.0/16
+        s-port: ANY
+        d-host: WEB01
+        d-ip: 10.10.20.10/32
+        d-port: "8000-8010"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: VPN
+        egress: SERVERS
+        description: Partner API
+        filter-group: from-vpn
+        source: ticket 102
+      - id: cm-5
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: IPV4
+        dir: UNI
+        action: DENY_LOG
+        ingress: WAN
+        egress: ANY
+        description: Log what the internet tries
+        filter-group: from-wan
+        source: policy
+      - id: cm-6
+        s-host: mgmt
+        s-ip: 10.10.99.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "22"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: MGMT
+        egress: ANY
+        description: SSH to the firewall
+        filter-group: to-self
+        source: policy
+      - id: cm-7
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IKE and NAT-T
+        filter-group: to-self
+        source: policy
+      - id: cm-8
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: ESP
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: ESP
+        filter-group: to-self
+        source: policy
+      - id: cm-9
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "8"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: Ping
+        filter-group: to-self
+        source: policy
+    nat_rules:
+      - id: nat-1
+        nat-type: SNAT
+        s-host: users
+        d-host: ANY
+        translation-ip: 203.0.113.2
+        p-type: "TCP,UDP"
+        network-interface: eth1.10
+        Comment: Users behind the WAN address
+      - id: nat-2
+        nat-type: DNAT
+        s-host: ANY
+        d-host: WEB01
+        nat-ip: 203.0.113.3
+        translation-ip: 10.10.20.10
+        p-type: TCP
+        nat-port: "443"
+        translation-port: "443"
+        network-interface: eth1.20
+        Comment: Published web
+  - id: br-fw1
+    label: Branch firewall
+    hostname: br-fw1
+    type: firewall
+    profiles: [vyos-hardening]
+    interfaces:
+      - {id: eth0, ipv4: dhcp, admin_state: up, profiles: [wan-port]}
+      - {id: eth1, ip: 10.20.10.1/24, admin_state: up, dhcp_relay: [10.10.20.67]}
+    logical_interfaces:
+      - {id: wg0, type: tunnel, source: eth0, destination: 203.0.113.2, ip: 10.254.2.2/30}
+    routes:
+      - {prefix: 10.10.0.0/16, interface: wg0}
+    services:
+      vpn:
+        operation: site_to_site
+        technology: wireguard
+        tunnels: [wg0]
+        protected: [br-lan]
+        wireguard:
+          private_key: vault:vpn/br-fw1/wg0
+          listen_port: 51820
+          peers:
+            - name: hq
+              public_key: "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="
+              preshared_key: "vault:vpn/br-fw1/psk"
+              endpoint: "203.0.113.2:51820"
+              allowed_ips: [10.10.0.0/16, 10.254.2.0/30]
+              keepalive: 25
+    policy: {enabled: true, default_action: deny, stateful: true}
+  - id: core1
+    label: Core switch
+    type: switch
+    interfaces:
+      - {id: p1, vlans: [10, 20, 99]}
+      - {id: p2, vlans: 20}
+  - id: web1
+    label: WEB01
+    type: server
+    interfaces: [{id: ens1, ip: 10.10.20.10/24}]
+    routes: [{prefix: 0.0.0.0/0, via: 10.10.20.1}]
+links:
+  - {id: l-wan, a: "isp:ge0", b: "hq-fw1:eth0"}
+  - {id: l-br, a: "isp:ge1", b: "br-fw1:eth0"}
+  - {id: l-lan, a: "hq-fw1:eth1", b: "core1:p1"}
+  - {id: l-web, a: "core1:p2", b: "web1:ens1"}
