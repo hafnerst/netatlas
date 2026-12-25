@@ -6,7 +6,7 @@
  *   anycast-gateway-alone    an anycast gateway that no other device has;
  *   anycast-mac-differs      one anycast address whose holders state different gateway MAC addresses, or some none;
  *   evpn-session-no-auth     an EVPN session without authentication on a device that authenticates another BGP session;
- *   vni-shared               one VNI for two networks, or for a network and a VRF;
+ *   vni-shared               one VNI for networks of different VLANs, or for VRFs of different names;
  *   vrf-targets-shared       a VRF imports a route target that a VRF of another name exports (a hint).
  */
 import { Lookup, SettingsDevice, SettingsModel, lookupFor } from '../model/settings-catalog';
@@ -132,15 +132,23 @@ export const FABRIC_CHECKS: CheckDef[] = [
     title: 'One VNI for two segments',
     reads: 'networks: vni; devices: vrfs (vni)',
     run(model, emit) {
-      const by = new Map<number, { nets: string[]; vrfs: Map<string, string> }>();
-      const at = (v: number): { nets: string[]; vrfs: Map<string, string> } => by.get(v) || by.set(v, { nets: [], vrfs: new Map() }).get(v)!;
-      for (const n of model.networks) if (n.vni !== undefined) at(n.vni).nets.push(n.id);
-      for (const d of model.devices) for (const v of d.vrfs || []) if (v.vni !== undefined && !at(v.vni).vrfs.has(v.name)) at(v.vni).vrfs.set(v.name, d.id);
-      for (const [vni, x] of by) {
-        const names = x.nets.map((n) => `network ${n}`).concat(Array.from(x.vrfs.keys(), (v) => `VRF ${v}`));
-        if (names.length < 2) continue;
-        const refs = x.nets.map((n) => `network:${n}`).concat(Array.from(new Set(x.vrfs.values()), (d) => `device:${d}`));
-        emit({ message: `VNI ${vni} stands for ${some(names)}: the fabric joins what the model draws apart`, refs, at: x.nets.length ? { ref: `network:${x.nets[0]}`, field: 'vni' } : { ref: refs[0], field: 'vrfs' } });
+      // (a network and a VRF with one VNI is an error of the format; so are two VRFs of one device)
+      const nets = new Map<number, Array<{ id: string; vlan?: number }>>();
+      for (const n of model.networks) if (n.vni !== undefined) (nets.get(n.vni) || nets.set(n.vni, []).get(n.vni)!).push(n);
+      for (const [vni, l] of nets) {
+        // (one VLAN: the IPv4 and the IPv6 network of one segment)
+        if (new Set(l.map((n) => n.vlan)).size < 2) continue;
+        emit({ message: `VNI ${vni} stands for the networks ${some(l.map((n) => n.id))}, which have different VLANs: the fabric joins what the model draws apart`, refs: l.map((n) => `network:${n.id}`), at: { ref: `network:${l[0].id}`, field: 'vni' } });
+      }
+      const vrfs = new Map<number, Map<string, string>>();
+      for (const d of model.devices) for (const v of d.vrfs || []) if (v.vni !== undefined) {
+        const m = vrfs.get(v.vni) || vrfs.set(v.vni, new Map()).get(v.vni)!;
+        if (!m.has(v.name)) m.set(v.name, d.id);
+      }
+      for (const [vni, m] of vrfs) {
+        if (m.size < 2) continue;
+        const refs = Array.from(new Set(m.values()), (d) => `device:${d}`);
+        emit({ message: `VNI ${vni} stands for the VRFs ${some(Array.from(m, ([v, d]) => `${v} (${d})`))}: the fabric joins these tenants`, refs, at: { ref: refs[0], field: 'vrfs' } });
       }
     },
   },

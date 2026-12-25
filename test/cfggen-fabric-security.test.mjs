@@ -54,13 +54,14 @@ test('evpn-session-no-auth: only beside a session that has it', () => {
   assert.deepEqual(at('', auth), ['evpn-session-no-auth']);
 });
 
-test('vni-shared: two networks, a network and a VRF, two VRFs', () => {
-  const nets = (a, b) => `[{id: n1, cidr: 10.1.0.0/24, vlan: 10, vni: ${a}}, {id: n2, cidr: 10.2.0.0/24, vlan: 20, vni: ${b}}]`;
+test('vni-shared: networks of different VLANs, VRFs of different names', () => {
+  const nets = (a, b, vlan = 20) => `[{id: n1, cidr: 10.1.0.0/24, vlan: 10, vni: ${a}}, {id: n2, cidr: 10.2.0.0/24, vlan: ${vlan}, vni: ${b}}]`;
   const vrf = (name, vni) => ({ ifaces: gw('').replace('vrf: A', `vrf: ${name}`), vrfs: `[{name: ${name}, vni: ${vni}}]` });
   const at = (o) => ids(o).filter((x) => x === 'vni-shared');
   assert.deepEqual(at({ networks: nets(100, 200) }), []);
   assert.deepEqual(at({ networks: nets(100, 100) }), ['vni-shared']);
-  assert.deepEqual(at({ networks: nets(100, 200), a: vrf('A', 200) }), ['vni-shared']);
+  // one segment: the IPv4 and the IPv6 network of one VLAN
+  assert.deepEqual(at({ networks: nets(100, 100, 10) }), []);
   assert.deepEqual(at({ a: vrf('A', 300), b: vrf('A', 300) }), []);
   assert.deepEqual(at({ a: vrf('A', 300), b: vrf('B', 300) }), ['vni-shared']);
 });

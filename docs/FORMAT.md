@@ -5367,7 +5367,7 @@ VLANs is routed, not "access in VLAN 1").
 | `anycast-gateway-alone` | warning | an interface with `anycast: true` whose address no other device has in that VRF | interfaces: `anycast`, `ip` |
 | `anycast-mac-differs` | warning | anycast gateways of one address whose devices state different `l3.anycast_mac`, or only some state one | interfaces: `anycast`; `settings.l3` |
 | `evpn-session-no-auth` | warning | an `evpn` relation whose BGP session has no `auth`, on a device that authenticates another BGP session | relations: `auth` |
-| `vni-shared` | warning | one VNI for two networks, or for a network and a VRF, or for two VRFs of different names | `networks`: `vni`; `vrfs` |
+| `vni-shared` | warning | one VNI for two networks of different VLANs, or for two VRFs of different names on different devices. A network and a VRF with one VNI is a format error | `networks`: `vni`; `vrfs` |
 | `vrf-targets-shared` | info | a VRF whose `import` holds a target that a VRF of another name exports (only written targets). It is a legal way to join them; the static analysis and the simulation keep them apart | `vrfs` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
