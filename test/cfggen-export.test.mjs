@@ -263,7 +263,8 @@ devices:
 `;
 
 test('defect 4: a public SSH key is no secret', () => {
-  for (const k of ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJ1c3k', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ', 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY']) {
+  // complete keys in the wire format (length-prefixed type and numbers): a truncated one is no public key
+  for (const k of ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDBAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoOEhYaHiImKi4yNjo+QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr/AwcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3+Dh4uPk5ebn6Onq6+zt7u/w8fLz9PX29/j5+vv8/f7/', 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=']) {
     const r = loadText(PASS(k));
     assert.ok(yamlOf(r, 'r1').includes(k), k);
   }
