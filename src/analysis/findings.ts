@@ -91,7 +91,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'anycast-mac-differs': M('contradiction', 'State one l3.anycast_mac on all of them, best in a configuration profile.', 'Hosts keep the MAC address of the leaf they left: their traffic is lost until they ask again.'),
   'evpn-session-no-auth': M('risk', 'Give the session authentication (auth and auth-key) on both ends.', 'A false peer can redirect the traffic of any tenant.'),
   'vni-shared': M('contradiction', 'Give each network and each VRF its own VNI.', 'Hosts of the two reach each other directly, past any filter between them.'),
-  'vrf-targets-shared': M('risk', 'Check that the import is meant, and that nothing relies on the two being separate.', 'Traffic between the two VRFs passes without the firewall the model shows between them.'),
+  'vrf-targets-shared': M('risk', 'Check that the two are meant to share routes, and that nothing relies on them being separate.', 'Traffic between the two VRFs passes without the firewall the model shows between them.'),
   'ntp-key-weak': M('risk', 'Give the key another algorithm (AES-CMAC, SHA-2) on the device and on the server, or use NTS.', 'Someone on the path can forge the time: logs, certificates and logins depend on it.'),
   'ntp-auth-incomplete': M('contradiction', 'Name an NTP key at every server, or use NTS there.', 'The device takes the time of anyone who answers in that server’s place.'),
   'ntp-nts-with-key': M('contradiction', 'Keep NTS and remove the key, or the other way round.', 'The device refuses the server’s configuration, or ignores one of the two.'),

@@ -1304,7 +1304,7 @@ interfaces, cables, VLANs, routes and policy.
 | Device | host | L2 forward | L3 forward | policy | inline (pairs) | passive copy | pass-through | external transit | hosts guests | is a guest | VPN | separation | session break | routing protocols | management ifaces |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Router |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |
-| Switch |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Switch |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | Switch · Unmanaged |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Switch · Supports Layer 3 |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | Firewall · Routed |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
