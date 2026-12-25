@@ -202,3 +202,116 @@ test('MST rows, an out-of-band port, a voice VLAN, a static aggregate and the VR
     await page.close();
   }
 });
+
+const leaf = (n) => `  - id: leaf${n}
+    type: switch
+    layer3: true
+    router_id: Lo0
+    protocols: {bgp: {asn: 65000}}
+    interfaces: [{id: Et1}, {id: Et2}, {id: Et3}]
+    logical_interfaces:
+      - {id: Lo0, type: loopback, ip: 10.255.0.${n}/32}
+      - {id: Lo1, type: loopback, ip: 10.255.1.9/32}
+      - {id: Vx1, type: virtual}
+      - {id: Po1, type: virtual, members: [Et1, Et2], vlans: [10, 4094]}
+      - {id: Po3, type: virtual, members: [Et3], vlans: 10}
+      - {id: Vlan10, type: virtual, vlan: 10, vrf: blue, ip: 10.10.0.1/24}
+      - {id: Vlan4094, type: virtual, vlan: 4094, ip: 10.255.255.${n}/30}
+`;
+const FABRIC = `netatlas: 1
+title: fabric forms
+devices:
+${leaf(1)}${leaf(2)}  - id: srv
+    type: server
+    interfaces: [{id: e1}, {id: e2}]
+    logical_interfaces: [{id: bond0, type: virtual, members: [e1, e2], ip: 10.10.0.20/24}]
+networks:
+  - {id: tenant, cidr: 10.10.0.0/24, vlan: 10}
+links:
+  - {id: p1, a: "leaf1:Et1", b: "leaf2:Et1"}
+  - {id: p2, a: "leaf1:Et2", b: "leaf2:Et2"}
+  - {id: s1, a: "leaf1:Et3", b: "srv:e1"}
+  - {id: s2, a: "leaf2:Et3", b: "srv:e2"}
+relations:
+  - {id: pair, protocol: mlag, endpoints: [leaf1, leaf2], over: [p1, p2]}
+`;
+
+test('a fabric: VTEP, VNIs and what follows from them, an anycast gateway, the MLAG pair, QoS and sFlow rows', { skip, timeout: 60000 }, async () => {
+  const page = await open(FABRIC);
+  const errs = () => page.eval(`netatlas.mdoc.errors.map((e) => e.path + ': ' + e.message).join(' | ')`);
+  try {
+    await select(page, 'network:tenant');
+    assert.ok(!(await has(page, '[data-p$=\'"vni"]\']')), 'without a VTEP nobody is asked for a VNI');
+    await select(page, 'device:leaf1');
+    assert.ok(!(await has(page, at(iface('Vlan10'), 'anycast'))));
+    assert.ok(!(await has(page, at(iface('Vlan10'), 'vtep_source'))), 'a VLAN interface is no VTEP');
+    await set(page, at(iface('Vx1'), 'vtep_source'), 'Lo1');
+    await set(page, at(iface('Vlan10'), 'anycast'), 'true');
+    assert.match(await text(page), /id: Vlan10[^\n]*anycast: true/);
+    assert.ok(await has(page, '[data-group="config"] .cfg-more [data-cfg-id="l3.anycast_mac"]'));
+
+    // the VRF's distinguisher and targets follow from its VNI
+    const vrf = (k) => `[data-cfg-vrf="blue"] [data-vrf-key="${k}"]`;
+    const ph = (k) => page.eval(`document.querySelector(${jsLiteral('#side-body ' + vrf(k))}).placeholder`);
+    await set(page, vrf('vni'), '50001');
+    assert.equal(await ph('rd'), 'automatic: 10.255.0.1:50001');
+    assert.equal(await ph('import'), 'automatic: 65000:50001');
+
+    await select(page, 'network:tenant');
+    await set(page, '[data-p$=\'"vni"]\']', '10010');
+    assert.ok(await has(page, '[data-rare]:not([open]) [data-p$=\'"route_target"]\']'));
+    assert.equal(await errs(), '');
+
+    // the pair: what follows is read-only, for both
+    await select(page, 'relation:pair');
+    const facts = (id) => page.eval(`[...document.querySelectorAll('#side-body [data-mlag="${id}"] li')].map((x) => x.textContent).join(' | ')`);
+    assert.equal(await facts('leaf1'), 'Peer link: Po1 | Interface to the peer: Vlan4094 | Address of the peer: 10.255.255.2 | Shared aggregates: Po3 (srv)');
+    assert.match(await facts('leaf2'), /Address of the peer: 10\.255\.255\.1 /);
+    assert.equal(await page.eval(`document.querySelectorAll('#side-body [data-mlag] :is(input, select)').length`), 0);
+    const before = await text(page);
+    await set(page, at('[data-group="mlag"]', 'domain-id'), '10');
+    assert.match(await text(page), /domain-id: "?10/);
+    await set(page, at('[data-group="mlag"]', 'peer-address', 'leaf1'), '10.255.0.2');
+    assert.match(await facts('leaf1'), /Address of the peer: 10\.255\.0\.2 /, 'a written address wins');
+    await set(page, at('[data-group="mlag"]', 'peer-address', 'leaf1'), '');
+    await set(page, at('[data-group="mlag"]', 'domain-id'), '');
+    assert.equal(await text(page), before);
+
+    // QoS: off, its rows are not asked for; a class is a row with its queue in sight
+    await select(page, 'device:leaf1');
+    const row = (id) => `[data-group="config"] [data-cfg-id="${id}"]`;
+    assert.ok(await has(page, row('qos.enabled')) && !(await has(page, row('qos.classes'))));
+    await page.eval(`(() => { const b = document.querySelector(${jsLiteral('#side-body ' + row('qos.enabled'))}).querySelector('[role="switch"], input[type="checkbox"]'); b.click(); return true; })()`);
+    await page.settle(80);
+    assert.ok(await has(page, row('qos.classes')));
+    assert.equal(await page.eval(`[...document.querySelectorAll(${jsLiteral('#side-body ' + row('qos.classes') + ' button:not([hidden])')})].map((x) => x.textContent).join()`), '+ Traffic class');
+    assert.equal(await errs(), '');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a VRF row shows a derived value only where the export writes one', { skip, timeout: 60000 }, async () => {
+  const pair = (asn1, asn2, vni) => FABRIC.replaceAll('{id: Vx1, type: virtual}', '{id: Vx1, type: virtual, vtep_source: Lo1}')
+    .replaceAll('    interfaces: [{id: Et1}', `    vrfs: [{name: blue, vni: ${vni}}]\n    interfaces: [{id: Et1}`)
+    .replace('asn: 65000', `asn: ${asn1}`).replace('asn: 65000', `asn: ${asn2}`);
+  const cases = [
+    ['one AS', pair(65000, 65000, 50001), { rd: 'automatic: 10.255.0.1:50001', import: 'automatic: 65000:50001' }],
+    ['the other leaf in another AS', pair(65000, 65001, 50001), { rd: 'automatic: 10.255.0.1:50001', import: '' }],
+    ['a 4-byte AS and a large VNI', pair(4200000000, 4200000000, 70000), { rd: '', import: '' }],
+  ];
+  for (const [name, yaml, want] of cases) {
+    const page = await open(yaml);
+    try {
+      await select(page, 'device:leaf1');
+      for (const k of ['rd', 'import', 'export']) {
+        const ph = await page.eval(`document.querySelector('#side-body [data-cfg-vrf="blue"] [data-vrf-key="${k}"]').placeholder`);
+        const w = want[k === 'export' ? 'import' : k];
+        if (w) assert.equal(ph, w, `${name}: ${k}`);
+        else assert.doesNotMatch(ph, /automatic/, `${name}: ${k}`);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});

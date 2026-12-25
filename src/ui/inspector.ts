@@ -25,7 +25,7 @@ import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
 import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
 import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, deviceInterfaces } from '../model/types';
-import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
+import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, isVlanInterface, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
 import { vlanTable } from '../analysis/device-summary';
 import { SwitchKind } from '../editor/switch-doc';
@@ -40,7 +40,7 @@ import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, IcClass, IcRole, PartKind, endpointText } from '../model/types';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, PART_KIND_TEXT } from '../model/cable-parts';
-import { bgpAsn, BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
+import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
 import { DocEntry, attachDocSuggest, docEntries } from './doc-links';
@@ -49,7 +49,9 @@ import { OffRow, offRows, protocolLine } from './service-rows';
 import { CategorySpec, FormKit, FormModule, PortField } from './form-kit';
 import { VrfList } from './vrf-list';
 import { vpnTunnelMode } from '../model/vpn-params';
-import { deviceVrfs } from '../model/vrfs';
+import { deviceVrfs, vrfSettings } from '../model/vrfs';
+import { anyVtep, vniDistinguisher, vniTarget, vrfVniDevices } from '../model/fabric';
+import { Fact, mlagOf } from '../analysis/mlag';
 import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
@@ -1698,6 +1700,8 @@ export class Editor {
       g('Underlay', [this.overField(base.concat('over'), 'Carried over (underlay)', o, index)], 'underlay');
       const params = this.endpointParamsGroup(base);
       if (params) w.appendChild(params);
+      const mlag = this.mlagGroup(base, o);
+      if (mlag) w.appendChild(mlag);
       if (!this.simOutside) {
         const sim = this.relationSimSection(index);
         if (sim) w.appendChild(sim);
@@ -2381,17 +2385,18 @@ export class Editor {
     const lp: Path = ['devices', index, 'vrfs'];
     const used = Array.from(new Set(deviceInterfaces(d).map((i) => i.vrf || '').concat(d.routes.map((r) => r.vrf || '')))).filter((v) => v).sort();
     const written = doc.rowsAt(lp).map((r) => (r.find(([k]) => k === 'name') || ['', ''])[1]);
-    const asn = bgpAsn(d);
-    const rid = d.routerId ? d.routerId.text : undefined;
+    // (what the export writes for an empty field: asked with a row for every VRF)
     const names = deviceVrfs(d);
+    const m = doc.result.model;
+    const asked = { ...d, vrfs: names.map((name) => (d.vrfs || []).find((v) => v.name === name) || { name, line: 0 }) };
+    const follows = new Map(vrfSettings(asked, names, (vni) => ({ rd: vniDistinguisher(d, vni), target: m ? vniTarget(d, vni, vrfVniDevices(m, vni)) : undefined })).map((v) => [v.name, v]));
     const rows = used.concat(written.filter((n, k) => n && used.indexOf(n) < 0 && written.indexOf(n) === k)).map((name) => {
       const row = lp.concat(written.indexOf(name));
       const at = written.indexOf(name) >= 0;
-      const n = names.indexOf(name) + 1;
       const text = (k: string): string => (at ? this.listTexts(row.concat(k)).join(', ') : '');
-      const vni = text('vni');
-      const auto = vni ? { rd: rid ? `${rid}:${vni}` : undefined, import: asn ? `${asn}:${vni}` : undefined, export: asn ? `${asn}:${vni}` : undefined } : n ? { rd: rid ? `${rid}:${n}` : undefined } : {};
-      return { name, used: used.indexOf(name) >= 0, values: { vni, rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
+      const f = follows.get(name);
+      const auto = f ? { rd: f.rd, import: f.import && f.import.join(', '), export: f.export && f.export.join(', ') } : {};
+      return { name, used: used.indexOf(name) >= 0, values: { vni: text('vni'), rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
     });
     const guarded = (run: () => void): void => (this.host.guarded || ((f: () => void): void => f()))(run);
     return {
@@ -3362,6 +3367,57 @@ export class Editor {
   }
 
   /** The grid of endpoint parameters × endpoint devices (see endpointParamsGroup). */
+  /**
+   * An MLAG pair: its domain, what is rare behind More…, and for each switch what follows from cables, aggregates and
+   * addresses (analysis/mlag.ts, as the export writes it), read-only, or why it does not follow.
+   */
+  private mlagGroup(base: Path, o: string): HTMLElement | null {
+    const doc = this.doc;
+    const model = doc.result.model;
+    const proto = doc.text(base.concat('protocol'));
+    if (!model || !proto || protocolBase(model.protocols, proto) !== 'mlag') return null;
+    const id = doc.text(base.concat('id')) || '';
+    const r = model.index.relations.get(id);
+    const devs = r ? relationDevices(r) : [];
+    const def: ServiceDef = { id: 'mlag', label: 'MLAG', routerId: 'none', params: [], sessions: false, builtin: true };
+    const at = (k: string): Path => base.concat('attrs', k);
+    /** one value for the pair; a file that writes it per switch keeps its columns */
+    const one = (key: string, label: string, help: string, ph: string): HTMLElement => {
+      const n = doc.get(at(key));
+      return n && n.kind === 'map' ? this.paramGrid(base, def, [{ key, label, type: 'text', scope: 'endpoint', help }], devs, id) : this.textField(at(key), label, o, 'text', undefined, help, ph);
+    };
+    const kids: HTMLElement[] = [
+      one('domain-id', 'Domain ID', 'The same on both switches, and no other pair’s.', '10'),
+      this.rareFold(base.concat('attrs'), ['reload-delay', 'peer-address'], [
+        one('reload-delay', 'Reload delay (s)', 'Seconds a restarted switch waits before it takes traffic.', '300'),
+        this.paramGrid(base, def, [{ key: 'peer-address', label: 'Peer address', type: 'address', scope: 'endpoint', help: 'The other switch’s address; empty: the one worked out below.' }], devs, id),
+      ]),
+    ];
+    const say = (f: Fact): HTMLElement => ('value' in f ? this.e('span', {}, [f.value]) : this.e('span', { class: 'muted' }, [`not known: ${f.why}`]));
+    for (const id2 of devs) {
+      const d = model.index.devices.get(id2);
+      const m = d && mlagOf(model, d);
+      if (!m || m.relation !== id) continue;
+      const li = (name: string, v: HTMLElement): HTMLElement => this.e('li', {}, [`${name}: `, v]);
+      const aggs = m.aggregates.map((a) => (a.why === undefined ? `${a.id} (${a.device})` : `${a.id} (not shared: ${a.why})`)).join(', ');
+      const f = this.derivedField(`On ${id2}`, 'mlag', [
+        'why' in m.peer
+          ? say(m.peer)
+          : this.e('ul', { class: 'derived-list' }, [li('Peer link', say(m.peerLink)), li('Interface to the peer', say(m.peerInterface)), li('Address of the peer', say(m.peerAddress)), li('Shared aggregates', aggs ? this.e('span', {}, [aggs]) : this.e('span', { class: 'muted' }, ['none']))]),
+      ], 'From the cables, the aggregates and the VLAN interfaces.');
+      f.setAttribute('data-mlag', id2);
+      kids.push(f);
+    }
+    return this.group('MLAG', kids, 'mlag');
+  }
+
+  /** Is a virtual interface a VLAN interface, by its VLAN or by the network its address is in? */
+  private isVlanIface(devIndex: number, id: string | undefined): boolean {
+    const m = this.doc.result.model;
+    const i = m && m.index.interfaces.get(ifaceKey(this.doc.text(['devices', devIndex, 'id']) || '', id || ''));
+    return !!m && !!i && isVlanInterface(m, i);
+  }
+
   private paramGrid(base: Path, def: ServiceDef, params: ParamDef[], devs: string[], id: string): HTMLElement {
     const doc = this.doc;
     const model = doc.result.model;
@@ -3986,7 +4042,7 @@ export class Editor {
         const loops = doc.interfaceEntries(devIndex).filter((e) => e.type === 'loopback' && !!e.id).map((e) => e.id as string);
         card.appendChild(this.field('VTEP source', this.selectEl(p.concat('vtep_source'), 'text', o, loops, doc.text(p.concat('vtep_source')) || '', 'Not a VTEP'), p.concat('vtep_source'), 'A loopback makes this the VTEP: VXLAN leaves from its address.'));
       }
-      if (has('anycast') || (kind === 'virtual' && has('vlan') && addrs.length > 0 && sw.l3Forward && this.fabric()))
+      if (has('anycast') || (kind === 'virtual' && (has('vlan') || this.isVlanIface(devIndex, id)) && addrs.length > 0 && sw.l3Forward && this.fabric()))
         card.appendChild(this.field('Anycast gateway', this.selectEl(p.concat('anycast'), 'yesno', o, ['true', 'false'], doc.text(p.concat('anycast')) || '', '(not stated)'), p.concat('anycast'), 'The same address on every leaf, on purpose. Give the device an anycast MAC too.'));
       if (kind === 'virtual' && vlans.length && !has('members')) card.appendChild(this.bridgePortsField(devIndex, p));
       if (kind === 'tunnel' || has('source')) {
@@ -4082,7 +4138,7 @@ export class Editor {
   /** Does the model use VXLAN: an interface that is a VTEP (its fields show nowhere else)? */
   private fabric(): boolean {
     const m = this.doc.result.model;
-    return this.doc.entities('device').some((d) => this.doc.interfaceEntries(d.index).some((e) => !!this.doc.get(e.path.concat('vtep_source')))) && !!m;
+    return !!m && anyVtep(m);
   }
 
   /** A network's VNI beside its VLAN, once a device is a VTEP or while one is written; its route target is rare. */

@@ -29,7 +29,7 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   await tick(20);
   const card = q('#side-body [data-group="config"] .cfg-card');
   const groups = all('#side-body [data-group="config"] .cfg-group').map((g) => g.getAttribute('data-cfg-group')).join();
-  check('edge1 (a router) has a Configuration card with its settings in five groups, no Switching', !!card && groups === 'system,access,auth,monitoring,routing', groups);
+  check('edge1 (a router) has a Configuration card with its settings in six groups, no Switching', !!card && groups === 'system,access,auth,monitoring,routing,qos', groups);
   await openGroup('access');
   const telnet = row('management.telnet');
   check('telnet is inherited from the Hardening profile: the chip names it, there is nothing to Reset', !!telnet && telnet.getAttribute('data-cfg-state') === 'inherited' && /from profile hardening/.test((telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '') && noReset(telnet), telnet ? (telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
@@ -39,7 +39,7 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   check('a setting shows what it means; the tab says once that its settings are configuration only, and only a simulated setting carries a badge (R2-11)', !!sshT && !sshT.querySelector('.cfg-badge') && !!note && /^Configuration only/.test(note.textContent || '') && all('#side-body [data-group="config"] .cfg-card .cfg-badge').every((b) => b.textContent === 'simulated') && /Example:/.test((sshT.querySelector('.cfg-label') as HTMLElement).getAttribute('title') || ''), note ? note.textContent || '' : 'no note');
   // every group's header is visible at once, one click away (it replaces the tabs and their select)
   const heads = all('#side-body [data-group="config"] .cfg-group-head');
-  check('every group header is shown with its summary, open or not', heads.length === 5 && heads.every((h) => h.getClientRects().length > 0 && !!(h.querySelector('.cfg-group-sum') as HTMLElement).textContent), heads.map((h) => h.textContent).join(' | '));
+  check('every group header is shown with its summary, open or not', heads.length === 6 && heads.every((h) => h.getClientRects().length > 0 && !!(h.querySelector('.cfg-group-sum') as HTMLElement).textContent), heads.map((h) => h.textContent).join(' | '));
   // the category's summary, the links to the model-wide sheets, and no picker with nothing to add
   const head = q('#side-body [data-group="config"] > summary');
   check('the Configuration category’s header says how many settings the device sets itself (R2-11), and there is no section index', !!head && /Configuration\s*\d+ set/.test(head.textContent || '') && !q('#side-body .sec-index'), head ? head.textContent || '' : 'no header');
