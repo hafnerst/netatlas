@@ -23,6 +23,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   profiles, a transport, a delay mechanism and a clock step (configuration
   only: the simulation runs the default end-to-end profile). Passthrough
   takes a list per key. The device export carries all of it.
+- `management.allowed_networks` and `snmp.allowed_networks`: a network written
+  with host bits set (`10.0.99.5/24`) gets a warning that names the network, and
+  the device export writes the network, each one once.
 - NTP servers, NTP keys, syslog servers, AAA servers and SNMP users are
   edited as rows on the Configuration card; what is rarely needed is behind a
   row's Options or the group's More…. *Move to NTP servers* brings a network

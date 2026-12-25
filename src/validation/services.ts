@@ -13,18 +13,18 @@
  * a network of its access point on the radio it ends on, a
  * controller-managed access point's controller runs a Wireless controller.
  */
-import { formatAddr, prefixText } from '../analysis/ipmath';
+import { formatAddr } from '../analysis/ipmath';
 import { parseValue } from '../analysis/sim/params';
 import { parsePorts } from '../analysis/ports';
 import { capabilities } from '../model/capabilities';
 import { portL2, isBridgePort } from '../model/derive';
-import { hasHostBits, parseAddress, parsePrefix } from '../model/ip';
+import { parseAddress, parsePrefix } from '../model/ip';
 import { SERVICES, SvcDef, SvcParam, SvcValues, isBuiltIn, serviceDef, serviceEligibility } from '../model/service-registry';
 import { Device, Interface, Model, ServiceInstance, WIFI_SECURITY, WirelessNetwork, WirelessService, deviceInterfaces, ifaceKey } from '../model/types';
 import { isHostName, settingsClass } from '../model/settings-catalog';
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
-import { Ctx, Reader, get, isNull, suggest } from './reader';
+import { Ctx, Reader, allowedNetworks, get, isNull, suggest } from './reader';
 import { AppNodes, readApplications } from './applications';
 
 /** Where a device's services were written (for the checks with the whole model). */
@@ -184,19 +184,12 @@ function readValue(r: Reader, c: Ctx, p: SvcParam, n: YNode, path: string, nodes
       return out;
     }
     case 'prefixes': {
-      const out: string[] = [];
+      const good: string[] = [];
       for (const t of list()) {
-        const x = parsePrefix(t.trim());
-        if (!x) {
-          c.error(n, path, `"${t}" is no network (CIDR)`);
-          continue;
-        }
-        // (the model holds the network, so nothing exports an address of it in its place; the file stays as written)
-        const net = hasHostBits(x) ? prefixText(x) : t.trim();
-        if (net !== t.trim()) c.warn(n, path, `${t.trim()} has bits set beyond /${x.prefix}: write the network, ${net}`);
-        if (out.indexOf(net) < 0) out.push(net);
+        if (!parsePrefix(t.trim())) c.error(n, path, `"${t}" is no network (CIDR)`);
+        else good.push(t.trim());
       }
-      return out;
+      return allowedNetworks(good, (message) => c.warn(n, path, message));
     }
     case 'devices':
     case 'interfaces': {

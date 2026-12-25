@@ -155,3 +155,43 @@ test('an NTP server’s allowed network with host bits set: a warning that names
   doc.setText(['devices', 0, 'description'], 'changed');
   assert.ok(doc.exportText().includes('10.0.0.5/24'));
 });
+
+test('management and SNMP allowed networks with host bits set: a warning that names the network, and only the network is exported', () => {
+  for (const cat of ['management', 'snmp']) {
+    const on = cat === 'snmp' ? 'enabled: true' : 'ssh: true';
+    const at = (nets, where = 'device') => {
+      const s = `settings: {${cat}: {${on}, allowed_networks: [${nets}]}}`;
+      const t = `netatlas: 1\ntitle: t\n${where === 'profile' ? `config_profiles:\n  - {id: base, ${s}}\n` : ''}devices:\n  - id: r1\n    type: router\n    ${where === 'profile' ? 'profiles: [base]' : s}\n    interfaces: [{id: e0, ip: 10.0.0.1/30}]\n`;
+      return t;
+    };
+    const run = (nets, where) => {
+      const r = validate.loadModel(at(nets, where));
+      assert.deepEqual(r.errors, [], cat);
+      return { said: r.warnings.filter((w) => /allowed_networks/.test(w.path)).map((w) => w.message), out: DC.dcPlain(DC.exportDevice(r.model, r.errors, 'r1').config).settings[cat].allowed_networks };
+    };
+    const id = `${cat}.allowed_networks`;
+    assert.deepEqual(run('10.0.98.0/24, 10.0.99.5/24'), { said: [`${id} entry 2: 10.0.99.5/24 has bits set beyond /24: write the network, 10.0.99.0/24`], out: ['10.0.98.0/24', '10.0.99.0/24'] });
+    assert.deepEqual(run('"2001:db8::5/64"').out, ['2001:db8::/64']);
+    // one network written twice is exported once
+    assert.deepEqual(run('10.0.99.5/24, 10.0.99.0/24, 10.0.99.6/24').out, ['10.0.99.0/24']);
+    // networks and a single host stay as they are, without a warning
+    assert.deepEqual(run('10.0.99.0/24, 10.0.99.7/32, 0.0.0.0/0'), { said: [], out: ['10.0.99.0/24', '10.0.99.7/32', '0.0.0.0/0'] });
+    // from a profile too, said once at the profile
+    const p = run('10.0.99.5/24', 'profile');
+    assert.equal(p.said.length, 1);
+    assert.deepEqual(p.out, ['10.0.99.0/24']);
+    // the file keeps what was written
+    const { doc } = ModelDoc.fromText(at('10.0.99.5/24'));
+    doc.setText(['devices', 0, 'description'], 'changed');
+    assert.ok(doc.exportText().includes('10.0.99.5/24'));
+  }
+});
+
+test('allowed networks: one IPv6 network in two spellings is exported once, as first written', () => {
+  const nets = '["2001:DB8:0::/64", "2001:db8::/64"]';
+  const r = validate.loadModel(text('{ntp: true, ntp_servers: [10.9.9.9]}', `    services: {ntp: {allowed_networks: ${nets}}}\n`).replace('    settings:\n', `    settings:\n      snmp: {enabled: true, allowed_networks: ${nets}}\n`));
+  assert.deepEqual(r.errors, []);
+  const c = DC.dcPlain(DC.exportDevice(r.model, r.errors, 'r1').config);
+  assert.deepEqual(c.services.ntp.allowed_networks, ['2001:DB8:0::/64']);
+  assert.deepEqual(c.settings.snmp.allowed_networks, ['2001:DB8:0::/64']);
+});

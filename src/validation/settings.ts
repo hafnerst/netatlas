@@ -47,7 +47,7 @@ import { paramsAt } from '../model/services';
 import { namedServers } from '../analysis/service-clients';
 import { protocolBase } from '../model/protocols';
 import { SCHEMA } from '../yaml/schema';
-import { Ctx, ID_RE, Reader, get, isNull, suggest } from './reader';
+import { Ctx, ID_RE, Reader, allowedNetworks, get, isNull, suggest } from './reader';
 
 /** A YAML node as plain data: scalars, arrays, and Maps for mappings (never objects: keys are model text). */
 export function plain(n: YNode | undefined): unknown {
@@ -201,7 +201,9 @@ function readValues(r: Reader, c: Ctx, n: YNode | undefined, path: string, place
       }
       const res = checkValue(def, v);
       for (const p of res.problems) (p.severity === 'error' ? c.error : c.warn).call(c, e.value, spath, `${id} ${p.message}`);
-      if (res.value !== undefined && !res.problems.some((p) => p.severity === 'error')) out.set(id, res.value as SettingValue);
+      if (res.value === undefined || res.problems.some((p) => p.severity === 'error')) return;
+      const nets = def.type.kind === 'list' && def.type.item === 'cidr';
+      out.set(id, nets ? allowedNetworks(res.value as string[], (message, k) => c.warn(e.value, spath, `${id} entry ${k + 1}: ${message}`)) : (res.value as SettingValue));
     });
   });
   return out.size ? out : undefined;

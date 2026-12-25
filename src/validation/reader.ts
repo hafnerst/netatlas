@@ -3,6 +3,8 @@
  * a typed reader over the parsed YAML tree that reports problems with the
  * node they concern. validate.ts holds the rules of the format itself.
  */
+import { prefixText } from '../analysis/ipmath';
+import { hasHostBits, parsePrefix } from '../model/ip';
 import { Attrs, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { MAX_DOCS, docUrlProblem } from '../model/doc-link';
@@ -405,3 +407,20 @@ export class Reader {
   }
 }
 
+/**
+ * A list of allowed networks (each a valid prefix, as written) as the model holds it: the networks, each once. One
+ * written with host bits set is reported to `warn` and held as its network, so nothing exports an address of it in its
+ * place; the file stays as written.
+ */
+export function allowedNetworks(written: readonly string[], warn: (message: string, k: number) => void): string[] {
+  const out = new Map<string, string>();
+  written.forEach((t, k) => {
+    const p = parsePrefix(t);
+    if (!p) return;
+    const net = prefixText(p);
+    const host = hasHostBits(p);
+    if (host) warn(`${t} has bits set beyond /${p.prefix}: write the network, ${net}`, k);
+    if (!out.has(net)) out.set(net, host ? net : t);
+  });
+  return Array.from(out.values());
+}
