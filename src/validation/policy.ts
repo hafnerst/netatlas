@@ -16,7 +16,7 @@ import { capabilities, deviceRoutingRole } from '../model/capabilities';
 import { FilterGroup, GROUP_KINDS, GroupKind, LOCAL_KINDS, NetPolicy, compileRule } from '../model/net-policy';
 import { textProblems } from '../model/settings-catalog';
 import { RulesetKind, RulesetRow, cellText, parseRowId, refProblems, rowKeys, rowProblems } from '../model/ruleset';
-import { hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
+import { hostRefOf, ipsecPlaces, rulesetCtx } from '../model/ruleset-ctx';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
 
 export { hostRefOf, rulesetCtx };
@@ -247,6 +247,7 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
       pol.zones.forEach((z, k) => {
         for (const i of z.interfaces) if (!hasIf(i)) c.error(e.node as YMap, `${e.path}.zones[${k}].interfaces`, `zone "${z.name}": "${dev.id}" has no interface "${i}"`);
         if (hasIf(z.name)) c.error(e.node as YMap, `${e.path}.zones[${k}].name`, `zone "${z.name}" has the name of an interface of "${dev.id}": a row's ingress or egress would be ambiguous`);
+        else if (ipsecPlaces(dev).indexOf(z.name) >= 0) c.error(e.node as YMap, `${e.path}.zones[${k}].name`, `zone "${z.name}" is how a row's ingress names an IPsec peer of "${dev.id}": it would be ambiguous — give the zone another name`);
       });
       // a group's kind must fit the device (a binding naming nothing of it is a check's finding, never an error)
       const caps = capabilities(dev);

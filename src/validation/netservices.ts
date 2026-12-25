@@ -130,6 +130,12 @@ export function readNetServices(r: Reader, c: Ctx, n: YNode | undefined, path: s
         scope.dns = addrList(r, c, dnsN as YNode, spath + '.dns');
         if (!scope.dns.length) c.error(dnsN as YNode, spath + '.dns', `scope ${k + 1} of "${dev.id}" needs at least one DNS server address`);
       }
+      const ntpN = get(sm, 'ntp');
+      if (!isNull(ntpN)) {
+        const ntp = addrList(r, c, ntpN as YNode, spath + '.ntp', true);
+        if (ntp.length > 8) c.error(ntpN as YNode, spath + '.ntp', `at most 8 time servers, not ${ntp.length}`);
+        else if (ntp.length) scope.ntp = ntp;
+      }
       const ln = get(sm, 'lease');
       if (!isNull(ln)) {
         const v = parseValue(LEASE_DEF, (ln as YNode).kind === 'scalar' ? (ln as { value: unknown }).value : undefined);

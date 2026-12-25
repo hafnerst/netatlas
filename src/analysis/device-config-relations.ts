@@ -162,6 +162,7 @@ const lacpValue = (r: Relation, key: string, values: readonly string[], dev: str
  */
 export function lacpEntry(model: Model, i: Interface, notRep: DcFinding[]): DcObj | undefined {
   if (i.type !== 'virtual' || !i.members.length) return undefined;
+  if (i.lacpStatic) return { entries: [['mode', 'static']] };
   const e: Entries = [];
   const rels = relationsOf(model, i.device, 'lacp').filter((r) => bundles(model, r, i));
   let stated = rels.length > 0;

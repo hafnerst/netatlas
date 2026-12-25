@@ -16,7 +16,7 @@ export const SCHEMA = {
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
   group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
-  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'unmanaged', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users'],
+  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'unmanaged', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'vrfs', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users'],
   /** a device's services (its `services:`): a DHCP server, a DNS server, the Hypervisor and the Container engine; a VPN gateway's VPN gateway, a Security gateway's Domain separation */
   netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
@@ -38,12 +38,12 @@ export const SCHEMA = {
   /** two ports a device passes traffic between: an entry of `port_pairs` */
   portPair: ['a', 'b', 'direction', 'copy'],
   /** a VPN gateway's VPN gateway function (`services.vpn`) */
-  vpn: ['operation', 'technology', 'tunnels', 'listener', 'pool', 'protected', 'wireguard', 'ipsec'],
+  vpn: ['operation', 'technology', 'second_technology', 'tunnels', 'listener', 'pool', 'protected', 'wireguard', 'ipsec'],
   /** its configuration parameters (model/vpn-params.ts): WireGuard's, IPsec's, and a peer of each */
-  vpnWireguard: ['private_key', 'address', 'listen_port', 'peers'],
+  vpnWireguard: ['private_key', 'address', 'tunnel', 'listen_port', 'peers'],
   vpnWireguardPeer: ['name', 'public_key', 'preshared_key', 'endpoint', 'allowed_ips', 'keepalive'],
   vpnIpsec: ['peers'],
-  vpnIpsecPeer: ['name', 'tunnel', 'ike_version', 'local', 'remote', 'auth', 'psk', 'certificate', 'local_subnets', 'remote_subnets', 'encryption', 'integrity', 'dh_group', 'ike_lifetime', 'ipsec_lifetime'],
+  vpnIpsecPeer: ['name', 'tunnel', 'ike_version', 'local', 'remote', 'auth', 'psk', 'certificate', 'ca', 'revocation', 'local_id', 'remote_id', 'local_subnets', 'remote_subnets', 'encryption', 'integrity', 'dh_group', 'esp_encryption', 'esp_integrity', 'pfs', 'initiate', 'dpd_interval', 'dpd_retries', 'dpd_action', 'ike_lifetime', 'ipsec_lifetime'],
   /** a Security gateway's Domain separation (`services.separation`) */
   separation: ['implementation', 'domains', 'directions', 'rules', 'profiles', 'simulation'],
   /** a security domain: an entry of `services.separation.domains` */
@@ -72,14 +72,16 @@ export const SCHEMA = {
   published: ['host_ip', 'host_port', 'port', 'protocol'],
   dhcpService: ['scopes'],
   /** a DHCP scope: an entry of `services.dhcp.scopes` */
-  dhcpScope: ['network', 'range', 'gateway', 'dns', 'lease', 'exclude', 'reservations', 'domain', 'simulation'],
+  /** one VRF of a device's `vrfs` */
+  vrf: ['name', 'rd', 'import', 'export'],
+  dhcpScope: ['network', 'range', 'gateway', 'dns', 'ntp', 'lease', 'exclude', 'reservations', 'domain', 'simulation'],
   dhcpReservation: ['mac', 'ip'],
   dnsService: ['listen', 'zones', 'reverse_zones', 'forwarders'],
   /** a DNS zone: an entry of `services.dns.zones` */
   dnsZone: ['name', 'records', 'simulation'],
   dnsRecord: ['name', 'type', 'value'],
   /** a physical interface (a port): an entry of a device's `interfaces` */
-  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
   configProfile: ['id', 'label', 'description', 'settings', 'users'],
   portProfile: ['id', 'label', 'description', 'settings'],
@@ -90,7 +92,7 @@ export const SCHEMA = {
   /** a System's opaque transit group: an entry of its `opaque_transit` */
   opaqueTransit: ['ports'],
   /** a loopback, virtual or tunnel interface: an entry of a device's `logical_interfaces` */
-  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** a router interface's IPv6 router advertisements (`ipv6_ra:`) */
   ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
   /** an interface's `multicast:` block, a group it joins written as a mapping, a stream it sends */

@@ -38,7 +38,9 @@ import { ParamDef, ServiceDef, paramsAt } from '../model/services';
 import { autoIpv6 } from '../model/ipv6';
 import type { Device, Interface, Model, Route, ServiceConfig, VpnService } from '../model/types';
 import { deviceInterfaces } from '../model/types';
-import { VpnParam, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnPeerName, vpnPeerParams, vpnTunnelAddress } from '../model/vpn-params';
+import { capabilities } from '../model/capabilities';
+import { deviceVrfs, vrfSettings } from '../model/vrfs';
+import { VpnParam, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnParamSets, vpnPeerName, vpnPeerParams, vpnTunnelAddress, vpnUnstated } from '../model/vpn-params';
 import { isSecretRef } from '../model/secret-ref';
 
 /** The version of the document format (`schema_version`). */
@@ -156,8 +158,10 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
     ['type', physical ? 'physical' : i.type],
     ['description', badText ? undefined : text(i.description)],
     ['parent', parentOf(dev, i)],
+    ['out_of_band', capabilities(dev).switchFeatures && dev.management.indexOf(i.id) >= 0 ? true : undefined],
     ['admin_state', i.adminState],
     ['mtu', i.mtu],
+    ['tcp_mss', i.tcpMss],
     ['speed', text(set.speed)],
     ['duplex', text(set.duplex)],
     ['vrf', text(i.vrf)],
@@ -167,6 +171,7 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
     ['dhcp_relay', i.dhcpRelay && i.dhcpRelay.length ? i.dhcpRelay.slice() : undefined],
     ['vlans', i.vlans.length ? vlanItems(vlanIds(i.vlans)) : undefined],
     ['native', i.native],
+    ['voice_vlan', i.voiceVlan],
     ['routed', i.routed === true ? true : undefined],
     ['vlan', i.vlan],
     ['members', i.members.length ? i.members.slice().sort(compareNames) : undefined],
@@ -175,6 +180,7 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
     ['stp', stpEntry(i)],
     ['source', i.source ? i.source.text : undefined],
     ['destination', i.destination ? i.destination.text : undefined],
+    ['tunnel_mode', i.tunnelMode],
     ['protocols', ifaceProtocols.length ? obj(ifaceProtocols) : undefined],
   ];
   return obj(e);
@@ -336,24 +342,27 @@ function vpnConfig(model: Model, dev: Device, notRep: DcFinding[]): DcObj {
     e.push(['protected', Array.from(new Set(nets)).sort(comparePrefixText)]);
   }
   const missing: string[] = [];
-  const ps = v.params;
+  if (v.secondTechnology) e.splice(2, 0, ['second_technology', v.secondTechnology]);
   const values = (defs: readonly VpnParam[], vals: VpnValues): Array<[string, DcValue]> => {
     const out: Array<[string, DcValue]> = [];
     for (const d of defs) {
       const x = vals.get(d.key);
       // validation keeps no secret written as text; checked again here, so the export never writes one
       if (x === undefined || (d.type === 'secret' && !isSecretRef(String(x)))) continue;
-      out.push([d.key, d.key === 'ike_version' || d.key === 'dh_group' ? Number(x) : Array.isArray(x) ? x.slice().sort(comparePrefixText) : x]);
+      out.push([d.key, d.key === 'ike_version' || d.key === 'dh_group' || (d.key === 'pfs' && x !== 'off') ? Number(x) : Array.isArray(x) ? x.slice().sort(comparePrefixText) : x]);
     }
     return out;
   };
-  if (ps) {
+  const sets = vpnParamSets(v);
+  for (const ps of sets) {
     const own = values(WIREGUARD_PARAMS, ps.own);
     if (ps.peers.length) own.push(['peers', ps.peers.map((p) => obj(values(vpnPeerParams(ps.block), p)))]);
     e.push([ps.block, obj(own)]);
     for (const m of vpnMissing(ps, v.operation, vpnTunnelAddress(dev))) missing.push(`${ps.block}.${m.peer === undefined ? '' : `peers.${vpnPeerName(ps.peers[m.peer], m.peer)}.`}${m.key}`);
-  } else if (v.technology === 'wireguard' || v.technology === 'ipsec') missing.push(v.technology);
-  else notRep.push({ what: 'services.vpn', why: `the model holds no configuration parameters for ${v.technology || 'this VPN'}: its keys, ciphers and peers are not in the document` });
+    for (const m of vpnUnstated(ps)) missing.push(`${ps.block}.peers.${vpnPeerName(ps.peers[m.peer], m.peer)}.${m.key}`);
+  }
+  for (const t of [v.technology, v.secondTechnology]) if ((t === 'wireguard' || t === 'ipsec') && !sets.some((x) => x.block === t)) missing.push(t);
+  if (v.technology !== 'wireguard' && v.technology !== 'ipsec') notRep.push({ what: 'services.vpn', why: `the model holds no configuration parameters for ${v.technology || 'this VPN'}: its keys, ciphers and peers are not in the document` });
   if (missing.length) e.push(['not_stated', missing]);
   return obj(e);
 }
@@ -372,6 +381,7 @@ function netServices(model: Model, dev: Device, out: Array<[string, DcValue]>): 
           ['range', sc.range],
           ['gateway', sc.gateway],
           ['dns', sc.dns.length ? sc.dns.slice() : undefined],
+          ['ntp', sc.ntp ? sc.ntp.slice() : undefined],
           ['lease_seconds', sc.lease !== undefined ? Math.round(sc.lease / 1000) : undefined],
           ['exclude', sc.exclude.length ? sc.exclude.slice() : undefined],
           ['reservations', sc.reservations.length ? sc.reservations.slice().sort((a, b) => (a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0)).map((r) => obj([['mac', r.mac], ['ip', r.ip]])) : undefined],
@@ -467,6 +477,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     for (const v of vlanIds(i.vlans)) vlanSet.add(v);
     if (i.vlan !== undefined) vlanSet.add(i.vlan);
     if (i.native !== undefined) vlanSet.add(i.native);
+    if (i.voiceVlan !== undefined) vlanSet.add(i.voiceVlan);
   }
   // the VLAN unused ports are parked in has to exist too
   const own = settings.entries.find((e) => e[0] === 'settings');
@@ -479,9 +490,8 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
 
   const named = vlanNames(model, dev, vlans, notRep);
 
-  const vrfSet = new Set<string>();
-  for (const i of physical.concat(exported)) if (i.vrf) vrfSet.add(i.vrf);
-  for (const r of dev.routes) if (r.vrf) vrfSet.add(r.vrf);
+  const vrfNames = deviceVrfs(dev, physical.concat(exported));
+  const vrfRows = vrfSettings(dev, vrfNames).map((v) => obj([['name', v.name], ['rd', v.rd], ['import', v.import], ['export', v.export], ['not_stated', v.notStated.length ? v.notStated : undefined]]));
 
   const routes = dev.routes.slice().sort(compareRoutes).map(routeEntry);
 
@@ -507,7 +517,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   if (dev.containerEngine) notRep.push({ what: 'services.container_engine', why: 'virtualization is not part of the document' });
   if (dev.applications && dev.applications.length) notRep.push({ what: 'services.applications', why: 'application instances are traffic of the model, not device configuration' });
   if (dev.dnsNames.length) notRep.push({ what: 'dns_names', why: 'the names of the device’s interfaces are DNS records, not part of the document' });
-  if (dev.management.length) notRep.push({ what: 'management', why: 'management interfaces are not part of the document yet' });
+  if (dev.management.length && !capabilities(dev).switchFeatures) notRep.push({ what: 'management', why: 'management interfaces are not part of the document yet' });
   if (dev.portPairs.length) notRep.push({ what: 'port_pairs', why: 'inline port pairs are not part of the document yet' });
 
   const protocols = protocolsBlock(model, dev, notRep);
@@ -531,7 +541,8 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     ['type', dev.type],
     ['mode', dev.mode],
     ['router_id', dev.routerId ? dev.routerId.text : undefined],
-    ['vrfs', vrfSet.size ? Array.from(vrfSet).sort() : undefined],
+    ['vrfs', vrfNames.length ? vrfNames : undefined],
+    ['vrf_settings', vrfRows.length ? vrfRows : undefined],
     ['vlans', vlans.length ? vlanItems(vlans) : undefined],
     ['vlan_names', named.length ? named : undefined],
     ['interfaces', interfaces.length ? interfaces : undefined],

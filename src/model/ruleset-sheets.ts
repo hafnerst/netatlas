@@ -36,7 +36,7 @@ import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
 import { Cell, cellRef, Grid, readXlsx, XLSX_LIMITS } from './xlsx-read';
 import { BandCell, colName, SheetCheck, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
-import { GRAMMAR_FORMULA, GRAMMAR_MESSAGE, icmpCodeBad } from './sheet-formulas';
+import { GRAMMAR_FORMULA, GRAMMAR_MESSAGE, icmpCodeBad, translationBad } from './sheet-formulas';
 import { documentModuleSource, vbaProjectBin } from './vba-project';
 
 /** A ruleset to export: its rows in authored order, and whether it is all of them. */
@@ -229,15 +229,18 @@ export function sheetWarnings(kind: RulesetKind, lastRow: number, firstRow: numb
       }
       if (c.id === 'p-option-type' || c.id === 'p-option-code') optionalEmpty = is(p, 'IPV6');
       if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}${r}))=0,COUNTIF(${definesName('p-type')},TRIM($${p}${r}))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
-    } else if (c.id === 'nat-port' || c.id === 'translation-port') applies = `NOT(${is(at('nat-type'), 'SNAT')})`;
+    } else if (c.id === 'nat-port' || c.id === 'translation-port') applies = `NOT(OR(${is(at('nat-type'), 'SNAT')},${is(at('nat-type'), 'NO_NAT')},${is(at('p-type'), 'ANY')}))`;
     // a DNAT's network-interface may stay empty (its way out follows from routing)
     if (kind === 'nat_rules' && c.id === 'network-interface') optionalEmpty = is(at('nat-type'), 'DNAT');
+    // (an exemption translates to nothing: its addresses may stay empty)
+    if (kind === 'nat_rules' && (c.id === 'nat-ip' || c.id === 'translation-ip')) optionalEmpty = is(at('nat-type'), 'NO_NAT');
     // an SNAT's nat-ip may stay empty (a PAT, decided against the model on import): no formula warning then
     const emptyOk = kind === 'nat_rules' && c.id === 'nat-ip' ? `NOT(${is(at('nat-type'), 'SNAT')})` : null;
     if (c.empty === 'warn') add(`AND(${[filled, blank(x)].concat(applies ? [applies] : [], emptyOk ? [emptyOk] : [], optionalEmpty ? [`NOT(${optionalEmpty})`] : []).join(',')})`);
     if (applies) add(`AND(${[some(x), `NOT(${applies})`].concat(harmless ? [`NOT(${harmless})`] : []).join(',')})`);
     if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}${r}))=0${kind === 'nat_rules' && c.id === 'p-type' ? `,SUBSTITUTE(UPPER(${x}${r})," ","")<>"UDP,TCP",SUBSTITUTE(UPPER(${x}${r})," ","")<>"TCP,UDP"` : ''})`);
-    if (GRAMMAR_FORMULA[c.kind]) add(GRAMMAR_FORMULA[c.kind](`${x}${r}`));
+    if (c.kind === 'nat-to') add(translationBad(`${x}${r}`, is(at('nat-type'), 'SNAT'), is(at('nat-type'), 'NO_NAT')));
+    else if (GRAMMAR_FORMULA[c.kind]) add(GRAMMAR_FORMULA[c.kind](`${x}${r}`));
     // an ICMP code that doesn't fit its type (ruleset.ts icmpCodeFit; too long for a validation's 255 characters)
     if (kind === 'communication_matrix' && c.id === 'p-option-code') add(icmpCodeBad(`${x}${r}`, `$${at('p-option-type')}${r}`, `$${at('p-type')}${r}`));
   }
@@ -259,6 +262,7 @@ export function sheetChecks(kind: RulesetKind, lastRow: number, firstRow: number
   const out: SheetCheck[] = [];
   sheetColumns(kind).forEach((c, i) => {
     const f = GRAMMAR_FORMULA[c.kind];
+    // (a translation-ip's rule depends on its row, so it is no single grammar: only the conditional formats have it)
     if (!f) return;
     const x = colName(i);
     const formula = `NOT(${f(`${x}${firstRow}`)})`;

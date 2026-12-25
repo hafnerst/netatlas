@@ -414,17 +414,18 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   }
   const main = out.paths[0];
   // a port forward: the NAT device's DNAT row (analysis/nat.ts, the simulation's) sends it on to the inside address — traced as a second leg from there
-  if (main && main.end.kind === 'reached' && svc && (svc.proto === 'tcp' || svc.proto === 'udp') && svc.port !== undefined) {
+  if (main && main.end.kind === 'reached') {
     const nat = natOf(model, main.end.device);
     const cameIn = main.hops[main.hops.length - 1].ingress;
-    const r = nat && cameIn !== undefined ? dnatFor(nat, cameIn, walkDest, svc.proto, svc.port) : null;
+    const r = nat && cameIn !== undefined ? dnatFor(nat, cameIn, walkDest, svc ? svc.proto : '', svc ? svc.port : undefined) : null;
     if (r && r.translationIp) {
-      const toPort = r.translationPort !== undefined ? r.translationPort : svc.port;
-      const note = `DNAT at ${main.end.device} (${r.id}): ${formatAddr(walkDest)}:${svc.port} → ${formatAddr(r.translationIp)}:${toPort}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
+      const port = svc && svc.proto !== 'icmp' ? svc.port : undefined;
+      const toPort = r.translationPort !== undefined ? r.translationPort : port;
+      const note = `DNAT at ${main.end.device} (${r.id}): ${formatAddr(walkDest)}${port !== undefined ? ':' + port : ''} → ${formatAddr(r.translationIp)}${port !== undefined ? ':' + toPort : ''}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
       main.hops[main.hops.length - 1].notes.push(note);
       main.hops[main.hops.length - 1].nat = 'dnat';
       if (depthOf(req) < 2) {
-        const leg2 = tracePath(model, { from: main.end.device, to: formatAddr(r.translationIp), service: `${svc.proto}/${toPort}`, _depth: depthOf(req) + 1 } as TraceRequest, ctx);
+        const leg2 = tracePath(model, { from: main.end.device, to: formatAddr(r.translationIp), ...(svc ? { service: port !== undefined ? `${svc.proto}/${toPort}` : svc.proto } : {}), _depth: depthOf(req) + 1 } as TraceRequest, ctx);
         out.legs = [{ note, trace: leg2 }];
       }
       return out;
@@ -2098,11 +2099,17 @@ function redirectHops(w: Walk, hop: Hop, r: { device: string; port: string; text
 function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: Hop): void {
   const nat = natOf(w.model, dev.id);
   if (!nat || !w.src) return;
-  // (a row is TCP, UDP or both: with a service, that one's; without one, the first that translates TCP or UDP, said so)
-  if (w.svc && w.svc.proto !== 'tcp' && w.svc.proto !== 'udp') return;
+  // (a row is TCP, UDP, both or ANY: with a service, that one's; without one, the first that translates TCP or UDP, said so)
   const protos = w.svc ? [w.svc.proto] : ['tcp', 'udp'];
-  const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p)).find((r) => !!r);
-  if (!rule || !rule.translationIp) return;
+  const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((r) => !!r);
+  if (!rule) return;
+  if (rule.type === 'NO_NAT') {
+    hop.notes.push(`NAT: the source ${formatAddr(w.src)} is not translated (${dev.id}'s NAT, ${rule.id}, NO_NAT)${rule.gaps.length ? `; the row can't be evaluated: ${rule.gaps.join('; ')}` : ''}`);
+    return;
+  }
+  const own = rule.masquerade !== undefined ? connectedOf(w.model, dev.id).find((c) => c.iface === rule.masquerade && c.addr.version === 4) : undefined;
+  const to = rule.translationIp ? formatAddr(rule.translationIp) : own ? formatAddr(own.addr) : rule.masquerade !== undefined ? `the address ${rule.masquerade} has then` : '';
+  if (!to) return;
   hop.nat = 'snat';
-  hop.notes.push(`${rule.natNet ? 'PAT' : 'SNAT'}: source ${formatAddr(w.src)} → ${formatAddr(rule.translationIp)} (${dev.id}'s NAT, ${inIface} → ${outIface}: ${rule.id}${w.svc ? '' : `, ${rule.protos.map((p) => p.toUpperCase()).join(' and ')}`})`);
+  hop.notes.push(`${rule.natNet ? 'PAT' : 'SNAT'}: source ${formatAddr(w.src)} → ${to} (${dev.id}'s NAT, ${inIface} → ${outIface}: ${rule.id}${w.svc || rule.anyProto ? '' : `, ${rule.protos.map((p) => p.toUpperCase()).join(' and ')}`})`);
 }

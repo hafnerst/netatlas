@@ -29,15 +29,24 @@ export function interfaceHolding(dev: Device, address: string): NatWay {
   return { problem: `several interfaces of ${dev.id} have a network that holds it (${shown.slice(0, 4).join(', ')}${shown.length > 4 ? ` and ${shown.length - 4} more` : ''})` };
 }
 
-/** The column that says where a NAT row's outside is: SNAT's translation-ip, DNAT's nat-ip; null without a NAT type. */
+/** The column that says where a NAT row's outside is: SNAT's (and, when written, NO_NAT's) translation-ip, DNAT's nat-ip; null when none does. */
 export function outsideColumn(row: RulesetRow): 'translation-ip' | 'nat-ip' | null {
   const t = parseEnum(NAT_TYPES, row['nat-type'] || '');
-  return t === 'SNAT' ? 'translation-ip' : t === 'DNAT' ? 'nat-ip' : null;
+  return t === 'SNAT' || (t === 'NO_NAT' && cellText(row['translation-ip']) !== '') ? 'translation-ip' : t === 'DNAT' ? 'nat-ip' : null;
+}
+
+/** The interface a source NAT (or a NO_NAT) row names in place of an address: the row translates to the address it has then. An address wins over an interface of the same name. */
+export function masqueradeOf(dev: Device, row: RulesetRow): string | undefined {
+  if (outsideColumn(row) !== 'translation-ip') return undefined;
+  const t = cellText(row['translation-ip']);
+  return t !== '' && !parseAddress(t) && deviceInterfaces(dev).some((i) => i.id === t) ? t : undefined;
 }
 
 /** The outside interface of a NAT row; null while its type or that address is empty or invalid (the cell says so itself). */
 export function outsideOf(dev: Device, row: RulesetRow): NatWay | null {
   const col = outsideColumn(row);
+  const own = masqueradeOf(dev, row);
+  if (own !== undefined) return { iface: own };
   const a = col ? parseAddress(cellText(row[col])) : null;
   return a && a.version === 4 ? interfaceHolding(dev, cellText(row[col as string])) : null;
 }
@@ -48,7 +57,7 @@ export function outsideOf(dev: Device, row: RulesetRow): NatWay | null {
  */
 export function insideOf(dev: Device, row: RulesetRow): string | undefined {
   const col = outsideColumn(row);
-  if (!col) return undefined;
+  if (!col && parseEnum(NAT_TYPES, row['nat-type'] || '') !== 'NO_NAT') return undefined;
   const named = cellText(row['network-interface']);
   if (named !== '') return deviceInterfaces(dev).some((i) => i.id === named) ? named : undefined;
   const way = col === 'nat-ip' ? interfaceHolding(dev, cellText(row['translation-ip'])) : null;
@@ -57,6 +66,8 @@ export function insideOf(dev: Device, row: RulesetRow): string | undefined {
 
 /** The interface that is both the inside and the outside of one NAT row (a warning on the row), or undefined. */
 export function bothSides(dev: Device, row: RulesetRow): string | undefined {
+  // (an exemption translates nothing: both sides of it may be one)
+  if (parseEnum(NAT_TYPES, row['nat-type'] || '') === 'NO_NAT') return undefined;
   const out = outsideOf(dev, row);
   return out && 'iface' in out && insideOf(dev, row) === out.iface ? out.iface : undefined;
 }

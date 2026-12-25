@@ -10,7 +10,7 @@
  */
 import { IpAddr, parseAddress, parsePrefix } from '../model/ip';
 import type { Device, Model } from '../model/types';
-import { VPN_MAX_PREFIXES, VpnBlock, VpnValues } from '../model/vpn-params';
+import { VPN_MAX_PREFIXES, VpnBlock, VpnValues, vpnParamSets } from '../model/vpn-params';
 import { comparePrefix, formatAddr, networkOf, prefixText } from './ipmath';
 import { addressHolders } from './names';
 
@@ -61,9 +61,9 @@ function stateOf(now: string | number | string[] | undefined, prefixes: string[]
 }
 
 /** What "Fill from the model" writes into peer `k` (its index in the file) of a device's WireGuard or IPsec parameters. */
-export function vpnFill(model: Model, device: string, k: number): VpnFill {
+export function vpnFill(model: Model, device: string, k: number, block?: VpnBlock): VpnFill {
   const dev = model.index.devices.get(device);
-  const ps = dev && dev.vpn ? dev.vpn.params : undefined;
+  const ps = dev && dev.vpn ? (block === undefined ? dev.vpn.params : vpnParamSets(dev.vpn).find((x) => x.block === block)) : undefined;
   const p = ps ? ps.peers[k] : undefined;
   if (!dev || !ps || !p) return { why: 'There is no such peer.' };
   if (p.has('tunnel')) return { why: 'With a tunnel interface, its routes decide what the tunnel carries.' };

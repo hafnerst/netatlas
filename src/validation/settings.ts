@@ -42,6 +42,7 @@ import {
   settingsClass,
   settingsDeviceText,
   textProblems,
+  parseVlanRange,
 } from '../model/settings-catalog';
 import { SECRET_REF_HINT, customSettingHoldsSecret, isPublicSshKey, isSecretName, isSecretRef, literalSecretIn, publicSshKeyData, publicSshKeyProblem, secretFindingText } from '../model/secret-ref';
 import { YMap, YNode } from '../yaml/parse';
@@ -613,6 +614,28 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
   if (v3 && Array.isArray(v3.value)) for (const row of v3.value as Array<Map<string, unknown>>) if (row instanceof Map && !row.has('priv')) c.warn(at, path + '.settings', `${dev.id}: the SNMPv3 user ${String(row.get('name'))} has no privacy (priv): its traffic is not encrypted`);
   const comm = eff.get('snmp.communities');
   if (comm && Array.isArray(comm.value) && (comm.value as Array<Map<string, unknown>>).some((r) => r instanceof Map && r.get('access') === 'read-write')) c.warn(at, path + '.settings', `${dev.id} has a read-write SNMPv2c community: anyone who learns it can change the configuration`);
+  // MSTP: a VLAN is in one instance, and the VLANs of an instance share one tree, so one priority
+  const inst = new Map<number, number>();
+  const vprio = eff.get('l2.stp_vlan_priority');
+  const prioOf = (v: number): number | undefined => {
+    if (vprio && vprio.value instanceof Map) for (const [k, p] of vprio.value) {
+      const x = parseVlanRange(k);
+      if (x && x.from <= v && v <= x.to) return p as number;
+    }
+    return undefined;
+  };
+  for (const row of rowsOf('l2.mst_instances')) {
+    const vs: number[] = [];
+    for (const t of String(row.get('vlans')).split(',')) {
+      const x = parseVlanRange(t.trim());
+      if (x) for (let v = x.from; v <= x.to; v++) vs.push(v);
+    }
+    const id = row.get('id') as number;
+    const twice = vs.find((v) => inst.has(v));
+    if (twice !== undefined) c.error(at, path + '.settings', `l2.mst_instances: VLAN ${twice} is in instance ${inst.get(twice)} and in instance ${id}: a VLAN is in one of them`);
+    for (const v of vs) inst.set(v, id);
+    if (new Set(vs.map(prioOf)).size > 1) c.warn(at, path + '.settings', `l2.mst_instances: the VLANs of instance ${id} have different priorities (l2.stp_vlan_priority): an instance has one spanning tree, so one priority`);
+  }
   const park = eff.get('l2.unused_ports_vlan');
   if (park && park.value === 1) c.warn(at, path + '.settings', `${dev.id}: l2.unused_ports_vlan is VLAN 1, the default VLAN: park unused ports in a VLAN of their own`);
   const mv = eff.get('management.vrf');
