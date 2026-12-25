@@ -38,7 +38,7 @@ import {
   settingsDeviceText,
   textProblems,
 } from '../model/settings-catalog';
-import { SECRET_REF_HINT, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from '../model/secret-ref';
+import { SECRET_REF_HINT, customSettingHoldsSecret, isPublicSshKey, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from '../model/secret-ref';
 import { YMap, YNode } from '../yaml/parse';
 import { paramsAt } from '../model/services';
 import { protocolBase } from '../model/protocols';
@@ -97,7 +97,7 @@ function readVendor(r: Reader, c: Ctx, m: YMap, path: string): Map<string, Map<s
       }
       // never passed on: a secret written as text (the key is the command's head: "snmp-server community": "x RO")
       const found = literalSecretIn(vk + ' ' + v, 'config');
-      const secretKey = isSecretName(vk) && v !== '' && !isSecretRef(v.trim()) && typeof ve.value.value === 'string';
+      const secretKey = isSecretName(vk) && v !== '' && !isSecretRef(v.trim()) && !isPublicSshKey(v.trim()) && typeof ve.value.value === 'string';
       if (found.length || secretKey) {
         c.error(ve.value, vpath, found.length ? `${secretFindingText(found[0], v.indexOf('\n') >= 0)}; the passthrough value is not kept or exported` : `"${vk}" names a secret: write a reference (${SECRET_REF_HINT}), never the secret itself; the value is not kept or exported`);
         return;
@@ -346,7 +346,7 @@ function readCustomSettings(r: Reader, c: Ctx, top: YMap): CustomSettingDef[] {
       if ((SETTINGS_CLASSES as readonly string[]).indexOf(v) < 0) c.error(it, cpath + '.applies', `"${v}" is no device class: ${SETTINGS_CLASSES.join(', ')}`);
       else if (applies.indexOf(v as SettingsClass) < 0) applies.push(v as SettingsClass);
     });
-    if (t.kind !== 'secret' && isSecretName(name)) c.warn(get(m, 'type') as YNode, cpath + '.type', `"${name}" names a secret: give it type: secret, so it holds a reference only and is never written as text`);
+    if (t.kind !== 'secret' && customSettingHoldsSecret(name, t.kind)) c.warn(get(m, 'type') as YNode, cpath + '.type', `"${name}" names a secret: give it type: secret, so it holds a reference only and is never written as text`);
     const d: CustomSettingDef = { id, label, scope, type: t, applies };
     const desc = proseField(r, c, m, 'description', cpath, 2000);
     if (desc !== undefined) d.description = desc;

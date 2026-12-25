@@ -168,3 +168,28 @@ test('validation: kinds fit the device, local groups need their default, dir in|
   // the traffic it meant to filter passes
   assert.equal(endOf(trace(typo, 'h20a', 'h20b', 'tcp/80')).kind, 'reached');
 });
+
+test('firewall-device-unfiltered: a firewall or router whose policy is on and has no input group; Trace path lets the traffic in there', () => {
+  const found = (type, policy) => validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - id: d\n    type: ${type}\n${policy}    interfaces: [{id: a, ip: 10.0.0.1/24}, {id: b, ip: 10.0.1.1/24}]\n`).findings.filter((f) => f.check === 'firewall-device-unfiltered');
+  const pol = (groups, enabled = true) => `    policy: {enabled: ${enabled}, default_action: deny, filter_groups: [${groups}]}\n`;
+  const TRANSIT = '{name: all, bind: [{at: ANY, dir: in}]}';
+  for (const type of ['firewall', 'router']) {
+    for (const groups of ['', TRANSIT, '{name: f, kind: forward}', '{name: o, kind: output, default_action: deny}']) {
+      const f = found(type, pol(groups));
+      assert.equal(f.length, 1, `${type} [${groups}]`);
+      assert.equal(f[0].severity, 'warning');
+      assert.match(f[0].message, /^d: traffic to the device itself is not filtered/);
+      assert.match(f[0].path, /policy\.filter_groups$/);
+    }
+    for (const kind of ['input', 'control-plane']) assert.deepEqual(found(type, pol(`${TRANSIT}, {name: i, kind: ${kind}, default_action: deny}`)), [], `${type} ${kind}`);
+    assert.deepEqual(found(type, pol(TRANSIT, false)), [], 'a policy that is off');
+  }
+  assert.deepEqual(found('router', ''), [], 'a router without a policy');
+  assert.deepEqual(found('switch', pol(TRANSIT)), [], 'a switch');
+  // the finding agrees with the decision: nothing filters SSH to the device, although the default action is deny
+  const P = load('analysis/policy.js');
+  const m = model(ROUTER(POL('deny', ['{name: all, bind: [{at: ANY, dir: in}]}'], [])));
+  const ssh = { src: load('model/ip.js').parseAddress('10.1.0.10'), dst: load('model/ip.js').parseAddress('10.1.0.1'), proto: 'tcp', dport: 22, inIface: 'lan' };
+  assert.equal(P.policyDecision(m, m.index.devices.get('r'), { ...ssh, traffic: 'input' }), null);
+  assert.equal(P.policyDecision(m, m.index.devices.get('r'), { ...ssh, dst: load('model/ip.js').parseAddress('10.99.0.10'), outIface: 'mgmt' }).permit, false);
+});

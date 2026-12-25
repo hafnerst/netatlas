@@ -33,7 +33,7 @@ test('the complete router: nothing blocks, both rulesets are in, in the order th
     default_action: 'deny',
     stateful: true,
     zones: [{ name: 'inside', interfaces: ['Gi0/1.10', 'Gi0/1.20'] }, { name: 'wan', interfaces: ['Gi0/0'] }],
-    filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }],
+    filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }, { name: 'to-edge1', kind: 'input', default_action: 'deny', bind: [{ at: 'wan', dir: 'in' }] }],
   });
   // inside and outside are worked out from the NAT rows: the SNAT row's way in and the DNAT row's way out; the interface
   // whose network holds translation-ip (SNAT) or nat-ip (DNAT)
@@ -69,7 +69,8 @@ test('local references resolve, and no unrelated device, product metadata or sec
   // other devices appear only as the names a row uses (web1, lan10 …), never as objects of their own
   assert.doesNotMatch(text, /^\s*-?\s*id: (isp|edge2|sw1|pc1|guest1|web1)\s*$/m);
   assert.doesNotMatch(text, /Edge router|Provider|Staff PC|type: (server|endpoint|switch)\b/);
-  assert.doesNotMatch(text, /attrs|kind:|role: border|label:|layout|simulation|hostname: edge2/);
+  // (a filter group's own kind is the policy's; a device's kind is not in the file)
+  assert.doesNotMatch(text.replace(/^ {6}kind: input$/m, ''), /attrs|kind:|role: border|label:|layout|simulation|hostname: edge2/);
   assert.ok(text.indexOf('description: staff reach the intranet') > 0, 'a row’s own description is the ruleset’s data and stays');
   assert.match(text, /^schema_version: 1\n/);
   assert.deepEqual(yaml.toPlain(yaml.parseYaml(text)), plain(r), 'it parses back to the same data');

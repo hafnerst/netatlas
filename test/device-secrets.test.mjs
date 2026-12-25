@@ -330,3 +330,61 @@ devices:
   assert.ok(text.indexOf(CANARY) < 0);
   assert.deepEqual(validate.loadModel(text).errors.map((e) => e.message), []);
 });
+
+// ------------------------------------------------------------------ public SSH keys are no secret
+
+const ED = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKHpJMWD2ttAmYS8Xbkw/mHwcJCKeEo7uSV9vEElIT6k';
+const RSA = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCg7C4j69UOctzRyRMHbk8bi01vab/5Nwmch4q9FXepYQhKypF/mBoTzDtrV9xFyugR/MAP10ohqt+0nUgixf1sV8oJCVJw0iMridGHaUU9EZlj6adjaOWclcEgb/C+18TEjh10869wQ+p1A6tofo5yQOOpHK5PJqN+NEzjiLhxgNMiMcflSLwVF2F20JVXjVuTz888uRfQau6P1i4QjK/mJSCWJxLPykOsSrG50+d1euRGF5rvlRILkuDjrzGTdMLnjElBWLRN5292rGAtLmAjLCh/lkPnoFhCWrRdvdIfiJv3Mn90J11RvWlDwa8RFygM9kfKotp0MOh9O2LkCYkt';
+const EC384 = 'ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBB0JBWjkjHFeZv6S+8Gc9cYfGtmIMxZ2R4O8gJDWNIgv0pde+MDYufDtOfEyfaEx2vpGNAwFfPDxs+/TZqzcE7CNaHrNV6nqFSfUPe472oC54HrTyQydR8URvudz8zO/Kg==';
+const EC521 = 'ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBAAphV1CrRSi9BCMkx/2BJ/HIyarsKhFufhZP1a0KRYjoB1IC6mk82/+3/HATtaArpRvwOcIOZMc9ThcS+ajGdcAqAETtdPza0wvlKrZ74nPix1A3tcoLurDci0Ku/Uu4t4iml7yMM1Yewkfk4ZNEnIc/fDvD7jaN9vCsdWyMaw6WLwF/w==';
+
+test('a public SSH key is no secret where text is allowed; anything less than a complete public key still is', () => {
+  const found = (t, mode = 'config') => S.literalSecretIn(t, mode).length > 0;
+  for (const k of [ED, RSA, EC384, EC521]) {
+    const blob = k.split(' ')[1];
+    assert.ok(S.isPublicSshKey(k) && S.isPublicSshKey(`${k} admin@laptop`) && S.isPublicSshKey(blob), k.slice(0, 30));
+    for (const t of [`username netadmin ssh-key ${k}`, `key ${k} admin@laptop`, `key "${k}"`, `key=${k}`, `set public-keys laptop key '${blob}'`, `key-string ${blob}`]) assert.ok(!found(t), t.slice(0, 60));
+    assert.ok(!found(`key: ${k}`, 'prose'));
+    // what else the line holds is still read
+    assert.ok(found(`key ${k} password ${CANARY}`) && found(`secret ${CANARY} key ${k}`));
+  }
+  const [, ed] = ED.split(' ');
+  const bad = {
+    'a short one': `ssh-ed25519 ${ed.slice(0, 40)}`,
+    'the type of another key': `ssh-rsa ${ed}`,
+    'the type alone': 'ssh-ed25519',
+    'the type and a word': `ssh-ed25519 ${CANARY}`,
+    'bytes after the key': `ssh-ed25519 ${Buffer.concat([Buffer.from(ed, 'base64'), Buffer.from('abc')]).toString('base64')}`,
+    'an unknown type': `ssh-dss ${ed}`,
+    'text that starts like a key': `AAAA${CANARY}`,
+    'a private key': 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW',
+    'two lines': `${ED}\n${CANARY}`,
+  };
+  for (const [what, t] of Object.entries(bad)) assert.equal(S.isPublicSshKey(t), false, what);
+  for (const what of ['a short one', 'the type of another key', 'the type alone', 'the type and a word', 'bytes after the key', 'an unknown type', 'text that starts like a key', 'a private key']) assert.ok(found(`key ${bad[what]}`), what);
+});
+
+test('a public SSH key in passthrough and a vendor hint is kept and exported; a user’s secret stays a reference', () => {
+  const at = (x) => validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - id: r1\n    type: router\n${x}    interfaces: [{id: e0, ip: 10.0.0.1/24}]\n`);
+  const ok = at(`    x-vyos: {"login user netadmin public-keys laptop key": "${ED.split(' ')[1]}", ssh-key: "${ED} admin@laptop"}\n`);
+  assert.deepEqual(ok.errors.map((e) => e.message), []);
+  const text = DCY.deviceConfigYaml(DC.buildDeviceConfig(ok.model, 'r1', { errors: [] }).config);
+  assert.ok(text.includes(ED) && text.split(ED.split(' ')[1]).length === 3);
+  for (const x of [`ssh-key: "ssh-ed25519 ${CANARY}"`, `snmp-community: "${CANARY}"`, `ssh-key: "${CANARY} ${ED}"`]) {
+    const r = at(`    x-vyos: {${x}}\n`);
+    assert.equal(r.errors.length, 1, x.slice(0, 30));
+    assert.ok(!r.errors[0].message.includes(CANARY));
+  }
+  assert.ok(at(`    users: [{name: netadmin, role: admin, auth: ssh-key, secret: "${ED}"}]\n`).errors.some((e) => /must be a secret reference/.test(e.message)));
+});
+
+test('custom settings: a rule about passwords (a number, true / false) is no secret; a password as text, number or choice is', () => {
+  const warned = (id, type) => validate.loadModel(`netatlas: 1\ntitle: t\ncustom_settings:\n  - {id: ${id}, label: X, type: ${type}}\ndevices: []\n`).warnings.some((w) => /names a secret/.test(w.message));
+  for (const [id, type] of [['password_history', 'number'], ['password_max_age', 'number'], ['key_id', 'number'], ['password_expiry', 'bool'], ['shared_secret', 'bool'], ['password_storage', 'enum, values: [hashed, plain]'], ['ssh_public_key', 'text'], ['enable_password', 'secret']]) assert.equal(warned(id, type), false, `${id}: ${type}`);
+  for (const [id, type] of [['enable_password', 'number'], ['snmp_community', 'enum, values: [a, b]'], ['password_history', 'text'], ['backup_password', 'text'], ['public_key_passphrase', 'text']]) assert.equal(warned(id, type), true, `${id}: ${type}`);
+});
+
+test('built-in roles: privilege 15 (every right) is the administrator’s hint alone', () => {
+  assert.deepEqual(K.BUILTIN_ROLES.filter((r) => r.hints.get('cisco-ios') === 'privilege 15').map((r) => r.id), ['admin']);
+  for (const id of ['network-engineer', 'security-admin']) assert.equal(K.roleOf(id, []).hints.has('cisco-ios'), false, id);
+});

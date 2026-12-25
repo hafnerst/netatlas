@@ -163,6 +163,7 @@ devices:
       default_action: deny
       filter_groups:
         - {name: all, bind: [{at: ANY, dir: in}]}
+        - {name: to-router, kind: input, default_action: deny, bind: [{at: wan}]}
     communication_matrix:
       - id: cm-1
         s-host: internal
