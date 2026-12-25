@@ -170,8 +170,6 @@ export interface ConnectionDraft {
 
 const J = (p: Path): string => JSON.stringify(p);
 
-/** A redundancy group's rare parameters: behind its More…. */
-const GROUP_RARE = ['hello', 'hold', 'preempt-delay', 'track', 'track-decrement'];
 const TUNNEL_MODE_TEXT: Array<[string, string]> = [['gre', 'GRE'], ['ipip', 'IP in IP'], ['ipsec', 'IPsec'], ['wireguard', 'WireGuard'], ['vxlan', 'VXLAN']];
 /** What a VPN of the device makes of a tunnel interface: a peer's IPsec, or its WireGuard interface. */
 function derivedTunnelMode(d: Device, id: string): string | undefined {
@@ -2396,7 +2394,7 @@ export class Editor {
       const n = used.indexOf(name) + 1;
       const text = (k: string): string => (at ? this.listTexts(row.concat(k)).join(', ') : '');
       const vni = text('vni');
-      const auto = vni ? { rd: rid ? `${rid}:${vni}` : undefined, import: asn ? `${asn}:${vni}` : undefined, export: asn ? `${asn}:${vni}` : undefined } : n ? { rd: rid ? `${rid}:${n}` : undefined, import: asn ? `${asn}:${n}` : undefined, export: asn ? `${asn}:${n}` : undefined } : {};
+      const auto = vni ? { rd: rid ? `${rid}:${vni}` : undefined, import: asn ? `${asn}:${vni}` : undefined, export: asn ? `${asn}:${vni}` : undefined } : n ? { rd: rid ? `${rid}:${n}` : undefined } : {};
       return { name, used: n > 0, values: { vni, rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
     });
     const guarded = (run: () => void): void => (this.host.guarded || ((f: () => void): void => f()))(run);
@@ -2950,10 +2948,12 @@ export class Editor {
     const used = rels < 0 || (!rels && paramsAt(def as ServiceDef, 'interface').length) ? null : this.e('span', { class: 'muted small svc-used' }, [rels ? `used by ${plural(rels, 'relation')}` : 'used by no relation']);
     const card = this.e('div', { class: 'svc-card', 'data-svc': id, role: 'group', 'aria-label': `${name} on ${devId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [name]), used, this.disableButton(devIndex, devId, id, name)])]);
     if (!def) return card;
+    const rare: HTMLElement[] = [];
     for (const p of paramsAt(def, 'device')) {
       const extra = !m ? undefined : p.key === 'asn' && id === 'bgp' ? asnSuggestions(m, devId) : p.type === 'net' ? netSuggestions(m, devId, this.doc.text(sp.concat(p.key))) : undefined;
-      card.appendChild(this.paramField(sp.concat(p.key), p, id, '', `${name} on ${devId}`, extra));
+      (p.advanced ? rare : { push: (f: HTMLElement) => card.appendChild(f) }).push(this.paramField(sp.concat(p.key), p, id, '', `${name} on ${devId}`, extra));
     }
+    if (rare.length) card.appendChild(this.rareFold(sp, paramsAt(def, 'device').filter((x) => x.advanced).map((x) => x.key), rare));
     if (def.routerId !== 'none') {
       // an own router ID is rare: behind a disclosure, open while one is written
       const own = this.e('details', { class: 'svc-own-rid' }, [
@@ -3223,7 +3223,7 @@ export class Editor {
   }
 
   private paramControl(path: Path, p: ParamDef, labelPrefix = '', dflt?: string): HTMLElement {
-    const label = `${labelPrefix}${p.label}${p.required ? ' (required)' : ''}`;
+    const label = `${labelPrefix}${p.label}${p.required ? ' (required)' : ''}${p.unsimulated ? ' (not simulated)' : ''}`;
     const range = p.type === 'int' && p.min !== undefined && (p.help || '').indexOf(`${p.min}–${p.max}`) < 0 ? ` ${p.min}–${p.max}.` : '';
     const help = ((p.help || '') + range).trim() || undefined;
     const ph = dflt !== undefined ? `${dflt} (default)` : undefined;
@@ -3281,20 +3281,25 @@ export class Editor {
         // (the interface a group watches is one of this device's others)
         const others = prm.key === 'track' ? doc.interfaceEntries(devIndex).map((e) => e.id || '').filter((x) => x && x !== ifId) : [];
         const f = this.paramField(sp.concat(prm.key), prm.key === 'track' ? { ...prm, type: 'enum', values: others } : prm, id, '', `${name} on ${dn} ${ifId}`, extra);
-        if (GROUP_RARE.indexOf(prm.key) >= 0) rare.push(f);
+        if (prm.advanced) rare.push(f);
         else card.appendChild(f);
       }
       if (rare.length) {
-        const mk = J(sp.concat('#more'));
-        const n = GROUP_RARE.filter((k) => !!doc.get(sp.concat(k))).length;
-        const more = this.e('details', { class: 'adv-section', 'data-card': mk, 'data-group-more': id }, [this.e('summary', {}, [`More…${n ? ` · ${n} set` : ''}`]), ...rare]);
-        if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
-        card.appendChild(more);
+        card.appendChild(this.rareFold(sp, atIf.filter((x) => x.advanced).map((x) => x.key), rare));
       }
       for (const is of this.fieldIssues(sp)) if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0)) card.appendChild(this.issueMsg(is));
       out.push(card);
     }
     return out;
+  }
+
+  /** Rare fields of one block behind "More…", which says how many are set; open with a problem inside. */
+  private rareFold(at: Path, keys: string[], fields: HTMLElement[]): HTMLElement {
+    const mk = J(at.concat('#more'));
+    const n = keys.filter((k) => !!this.doc.get(at.concat(k))).length;
+    const more = this.e('details', { class: 'adv-section', 'data-card': mk, 'data-rare': '' }, [this.e('summary', {}, [`More…${n ? ` · ${n} set` : ''}`]), ...fields]);
+    if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
+    return more;
   }
 
   /**
@@ -3340,7 +3345,9 @@ export class Editor {
     const r = model.index.relations.get(id);
     const all = def ? paramsAt(def, 'endpoint') : [];
     const written = (p: ParamDef): boolean => !!doc.get(base.concat('attrs', p.key));
-    const params = all.filter((p) => written(p) || !r || paramApplies(p, model, r));
+    // (which address a BGP session peers with is a question only where an end has several)
+    const several = !!r && relationDevices(r).some((x) => { const e = model.index.devices.get(x); return !!e && deviceInterfaces(e).reduce((n, i) => n + i.addresses.length, 0) > 1; });
+    const params = all.filter((p) => written(p) || !r || (paramApplies(p, model, r) && (p.key !== 'peer-address' || several)));
     if (!def || !params.length) return null;
     const devs = r ? relationDevices(r) : [];
     const anyBasic = params.some((p) => p.basic);
@@ -4089,13 +4096,9 @@ export class Editor {
     const out: HTMLElement[] = [];
     if (this.fabric() || doc.get(base.concat('vni'))) out.push(this.intField(base.concat('vni'), 'VNI', o, 'Its VXLAN network identifier, the same on every leaf (1–16777215).', '10110'));
     if (doc.get(base.concat('vni')) || doc.get(rt)) {
-      const key = J(base.concat('#vni-more'));
-      const more = this.e('details', { class: 'adv-section', 'data-card': key }, [
-        this.e('summary', {}, [`More…${doc.get(rt) ? ' · 1 set' : ''}`]),
+      out.push(this.rareFold(base, ['route_target'], [
         this.textField(rt, 'Route target', o, 'text', undefined, 'Empty: each leaf’s AS number and the VNI. Write it where the AS numbers differ.', '65000:10110'),
-      ]);
-      if (this.open.has(key) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
-      out.push(more);
+      ]));
     }
     return out;
   }
