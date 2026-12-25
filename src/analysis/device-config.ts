@@ -530,8 +530,40 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
  */
 export function exportDevice(model: Model, issues: ReadonlyArray<{ severity: string; path: string; message: string }>, id: string): DeviceConfigResult {
   const dev = model.index.devices.get(id);
-  const errors = deviceErrors(issues, model.devices.map((d) => d.id), id, dev ? deviceErrorScopes(model, dev) : []);
-  return buildDeviceConfig(model, id, { errors });
+  // (a relation's id may contain dots too: an error of "s1.x" is not one of "s1")
+  const ids = Array.from(model.index.relations.keys());
+  const scopes = dev ? deviceErrorScopes(model, dev) : [];
+  const other = ids.filter((r) => scopes.indexOf('relations.' + r) < 0).map((r) => 'relations.' + r);
+  const under = (p: string, s: string): boolean => p === s || p.indexOf(s + '.') === 0;
+  const mine = issues.filter((x) => {
+    const best = scopes.filter((s) => s.indexOf('relations.') === 0 && under(x.path, s)).reduce((n, s) => Math.max(n, s.length), 0);
+    return !best || !other.some((s) => s.length > best && under(x.path, s));
+  });
+  const errors = deviceErrors(mine, model.devices.map((d) => d.id), id, scopes);
+  return buildDeviceConfig(model, id, { errors: Array.from(new Set(errors.concat(unplacedErrors(model, issues)))) });
+}
+
+/**
+ * The errors that nobody can place at one device: what they refused is not in the model, so whose configuration it was
+ * part of is not known. A key misspelt on a device ("devices[0].polcy"), an entry without a usable id, a whole section,
+ * a relation or cable that was refused, an endpoint that names nothing. They block every device: the file would
+ * otherwise lack a policy or a session without a word.
+ */
+export function unplacedErrors(model: Model, issues: ReadonlyArray<{ severity: string; path: string; message: string }>): string[] {
+  const known = (path: string, section: string, ids: Iterable<string>): boolean => {
+    for (const id of ids) if (path === section + id || path.indexOf(section + id + '.') === 0) return true;
+    return false;
+  };
+  const unplaced = (p: string): boolean => {
+    // a whole section, or a key of the model itself that is not known ("relationsq")
+    if (!/[.[]/.test(p)) return true;
+    if (/^(devices|links|networks|relations|protocols|config_profiles|port_profiles|roles)\[/.test(p)) return true;
+    if (p.indexOf('relations.') === 0) return /\.endpoints(\[|$)/.test(p) || !known(p, 'relations.', model.index.relations.keys());
+    if (p.indexOf('links.') === 0) return !known(p, 'links.', model.index.links.keys());
+    // a refused VLAN or prefix is gone: which VLAN name, DHCP scope or NAT row wanted it is not known
+    return p.indexOf('networks.') === 0 && /\.(vlan|cidr)$/.test(p);
+  };
+  return issues.filter((x) => x.severity === 'error' && unplaced(x.path)).map((x) => `${x.path}: ${x.message}`);
 }
 
 /** A tree value as plain JavaScript (for tests and diffs): mappings become objects in entry order. */
@@ -558,6 +590,9 @@ export function deviceErrorScopes(model: Model, dev: Device): string[] {
   // the relations its protocols are written from: a value refused there (a key written as text) is not kept, and the
   // session would be exported as if it had none
   for (const s of dev.services) for (const r of relationsOf(model, dev.id, s.id)) out.add('relations.' + r.id);
+  // an aggregate's LACP comes from a relation too, and a port's speed and duplex from its cable's end
+  for (const r of relationsOf(model, dev.id, 'lacp')) out.add('relations.' + r.id);
+  for (const l of model.links) if (l.a.device === dev.id || l.b.device === dev.id) out.add('links.' + l.id);
   return Array.from(out).sort();
 }
 

@@ -2202,11 +2202,14 @@ export class App {
     // the field the issue is about takes the focus (its message is shown at it), when it is an editable field
     const at = d.issuePath(is);
     if (at && at.length) {
-      const field = this.$('side-body').querySelector(`[data-p='${JSON.stringify(at)}']`) as HTMLElement | null;
+      // (compared as text, never put into a selector: a key of the file may hold quotes)
+      const key = JSON.stringify(at);
+      const find = (sel: string): HTMLElement | null => (Array.prototype.find.call(this.$('side-body').querySelectorAll(sel), (e: Element) => e.getAttribute('data-p') === key) as HTMLElement | undefined) || null;
+      const field = find('[data-p]');
       if (field && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName) && !(field as HTMLInputElement).disabled) this.focusInForm(field);
       else {
         // a list that lacks an entry has no field: the button that adds one
-        const add = this.$('side-body').querySelector(`button[data-act="add-svc-item"][data-p='${JSON.stringify(at)}']`) as HTMLButtonElement | null;
+        const add = find('button[data-act="add-svc-item"]') as HTMLButtonElement | null;
         if (add && !add.disabled) this.focusInForm(add);
       }
     }

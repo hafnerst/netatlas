@@ -46,7 +46,7 @@ export function unsafeText(t: string): string {
 /** A relation's parameter for one device as a tree value: whole numbers as numbers; undefined when it is not written or no valid value (a secret written as text is none). */
 export function endpointValue(r: Relation, p: ParamDef, dev: string): string | number | undefined {
   const v = relParam(r, p.key, dev);
-  if (v === undefined || paramProblem(p, v) || (p.type === 'secret' && !isSecretRef(v)) || textProblems(v, TEXT_MAX).some((x) => x.severity === 'error')) return undefined;
+  if (v === undefined || paramProblem(p, v) || (p.type === 'secret' && !isSecretRef(v)) || textProblems(v, TEXT_MAX).some((x) => x.severity === 'error') || (p.type === 'text' && literalSecretIn(v, 'prose').length)) return undefined;
   return (p.type === 'int' || p.type === 'area') && isInt(v) ? Number(v) : v;
 }
 
@@ -222,7 +222,7 @@ export function vlanNames(model: Model, dev: Device, vlans: readonly number[], n
 
 /** Attribute names for a message: a few, and none that looks like it holds a secret. */
 function namesText(keys: string[]): string {
-  const ok = Array.from(new Set(keys)).filter((k) => k.length <= 60 && !literalSecretIn(k, 'config').length).sort();
+  const ok = Array.from(new Set(keys)).filter((k) => k.length <= 60 && !textProblems(k, 60).length && !literalSecretIn(k, 'config').length).sort();
   return ok.length ? ` (${ok.slice(0, 6).join(', ')}${ok.length > 6 ? ` and ${ok.length - 6} more` : ''})` : '';
 }
 

@@ -94,6 +94,59 @@ test('a key written as text in a relation is never exported, and blocks the devi
   assert.equal(JSON.stringify(r).includes('hunter2'), false);
 });
 
+test('an error that cannot be placed at a device blocks every export: what it refused would be missing without a word', () => {
+  const CABLE = '  - {id: c1, a: {device: r1, interface: Gi0/0, speed: 1G}, b: "p1:e0"}';
+  const good = bgp([P1, P2]).replace('links: []', `networks:\n  - {id: n1, cidr: 198.51.100.0/29, vlan: 10}\nlinks:\n${CABLE}`);
+  const ok = V.loadModel(good);
+  assert.deepEqual(ok.errors, []);
+  assert.ok(DC.exportDevice(ok.model, ok.errors, 'r1').config);
+  const cases = [
+    // [what is wrong, text, its replacement, the path of an error the file then has]
+    ['a misspelt device key', '    protocols: {bgp: {asn: 65001}}\n    interfaces:', '    protocolls: {bgp: {asn: 65001}}\n    interfaces:', 'devices[0].protocolls'],
+    ['a misspelt section', '\nrelations:', '\nrelation:', 'relation'],
+    ['a relation without an id', '{id: s1, ', '{', 'relations[0]'],
+    ['a relation with a used id', '{id: s1, ', '{id: r1, ', 'relations[0].id'],
+    ['a relation without a protocol', 'id: s1, protocol: ebgp', 'id: s1', 'relations.s1'],
+    ['a misspelt own endpoint', '["r1:Gi0/0", "p1:e0"]', '["r1:Gi9/9", "p1:e0"]', 'relations.s1.endpoints[0]'],
+    ['a refused cable', 'b: "p1:e0"}', 'b: "p9:e0"}', 'links.c1.b'],
+    ['a cable end’s speed', 'speed: 1G', 'speed: [1G]', 'links.c1.a.speed'],
+    ['a network’s VLAN', 'vlan: 10', 'vlan: 99999', 'networks.n1.vlan'],
+    ['a network’s prefix', 'cidr: 198.51.100.0/29', 'cidr: 198.51.100.0/99', 'networks.n1.cidr'],
+  ];
+  for (const [name, from, to, path] of cases) {
+    assert.equal(good.split(from).length, 2, name + ': the text is there once');
+    const m = V.loadModel(good.replace(from, to));
+    assert.ok(m.errors.some((e) => e.path === path), name + ': ' + JSON.stringify(m.errors.map((e) => e.path)));
+    const r = DC.exportDevice(m.model, m.errors, 'r1');
+    assert.equal(r.config, null, name);
+    assert.ok(r.blockers.some((b) => b.why.includes(path + ': ')), name + ': the blocker names the error');
+  }
+});
+
+test('an error of a relation whose id starts with another’s ("s2.x", "s2") is not the other’s', () => {
+  const X = '  - {id: s2.x, protocol: ebgp, endpoints: ["p1:e0", "r2:lo0"], attrs: {auth-key: hunter2}}';
+  const m = V.loadModel(bgp([P2, X]));
+  assert.deepEqual(m.errors.map((e) => e.path), ['relations.s2.x.attrs.auth-key']);
+  assert.ok(DC.exportDevice(m.model, m.errors, 'r1').config, 'r1 uses only s2');
+  assert.equal(DC.exportDevice(m.model, m.errors, 'p1').config, null, 'p1 uses s2.x');
+});
+
+test('a secret in a text parameter of a relation is neither written nor quoted where two relations differ', () => {
+  const secret = run(bgp([P2.replace('hold: 30', 'cluster-id: "password: hunter2"')]), 'r1');
+  assert.ok(secret.whats.includes('relations.s2.cluster-id'));
+  assert.equal(secret.text.includes('hunter2'), false);
+  const two = (a, b) => run(bgp([P2.replace('hold: 30', `cluster-id: "${a}"`), P2.replace('s2', 's9').replace('hold: 30', `cluster-id: "${b}"`)]), 'r1');
+  const clash = two('password: hunter2', 'password: hunter3');
+  assert.equal(/hunter/.test(clash.text), false);
+  // (the message does quote plain values: the case above is about the secret, not about a message that never comes)
+  assert.ok(two('1.1.1.1', '2.2.2.2').nr.some((x) => /1\.1\.1\.1, 2\.2\.2\.2/.test(x.why)));
+});
+
+test('an attribute name with a line break or a direction character is not listed; the attributes are still reported', () => {
+  const { nr } = run(bgp([P2]).replace('  - id: r1\n', '  - id: r1\n    attrs: {"a\\nno aaa": x, "\\u202Eevil": x, rack: x}\n'), 'r1');
+  assert.deepEqual(nr.filter((x) => x.what === 'attrs').map((x) => x.why), ['free-form attributes (rack): text of the model, not configuration']);
+});
+
 test('route policy: every part as written, rules in order, a peer with its address', () => {
   const { c, whats } = run(bgp([P1], ', advertise: [10.255.0.1/32], default_route: if_installed, redistribute: [static], export: [{action: deny, prefix: 10.0.0.0/8, le: 32, peer: p1}, {action: permit, prepend: 2}], import: [{action: permit, local_pref: 200}]'), 'r1');
   assert.deepEqual(c.protocols.bgp.policy, {
