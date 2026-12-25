@@ -26,6 +26,7 @@ import { VIRTUAL_CHECKS } from './checks-virtual';
 import { PART_CHECKS } from './checks-parts';
 import { RULESET_CHECKS } from './checks-rulesets';
 import { SETTINGS_CHECKS } from './checks-settings';
+import { ACCESS_CHECKS } from './checks-access';
 import { TIME_CHECKS } from './checks-time';
 import { UNMANAGED_CHECKS } from './checks-unmanaged';
 import { DEFAULT_STATIC_DISTANCE, connectedOf, isOwnAddress, resolveEntry, routeRef, routeText, staticEntry, vrfKey, vrfName } from './routing';
@@ -413,7 +414,7 @@ const vlanChecks: CheckDef[] = [
 // ------------------------------------------------------------- registry
 
 /** Every check, in the order findings are listed. */
-export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS, SETTINGS_CHECKS, TIME_CHECKS, UNMANAGED_CHECKS);
+export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS, SETTINGS_CHECKS, TIME_CHECKS, ACCESS_CHECKS, UNMANAGED_CHECKS);
 
 export function checkById(id: string): CheckDef | undefined {
   return CHECKS.find((c) => c.id === id);

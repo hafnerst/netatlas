@@ -283,14 +283,16 @@ devices:
   - id: acc-sw
     type: switch
     settings:
-      management: {ssh: true}                                 # management-in-band: no management.vrf
+      # management-in-band: no management.vrf; ssh-password-no-lockout: passwords by SSH, and the lockout is 0
+      management: {ssh: true, ssh_password_login: true}
       # secure-off-not-stated: nobody states Telnet, HTTP, CDP …
       users: {lockout_attempts: 0, lockout_time: 60}          # setting-no-effect: no lockout, yet a lockout time
       # feature-incomplete: NTP on without a server; server-setting-mismatch: r3 (10.0.31.2) is no syslog collector
       logging: {ntp: true, syslog_servers: [10.0.31.2, 10.0.99.21]}
       crypto: {fips_mode: true, ssh_kex: [curve25519-sha256]} # fips-algorithms: a key exchange FIPS doesn't approve
     users:
-      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin", secret_form: plain}  # user-secret-plain
+      - {name: backup, role: read-only, auth: ssh-key, ssh_keys: ["vault:net/backup#private_key"]}  # ssh-key-private
     interfaces:
       - {id: p1, vlans: 1}                                    # vlan1-in-use: an access port in VLAN 1
       - {id: p2, vlans: 99}
@@ -312,6 +314,10 @@ devices:
         syslog_servers:
           - {host: 192.0.2.20, transport: tls}                # syslog-tls-incomplete: TLS without a CA
           - 192.0.2.21
+      snmp:
+        version: v3
+        v3_users:                                             # snmpv3-write-unencrypted: may write, no privacy
+          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp", access: read-write}
     services:
       vpn:
         operation: remote_access
@@ -353,6 +359,20 @@ devices:
         description: ssh to the firewall
         filter-group: mgmt-in
         source: hardening review
+  # fhrp-auth-partial: the VRRP group is authenticated, the HSRP group beside it is not
+  - id: fhrp1
+    type: router
+    group: core
+    protocols: {vrrp: {}, hsrp: {}}
+    interfaces:
+      - id: e0
+        ip: 10.70.1.2/24
+        protocols:
+          vrrp: {group: 1, virtual_ip: 10.70.1.1, auth: md5, auth-key: "vault:net/vrrp"}
+      - id: e1
+        ip: 10.70.2.2/24
+        protocols:
+          hsrp: {group: 2, virtual_ip: 10.70.2.1}
   # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
   - {id: um1, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
   - {id: um2, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}

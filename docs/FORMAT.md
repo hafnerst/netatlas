@@ -5349,6 +5349,11 @@ VLANs is routed, not "access in VLAN 1").
 | `ntp-auth-incomplete` | warning | on a device with NTP keys and no `ntp_key`: an NTP server with neither `key` nor `nts` | `settings.logging` (`ntp_servers`, `ntp_keys`, `ntp_key`); `services.ntp`: `upstreams` |
 | `ntp-nts-with-key` | warning | an NTP server with both `nts: true` and `key` | `settings.logging.ntp_servers` |
 | `syslog-tls-incomplete` | warning | a syslog server with `transport: tls` and no `ca`; or one with `ca` or `peer_name` and another transport | `settings.logging.syslog_servers` |
+| `ssh-password-no-lockout` | warning | `management.ssh_password_login: true` with SSH on, and `users.lockout_attempts` not stated or 0; not when only AAA servers check logins | `settings.management`, `settings.users`, `settings.aaa` |
+| `snmpv3-write-unencrypted` | warning | an SNMPv3 user with `access: read-write` and no `priv` | `settings.snmp.v3_users` |
+| `user-secret-plain` | info | a user's `secret` or `management.enable_secret` whose stated form is `plain`: the generated configuration holds the password in clear text. A form that is not stated is not reported | `users`; `settings.management` |
+| `ssh-key-private` | warning | an SSH key user whose key is a reference named like a private key (its last name or field has the word `private` or `priv`). A private key written as text is a format error | `users`: `ssh_keys`, `secret` |
+| `fhrp-auth-partial` | warning | an HSRP or GLBP group without authentication on a device that authenticates another VRRP, HSRP or GLBP group | interfaces: `protocols` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
