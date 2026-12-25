@@ -31,9 +31,10 @@ test('the complete router: nothing blocks, both rulesets are in, in the order th
   assert.deepEqual(c.policy, {
     enabled: true,
     default_action: 'deny',
+    default_action_scope: 'transit',
     stateful: true,
     zones: [{ name: 'inside', interfaces: ['Gi0/1.10', 'Gi0/1.20'] }, { name: 'wan', interfaces: ['Gi0/0'] }],
-    filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }],
+    filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }, { name: 'to-edge1', kind: 'input', default_action: 'deny', bind: [{ at: 'wan', dir: 'in' }] }],
   });
   // inside and outside are worked out from the NAT rows: the SNAT row's way in and the DNAT row's way out; the interface
   // whose network holds translation-ip (SNAT) or nat-ip (DNAT)
@@ -69,7 +70,8 @@ test('local references resolve, and no unrelated device, product metadata or sec
   // other devices appear only as the names a row uses (web1, lan10 …), never as objects of their own
   assert.doesNotMatch(text, /^\s*-?\s*id: (isp|edge2|sw1|pc1|guest1|web1)\s*$/m);
   assert.doesNotMatch(text, /Edge router|Provider|Staff PC|type: (server|endpoint|switch)\b/);
-  assert.doesNotMatch(text, /attrs|kind:|role: border|label:|layout|simulation|hostname: edge2/);
+  // (a filter group's own kind is the policy's; a device's kind is not in the file)
+  assert.doesNotMatch(text.replace(/^ {6}kind: input$/m, ''), /attrs|kind:|role: border|label:|layout|simulation|hostname: edge2/);
   assert.ok(text.indexOf('description: staff reach the intranet') > 0, 'a row’s own description is the ruleset’s data and stays');
   assert.match(text, /^schema_version: 1\n/);
   assert.deepEqual(yaml.toPlain(yaml.parseYaml(text)), plain(r), 'it parses back to the same data');
@@ -138,7 +140,7 @@ test('the minimal access switch states only its ports: nothing absent is written
   const r = cfg(SWITCH(), 'acc1');
   assert.deepEqual(r.blockers, []);
   const c = plain(r);
-  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping', 'not_stated']);
+  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'vlan_names', 'interfaces', 'igmp_mld_snooping', 'not_stated']);
   // what nobody wrote is listed by category, never written as a value (decision 3)
   assert.ok(Object.keys(c.not_stated).length > 5 && Object.values(c.not_stated).every((x) => Array.isArray(x) && x.length > 0));
   assert.ok(!('settings' in c) && c.not_stated.l2.includes('stp_mode') && !('security' in c.not_stated), 'Layer 3 security does not apply to a Layer 2 switch');

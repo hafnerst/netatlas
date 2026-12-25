@@ -387,11 +387,15 @@ export interface RoleDef {
 
 const R = (id: string, label: string, meaning: string, permissions: readonly Permission[], hints: Array<[string, string]>): RoleDef => ({ id, label, meaning, permissions, hints: new Map(hints), builtin: true });
 
-/** The built-in roles (decision 5), in the role picker's order. */
+/**
+ * The built-in roles (decision 5), in the role picker's order. A hint is written only where the vendor's own level or
+ * class means the role's permissions: privilege 15 is every right, so only the administrator has it. The generator owns
+ * the mapping of permissions to commands (docs/DEVICE-CONFIG.md).
+ */
 export const BUILTIN_ROLES: readonly RoleDef[] = [
   R('admin', 'Administrator', 'Everything, including users, AAA and secrets', PERMISSION_IDS, [['cisco-ios', 'privilege 15'], ['junos', 'class super-user']]),
-  R('network-engineer', 'Network engineer', 'Reads and changes the configuration, except users, AAA and secrets', ['status.read', 'config.read', 'config.write', 'interfaces.shutdown', 'exec.operational', 'logs.read', 'logs.manage', 'acl.manage', 'system.reload'], [['cisco-ios', 'privilege 15'], ['junos', 'class operator-config']]),
-  R('security-admin', 'Security administrator', 'Users, roles, AAA, ACLs and logging; reads the rest', ['status.read', 'config.read', 'logs.read', 'logs.manage', 'acl.manage', 'users.manage', 'aaa.manage', 'secrets.read'], [['cisco-ios', 'privilege 15'], ['junos', 'class security-admin']]),
+  R('network-engineer', 'Network engineer', 'Reads and changes the configuration, except users, AAA and secrets', ['status.read', 'config.read', 'config.write', 'interfaces.shutdown', 'exec.operational', 'logs.read', 'logs.manage', 'acl.manage', 'system.reload'], [['junos', 'class operator-config']]),
+  R('security-admin', 'Security administrator', 'Users, roles, AAA, ACLs and logging; reads the rest', ['status.read', 'config.read', 'logs.read', 'logs.manage', 'acl.manage', 'users.manage', 'aaa.manage', 'secrets.read'], [['junos', 'class security-admin']]),
   R('operator', 'Operator', 'Reads the configuration and runs operational commands (ping, clear counters, shut a port); changes nothing else', ['status.read', 'config.read', 'interfaces.shutdown', 'exec.operational', 'logs.read'], [['cisco-ios', 'privilege 7'], ['junos', 'class operator']]),
   R('auditor', 'Auditor', 'Reads the configuration and the logs; never secrets, changes nothing', ['status.read', 'config.read', 'logs.read'], [['cisco-ios', 'privilege 5'], ['junos', 'class read-only']]),
   R('read-only', 'Read-only', 'Reads status and the configuration; never secrets or logs, changes nothing', ['status.read', 'config.read'], [['cisco-ios', 'privilege 1'], ['junos', 'class read-only']]),

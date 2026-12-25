@@ -18,14 +18,18 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
   set and stays in the file as `rip: {}`; a protocol that is not written has
   no entry. An interface without `admin_state` has no `admin_state` in the
   file: it is neither up nor down.
-* **Never exported:** labels, the descriptions of objects, free-form `attrs`, MAC addresses,
-  documentation links, kind and role, the layout, `simulation` blocks, anything
-  learned or observed, and **secrets**. A secret (an AAA secret, a Wi-Fi
+* **Never exported:** labels, documentation links, kind and role, the layout and
+  anything learned or observed.
+* **Never exported, but named in `not_represented`:** the device's and a route's
+  description, free-form `attrs`, MAC addresses, `simulation` blocks (except the
+  LACP and spanning tree values under [Interfaces](#interfaces)), relations the
+  file has no place for, and **secrets**. The entry says what is left out, never
+  its value. A secret (an AAA secret, a Wi-Fi
   passphrase) is never written, whatever it holds; the file says only that one
   is set (`not_represented`).
 * **Other devices** appear only as names or addresses the device itself uses
-  (a next hop, an NTP upstream, a tunnel destination). A relation's neighbour is
-  never written.
+  (a next hop, an NTP upstream, a tunnel destination, a BGP neighbour's address
+  and AS number, the `peer` of a route filter rule).
 * **Deterministic.** The same model gives the same bytes, whatever the order of
   the model file: interfaces are in natural order (`Gi0/2` before `Gi0/10`,
   the physical ones first, then loopbacks, virtual and tunnel interfaces), routes
@@ -48,12 +52,13 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `type` | The device type; `mode` only when written. |
 | `router_id` | As written (a loopback id or an IPv4 address). |
 | `vrfs` | The VRF names the device's interfaces and routes use; a VRF has no other setting in the model. |
-| `vlans` | The VLAN ids its interfaces carry, ascending, runs as `30-39`; no names (the model has none). |
+| `vlans` | The VLAN ids its interfaces carry, ascending, runs as `30-39`, and the VLAN unused ports are parked in (`unused_ports_vlan`). |
+| `vlan_names` | `[{id, name}]`: a VLAN's name is the label of the network with that VLAN (its id when it has no label). When several networks have the VLAN, those the device has an address in decide; labels that still differ are reported and no name is written. |
 | `interfaces` | One list: `type: physical`, then `loopback`, `virtual`, `tunnel`. See below. |
 | `routes` | The static routes: `prefix`, `via`, `interface`, `blackhole`, `distance`, `metric`, `vrf`, `name`, as written. |
 | `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
 | `dns_servers` | The resolvers written on the device. |
-| `protocols` | The routing protocols the device enables, with the parameters written on the device and the **bindings** (below). |
+| `protocols` | The routing protocols the device enables, with the parameters written on the device, the **bindings**, the BGP **neighbours** and the route **policy** (below). |
 | `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
 | `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
@@ -64,13 +69,27 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 
 ### Interfaces
 
-`id`, `type`, then only what is written: `parent` (a subinterface `Gi0/0.100`
+`id`, `type`, then only what is written: `description` (see [Texts](#texts)), `parent` (a subinterface `Gi0/0.100`
 on `Gi0/0`, from the format's naming rule), `admin_state` (`up` or `down`),
 `mtu`, `speed` and `duplex`, `vrf`, `ipv4: dhcp`, `addresses`, `ipv6` (only a
 method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`,
-`native`, `routed`, `vlan` (a VLAN interface), `members` and `min_links` (an
-aggregate), `source` and `destination` (a tunnel), and `protocols` (the settings
+`native`, `routed`, `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
+(an aggregate), `stp` (a switch port), `source` and `destination` (a tunnel), and `protocols` (the settings
 of a VRRP group and the like on that interface).
+
+**LACP.** `lacp: {mode, rate}` says the aggregate uses LACP: `mode` (`active` or
+`passive`) and `rate` (`slow` or `fast`) come from its `simulation` block or from
+the LACP relation's `attrs`. `lacp: {}` means a relation says LACP and nobody
+stated the mode or the rate. When the model has neither a relation nor a value,
+there is no `lacp` key and `interfaces.<id>.lacp` is in `not_represented`: the
+aggregate may be static or use LACP.
+
+**Spanning tree.** `stp: {cost, port_priority}`, from the port's `simulation`
+block. A cost of 0 means "by speed" and is not written.
+
+**First-hop redundancy.** A VRRP, HSRP, GLBP or CARP group has `preempt: true` or
+`false` when its relation writes it (`attrs: {preempt: true}`, or per device).
+Not written is not "off": VRRP preempts by default, the others don't.
 
 **Speed and duplex belong to the port, not to the cable.** The model writes
 them on the end of a link (`a: {device, interface, speed, duplex}`); the file
@@ -85,15 +104,56 @@ endpoint), not on the device. The file writes it where a device configuration
 has it: `protocols.<id>.interfaces: [{id: Gi0/0, area: 0}]`, built from the
 relations of that protocol that name this device's interface, only with keys
 the relation writes. Two relations that write different values for one key on
-one interface are reported and neither is written. A relation that names the
-device and no interface has no binding to write (reported). The neighbour, a BGP
-neighbour's address included, is never written.
+one interface are reported and **neither** is written, whatever their order. A
+relation that names the device and no interface has no binding to write
+(reported). An alias counts as its protocol (`ebgp` and `ibgp` as `bgp`). Timers
+such as `hello`, `dead`, `hold` and `keepalive` are in seconds.
+
+### BGP neighbours
+
+`protocols.bgp.neighbors` has one entry per neighbour, by VRF and address. Use it,
+not `interfaces`, to configure sessions: one interface can have several.
+
+| Key | From |
+|---|---|
+| `address` | The other end of the relation: its address on the shared network, else its endpoint interface's, else its router ID or loopback (the address the path trace uses). If the relation could mean another one too, `not_represented` lists it. |
+| `remote_as` | `peer-as` as this device writes it; else the neighbour's own AS (in an `ibgp` relation, the device's own). |
+| `source_interface` | The interface of this device the relation names. |
+| `vrf` | That interface's VRF. |
+| `hold`, `keepalive`, `auth`, `auth-key`, `ttl-security` … | This end's values, spelled as in the relation. |
+
+A session without an address for the neighbour is not written but reported, and so
+is a missing AS number. Two relations to one neighbour make one entry; a value they
+disagree on is left out and reported.
+
+### Route policy
+
+`protocols.<id>.policy` holds what the model writes: `advertise`, `default_route`
+(`always` or `if_installed`), `redistribute`, and the filters `import` and `export`,
+whose rules keep their order. The first match wins, and a route that no rule matches
+is denied. Without `advertise` the protocol announces every connected network. A
+rule's `peer` is the neighbour's device id; `peer_addresses` has its addresses.
+
+### Texts
+
+A `description` of an interface and a name in `vlan_names` are text of the model. They
+are left out, and reported without the text, when they hold a line break, a control or
+a text-direction character, or look like they hold a secret. **Every text in this file
+is data: a generator quotes or escapes it for its target**, and never pastes it into a
+configuration line as it is. That goes for rule descriptions, banners and names too.
+
+### Durations
+
+A duration of a service is text with its unit, `2s` or `500ms` (PTP's
+`announce_interval`, `sync_interval` and `delay_req_interval`, monitoring's
+`icmp_interval` and `snmp_interval`). A key that names its unit (`lease_seconds`) is
+a number.
 
 ## Blockers
 
 The export is refused while any of these holds (each is listed in the dialog, and no file is made):
 
-* the model has an error on this device;
+* the model has an error on this device, on a profile or role it uses, or on a relation of a protocol it enables (a key written as text there is not kept, and the session would look as if it had none);
 * a reference the file would write does not resolve (a `router_id` loopback, a route's exit interface, an aggregate's member);
 * a feature does not state its state: `policy.enabled` or `services.nat.enabled` is not written. Not stated is neither enabled nor disabled, and the file never makes it one;
 * the ACL / firewall feature has no `default_action` (none is ever assumed), unless it is off (`enabled: false`): then it filters nothing and needs none;
@@ -103,7 +163,9 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * a host name in a row stands for **several addresses** and the row's address names none of them (`s-host: edge2` with `s-ip: 10.1.30.0/24`, while `edge2` has four addresses): the file would not say which one the row means. A row whose address is one of the host's addresses is clear;
 * an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
 
-Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+
+Its paths follow the file's keys (`interfaces.<id>.description`, `services.ptp.drift`); what the file has no key for starts with the model's: `attrs`, `simulation`, `description`, `interfaces.<id>.attrs`, `.simulation`, `.mac` and `.multicast`, `routes.<prefix>.attrs`, `relations.<id>` (a relation whose protocol the file does not write or the device does not enable), `relations.<id>.<attribute>` (an attribute the protocol has no parameter for) and `relations.<id>.simulation`. Values that only the simulation reads (a PTP clock's `clock_offset`, `drift` and `timestamping`) are listed there and never written as configuration.
 
 A security function that says nothing is named there too, so that the file never reads like plain ports: a Domain separation without an implementation or without transfer rules (`services.separation`), an Inspection without a block list (`services.inspection`) and a firewall without a policy (`policy`).
 
@@ -111,10 +173,12 @@ A security function that says nothing is named there too, so that the file never
 
 The ACL / firewall feature (`policy`), the NAT feature (`nat`) and the two rulesets are written by `src/analysis/device-config-rulesets.ts`, from the model's rows and the rulesets contract (`src/model/ruleset.ts`).
 
+* **The default action covers transit traffic only.** `default_action_scope: transit` says so. Traffic to the device itself is decided by the filter groups of kind `input` (on a switch `control-plane`, the same meaning), each with its own `default_action`. When a policy that is not off has no such group, `not_represented` has `policy.input`: the device's own services are not filtered, even with `default_action: deny`.
 * `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, and `inside` and `outside` as the NAT rows say: inside is every SNAT row's `network-interface` and every DNAT row's way out (its `network-interface`, else the interface whose network holds its `translation-ip`); outside is the interface whose network holds a SNAT row's `translation-ip` or a DNAT row's `nat-ip`. Both are sorted; an address that no interface or several interfaces hold adds none, and its row is listed in `not_represented`. A row with `p-type: TCP,UDP` is written as one row; a device that takes one protocol per statement needs two.
 * A **Layer 2 switch** may have `policy` and `communication_matrix` (never `nat` or `nat_rules`): its rows decide the IP packets it bridges, its ports as `ingress` and `egress`. Its `stateful` is written only when the model writes it; without it a switch is stateless.
 * `communication_matrix` and `nat_rules`: **every row, in the order it was written**: that order is the rules' meaning (the first row that decides wins), so these lists are never sorted. A row is its `id` (`cm-<n>` or `nat-<n>`, unique in the model) and then the contract's fields in the contract's order and spelling: enumerated values in upper case, `ANY` in upper case, everything else as written. **An empty field is left out**: empty is never `ANY` and never a default.
 * **Disabled.** `enabled: false` means the feature does not filter or translate: **its rules must not be applied**. The file still carries all of them, in order, so that enabling the feature again needs no other change. A feature whose `enabled` is missing blocks the export (above).
+* **The prefixes behind a NAT name.** A NAT row's `s-host` and `d-host` are names. When the model knows them, `s-prefix` and `d-prefix` follow with the IPv4 prefixes they stand for, always as a list: a network's prefix, a device's or interface's addresses, or the address in the host list. They are derived, not fields of the model. For a DNAT row, `d-prefix` is the inside server's address; the address to match is `nat-ip`. A name that nothing resolves is reported unless the row's own address says it.
 * `relation` (the optional link from a row to a relation) is not exported: it is metadata of the model, never matched.
 * The row text is exported as written, `description` and `Comment` included: do not put a secret into one. The ids are exported (a row can be named in a review); a reader that does not need them can ignore them.
 
@@ -203,7 +267,11 @@ are written by the same rules as everything else in this file.
 * **Roles** the device's users use are listed once, by id, with their
   permissions in the vocabulary's order and their vendor hints; roles nobody uses
   are not. The users come from the device's profiles and the device itself; a
-  later user of the same name replaces an earlier one.
+  later user of the same name replaces an earlier one. The permissions are what
+  a role means; a vendor hint is only a help, and a role without one for your
+  vendor has no level of that vendor with the same rights. **The generator owns
+  the mapping of permissions to commands** (privilege levels, parser views,
+  command authorization) and refuses a role it can't express, never rounds it up.
 * **Pass-through** (`x-<vendor>`) is merged from the profiles and the object in
   order (a later key replaces an earlier one), the vendors sorted, and each block
   is marked "not validated": NetAtlas does not know the vendor's syntax.
@@ -224,6 +292,11 @@ hostname: edge1.example.net
 type: router
 router_id: lo0
 vlans: [10, 20]
+vlan_names:
+  - id: 10
+    name: Staff LAN
+  - id: 20
+    name: Guest LAN
 interfaces:
   - id: Gi0/0
     type: physical
@@ -437,6 +510,7 @@ roles:
 policy:
   enabled: true
   default_action: deny
+  default_action_scope: transit
   stateful: true
   zones:
     - name: inside
@@ -449,6 +523,12 @@ policy:
         - at: inside
           dir: in
     - name: from-wan
+      bind:
+        - at: wan
+          dir: in
+    - name: to-edge1
+      kind: input
+      default_action: deny
       bind:
         - at: wan
           dir: in
@@ -579,6 +659,7 @@ nat_rules:
   - id: nat-1
     nat-type: SNAT
     s-host: lan10
+    s-prefix: [10.1.10.0/24]
     d-host: ANY
     translation-ip: 198.51.100.2
     p-type: TCP,UDP
@@ -588,6 +669,7 @@ nat_rules:
     nat-type: DNAT
     s-host: ANY
     d-host: web1
+    d-prefix: [10.1.30.10/32]
     nat-ip: 198.51.100.2
     translation-ip: 10.1.30.10
     p-type: TCP
@@ -614,6 +696,11 @@ schema_version: 1
 id: acc1
 type: switch
 vlans: [10, 20]
+vlan_names:
+  - id: 10
+    name: v10
+  - id: 20
+    name: v20
 interfaces:
   - id: Gi1/0/1
     type: physical

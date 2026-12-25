@@ -23,6 +23,7 @@ import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
 import { Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
+import { relParam } from '../routing';
 import { routerId } from './proto-routing';
 import { VIRTUAL_KEYS, fhrpAuth } from '../identity';
 
@@ -138,8 +139,8 @@ export function installFhrp(P: ProtocolSim): void {
           // interface's group's — its attributes, preempt, are that group's)
           const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && relationDevices(r).indexOf(d.id) >= 0);
           const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
-          const pre = rel ? rel.attrs.find(([k]) => k === 'preempt') : undefined;
-          const mem: FhrpMember = { key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : sv.id === 'vrrp'), state: initState(sv.id), gen: 0, heardAt: -1, rel };
+          const pre = rel ? relParam(rel, 'preempt', d.id) : undefined;
+          const mem: FhrpMember = { key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre !== undefined ? pre !== 'false' : sv.id === 'vrrp'), state: initState(sv.id), gen: 0, heardAt: -1, rel };
           const au = fhrpAuth(sv.values);
           if (au !== undefined) mem.auth = au;
           members.push(mem);

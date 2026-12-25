@@ -967,10 +967,10 @@ hosts:
 | `description` | optional text |
 
 A row's host cell is compared with the list, as a warning, never an error:
-written exactly as listed, its address cell (`s-ip`, `d-ip`; a NAT row's
-`nat-ip` where its type pairs it with the host) must hold the list's
-address, or the warning names it ("WEB01 is 10.1.0.10 in the host list");
-written in another case, the warning names the list's spelling ("The host
+written exactly as listed, its address cell (`s-ip`, `d-ip`; in a NAT row
+the `nat-ip` beside a SNAT row's `s-host` and the `translation-ip` beside a
+DNAT row's `d-host`, the inside server) must hold the list's address, or
+the warning names it ("WEB01 is 10.1.0.10 in the host list"); written in another case, the warning names the list's spelling ("The host
 list writes WEB01"); not listed but written in another case by other rules,
 the warning names theirs ("Written WEB01 in 3 other rules"). An empty, ANY
 or invalid address cell is not compared, and a name that is a model id
@@ -1022,7 +1022,9 @@ group's own `default_action`** (required on `input`, `control-plane` and
 `output` groups, an error on any other). So a model without such groups
 behaves exactly as before, and an input group that admits no routing
 protocol breaks the device's adjacencies, as on real equipment: nothing
-scoped to the link is exempt there. The simulation and Trace path apply
+scoped to the link is exempt there. A firewall or router whose policy is on
+and has no such group leaves its own services open (the check
+`firewall-device-unfiltered`, a warning). The simulation and Trace path apply
 every kind; a Layer 3 switch's `global`, `vlan` and `port` groups decide
 what it bridges, its `forward` and ungrouped rows what it routes.
 
@@ -3034,7 +3036,10 @@ devices:
   Uplink, AP port, Server port) is copied into the model and is yours to change.
 * **Secrets are references, never values.** A secret setting, a table's secret
   column and a user's `secret` hold a reference such as `vault:net/netadmin`. A
-  literal is an error, is not kept in the model and is never exported.
+  literal is an error, is not kept in the model and is never exported. In
+  `x-<vendor>` blocks, vendor hints and free text, where text is allowed, a
+  complete public SSH key (`ssh-ed25519 …`, `ssh-rsa …`, `ecdsa-sha2-…`) is no
+  secret and is kept.
 * **Settings the model already writes elsewhere** keep that key: `hostname`,
   `description`, `admin_state` and `mtu`. They are shown with the others, but
   writing them under `settings:` is an error that names the key to use.
@@ -3042,7 +3047,9 @@ devices:
   `security-admin`, `operator` (limited), `auditor` and `read-only` (both
   read-only), over a vocabulary of twelve permissions. A custom role names a
   `base`, permissions to `add` and to `remove`, and `vendor_hints` (free text
-  for a vendor's own privilege levels). A user names a `role` that exists.
+  for a vendor's own privilege levels). A user names a `role` that exists. A
+  built-in role has a hint only where the vendor's own level means its
+  permissions: `privilege 15` is every right, so only `admin` has it.
 * **`x-<vendor>`** blocks (on a device, a port or a profile) pass through to the
   device configuration export as written. NetAtlas does not validate them, and
   limits their size.
@@ -5249,6 +5256,7 @@ VLANs is routed, not "access in VLAN 1").
 | `redirect-port` | warning | a DENY_REDIRECT row whose `egress` port has no cable, or whose cable's far end has no address there to take the traffic | devices: `communication_matrix` (`action`, `egress`); links; the far interface's addresses |
 | `filter-binding-unknown` | info | a filter-group binding that names no port, interface, zone or VLAN of its device: it matches nothing | devices: `policy.filter_groups` (`kind`, `bind`); interfaces, zones, VLANs |
 | `filter-group-nothing` | warning | a filter group none of whose bindings names anything of its device: it filters nothing (also listed by the device export) | devices: `policy.filter_groups` |
+| `firewall-device-unfiltered` | warning | a firewall or router whose policy is on (`enabled: true`) and that has no filter group of kind `input` (or `control-plane`): traffic to the device itself is not filtered, whatever `default_action` says | devices: `type`, `policy` (`enabled`, `filter_groups`: `kind`) |
 | `rule-place-unreachable` | warning | a rule whose `ingress` (or `egress`) no binding of its filter group can hold, because every one names another place: it never matches (`ANY` never triggers it; a group by VLAN, port or everywhere is left out) | devices: `communication_matrix` (`ingress`, `egress`, `dir`, `filter-group`), `policy` (`zones`, `filter_groups`) |
 | `host-address-shared` | warning | one address with two host names or more, with the rules that use each; not the `aliases` of a host | `hosts`; devices: `communication_matrix`, `nat_rules` (`s-host`, `d-host` and the address beside them) |
 | `vlan1-in-use` | warning | on a switch configured with settings: an access port in VLAN 1, a trunk with native VLAN 1, or the management interface in VLAN 1 | interfaces: `vlans`, `native`, `vlan`; `settings.management.interface` |

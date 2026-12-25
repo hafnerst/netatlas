@@ -142,6 +142,7 @@ devices:
       filter_groups:
         - {name: from-lan, bind: [{at: inside, dir: in}]}
         - {name: from-wan, bind: [{at: wan, dir: in}]}
+        - {name: to-edge1, kind: input, default_action: deny, bind: [{at: wan}]}
     communication_matrix:
       - id: cm-1
         s-host: lan10

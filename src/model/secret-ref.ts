@@ -14,6 +14,7 @@
  *
  * `literalSecretIn` looks for secrets written as text where a reference belongs: in vendor passthrough, in role
  * vendor hints (configuration lines), and, with a narrower rule, in free text such as banners and descriptions.
+ * A public SSH key is no secret and is no finding: only a complete, well-formed one (`publicSshBlob`).
  * A finding names the line and the keyword it found, NEVER the value: messages, the Problems list, logs and exports
  * must not carry the secret on.
  *
@@ -198,6 +199,92 @@ function joined(tok: string): { word: string; value: string; sep: boolean } | nu
   return null;
 }
 
+// ------------------------------------------------------------ public SSH keys
+
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** Longer than a 16384-bit RSA key in base64. */
+const BLOB_MAX = 4096;
+
+/** Canonical, padded base64 as bytes, or null. */
+function base64Bytes(t: string): number[] | null {
+  if (!t.length || t.length > BLOB_MAX || t.length % 4 !== 0) return null;
+  const pad = t.endsWith('==') ? 2 : t.endsWith('=') ? 1 : 0;
+  const out: number[] = [];
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < t.length - pad; i++) {
+    const v = BASE64.indexOf(t.charAt(i));
+    if (v < 0) return null;
+    acc = (acc << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push(acc >> bits);
+      acc &= (1 << bits) - 1;
+    }
+  }
+  return acc === 0 ? out : null;
+}
+
+/** The point size of each ECDSA curve (uncompressed: 0x04, x, y). */
+const CURVES: { readonly [curve: string]: number } = { nistp256: 65, nistp384: 97, nistp521: 133 };
+
+/**
+ * The type of the public SSH key that a base64 text is (RFC 4253, 5656, 8709: `ssh-ed25519`, `ssh-rsa`,
+ * `ecdsa-sha2-nistp256` / 384 / 521), or null. The whole wire format is read, with every field's length, so neither a
+ * text that only starts like a key nor a private key (whose container is another format) passes.
+ */
+export function publicSshBlob(text: string): string | null {
+  // (each of these keys starts with the length of its type name: three zero bytes, "AAAA")
+  if (!text.startsWith('AAAA')) return null;
+  const b = base64Bytes(text);
+  if (!b) return null;
+  const fields: number[][] = [];
+  let at = 0;
+  while (at < b.length) {
+    if (b.length - at < 4 || b[at] !== 0 || b[at + 1] !== 0 || fields.length === 3) return null;
+    const len = b[at + 2] * 256 + b[at + 3];
+    at += 4;
+    if (len > b.length - at) return null;
+    fields.push(b.slice(at, at + len));
+    at += len;
+  }
+  const word = (f: number[]): string => (f.length <= 32 ? String.fromCharCode(...f) : '');
+  const type = word(fields[0]);
+  if (type === 'ssh-ed25519') return fields.length === 2 && fields[1].length === 32 ? type : null;
+  if (fields.length !== 3) return null;
+  const [, x, y] = fields;
+  // (e: a small odd number; n: 1024 bits or more, positive and odd)
+  if (type === 'ssh-rsa') return x.length >= 1 && x.length <= 8 && x[x.length - 1] % 2 === 1 && y.length >= 128 && y[0] < 128 && y[y.length - 1] % 2 === 1 ? type : null;
+  const curve = word(x);
+  if (!Object.prototype.hasOwnProperty.call(CURVES, curve) || type !== `ecdsa-sha2-${curve}`) return null;
+  return y.length === CURVES[curve] && y[0] === 4 ? type : null;
+}
+
+const SSH_KEY_TYPE = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/;
+
+/** Is a one-line text a public SSH key: `<type> <base64> [comment]` as in authorized_keys, or the base64 alone? */
+export function isPublicSshKey(text: string): boolean {
+  if (text.indexOf('\n') >= 0) return false;
+  const toks = text.split(/[ \t]+/, 2);
+  return SSH_KEY_TYPE.test(toks[0]) ? toks.length > 1 && publicSshBlob(toks[1]) === toks[0] : toks.length === 1 && publicSshBlob(toks[0]) !== null;
+}
+
+/** What a public key's words are read as: a reference is no finding after any keyword. */
+const PUBLIC_KEY = '<public-key>';
+
+/** The tokens of a line with each public SSH key (its type word and its base64) as `PUBLIC_KEY`; what follows is still read. */
+function withoutPublicKeys(toks: string[]): string[] {
+  return toks.map((t, i) => {
+    if (publicSshBlob(t)) return PUBLIC_KEY;
+    const blob = i + 1 < toks.length ? publicSshBlob(toks[i + 1]) : null;
+    if (blob && t === blob) return PUBLIC_KEY;
+    const j = joined(t);
+    // `key=ssh-ed25519 AAAA…`, `key:AAAA…`
+    return j && (publicSshBlob(j.value) || (blob && j.value === blob)) ? `${j.word}=${PUBLIC_KEY}` : t;
+  });
+}
+
 /** Is a value written after a keyword a secret written as text? */
 function literalValue(v: string, word: string): boolean {
   if (!v) return false;
@@ -240,7 +327,7 @@ export function literalSecretIn(text: string, mode: ScanMode = 'config'): Secret
       found('private key');
       continue;
     }
-    const toks = line.split(/[ \t]+/).map(bare).filter((t) => t !== '');
+    const toks = withoutPublicKeys(line.split(/[ \t]+/).map(bare).filter((t) => t !== ''));
     for (let i = 0; i < toks.length; i++) {
       const tok = toks[i];
       if (HASH.test(tok)) {
@@ -285,9 +372,23 @@ export function secretFindingText(f: SecretFinding, lines = true): string {
   return `${where}looks like a secret written as text after "${f.what}": write a reference (${SECRET_REF_HINT}) instead`;
 }
 
+const SECRET_WORDS = new Set(['password', 'passwd', 'secret', 'key', 'community', 'psk', 'passphrase', 'token']);
+
+const nameWords = (name: string): string[] => (name.length > 128 ? [] : name.toLowerCase().split(/[-_.\s]+/));
+
 /** Does a setting or key name say it holds a secret (`snmp_password`, `radius-key`)? Its words, split at "_", "-", ".". */
 export function isSecretName(name: string): boolean {
-  if (name.length > 128) return false;
-  const words = name.toLowerCase().split(/[-_.\s]+/);
-  return words.some((w) => w === 'password' || w === 'passwd' || w === 'secret' || w === 'key' || w === 'community' || w === 'psk' || w === 'passphrase' || w === 'token');
+  return nameWords(name).some((w) => SECRET_WORDS.has(w));
+}
+
+/**
+ * Should a custom setting of this name and type hold a reference instead? A text: when its name has a secret word, but
+ * for a public key (`ssh_public_key`). A number or a fixed choice: only when the name ends in one (`enable_password`):
+ * `password_history` and `password_max_age` are rules about a password. true / false never holds one.
+ */
+export function customSettingHoldsSecret(name: string, kind: 'bool' | 'enum' | 'number' | 'text'): boolean {
+  if (kind === 'bool') return false;
+  const w = nameWords(name);
+  if (kind === 'text') return w.some((x, i) => SECRET_WORDS.has(x) && !(x === 'key' && w[i - 1] === 'public'));
+  return SECRET_WORDS.has(w[w.length - 1]);
 }

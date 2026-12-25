@@ -1050,6 +1050,38 @@ function bgpPeerAddress(model: Model, device: string, ifaces: string[] | null, c
   return loop || null;
 }
 
+/** One end's BGP session as a configuration has it: the neighbour's address, the VRF it is asked in, and what else the address could be. */
+export interface BgpNeighbour {
+  address: string;
+  vrf: string;
+  /** the two ends are on a shared network (else the session is made through the routing table) */
+  direct: boolean;
+  /** the AS the device expects there: its `peer-as`, else its own (an ibgp relation), else the neighbour's; undefined when nothing says it */
+  remoteAs?: number;
+  /** further addresses of the neighbour the relation could mean, sorted */
+  others: string[];
+}
+
+/** How `from` peers with `to` over a BGP relation, by the rule the path tracer uses (adjacencyHop); a string says why it can't. */
+export function bgpNeighbour(model: Model, r: Relation, from: string, to: string): BgpNeighbour | string {
+  const hop = adjacencyHop(model, r, 'bgp', from, to, undefined);
+  if (typeof hop === 'string') return hop;
+  const own = (dev: string): ((c: Connected) => boolean) => {
+    const eps = r.endpoints.filter((e) => e.device === dev);
+    return (c) => eps.some((e) => e.iface === undefined || e.iface === c.iface);
+  };
+  const mine = connectedOf(model, from).filter(own(from));
+  const direct = hop.iface !== undefined;
+  const others = connectedOf(model, to)
+    .filter(own(to))
+    .filter((b) => (direct ? mine.some((a) => inPrefix(a.net, b.addr) && inPrefix(b.net, a.addr)) : b.iface === hop.peerIface))
+    .filter((b) => compareAddr(b.addr, hop.via) !== 0)
+    .map((b) => formatAddr(b.addr));
+  const written = relParam(r, 'peer-as', from);
+  const remoteAs = written !== undefined && /^\s*[0-9]+\s*$/.test(written) ? Number(written) : bgpAsn(model.index.devices.get(normalizeProtocol(r.protocol) === 'ibgp' ? from : to));
+  return { address: formatAddr(hop.via), vrf: hop.fromVrf, direct, remoteAs, others: Array.from(new Set(others)).sort() };
+}
+
 /** The speed an interface is taken to run at when none is known (Cisco's GigabitEthernet bandwidth). */
 export const DEFAULT_IFACE_BPS = 1e9;
 

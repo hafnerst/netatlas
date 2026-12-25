@@ -98,6 +98,25 @@ test('marks (D4): listed (address checked), another address, another case, other
   assert.equal(H.hostMark('communication_matrix', rows[0], 'd-host', draft).kind, 'plain');
 });
 
+test('NAT rows: a DNAT row’s d-host is the inside server: a correct port forward has no warning, a wrong translation-ip has one', () => {
+  const WEB = { name: 'WEB01', ip: '10.10.20.10' };
+  const row = { id: 'nat-1', 'nat-type': 'DNAT', 's-host': 'ANY', 'd-host': 'WEB01', 'nat-ip': '203.0.113.5', 'translation-ip': '10.10.20.10', 'p-type': 'TCP', 'nat-port': '443', 'translation-port': '8443' };
+  const ix = H.hostIndex([WEB], [{ kind: 'nat_rules', rows: [row] }]);
+  assert.equal(H.hostMark('nat_rules', row, 'd-host', ix).kind, 'listed');
+  assert.deepEqual(H.hostProblems('nat_rules', row, ix), []);
+  // another server: the warning stands at translation-ip, and its fix never touches the outside address
+  const off = { ...row, 'translation-ip': '10.10.20.11' };
+  assert.deepEqual(H.hostProblems('nat_rules', off, ix).map((p) => [p.column, p.value, p.expected, p.message]), [['translation-ip', '10.10.20.11', '10.10.20.10', 'd-host: WEB01 is 10.10.20.10 in the host list']]);
+  // a new address of the host moves the forward's target, and only that
+  assert.deepEqual(H.hostEditChanges(WEB, { ...WEB, ip: '10.10.20.12' }, [{ kind: 'nat_rules', rows: [row] }]).map((c) => [c.column, c.after]), [['translation-ip', '10.10.20.12']]);
+  // no one-click fix with a prefix or an IPv6 address: the cell takes one IPv4 address
+  for (const ip of ['10.10.20.0/24', '2001:db8::1']) assert.equal(H.hostMark('nat_rules', row, 'd-host', H.hostIndex([{ name: 'WEB01', ip }], [])).fix, undefined, ip);
+  // a SNAT row's d-host has no address beside it
+  assert.equal(H.pairedAddressColumn('nat_rules', { 'nat-type': 'SNAT' }, 'd-host'), null);
+  assert.equal(H.pairedHostColumn('nat_rules', row, 'translation-ip'), 'd-host');
+  assert.equal(H.pairedHostColumn('nat_rules', row, 'nat-ip'), null);
+});
+
 test('NAT rows: the host cell pairs with nat-ip by the row type; a prefix host has no one-click fix there', () => {
   const ix = H.hostIndex([{ name: 'Inside', ip: '10.1.0.0/24' }, { name: 'Pub', ip: '203.0.113.5' }], []);
   const snat = { 'nat-type': 'SNAT', 's-host': 'Pub', 'nat-ip': '203.0.113.6' };
