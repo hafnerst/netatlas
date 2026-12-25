@@ -26,7 +26,7 @@ export interface VirtualGateway {
   text: string;
   group?: number;
   priority?: number;
-  /** its authentication (VRRPv2: `auth` and `auth-key`) as "mode|key reference"; none: none */
+  /** its authentication (VRRPv2, HSRP, GLBP: `auth` and `auth-key`) as "mode|key reference"; none: none */
   auth?: string;
 }
 

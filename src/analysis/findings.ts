@@ -83,7 +83,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'ntp-nts-with-key': M('contradiction', 'Keep NTS and remove the key, or the other way round.', 'The device refuses the server’s configuration, or ignores one of the two.'),
   'syslog-tls-incomplete': M('risk', 'Name the CA at the server and choose the transport TLS, or remove the certificate details.', 'The logs can be read, or sent to someone who poses as the server.'),
   'fips-algorithms': M('contradiction', 'Offer only approved algorithms (AES, NIST curves), or turn FIPS mode off.', 'The device refuses or ignores the algorithm.'),
-  'routing-auth-mismatch': M('contradiction', 'Give both ends (all members) the same authentication: mode, key reference and key ID.', 'The adjacency or session does not form; a VRRP group has two masters.'),
+  'routing-auth-mismatch': M('contradiction', 'Give both ends (all members) the same authentication: mode, key reference and key ID.', 'The adjacency or session does not form; a VRRP, HSRP or GLBP group has two active members.'),
   'part-speed-limit': M('risk', 'Use a converter or adapter of the cable’s speed, or set the cable’s speed to the limit.', 'The link runs at the slower speed of the part.'),
   'link-duplex-mismatch': M('risk', 'Set the same duplex on both ends.', 'Collisions and loss under load.'),
   'lag-member-speed': M('risk', 'Use members of one speed.', 'Load is shared unevenly; some switches reject such a bundle.'),

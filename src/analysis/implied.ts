@@ -28,7 +28,8 @@
  */
 import { compareNames } from '../model/order';
 import { protocolBase } from '../model/protocols';
-import { SettingDef, SettingsDevice, SettingsModel, catalogSetting, effectiveSettings, lookupFor, settingsClass, toggleState } from '../model/settings-catalog';
+import { SettingDef, SettingsDevice, SettingsModel, catalogSetting, effectiveSettings, hostRows, lookupFor, settingsClass, toggleState } from '../model/settings-catalog';
+import { statedSource } from '../model/service-sources';
 import { Device, Model, Relation, deviceInterfaces, relationDevices } from '../model/types';
 import { configuredOwner } from './address-owner';
 import { virtualGateways } from './identity';
@@ -36,7 +37,7 @@ import { formatAddr } from './ipmath';
 import { addressHolders } from './names';
 import { SERVICE_PROTO_ATTR, UPSTREAM_ATTR } from './relation-profile';
 import { NTS_PORT, syslogListener } from './listeners';
-import { NamedServer, SERVER_SETTING, aaaProtocol, collectorAt, hostDevices, namedServers, ntpUpstreams, offersNts, runsService, serverOf, serviceClients, syslogText, targetFits, usesNts } from './service-clients';
+import { NamedServer, SERVER_SETTING, aaaProtocol, collectorAt, hostDevices, namedServers, ntpSource, ntpUpstreams, offersNts, runsService, serverOf, serviceClients, syslogText, targetFits, usesNts } from './service-clients';
 import { ifaceVrf } from './routing';
 
 export type ImpliedKind = 'syslog' | 'ntp' | 'nts' | 'aaa' | 'snmp' | 'capwap' | 'snmp-trap' | 'dns' | 'dhcp';
@@ -170,10 +171,15 @@ const fieldSource = (dev: string, words: string, field: string): ImpliedSource =
 const bySource = (a: ImpliedSource, b: ImpliedSource): number => compareNames(a.text, b.text) || cmp(a.at.ref, b.at.ref) || cmp(a.at.field, b.at.field);
 const controllerSource = (dev: string): ImpliedSource => fieldSource(dev, 'Wireless access › Controller', 'services.wireless.controller');
 
-const trapCache = new WeakMap<Model, Map<string, string[]>>();
+/** A device's trap receivers, and the VRF its settings state for SNMP. */
+interface Traps {
+  hosts: string[];
+  vrf?: string;
+}
+const trapCache = new WeakMap<Model, Map<string, Traps>>();
 
 /** The trap receivers a device's effective settings name, in their order (none while SNMP is off). */
-function trapReceivers(model: Model, d: Device): string[] {
+function trapReceivers(model: Model, d: Device): Traps {
   let of = trapCache.get(model);
   if (!of) trapCache.set(model, (of = new Map()));
   let known = of.get(d.id);
@@ -181,12 +187,13 @@ function trapReceivers(model: Model, d: Device): string[] {
   return known;
 }
 
-function readTrapReceivers(model: Model, d: Device): string[] {
-  if (!settingsClass(d) || (!d.settings && !d.profiles)) return [];
+function readTrapReceivers(model: Model, d: Device): Traps {
+  if (!settingsClass(d) || (!d.settings && !d.profiles)) return { hosts: [] };
   const look = lookupFor(model as unknown as SettingsModel, settingsDevice(d));
   const v = look(TRAPS.setting);
-  if (!Array.isArray(v) || toggleState(catalogSetting(TRAPS.feature) as SettingDef, look).state === 'off') return [];
-  return (v as unknown[]).map((x) => String(x).trim()).filter((x) => x);
+  if (!Array.isArray(v) || toggleState(catalogSetting(TRAPS.feature) as SettingDef, look).state === 'off') return { hosts: [] };
+  const source = statedSource(look, deviceInterfaces(d), 'snmp');
+  return { hosts: hostRows(v).map((r) => String(r.get('host') || '').trim()).filter((x) => x), vrf: source ? source.vrf : undefined };
 }
 
 /** The server a host (an address or a name) is for a client: its only holder, else what `owner` says; null: none, or it can't be told. */
@@ -274,7 +281,7 @@ function build(model: Model, owner: Owner): Built {
     const own = list(svc && svc.has('ntp') ? (svc.get('ntp') as { values: { [k: string]: unknown } }).values.upstreams : undefined);
     ntpUpstreams(model, d.id).forEach((u, k) => {
       const hs = addressHolders(model, u);
-      const o = hs.length === 1 ? hs[0] : hs.length > 1 ? owner(d.id, u) : null;
+      const o = hs.length === 1 ? hs[0] : hs.length > 1 ? owner(d.id, u, (ntpSource(model, d.id) || {}).vrf) : null;
       if (!o) return;
       // (a server without the NTS its client asks for gives no keys: nothing is exchanged)
       const nts = usesNts(model, d.id, u);
@@ -309,8 +316,9 @@ function build(model: Model, owner: Owner): Built {
       const x = id !== null ? model.index.devices.get(id) : undefined;
       return !!x && !!x.netServices && !!x.netServices[what];
     };
-    for (const h of trapReceivers(model, d)) {
-      const s = holderFor(model, d.id, h, owner);
+    const traps = trapReceivers(model, d);
+    for (const h of traps.hosts) {
+      const s = holderFor(model, d.id, h, owner, traps.vrf);
       if (s) add({ kind: 'snmp-trap', client: d.id, server: s, transport: 'udp', ports: [162], sources: [settingSource(model, d.id, TRAPS.setting)], run: 'none', id: '', text: '', proto: 'UDP 162' });
     }
     for (const h of d.dnsServers || []) {
@@ -348,9 +356,11 @@ export function statedServers(model: Model, dev: string): Stated[] {
     if (n.protocol !== undefined) s.protocol = n.protocol;
     if (n.target) s.target = n.target;
     if (n.nts) s.nts = true;
+    if (n.source) s.vrf = n.source.vrf;
     out.push(s);
   }
-  for (const h of trapReceivers(model, d)) out.push({ kind: 'snmp-trap', host: h, source: settingSource(model, dev, TRAPS.setting) });
+  const traps = trapReceivers(model, d);
+  for (const h of traps.hosts) out.push({ kind: 'snmp-trap', host: h, vrf: traps.vrf, source: settingSource(model, dev, TRAPS.setting) });
   const ntp = d.appServices ? d.appServices.get('ntp') : undefined;
   if (ntp && Array.isArray(ntp.values.upstreams)) for (const u of ntp.values.upstreams as unknown[]) out.push({ kind: 'ntp', host: String(u), source: fieldSource(dev, 'NTP › Upstream servers', 'services.ntp.upstreams') });
   for (const h of d.dnsServers || []) out.push({ kind: 'dns', host: h, source: fieldSource(dev, 'DNS servers', 'dns_servers') });

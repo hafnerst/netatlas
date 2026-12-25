@@ -92,7 +92,7 @@ const GROUP_OF: { readonly [c in CategoryId]: GroupId } = {
 /** The card group of a setting: its category's, except the banners (System) and the privileged-mode secret (Users). */
 export function settingGroup(s: Pick<SettingDef, 'id' | 'category'>): GroupId {
   if (s.id === 'management.banner_pre_login' || s.id === 'management.banner_post_login') return 'system';
-  if (s.id === 'management.enable_secret') return 'auth';
+  if (s.id === 'management.enable_secret' || s.id === 'management.enable_secret_form') return 'auth';
   return GROUP_OF[s.category];
 }
 
@@ -107,7 +107,9 @@ export type TextKind =
   /** an IANA time zone (Europe/Berlin) or UTC with an offset (UTC+01:00) */
   | 'timezone'
   /** a host: an IP address or a DNS name (a device id is a name too) */
-  | 'host';
+  | 'host'
+  /** an SNMP object identifier in numbers (1.3.6.1.2.1) */
+  | 'oid';
 
 export type ListItem = 'host' | 'cidr' | 'vlan' | 'enum';
 
@@ -213,6 +215,8 @@ export const SETTINGS_LIMITS = {
   profiles: 64,
   profilesPerObject: 32,
   users: 64,
+  /** a user's SSH keys (a key's length: secret-ref.ts SSH_KEY_MAX) */
+  sshKeys: 16,
   roles: 64,
   /** a banner: characters and lines */
   banner: 2000,
@@ -241,6 +245,12 @@ export const SYSLOG_PORTS: { readonly [transport: string]: number } = { udp: 514
 /** The algorithms of an NTP key, the strongest first (RFC 8573: AES-CMAC in place of MD5). */
 export const NTP_KEY_ALGORITHMS = ['aes-128-cmac', 'sha-512', 'sha-384', 'sha-256', 'sha-1', 'md5'] as const;
 const FACILITIES = ['kern', 'user', 'daemon', 'auth', 'syslog', 'local0', 'local1', 'local2', 'local3', 'local4', 'local5', 'local6', 'local7'] as const;
+/** What a password's reference resolves to: the password itself, a finished hash, or the text the device's own configuration shows. */
+export const SECRET_FORMS = ['plain', 'sha512', 'scrypt', 'pbkdf2', 'encrypted'] as const;
+export type SecretForm = (typeof SECRET_FORMS)[number];
+/** The services whose source interface or VRF can be stated one by one (`management.sources`, model/service-sources.ts). */
+export const SOURCE_SERVICES = ['ssh', 'https', 'snmp', 'ntp', 'syslog', 'aaa'] as const;
+export type SourceService = (typeof SOURCE_SERVICES)[number];
 const S = (id: string, category: CategoryId, label: string, scope: SettingScope, applies: readonly SettingsClass[], type: SettingType, meaning: string, example: string, more: Partial<SettingDef> = {}): SettingDef => ({
   id,
   category,
@@ -272,11 +282,20 @@ export const SETTINGS: readonly SettingDef[] = [
   S('management.ssh', 'management', 'SSH', 'device', ALL, B, 'Whether the device accepts SSH logins', 'true'),
   S('management.ssh_version', 'management', 'SSH versions', 'device', ALL, { kind: 'enum', values: ['2', '1-2'] }, 'The SSH protocol versions it accepts (2 only, or 1 and 2)', '"2"', { requires: on('management.ssh') }),
   S('management.ssh_timeout', 'management', 'SSH timeout', 'device', ALL, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How long an SSH login may take before the device drops it (seconds)', '60', { requires: on('management.ssh') }),
+  S('management.ssh_password_login', 'management', 'SSH password login', 'device', ALL, B, 'Whether SSH accepts passwords (off: SSH keys only)', 'false', { requires: on('management.ssh'), secureOff: true, optional: true }),
+  S('management.ssh_port', 'management', 'SSH port', 'device', ALL, { kind: 'number', min: 1, max: 65535, integer: true }, 'The TCP port SSH answers on (not stated: 22)', '22', { requires: on('management.ssh'), advanced: true, optional: true }),
   S('management.telnet', 'management', 'Telnet', 'device', ALL, B, 'Whether the device accepts Telnet logins (unencrypted)', 'false', { secureOff: true }),
   S('management.http', 'management', 'HTTP', 'device', ALL, B, 'Whether its web interface answers on HTTP (unencrypted)', 'false', { secureOff: true }),
   S('management.https', 'management', 'HTTPS', 'device', ALL, B, 'Whether its web interface answers on HTTPS', 'true'),
   S('management.vrf', 'management', 'Management VRF', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The VRF its management traffic uses (one of its interfaces’ VRFs)', 'mgmt'),
   S('management.interface', 'management', 'Management interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its management traffic leaves by and is answered from (one of its interfaces)', 'mgmt0'),
+  S('management.sources', 'management', 'Different source per service', 'device', ALL, {
+    kind: 'table', max: SOURCE_SERVICES.length, unique: 'service', columns: [
+      { id: 'service', type: 'enum', values: SOURCE_SERVICES, required: true, help: 'The service that leaves by another way.' },
+      { id: 'interface', type: 'text', text: 'name', help: 'The interface it uses (one of the device’s).' },
+      { id: 'vrf', type: 'text', text: 'name', help: 'Its VRF (the interface’s if empty).' },
+    ],
+  }, 'The services that use another interface or VRF than the management interface and VRF', '[{service: syslog, interface: Loopback0}]', { advanced: true, optional: true }),
   S('management.allowed_networks', 'management', 'Allowed management networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks management logins may come from; others are refused', '[10.0.99.0/24]', { requires: REMOTE }),
   S('management.console_timeout', 'management', 'Console timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before a console session is closed (0: never)', '10'),
   S('management.vty_timeout', 'management', 'Remote session timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before an SSH or Telnet session is closed (0: never)', '10', { requires: REMOTE }),
@@ -285,6 +304,7 @@ export const SETTINGS: readonly SettingDef[] = [
   S('management.aux_port', 'management', 'Auxiliary port logins', 'device', ['router'], B, 'Whether the auxiliary (modem) port accepts logins', 'false', { secureOff: true }),
   S('management.tcp_keepalives', 'management', 'Management TCP keepalives', 'device', ALL, B, 'Whether idle management TCP sessions are probed and closed when dead', 'true', { requires: REMOTE }),
   S('management.enable_secret', 'management', 'Privileged-mode secret', 'device', ALL, { kind: 'secret' }, 'The secret for privileged mode (enable), as a reference to a vault', 'vault:net/enable'),
+  S('management.enable_secret_form', 'management', 'Privileged-mode secret: form', 'device', ALL, { kind: 'enum', values: SECRET_FORMS }, 'What the reference holds: plain text, a finished hash, or the text the device’s configuration shows', 'scrypt', { advanced: true, optional: true }),
   // Users & roles (the users and roles themselves: `users:` and `roles:`)
   S('users.password_min_length', 'users', 'Minimum password length', 'device', ALL, { kind: 'number', min: 1, max: 128, integer: true }, 'The shortest password a local user may set', '12'),
   S('users.password_complexity', 'users', 'Password complexity', 'device', ALL, B, 'Whether passwords must mix character classes', 'true'),
@@ -295,11 +315,29 @@ export const SETTINGS: readonly SettingDef[] = [
   S('users.password_hash', 'users', 'Password storage', 'device', ALL, { kind: 'enum', values: ['strongest', 'sha512', 'scrypt', 'pbkdf2'] }, 'How local passwords are stored (a one-way hash: the strongest the device has, or a named one)', 'scrypt'),
   S('users.lockout_attempts', 'users', 'Login attempts before lockout', 'device', ALL, { kind: 'number', min: 0, max: 100, integer: true }, 'Failed logins before the account is locked (0: no lockout)', '5', { off: 0 }),
   S('users.lockout_time', 'users', 'Lockout time', 'device', ALL, { kind: 'number', min: 1, max: 86400, unit: 's', integer: true }, 'How long a locked account stays locked (seconds)', '900', { requires: on('users.lockout_attempts') }),
+  S('users.lockout_window', 'users', 'Lockout window', 'device', ALL, { kind: 'number', min: 1, max: 86400, unit: 's', integer: true }, 'Failed logins count towards the lockout when they fall within this time (seconds)', '60', { requires: on('users.lockout_attempts'), advanced: true, optional: true }),
+  S('users.password_history', 'users', 'Password history', 'device', ALL, { kind: 'number', min: 0, max: 64, integer: true }, 'How many earlier passwords a new one must differ from (0: none)', '5', { advanced: true, optional: true }),
+  S('users.password_max_age', 'users', 'Maximum password age', 'device', ALL, { kind: 'number', min: 0, max: 9999, unit: 'days', integer: true }, 'Days until a password has to be changed (0: never)', '180', { advanced: true, optional: true }),
+  S('users.password_min_changed', 'users', 'Changed characters', 'device', ALL, { kind: 'number', min: 0, max: 64, integer: true }, 'The fewest characters in which a new password differs from the last one', '4', { advanced: true, optional: true }),
   // AAA
   S('aaa.enabled', 'aaa', 'AAA', 'device', ALL, B, 'Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on)', 'true', { implied: 'aaa.servers' }),
-  S('aaa.servers', 'aaa', 'AAA servers', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'host', type: 'text', text: 'host', required: true }, { id: 'protocol', type: 'enum', values: ['radius', 'tacacs'], required: true }, { id: 'key', type: 'secret', required: true }, { id: 'port', type: 'number', min: 1, max: 65535 }] }, 'The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference', '[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]', { requires: on('aaa.enabled') }),
+  S('aaa.servers', 'aaa', 'AAA servers', 'device', ALL, {
+    kind: 'table', max: 16, columns: [
+      { id: 'host', type: 'text', text: 'host', required: true },
+      { id: 'protocol', type: 'enum', values: ['radius', 'tacacs'], required: true },
+      { id: 'key', type: 'secret', required: true },
+      { id: 'port', type: 'number', min: 1, max: 65535, advanced: true, help: 'The server’s port (RADIUS 1812, TACACS+ 49).' },
+      { id: 'timeout', type: 'number', min: 1, max: 1000, integer: true, advanced: true, help: 'Seconds to wait for its answer before the next server is asked.' },
+      { id: 'interface', type: 'text', text: 'name', advanced: true, help: 'The interface it is asked from (the management interface if empty).' },
+      { id: 'vrf', type: 'text', text: 'name', advanced: true, help: 'The VRF it is reached in (the interface’s if empty).' },
+    ],
+  }, 'The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference', '[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]', { requires: on('aaa.enabled') }),
   S('aaa.authentication_order', 'aaa', 'Authentication order', 'device', ALL, { kind: 'list', item: 'enum', values: ['local', 'radius', 'tacacs'], max: 3 }, 'The methods a login is checked with, in order', '[tacacs, local]', { requires: on('aaa.enabled') }),
-  S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins and commands are reported to the AAA servers', 'true', { requires: on('aaa.enabled') }),
+  S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins, commands and the sessions of ports with port access control are reported to the AAA servers', 'true', { requires: on('aaa.enabled') }),
+  S('aaa.authorization', 'aaa', 'Authorization', 'device', ALL, { kind: 'list', item: 'enum', values: ['login', 'commands'], max: 2 }, 'What the AAA servers decide after the login: the user’s rights (login), each command (commands)', '[login, commands]', { requires: on('aaa.enabled'), advanced: true, optional: true }),
+  S('aaa.fail_through', 'aaa', 'Go on after a reject', 'device', ALL, B, 'Whether the next method is asked when one refuses the login (off: only when it does not answer)', 'false', { requires: on('aaa.enabled'), advanced: true, optional: true, secureOff: true }),
+  S('aaa.console_order', 'aaa', 'Authentication order on the console', 'device', ALL, { kind: 'list', item: 'enum', values: ['local', 'radius', 'tacacs'], max: 3 }, 'The methods a console login is checked with (not stated: the authentication order)', '[local]', { requires: on('aaa.enabled'), advanced: true, optional: true }),
+  S('aaa.dynamic_authorization', 'aaa', 'Change of authorization', 'device', ALL, B, 'Whether the RADIUS servers may change or end a running session (RFC 5176)', 'true', { requires: on('aaa.enabled'), advanced: true, optional: true }),
   // Time & logging
   S('logging.ntp', 'logging', 'NTP', 'device', ALL, B, 'Whether its clock follows NTP servers (not stated with servers listed: on)', 'true', { implied: 'logging.ntp_servers' }),
   S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, {
@@ -341,9 +379,22 @@ export const SETTINGS: readonly SettingDef[] = [
   S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true'),
   S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3', { requires: on('snmp.enabled') }),
   S('snmp.communities', 'snmp', 'SNMPv2c communities', 'device', ALL, { kind: 'table', max: 8, columns: [{ id: 'community', type: 'secret', required: true }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], required: true }] }, 'The v2c communities it answers (a community is a password: a reference only)', '[{community: "vault:net/snmp-ro", access: read-only}]', { requires: is('snmp.version', 'v2c', 'v2c-v3') }),
-  S('snmp.v3_users', 'snmp', 'SNMPv3 users', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'name', type: 'text', text: 'name', required: true }, { id: 'auth', type: 'enum', values: ['sha', 'sha-256', 'sha-384', 'sha-512'], required: true }, { id: 'auth_key', type: 'secret', required: true }, { id: 'priv', type: 'enum', values: ['aes-128', 'aes-192', 'aes-256'] }, { id: 'priv_key', type: 'secret' }] }, 'The v3 users, their authentication and privacy, with their keys as references', '[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]', { requires: is('snmp.version', 'v3', 'v2c-v3') }),
+  S('snmp.v3_users', 'snmp', 'SNMPv3 users', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'name', type: 'text', text: 'name', required: true }, { id: 'auth', type: 'enum', values: ['sha', 'sha-256', 'sha-384', 'sha-512'], required: true }, { id: 'auth_key', type: 'secret', required: true }, { id: 'priv', type: 'enum', values: ['aes-128', 'aes-192', 'aes-256'] }, { id: 'priv_key', type: 'secret' }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], help: 'What the user may do.' }, { id: 'view', type: 'text', text: 'name', advanced: true, help: 'The SNMP view it is limited to (everything if empty).' }] }, 'The v3 users, their authentication and privacy, with their keys as references', '[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]', { requires: is('snmp.version', 'v3', 'v2c-v3') }),
+  S('snmp.views', 'snmp', 'SNMP views', 'device', ALL, {
+    kind: 'table', max: 32, columns: [
+      { id: 'name', type: 'text', text: 'name', required: true },
+      { id: 'oid', type: 'text', text: 'oid', required: true },
+      { id: 'mode', type: 'enum', values: ['include', 'exclude'], required: true },
+    ],
+  }, 'The parts of the SNMP tree a v3 user can be limited to; a view may have several rows', '[{name: interfaces, oid: 1.3.6.1.2.1.2, mode: include}]', { requires: is('snmp.version', 'v3', 'v2c-v3'), advanced: true, optional: true }),
   S('snmp.allowed_networks', 'snmp', 'SNMP allowed networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks that may query it by SNMP; others are refused', '[10.0.99.0/24]', { requires: on('snmp.enabled') }),
-  S('snmp.trap_receivers', 'snmp', 'Trap receivers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'Where it sends its SNMP traps', '[10.0.99.30]', { requires: on('snmp.enabled') }),
+  S('snmp.trap_receivers', 'snmp', 'Trap receivers', 'device', ALL, {
+    kind: 'table', max: 8, plain: 'host', unique: 'host', columns: [
+      { id: 'host', type: 'text', text: 'host', required: true },
+      { id: 'version', type: 'enum', values: ['v2c', 'v3'], advanced: true, help: 'The SNMP version of the traps sent to it.' },
+      { id: 'user', type: 'text', text: 'name', advanced: true, help: 'The SNMPv3 user the traps are sent as.' },
+    ],
+  }, 'Where it sends its SNMP traps, each a host or a row', '[10.0.99.30, {host: 10.0.99.31, version: v3, user: monitor}]', { requires: on('snmp.enabled') }),
   // Discovery (interface scope: written on the device it is every port's)
   S('discovery.lldp', 'discovery', 'LLDP', 'interface', ALL, B, 'Whether the port sends and receives LLDP (written on the device: every port’s)', 'true'),
   S('discovery.cdp', 'discovery', 'CDP', 'interface', ALL, B, 'Whether the port sends and receives CDP (written on the device: every port’s)', 'false', { secureOff: true }),
@@ -375,6 +426,10 @@ export const SETTINGS: readonly SettingDef[] = [
   S('l2.root_guard', 'l2', 'Root guard', 'interface', SW, B, 'Whether the port refuses a better root bridge behind it', 'false', { simulated: 'yes', sim: 'stp-root-guard', requires: on('l2.stp_mode') }),
   S('l2.loop_guard', 'l2', 'Loop guard', 'interface', SW, B, 'Whether a port that stops receiving BPDUs is blocked rather than forwarding', 'true', { requires: on('l2.stp_mode') }),
   S('l2.port_auth', 'l2', 'Port access control', 'interface', SW, { kind: 'enum', values: ['off', 'dot1x', 'mab', 'dot1x-mab'] }, 'Port-based access control: off, 802.1X, MAC authentication bypass, or both', 'dot1x-mab', { off: 'off' }),
+  S('l2.port_auth_clients', 'l2', 'Port access control: clients', 'interface', SW, { kind: 'number', min: 1, max: 256, integer: true }, 'The most clients that may sign in on the port', '2', { requires: on('l2.port_auth'), advanced: true, optional: true }),
+  S('l2.port_auth_reauth', 'l2', 'Port access control: sign in again', 'interface', SW, { kind: 'number', min: 0, max: 65535, unit: 's', integer: true }, 'Seconds until a client has to sign in again (0: never)', '3600', { requires: on('l2.port_auth'), advanced: true, optional: true }),
+  S('l2.port_auth_fail_vlan', 'l2', 'Port access control: VLAN after a refusal', 'interface', SW, { kind: 'number', min: 1, max: 4094, integer: true }, 'The VLAN of a client whose sign-in was refused', '998', { requires: on('l2.port_auth'), advanced: true, optional: true }),
+  S('l2.port_auth_critical_vlan', 'l2', 'Port access control: VLAN without a server', 'interface', SW, { kind: 'number', min: 1, max: 4094, integer: true }, 'The VLAN of a client while no RADIUS server answers', '997', { requires: on('l2.port_auth'), advanced: true, optional: true }),
   S('l2.port_security', 'l2', 'Port security', 'interface', SW, B, 'Whether the port limits the MAC addresses it learns (not stated with a limit written: on)', 'true', { implied: 'l2.port_security_max_macs' }),
   S('l2.port_security_max_macs', 'l2', 'Port security: MAC addresses', 'interface', SW, { kind: 'number', min: 1, max: 4096, integer: true }, 'The most MAC addresses the port learns', '2', { requires: on('l2.port_security') }),
   S('l2.port_security_violation', 'l2', 'Port security: violation', 'interface', SW, { kind: 'enum', values: ['protect', 'restrict', 'shutdown'] }, 'What the port does with a further MAC address: drop it, drop and log, or shut down', 'restrict', { requires: on('l2.port_security') }),
@@ -570,6 +625,7 @@ const DOMAIN = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.
 /** Is a text a DNS name (labels of letters, digits and hyphens; a digits-and-dots text that is no address is none)? */
 export const isHostName = (t: string): boolean => DOMAIN.test(t) && !/^[0-9.]+$/.test(t);
 const TZ = /^(?:UTC(?:[+-](?:0\d|1[0-4]):[0-5]\d)?|[A-Z][A-Za-z_+-]{1,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2})$/;
+const OID = /^[0-2](?:\.(?:0|[1-9][0-9]{0,9})){0,31}$/;
 const VLAN_RANGE = /^([0-9]{1,4})(?:-([0-9]{1,4}))?$/;
 
 /** A VLAN or a range ("10", "20-29"): its bounds, or null (1–4094). */
@@ -587,6 +643,7 @@ function kindProblem(kind: TextKind, t: string): string {
   if (kind === 'domain' && !DOMAIN.test(t)) return `"${clip(t)}" is no domain name`;
   if (kind === 'timezone' && !TZ.test(t)) return `"${clip(t)}" is no time zone: an IANA zone (Europe/Berlin) or UTC with an offset (UTC+01:00)`;
   if (kind === 'host' && !parseAddress(t) && !DOMAIN.test(t)) return `"${clip(t)}" is no address or host name`;
+  if (kind === 'oid' && !OID.test(t)) return `"${clip(t)}" is no object identifier in numbers (1.3.6.1.2.1)`;
   return '';
 }
 
@@ -620,6 +677,8 @@ function scalar(type: TableColumn['type'] | 'bool' | 'number', v: unknown, col: 
     if (col.step && n % col.step !== 0) return { problem: `${n} is not a multiple of ${col.step}` };
     return { value: n };
   }
+  // (1.10 without quotes is the number 1.1)
+  if (col.text === 'oid' && typeof v === 'number' && !Number.isInteger(v)) return { problem: 'write the object identifier in quotes' };
   const t = typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null;
   if (t === null) return { problem: `${show(v)} is not text` };
   if (type === 'secret') return isSecretRef(t) ? { value: t } : { problem: SECRET_MSG };
@@ -652,6 +711,8 @@ export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?:
     case 'enum':
     case 'secret': {
       const r = scalar(t.kind, typeof v === 'number' ? String(v) : v, t.kind === 'enum' ? { values: t.values } : {});
+      // (beside a secret the text may be the secret itself: never quoted)
+      if (r.problem && t.kind === 'enum' && t.values === SECRET_FORMS) return bad(`is none of ${t.values.join(', ')}: write the form of the secret, never the secret itself`);
       return r.problem ? bad(r.problem) : { value: r.value as SettingValue, problems: [] };
     }
     case 'text': {
@@ -702,8 +763,6 @@ export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?:
             continue;
           }
           const r = scalar(c.type, row.get(c.id), c);
-          // (a key pasted where its number belongs is not quoted)
-          if (r.problem && c.type === 'number' && isSecretName(c.id)) r.problem = `it must be a whole number from ${c.min} to ${c.max} (the number of a key, never the key itself)`;
           // (a secret pasted where the number of a key belongs is not quoted)
           if (r.problem && c.type === 'number' && isSecretName(c.id)) return bad(`${what} ${i + 1}: ${c.id}: write the key’s number, ${c.min} to ${c.max}, never the key itself`, i + 1);
           if (r.problem) return bad(text !== undefined ? `entry ${i + 1}: ${r.problem}` : `${what} ${i + 1}: ${c.id}: ${r.problem}`, i + 1);
@@ -809,8 +868,14 @@ export interface LocalUser {
   name: string;
   role: string;
   auth: (typeof AUTH_METHODS)[number];
-  /** a secret reference (password or the SSH key); none with auth aaa */
+  /** a secret reference: the password, or with auth ssh-key a key (the older form); none with auth aaa */
   secret?: string;
+  /** what the password's reference resolves to (not stated: not known) */
+  secretForm?: SecretForm;
+  /** its SSH keys, each a complete public key or a secret reference */
+  sshKeys?: string[];
+  /** the person or purpose behind the name */
+  fullName?: string;
 }
 
 /** Where an effective value comes from (weakest first): a device profile, the device, a port profile, the port; or a model field. */

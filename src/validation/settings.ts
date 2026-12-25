@@ -18,6 +18,8 @@ import {
   CustomSettingDef,
   LocalUser,
   PERMISSION_IDS,
+  SECRET_FORMS,
+  SecretForm,
   SETTINGS,
   SETTINGS_CLASSES,
   SETTINGS_LIMITS,
@@ -29,6 +31,7 @@ import {
   SettingsProfile,
   VENDOR_KEY,
   hostRows,
+  lookupFor,
   VendorBlocks,
   checkValue,
   effectiveSettings,
@@ -40,10 +43,11 @@ import {
   settingsDeviceText,
   textProblems,
 } from '../model/settings-catalog';
-import { SECRET_REF_HINT, customSettingHoldsSecret, isPublicSshKey, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from '../model/secret-ref';
+import { SECRET_REF_HINT, customSettingHoldsSecret, isPublicSshKey, isSecretName, isSecretRef, literalSecretIn, publicSshKeyData, publicSshKeyProblem, secretFindingText } from '../model/secret-ref';
 import { YMap, YNode } from '../yaml/parse';
 import { SvcDef, SvcParam, serviceDef } from '../model/service-registry';
 import { paramsAt } from '../model/services';
+import { sourceRows } from '../model/service-sources';
 import { namedServers } from '../analysis/service-clients';
 import { protocolBase } from '../model/protocols';
 import { SCHEMA } from '../yaml/schema';
@@ -224,6 +228,28 @@ function idList(r: Reader, c: Ctx, n: YNode | undefined, path: string, known: (i
   return out.length ? out : undefined;
 }
 
+/** A user's `ssh_keys`: complete public keys as they are, or secret references. What is refused is never quoted: it may be a private key. */
+function readSshKeys(r: Reader, c: Ctx, n: YNode | undefined, path: string): string[] | undefined {
+  if (isNull(n)) return undefined;
+  const items = r.list(n, path, true);
+  if (items.length > SETTINGS_LIMITS.sshKeys) c.error(items[SETTINGS_LIMITS.sshKeys], path, `too many SSH keys: at most ${SETTINGS_LIMITS.sshKeys} per user`);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  items.slice(0, SETTINGS_LIMITS.sshKeys).forEach((it, k) => {
+    const at = `${path}[${k}]`;
+    const t = it.kind === 'scalar' && it.value !== null ? String(it.value).trim() : '';
+    if (!isSecretRef(t)) {
+      const why = publicSshKeyProblem(t);
+      if (why) return c.error(it, at, `SSH key ${k + 1}: ${why}`);
+    }
+    const id = isSecretRef(t) ? t : publicSshKeyData(t);
+    if (seen.has(id)) return c.error(it, at, `SSH key ${k + 1} is listed twice`);
+    seen.add(id);
+    out.push(t);
+  });
+  return out.length ? out : undefined;
+}
+
 /** `users:` of a device or a device profile. */
 function readUsers(r: Reader, c: Ctx, n: YNode | undefined, path: string, roleKnown: (id: string) => boolean): LocalUser[] | undefined {
   if (isNull(n)) return undefined;
@@ -252,11 +278,25 @@ function readUsers(r: Reader, c: Ctx, n: YNode | undefined, path: string, roleKn
       const s = sn && sn.kind === 'scalar' && sn.value !== null ? String(sn.value) : undefined;
       if (s === undefined || !isSecretRef(s.trim())) c.error(sn as YNode, upath + '.secret', `the secret must be a secret reference (${SECRET_REF_HINT}), never the password or key itself: a literal is not stored or exported`);
       else secret = s.trim();
-    } else if (auth !== 'aaa') c.warn(m, upath + '.secret', `the user "${name}" has no secret reference: its ${auth === 'ssh-key' ? 'key' : 'password'} is not stated`, { key: 'secret' });
+    }
+    const form = r.field(m, 'secret_form', upath, 20);
+    // (the text is not quoted: it may be the password, typed into the wrong key)
+    if (form !== undefined && (SECRET_FORMS as readonly string[]).indexOf(form) < 0) c.error(get(m, 'secret_form') as YNode, upath + '.secret_form', `the secret form is one of ${SECRET_FORMS.join(', ')}`);
+    else if (form !== undefined && auth === 'ssh-key') c.error(get(m, 'secret_form') as YNode, upath + '.secret_form', `the user "${name}" logs in with SSH keys and has no password: delete secret_form, or write auth: password`);
+    else if (form !== undefined && isNull(sn)) c.error(get(m, 'secret_form') as YNode, upath + '.secret_form', 'a secret form needs the secret whose form it is');
+    const keys = readSshKeys(r, c, get(m, 'ssh_keys'), upath + '.ssh_keys');
+    if (isNull(sn) && auth !== 'aaa' && !(auth === 'ssh-key' && !isNull(get(m, 'ssh_keys')))) c.warn(m, upath + '.secret', `the user "${name}" has no secret reference: its ${auth === 'ssh-key' ? 'key' : 'password'} is not stated`, { key: 'secret' });
+    if (auth === 'aaa' && keys) c.warn(get(m, 'ssh_keys') as YNode, upath + '.ssh_keys', 'a user authenticated by AAA has no local SSH keys: they are not used');
+    const full = proseField(r, c, m, 'full_name', upath, SETTINGS_LIMITS.line);
+    const badName = full === undefined ? undefined : textProblems(full, SETTINGS_LIMITS.line).find((p) => p.severity === 'error');
+    if (badName) c.error(get(m, 'full_name') as YNode, upath + '.full_name', `the full name ${badName.message}`);
     if (auth === 'aaa' && secret) c.warn(sn as YNode, upath + '.secret', 'a user authenticated by AAA has no local secret: the reference is not used');
     if (role === undefined || !roleKnown(role)) return;
     const u: LocalUser = { name, role, auth: auth as LocalUser['auth'] };
     if (secret) u.secret = secret;
+    if (secret && form !== undefined && auth !== 'ssh-key' && (SECRET_FORMS as readonly string[]).indexOf(form) >= 0) u.secretForm = form as SecretForm;
+    if (keys) u.sshKeys = keys;
+    if (full !== undefined && full.trim() && !badName) u.fullName = full.trim();
     out.push(u);
   });
   return out.length ? out : undefined;
@@ -550,6 +590,18 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
     const def = serviceDef('ntp') as SvcDef;
     c.error(nm, `${path}.services.ntp.upstreams`, `${def.label} needs ${(def.params.find((p) => p.key === 'upstreams') as SvcParam).either || 'a stratum or an upstream server'} (or NTP servers in its settings: logging.ntp_servers)`, { key: 'upstreams' });
   }
+  sourceChecks(c, at, path, model, dev);
+  if (eff.has('management.enable_secret_form') && !eff.has('management.enable_secret')) c.warn(at, path + '.settings', `${dev.id} states the form of its privileged-mode secret (management.enable_secret_form), but no management.enable_secret: it has no effect`);
+  // SNMP: a user's view and a trap receiver's user are rows of the same device
+  const rowsOf = (id: string): Array<Map<string, unknown>> => hostRows((eff.get(id) || { value: undefined }).value);
+  const views = new Set(rowsOf('snmp.views').map((x) => x.get('name')));
+  const v3names = new Set(rowsOf('snmp.v3_users').map((x) => x.get('name')));
+  for (const u of rowsOf('snmp.v3_users')) if (u.has('view') && !views.has(u.get('view'))) c.error(at, path + '.settings', `snmp.v3_users: ${String(u.get('name'))} is limited to the view "${String(u.get('view'))}", but ${dev.id} has no view of that name (snmp.views)`);
+  for (const t of rowsOf('snmp.trap_receivers')) {
+    if (!t.has('user')) continue;
+    if (t.get('version') === 'v2c') c.error(at, path + '.settings', `snmp.trap_receivers: ${String(t.get('host'))} has version v2c and a user: only v3 traps are sent as a user`);
+    else if (!v3names.has(t.get('user'))) c.error(at, path + '.settings', `snmp.trap_receivers: ${String(t.get('host'))} names the user "${String(t.get('user'))}", but ${dev.id} has no SNMPv3 user of that name (snmp.v3_users)`);
+  }
   const order = eff.get('aaa.authentication_order');
   const servers = count('aaa.servers');
   if (order && Array.isArray(order.value) && servers) {
@@ -580,6 +632,29 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
     // (an appliance's or an access point's port is an edge port like a host's: it runs no spanning tree)
     if (fd && fc && fc !== 'appliance' && fc !== 'appliance_l3') c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${settingsDeviceText(fd)}: an uplink is no edge port`);
   }
+}
+
+/** The source interfaces and VRFs of `management.sources` and of the AAA servers' rows (model/service-sources.ts). */
+function sourceChecks(c: Ctx, at: YNode, path: string, model: Model, dev: Device): void {
+  const ports = deviceInterfaces(dev);
+  const look = lookupFor(model, { ...dev, interfaces: ports });
+  const rows = sourceRows(look).map((row) => ({ row, what: `management.sources: ${String(row.get('service'))}` }));
+  for (const x of rows) if (!x.row.has('interface') && !x.row.has('vrf')) c.error(at, path + '.settings', `${x.what} names neither an interface nor a VRF`);
+  const servers = look('aaa.servers');
+  if (Array.isArray(servers)) for (const row of servers as unknown[]) if (row instanceof Map) rows.push({ row, what: `aaa.servers: ${String(row.get('host'))}` });
+  for (const { row, what } of rows) {
+    const id = row.get('interface');
+    const vrf = row.get('vrf');
+    const p = ports.find((x) => x.id === id);
+    if (id !== undefined && !p) c.error(at, path + '.settings', `${what}: "${String(id)}" is no interface of ${dev.id}`);
+    if (p && !p.addresses.length && !p.dhcp && !p.ipv6) c.warn(at, path + '.settings', `${what}: ${dev.id}:${p.id} has no address to send from`);
+    if (p && !portHoldsSettings(dev, p.id)) c.warn(at, path + '.settings', `${what}: ${dev.id}:${p.id} is not a management interface: management traffic would use a port of the data path — choose one listed under "management"`);
+    if (p && vrf !== undefined && p.vrf !== vrf) c.warn(at, path + '.settings', `${what}: the VRF is "${String(vrf)}", but ${dev.id}:${p.id} is in ${p.vrf ? `the VRF "${p.vrf}"` : 'no VRF'}`);
+    else if (!p && vrf !== undefined && !ports.some((x) => x.vrf === vrf)) c.warn(at, path + '.settings', `${what}: no interface of ${dev.id} is in the VRF "${String(vrf)}"`);
+  }
+  const log = look('logging.source_interface');
+  const own = sourceRows(look).find((r) => r.get('service') === 'syslog');
+  if (log !== undefined && own && own.get('interface') !== log) c.warn(at, path + '.settings', `management.sources has its own row for syslog: logging.source_interface (${String(log)}) is not used`);
 }
 
 /**

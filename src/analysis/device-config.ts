@@ -437,6 +437,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   const exported = logical.filter((i) => i.type !== 'vnic' && i.type !== 'veth');
   const defs = model.services;
   const settings = deviceSettingsBlock(model, dev, !!opts.origins);
+  notRep.push(...settings.notRepresented);
   const interfaces = physical.map((i) => interfaceEntry(model, dev, i, true, defs, notRep)).concat(exported.map((i) => interfaceEntry(model, dev, i, false, defs, notRep)));
   // each interface's effective settings and passthrough (after its own keys)
   for (const io of interfaces) {
@@ -456,6 +457,8 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   const l2 = own && isObj(own[1]) ? own[1].entries.find((e) => e[0] === 'l2') : undefined;
   const parking = l2 && isObj(l2[1]) ? l2[1].entries.find((e) => e[0] === 'unused_ports_vlan') : undefined;
   if (parking && typeof parking[1] === 'number') vlanSet.add(parking[1]);
+  // … and so do the VLANs a port puts a client into whose sign-in fails, or who can't be asked about
+  for (const id of settings.vlans) vlanSet.add(id);
   const vlans = Array.from(vlanSet).filter((v) => v >= 1 && v <= VLAN_MAX).sort((a, b) => a - b);
 
   const named = vlanNames(model, dev, vlans, notRep);

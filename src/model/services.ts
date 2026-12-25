@@ -113,8 +113,8 @@ const fhrp = (id: string, label: string, groupMax: number, groupMin: number, pri
     { key: 'virtual_ip', label: 'Virtual IP', type: 'address', scope: 'interface', required: true, help: 'The gateway address the group shares, in the interface’s subnet.' },
     { key: 'virtual_ipv6', label: 'Virtual IPv6', type: 'address', scope: 'interface', help: 'A second virtual address, for a dual-stack group (VRRPv3).' },
     int('priority', 'Priority', 'interface', 0, prioMax, { dflt: '100', help: 'The member with the highest priority is active.' }),
-    // (VRRPv2's authentication, RFC 2338: VRRPv3 has none; a member ignores advertisements that fail it)
-    ...(id === 'vrrp' ? AUTH('interface', ['text', 'md5'], null, 'its advertisements') : []),
+    // (VRRPv2's authentication, RFC 2338: VRRPv3 has none; HSRP's, RFC 2281 §5.1, and GLBP's: a member ignores the messages that fail it)
+    ...(id === 'carp' ? [] : AUTH('interface', ['text', 'md5'], null, id === 'vrrp' ? 'its advertisements' : 'its Hellos')),
   ],
 });
 
