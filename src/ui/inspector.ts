@@ -1677,7 +1677,7 @@ export class Editor {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
       const nm = doc.result.model;
       const nv = Number(doc.text(base.concat('vlan')));
-      g('Addressing', [this.cidrField(base.concat('cidr'), o), this.withHelpers(this.intField(base.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'Interfaces addressed in this network show it as their VLAN.'), base.concat('vlan'), 'int', nm ? vlanSuggestions(nm, nv).filter((s) => / \(next free\)$/.test(s.label)) : [], 'VLAN ID', 'network ' + (doc.text(base.concat('id')) || ''))], 'addressing');
+      g('Addressing', [this.cidrField(base.concat('cidr'), o), this.withHelpers(this.intField(base.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'Interfaces addressed in this network show it as their VLAN.'), base.concat('vlan'), 'int', nm ? vlanSuggestions(nm, nv).filter((s) => / \(next free\)$/.test(s.label)) : [], 'VLAN ID', 'network ' + (doc.text(base.concat('id')) || '')), ...this.vniFields(base, o)], 'addressing');
       g('Members', [this.membersField(index)], 'members');
       if (!this.simOutside) {
         const sim = this.vlanSimSection(index);
@@ -2395,13 +2395,14 @@ export class Editor {
       const at = written.indexOf(name) >= 0;
       const n = used.indexOf(name) + 1;
       const text = (k: string): string => (at ? this.listTexts(row.concat(k)).join(', ') : '');
-      const auto = n ? { rd: rid ? `${rid}:${n}` : undefined, import: asn ? `${asn}:${n}` : undefined, export: asn ? `${asn}:${n}` : undefined } : {};
-      return { name, used: n > 0, values: { rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
+      const vni = text('vni');
+      const auto = vni ? { rd: rid ? `${rid}:${vni}` : undefined, import: asn ? `${asn}:${vni}` : undefined, export: asn ? `${asn}:${vni}` : undefined } : n ? { rd: rid ? `${rid}:${n}` : undefined, import: asn ? `${asn}:${n}` : undefined, export: asn ? `${asn}:${n}` : undefined } : {};
+      return { name, used: n > 0, values: { vni, rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
     });
     const guarded = (run: () => void): void => (this.host.guarded || ((f: () => void): void => f()))(run);
     return {
       rows,
-      vni: false,
+      vni: this.fabric(),
       set: (name, key, text) => guarded(() => {
         doc.setVrfValue(index, name, key, text);
         this.host.changed(`VRF ${name} on ${d.id}: ${key} ${text ? 'set' : 'taken back'}.`);
@@ -3976,6 +3977,14 @@ export class Editor {
         const cur = Number(doc.text(p.concat('vlan')));
         card.appendChild(this.withHelpers(this.intField(p.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'VLAN interfaces only. Empty: taken from the network of an address above.'), p.concat('vlan'), 'int', model ? vlanSuggestions(model, cur) : [], 'VLAN ID', `${doc.text(['devices', devIndex, 'id']) || ''} ${id || ''}`.trim()));
       }
+      // the VTEP of a VXLAN fabric: a virtual interface that is nothing else; and a gateway every leaf answers for
+      const sw = this.capsAt(devIndex);
+      if (has('vtep_source') || (kind === 'virtual' && sw.switchFeatures && sw.l3Forward && !has('vlan') && !has('members') && !vlans.length && !addrs.length)) {
+        const loops = doc.interfaceEntries(devIndex).filter((e) => e.type === 'loopback' && !!e.id).map((e) => e.id as string);
+        card.appendChild(this.field('VTEP source', this.selectEl(p.concat('vtep_source'), 'text', o, loops, doc.text(p.concat('vtep_source')) || '', 'Not a VTEP'), p.concat('vtep_source'), 'A loopback makes this the VTEP: VXLAN leaves from its address.'));
+      }
+      if (has('anycast') || (kind === 'virtual' && has('vlan') && addrs.length > 0 && sw.l3Forward && this.fabric()))
+        card.appendChild(this.field('Anycast gateway', this.selectEl(p.concat('anycast'), 'yesno', o, ['true', 'false'], doc.text(p.concat('anycast')) || '', '(not stated)'), p.concat('anycast'), 'The same address on every leaf, on purpose. Give the device an anycast MAC too.'));
       if (kind === 'virtual' && vlans.length && !has('members')) card.appendChild(this.bridgePortsField(devIndex, p));
       if (kind === 'tunnel' || has('source')) {
         const others = sortedByName(doc.interfaceEntries(devIndex).filter((e) => !!e.id && e.id !== id), (e) => e.id as string).map((e) => e.id as string);
@@ -4065,6 +4074,30 @@ export class Editor {
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
     card.appendChild(this.otherProps(p, o));
     return card;
+  }
+
+  /** Does the model use VXLAN: an interface that is a VTEP (its fields show nowhere else)? */
+  private fabric(): boolean {
+    const m = this.doc.result.model;
+    return this.doc.entities('device').some((d) => this.doc.interfaceEntries(d.index).some((e) => !!this.doc.get(e.path.concat('vtep_source')))) && !!m;
+  }
+
+  /** A network's VNI beside its VLAN, once a device is a VTEP or while one is written; its route target is rare. */
+  private vniFields(base: Path, o: string): HTMLElement[] {
+    const doc = this.doc;
+    const rt = base.concat('route_target');
+    const out: HTMLElement[] = [];
+    if (this.fabric() || doc.get(base.concat('vni'))) out.push(this.intField(base.concat('vni'), 'VNI', o, 'Its VXLAN network identifier, the same on every leaf (1–16777215).', '10110'));
+    if (doc.get(base.concat('vni')) || doc.get(rt)) {
+      const key = J(base.concat('#vni-more'));
+      const more = this.e('details', { class: 'adv-section', 'data-card': key }, [
+        this.e('summary', {}, [`More…${doc.get(rt) ? ' · 1 set' : ''}`]),
+        this.textField(rt, 'Route target', o, 'text', undefined, 'Empty: each leaf’s AS number and the VNI. Write it where the AS numbers differ.', '65000:10110'),
+      ]);
+      if (this.open.has(key) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
+      out.push(more);
+    }
+    return out;
   }
 
   /** A Layer 2 switch's out-of-band management port: a switch of the port, written in the device's `management` list. */
