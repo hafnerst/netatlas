@@ -619,7 +619,7 @@ can declare its own). A parameter is written in one of three places, its
 | `ldp` | | | | optional |
 | `pim` | `mode` (`sparse`, `dense`, `ssm`); `rp` (the static rendezvous point, an address); `candidate_rp`, `candidate_bsr` (`yes`, `no`) | | `rp` (a relation's, as before) | |
 | `bfd` | | | `interval`, `multiplier` | |
-| `vrrp`, `hsrp`, `glbp`, `carp` | | **`group`**, **`virtual_ip`**, `virtual_ipv6`, `priority`; VRRP: `auth` (`none`, `text`, `md5`), `auth-key` | | |
+| `vrrp`, `hsrp`, `glbp`, `carp` | | **`group`**, **`virtual_ip`**, `virtual_ipv6`, `priority`; VRRP, HSRP, GLBP: `auth` (`none`, `text`, `md5`), `auth-key` | | |
 
 Bold: mandatory once the protocol is enabled. Rules:
 
@@ -646,8 +646,9 @@ Bold: mandatory once the protocol is enabled. Rules:
   Hellos and a BGP session's segments are dropped — Trace path's adjacencies
   and the simulation refuse it alike, and the check `routing-auth-mismatch`
   says so. BGP's `ttl-security` (GTSM) on one end only fails the session too.
-  VRRP members that authenticate differently discard each other's
-  advertisements and each becomes master (statically and in the simulation).
+  VRRP, HSRP and GLBP members that authenticate differently discard each
+  other's messages, and each becomes master or active (statically and in the
+  simulation).
 
 #### Routing policy
 
@@ -3062,13 +3063,38 @@ devices:
   Uplink, AP port, Server port) is copied into the model and is yours to change.
 * **Secrets are references, never values.** A secret setting, a table's secret
   column and a user's `secret` hold a reference such as `vault:net/netadmin`. A
-  literal is an error, is not kept in the model and is never exported. In
+  literal is an error, is not kept in the model and is never exported. A user's
+  `ssh_keys` hold public keys, which are no secret, or references. In
   `x-<vendor>` blocks, vendor hints and free text, where text is allowed, a
   complete public SSH key (`ssh-ed25519 …`, `ssh-rsa …`, `ecdsa-sha2-…`) is no
   secret and is kept.
 * **Settings the model already writes elsewhere** keep that key: `hostname`,
   `description`, `admin_state` and `mtu`. They are shown with the others, but
   writing them under `settings:` is an error that names the key to use.
+* **Users.** A user has a `name`, a `role`, an `auth` and:
+
+  | Key | Values | Meaning |
+  |---|---|---|
+  | `auth` | `password` (when not written), `ssh-key`, `aaa` | `ssh-key`: no password; `aaa`: the AAA servers decide, `secret` and `ssh_keys` are not used (a warning) |
+  | `secret` | a secret reference | the password. With `auth: ssh-key`, the older form of one key |
+  | `secret_form` | `plain`, `sha512`, `scrypt`, `pbkdf2`, `encrypted` | what the reference holds: the password itself, a finished hash, or the text the device's own configuration shows. Not with `ssh-key` |
+  | `ssh_keys` | one or a list, at most 16 | each a complete public key on one line (`ssh-ed25519 AAAA… comment`; Ed25519, RSA or ECDSA) or a secret reference. With `auth: password` a second way in |
+  | `full_name` | one line | the person or purpose |
+
+  A text in `ssh_keys` that is neither is an error, and the message does not
+  repeat it: it may be a private key. A key is listed once, whatever its comment.
+* **The source of each service.** SSH, HTTPS, SNMP, NTP, syslog and AAA use
+  `management.interface` and `management.vrf`. A row of `management.sources`
+  gives one service another `interface`, `vrf` or both; an AAA server's own
+  `interface` or `vrf` wins over that, and `logging.source_interface` comes
+  after the syslog row. An interface brings its own VRF. A source stated in a
+  row also decides where NTP, syslog and AAA requests leave from, in the
+  analysis and in the simulation. `management.interface` alone does not: the
+  routes decide (but see the management interfaces of an IDS/IPS and a Security
+  gateway).
+* **Trap receivers** are hosts, or rows `{host, version, user}`; a list of plain
+  hosts stays one. The `user` is one of `snmp.v3_users`, a v3 user's `view` one
+  of `snmp.views`: a name that is not there is an error.
 * **Roles.** The built-in roles are `admin`, `network-engineer`,
   `security-admin`, `operator` (limited), `auditor` and `read-only` (both
   read-only), over a vocabulary of twelve permissions. A custom role names a
@@ -3104,11 +3130,14 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `management.ssh` | device | every class | bool | Whether the device accepts SSH logins | `true` | configuration only |
 | `management.ssh_version` | device | every class | 2 / 1-2 | The SSH protocol versions it accepts (2 only, or 1 and 2) | `"2"` | configuration only |
 | `management.ssh_timeout` | device | every class | 1–3600 s | How long an SSH login may take before the device drops it (seconds) | `60` | configuration only |
+| `management.ssh_password_login` | device | every class | bool | Whether SSH accepts passwords (off: SSH keys only) | `false` | configuration only |
+| `management.ssh_port` | device | every class | 1–65535 | The TCP port SSH answers on (not stated: 22) | `22` | configuration only |
 | `management.telnet` | device | every class | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | configuration only |
 | `management.http` | device | every class | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | configuration only |
 | `management.https` | device | every class | bool | Whether its web interface answers on HTTPS | `true` | configuration only |
 | `management.vrf` | device | every class | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | configuration only |
 | `management.interface` | device | every class | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | configuration only |
+| `management.sources` | device | every class | rows: service, interface, vrf | The services that use another interface or VRF than the management interface and VRF | `[{service: syslog, interface: Loopback0}]` | configuration only |
 | `management.allowed_networks` | device | every class | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | configuration only |
 | `management.console_timeout` | device | every class | 0–1440 min | Idle minutes before a console session is closed (0: never) | `10` | configuration only |
 | `management.vty_timeout` | device | every class | 0–1440 min | Idle minutes before an SSH or Telnet session is closed (0: never) | `10` | configuration only |
@@ -3117,6 +3146,7 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `management.aux_port` | device | Router | bool | Whether the auxiliary (modem) port accepts logins | `false` | configuration only |
 | `management.tcp_keepalives` | device | every class | bool | Whether idle management TCP sessions are probed and closed when dead | `true` | configuration only |
 | `management.enable_secret` | device | every class | secret reference | The secret for privileged mode (enable), as a reference to a vault | `vault:net/enable` | configuration only |
+| `management.enable_secret_form` | device | every class | plain / sha512 / scrypt / pbkdf2 / encrypted | What the reference holds: plain text, a finished hash, or the text the device’s configuration shows | `scrypt` | configuration only |
 | `users.password_min_length` | device | every class | 1–128 | The shortest password a local user may set | `12` | configuration only |
 | `users.password_complexity` | device | every class | bool | Whether passwords must mix character classes | `true` | configuration only |
 | `users.password_min_upper` | device | every class | 0–16 | The fewest upper-case letters a password must hold | `1` | configuration only |
@@ -3126,10 +3156,18 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `users.password_hash` | device | every class | strongest / sha512 / scrypt / pbkdf2 | How local passwords are stored (a one-way hash: the strongest the device has, or a named one) | `scrypt` | configuration only |
 | `users.lockout_attempts` | device | every class | 0–100 | Failed logins before the account is locked (0: no lockout) | `5` | configuration only |
 | `users.lockout_time` | device | every class | 1–86400 s | How long a locked account stays locked (seconds) | `900` | configuration only |
+| `users.lockout_window` | device | every class | 1–86400 s | Failed logins count towards the lockout when they fall within this time (seconds) | `60` | configuration only |
+| `users.password_history` | device | every class | 0–64 | How many earlier passwords a new one must differ from (0: none) | `5` | configuration only |
+| `users.password_max_age` | device | every class | 0–9999 days | Days until a password has to be changed (0: never) | `180` | configuration only |
+| `users.password_min_changed` | device | every class | 0–64 | The fewest characters in which a new password differs from the last one | `4` | configuration only |
 | `aaa.enabled` | device | every class | bool | Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on) | `true` | configuration only |
-| `aaa.servers` | device | every class | rows: host, protocol, key (secret), port | The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference | `[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]` | configuration only |
+| `aaa.servers` | device | every class | rows: host, protocol, key (secret), port, timeout, interface, vrf | The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference | `[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]` | configuration only |
 | `aaa.authentication_order` | device | every class | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
-| `aaa.accounting` | device | every class | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
+| `aaa.accounting` | device | every class | bool | Whether logins, commands and the sessions of ports with port access control are reported to the AAA servers | `true` | configuration only |
+| `aaa.authorization` | device | every class | list of login / commands | What the AAA servers decide after the login: the user’s rights (login), each command (commands) | `[login, commands]` | configuration only |
+| `aaa.fail_through` | device | every class | bool | Whether the next method is asked when one refuses the login (off: only when it does not answer) | `false` | configuration only |
+| `aaa.console_order` | device | every class | list of local / radius / tacacs | The methods a console login is checked with (not stated: the authentication order) | `[local]` | configuration only |
+| `aaa.dynamic_authorization` | device | every class | bool | Whether the RADIUS servers may change or end a running session (RFC 5176) | `true` | configuration only |
 | `logging.ntp` | device | every class | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
 | `logging.ntp_servers` | device | every class | hosts, or rows: host, key, prefer, fast_start, nts | The time servers its clock follows, each a host or a row (the simulation asks those that are NTP servers of the model) | `[10.0.99.10, {host: time.example.net, nts: true}]` | configuration only |
 | `logging.ntp_keys` | device | every class | rows: id, algorithm, key (secret) | The keys NTP packets are authenticated with, each with its number and algorithm; a server names one by its number | `[{id: 1, algorithm: sha-256, key: "vault:net/ntp"}]` | configuration only |
@@ -3146,9 +3184,10 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | configuration only |
 | `snmp.version` | device | every class | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
 | `snmp.communities` | device | every class | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
-| `snmp.v3_users` | device | every class | rows: name, auth, auth_key (secret), priv, priv_key (secret) | The v3 users, their authentication and privacy, with their keys as references | `[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]` | configuration only |
+| `snmp.v3_users` | device | every class | rows: name, auth, auth_key (secret), priv, priv_key (secret), access, view | The v3 users, their authentication and privacy, with their keys as references | `[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]` | configuration only |
+| `snmp.views` | device | every class | rows: name, oid, mode | The parts of the SNMP tree a v3 user can be limited to; a view may have several rows | `[{name: interfaces, oid: 1.3.6.1.2.1.2, mode: include}]` | configuration only |
 | `snmp.allowed_networks` | device | every class | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | configuration only |
-| `snmp.trap_receivers` | device | every class | list of host | Where it sends its SNMP traps | `[10.0.99.30]` | configuration only |
+| `snmp.trap_receivers` | device | every class | hosts, or rows: host, version, user | Where it sends its SNMP traps, each a host or a row | `[10.0.99.30, {host: 10.0.99.31, version: v3, user: monitor}]` | configuration only |
 | `discovery.lldp` | interface | every class | bool | Whether the port sends and receives LLDP (written on the device: every port’s) | `true` | configuration only |
 | `discovery.cdp` | interface | every class | bool | Whether the port sends and receives CDP (written on the device: every port’s) | `false` | configuration only |
 | `crypto.fips_mode` | device | every class | bool | Whether only FIPS-approved algorithms are used | `true` | configuration only |
@@ -3176,6 +3215,10 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `l2.root_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port refuses a better root bridge behind it | `false` | yes |
 | `l2.loop_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether a port that stops receiving BPDUs is blocked rather than forwarding | `true` | configuration only |
 | `l2.port_auth` | interface | Layer 2 switch, Layer 3 switch | off / dot1x / mab / dot1x-mab | Port-based access control: off, 802.1X, MAC authentication bypass, or both | `dot1x-mab` | configuration only |
+| `l2.port_auth_clients` | interface | Layer 2 switch, Layer 3 switch | 1–256 | The most clients that may sign in on the port | `2` | configuration only |
+| `l2.port_auth_reauth` | interface | Layer 2 switch, Layer 3 switch | 0–65535 s | Seconds until a client has to sign in again (0: never) | `3600` | configuration only |
+| `l2.port_auth_fail_vlan` | interface | Layer 2 switch, Layer 3 switch | 1–4094 | The VLAN of a client whose sign-in was refused | `998` | configuration only |
+| `l2.port_auth_critical_vlan` | interface | Layer 2 switch, Layer 3 switch | 1–4094 | The VLAN of a client while no RADIUS server answers | `997` | configuration only |
 | `l2.port_security` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port limits the MAC addresses it learns (not stated with a limit written: on) | `true` | configuration only |
 | `l2.port_security_max_macs` | interface | Layer 2 switch, Layer 3 switch | 1–4096 | The most MAC addresses the port learns | `2` | configuration only |
 | `l2.port_security_violation` | interface | Layer 2 switch, Layer 3 switch | protect / restrict / shutdown | What the port does with a further MAC address: drop it, drop and log, or shut down | `restrict` | configuration only |
@@ -5306,11 +5349,16 @@ VLANs is routed, not "access in VLAN 1").
 | `ntp-auth-incomplete` | warning | on a device with NTP keys and no `ntp_key`: an NTP server with neither `key` nor `nts` | `settings.logging` (`ntp_servers`, `ntp_keys`, `ntp_key`); `services.ntp`: `upstreams` |
 | `ntp-nts-with-key` | warning | an NTP server with both `nts: true` and `key` | `settings.logging.ntp_servers` |
 | `syslog-tls-incomplete` | warning | a syslog server with `transport: tls` and no `ca`; or one with `ca` or `peer_name` and another transport | `settings.logging.syslog_servers` |
+| `ssh-password-no-lockout` | warning | `management.ssh_password_login: true` with SSH on, and `users.lockout_attempts` not stated or 0; not when only AAA servers check logins | `settings.management`, `settings.users`, `settings.aaa` |
+| `snmpv3-write-unencrypted` | warning | an SNMPv3 user with `access: read-write` and no `priv` | `settings.snmp.v3_users` |
+| `user-secret-plain` | info | a user's `secret` or `management.enable_secret` whose stated form is `plain`: the generated configuration holds the password in clear text. A form that is not stated is not reported | `users`; `settings.management` |
+| `ssh-key-private` | warning | an SSH key user whose key is a reference named like a private key (its last name or field has the word `private` or `priv`). A private key written as text is a format error | `users`: `ssh_keys`, `secret` |
+| `fhrp-auth-partial` | warning | an HSRP or GLBP group without authentication on a device that authenticates another VRRP, HSRP or GLBP group | interfaces: `protocols` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
 | `unmanaged-behind-port-security` | info | two or more devices on an unmanaged switch behind a port with `l2.port_security_max_macs: 1` | `settings` of the port |
-| `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |
+| `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP, HSRP or GLBP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
 | `lag-peer-devices` | error | an aggregate whose member links end on several devices, which no `mlag` (or `vpc`) relation pairs | virtual interfaces: `members`; links; `mlag` relations |

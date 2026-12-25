@@ -2911,7 +2911,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 /* the rare settings of a group, and a table setting's rows (ui/settings-table.ts) */
 .cfg-more { border-top: 1px dashed var(--border); padding-top: 2px; }
 .cfg-more > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 3px 0; }
-.cfg-more[open] { display: flex; flex-direction: column; gap: 8px; }
+.cfg-more > .cfg-row + .cfg-row { margin-top: 8px; }
 .cfg-table { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .cfg-trows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
 .cfg-trow { min-width: 0; }
@@ -2979,6 +2979,16 @@ tbody th[scope="row"] { text-align: left; font-weight: 400; }
 .rl-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rl-perms { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; }
 .rl-matrix td { text-align: center; }
+.rl-users .cfg-col[hidden], .rl-keys[hidden] { display: none; }
+.rl-usecret { flex-basis: 180px; }
+.rl-uhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 3px; }
+.rl-uacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.rl-keys { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 6px; }
+.rl-keys > .cfg-col { width: 100%; flex: none; }
+.rl-keylist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-width: 100%; font-size: 12px; }
+.rl-keylist > li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rl-keylist .mono { min-width: 0; overflow-wrap: anywhere; }
+.cfg-checks { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; }
 .bind-existing { border-color: var(--accent); }
 .bind-note { flex-basis: 100%; }
 .bind-note[data-state="unknown"] { color: var(--muted); }

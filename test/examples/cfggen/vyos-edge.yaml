@@ -26,6 +26,8 @@ config_profiles:
         console_timeout: 10
         session_limit: 4
         tcp_keepalives: true
+        ssh_password_login: false
+        ssh_port: 22
         banner_pre_login: "Authorized access only."
         banner_post_login: "Changes need a ticket."
       users:
@@ -51,10 +53,17 @@ config_profiles:
         directed_broadcast: false
       discovery: {lldp: false}
     users:
-      - {name: netadmin, role: admin, auth: ssh-key, secret: "vault:net/vyos/netadmin#pubkey"}
-      - {name: breakglass, role: admin, auth: password, secret: "vault:net/vyos/breakglass"}
-      - {name: noc, role: noc, auth: ssh-key, secret: "vault:net/vyos/noc#pubkey"}
-      - {name: audit1, role: auditor, auth: password, secret: "vault:net/vyos/audit1"}
+      - name: netadmin
+        role: admin
+        auth: ssh-key
+        ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPedOv4liK3qPfkmCwwvmnQkkhvnDMJtp4DZcrpkNQb4 netadmin@example"]
+        full_name: Network admin
+      - {name: breakglass, role: admin, auth: password, secret: "vault:net/vyos/breakglass", secret_form: sha512}
+      - name: noc
+        role: noc
+        auth: ssh-key
+        ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF+VQihmP2icEGJm4sUd3XtxHfUMFACO+NSI6MzubPnn noc@example"]
+      - {name: audit1, role: auditor, auth: password, secret: "vault:net/vyos/audit1", secret_form: sha512}
 port_profiles:
   - {id: wan-port, label: WAN port, settings: {security: {urpf: strict}, discovery: {lldp: false}}}
   - {id: lan-port, label: LAN port, settings: {security: {urpf: loose}, discovery: {lldp: true}}}
@@ -81,9 +90,11 @@ devices:
       management:
         allowed_networks: [10.10.99.0/24]
         interface: eth1.99
+        sources:
+          - {service: snmp, interface: eth1.99}
       aaa:
         servers:
-          - {host: 10.10.99.20, protocol: radius, key: "vault:net/radius", port: 1812}
+          - {host: 10.10.99.20, protocol: radius, key: "vault:net/radius", port: 1812, interface: eth1.99, timeout: 5}
         authentication_order: [radius, local]
       logging:
         ntp_servers:
@@ -97,13 +108,23 @@ devices:
         enabled: true
         version: v3
         v3_users:
-          - {name: nms, auth: sha, auth_key: "vault:net/snmp#auth", priv: aes-128, priv_key: "vault:net/snmp#priv"}
+          - name: nms
+            auth: sha
+            auth_key: "vault:net/snmp#auth"
+            priv: aes-128
+            priv_key: "vault:net/snmp#priv"
+            access: read-only
+            view: all
         allowed_networks: [10.10.99.0/24]
-        trap_receivers: [10.10.99.40]
+        views:
+          - {name: all, oid: "1", mode: include}
+        trap_receivers:
+          - {host: 10.10.99.40, user: nms}
       custom: {password_history: 10, password_max_age: 180}
     dns_servers: [10.10.20.53]
     x-vyos:
       system conntrack modules: "ftp"
+      system login user netadmin authentication otp key: "vault:net/vyos/netadmin#otp"
     interfaces:
       - {id: eth0, description: WAN, ip: [203.0.113.2/29, 203.0.113.3/29], mtu: 1500, admin_state: up, profiles: [wan-port]}
       - {id: eth1, description: LAN trunk, admin_state: up, profiles: [lan-port]}

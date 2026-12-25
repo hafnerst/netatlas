@@ -335,9 +335,9 @@ export class ProtocolSim implements Protocols {
   }
 
   /**
-   * The sides of what a Security gateway or an IDS/IPS asks a server its settings name (service-clients.ts): its
-   * management interface and the address the settings name. Null: any other relation, or it has no management address
-   * (then the send is refused where it would leave).
+   * The sides of what a device asks a server its settings name, from the source they state for it, or from a Security
+   * gateway's or an IDS/IPS's management interface (service-clients.ts managementEnds), to the address they name. Null:
+   * any other relation, or that interface has no address (a management-only send is refused where it would leave).
    */
   private managementSides(profile: SimProfile, r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
     const service: ClientService | undefined = profile.id === 'radius' ? 'aaa' : profile.id === 'nts-ke' ? 'ntp' : profile.id === 'syslog' || profile.id === 'ntp' ? profile.id : undefined;
@@ -385,9 +385,9 @@ export class ProtocolSim implements Protocols {
   /** Build the sessions of every relation (each pair, each side). */
   build(): void {
     // the model's relations, then the exchanges its services imply (implied.ts: not drawn, not in the model)
-    const owner = (client: string, address: string): string | null => {
+    const owner = (client: string, address: string, vrf = ''): string | null => {
       const a = parseAddress(address);
-      return a ? this.e.ownerSeenFrom(client, '', a as IpAddr) : null;
+      return a ? this.e.ownerSeenFrom(client, vrf, a as IpAddr) : null;
     };
     for (const r of this.m.relations.slice().sort((x, y) => cmp(x.id, y.id)).concat(serviceRelations(this.m, owner))) {
       const profile = this.profileOf(r);

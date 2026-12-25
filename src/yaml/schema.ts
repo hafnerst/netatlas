@@ -86,7 +86,7 @@ export const SCHEMA = {
   ruleHost: ['name', 'ip', 'aliases', 'description'],
   customSetting: ['id', 'label', 'description', 'scope', 'type', 'values', 'min', 'max', 'applies'],
   role: ['id', 'label', 'description', 'base', 'add', 'remove', 'vendor_hints'],
-  localUser: ['name', 'role', 'auth', 'secret'],
+  localUser: ['name', 'role', 'auth', 'secret', 'secret_form', 'ssh_keys', 'full_name'],
   /** a System's opaque transit group: an entry of its `opaque_transit` */
   opaqueTransit: ['ports'],
   /** a loopback, virtual or tunnel interface: an entry of a device's `logical_interfaces` */

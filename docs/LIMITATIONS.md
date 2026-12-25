@@ -337,10 +337,9 @@ what the advertisements it received told it (below).
   (off by default, as carp(4)), then at once for a strictly higher
   priority. Not modelled: a priority-0 advertisement on shutdown
   (an interface or device that goes down simply stops advertising),
-  learned advertisement intervals, HSRP's and CARP's authentication (VRRP
-  members that authenticate differently, compared by mode, key reference
-  and key ID, discard each other's advertisements and each becomes
-  master); GLBP is one virtual
+  learned advertisement intervals, CARP's authentication (VRRP, HSRP and GLBP
+  members that authenticate differently, compared by mode and key reference,
+  discard each other's messages and each becomes master or active); GLBP is one virtual
   forwarder (no load sharing); HSRP version 2's hop limit in IPv6 (255)
   is assumed.
 * **EIGRP**: the init Update is reliable (sent again every 5 s until
@@ -460,13 +459,17 @@ what the advertisements it received told it (below).
   A router ID or AS number is never invented. Duplicate router IDs are
   looked for within the devices one protocol's relations join.
 * **Routing-protocol authentication is compared, not computed.** OSPF,
-  IS-IS, BGP (with GTSM) and VRRP authentication is a mode, a key's
+  IS-IS, BGP (with GTSM), VRRP, HSRP and GLBP authentication is a mode, a key's
   *reference* and a key ID on each end: an adjacency comes up when they are
   the same text on both ends, otherwise it is refused ("authentication
   mismatch") in Trace path and the simulation alike. No key is read, no
   digest is computed, no key chain rolls over, and two references to the
   same secret under different names count as a mismatch. GTSM is checked as
   agreement of both ends, not by the packets' TTL.
+* **The source of a service** (`management.sources`, an AAA server's `interface`
+  or `vrf`) is simulated for NTP, syslog and AAA requests. For SSH, HTTPS and SNMP
+  it is configuration only, and so is a `management.interface` that no such row
+  names.
 * **Static routes.** Routes resolve directly or recursively, never through a
   default route. A device of type access point, IDS/IPS or cloud, or
   without a type, can't have routes; a gateway is a static default route.

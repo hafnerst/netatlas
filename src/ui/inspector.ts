@@ -24,7 +24,7 @@ import { el, icon, materialize } from './dom';
 import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
 import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
-import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS } from '../model/types';
+import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, deviceInterfaces } from '../model/types';
 import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
 import { vlanTable } from '../analysis/device-summary';
@@ -2347,6 +2347,7 @@ export class Editor {
         const base = port ? this.doc.portPathOf(d.id, port) : ['devices', this.doc.deviceIndexOf(d.id)];
         return base ? this.doc.issuesAt((base as Path).concat('settings', ...id.split('.'))).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [];
       },
+      sourcePorts: port ? undefined : deviceInterfaces(d),
       servers: port ? undefined : (id, value) => serverLinks(this.serverLinksHost(model, d.id), id, serverEntries(value)),
       profiles: {
         kind: port ? 'port' : 'config',
@@ -3219,7 +3220,10 @@ export class Editor {
       const gm = doc.result.model;
       const dn = doc.text(['devices', devIndex, 'id']) || '';
       const li = gm ? gm.index.interfaces.get(dn + ':' + ifId) : undefined;
+      // (a redundancy group's key shows once its authentication is on, or while it is written)
+      const auth = doc.text(sp.concat('auth'));
       for (const prm of atIf) {
+        if (prm.key === 'auth-key' && (!auth || auth === 'none') && !doc.get(sp.concat('auth-key'))) continue;
         const extra = gm && li && def ? (prm.key === 'group' ? groupSuggestions(gm, li, def) : prm.key === 'virtual_ip' ? virtualIpSuggestions(gm, li, def) : undefined) : undefined;
         card.appendChild(this.paramField(sp.concat(prm.key), prm, id, '', `${name} on ${dn} ${ifId}`, extra));
       }

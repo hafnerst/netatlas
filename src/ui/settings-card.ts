@@ -17,12 +17,13 @@
  */
 import {
   EffectiveValue, GROUPS, GroupId, Lookup, SettingDef, SettingOrigin, SettingValue, SettingsClass, SettingsDevice, SettingsModel, ValueProblem,
-  SETTINGS, applicable, checkValue, detailsOf, effectiveSettings, gateOf, isToggle, lookupFor, offOf, originText, portDefaults,
+  SETTINGS, applicable, checkValue, effectiveSettings, gateOf, isToggle, lookupFor, offOf, originText, portDefaults,
   requirementHolds, ruledOut, settingGroup, settingOf, toggleState, valueText,
 } from '../model/settings-catalog';
 import { capabilities } from '../model/capabilities';
+import type { SourcePort } from '../model/service-sources';
 import { el, icon } from './dom';
-import { CardFolds, newFolds, ntpKeysShown, settingsTable } from './settings-table';
+import { CardFolds, newFolds, ntpKeysShown, secretFormText, settingsTable } from './settings-table';
 
 /** What survives a redraw of the card: the open groups, the search, and a feature turned on whose value is still to choose. */
 export interface CardState {
@@ -48,6 +49,8 @@ export interface ConfigCardHost {
   readOnly: string;
   /** what the model says for a setting without a value: its placeholder and, with `fill` (what it is), a button that writes it */
   suggest?(id: string): { value: string; fill?: string } | undefined;
+  /** the device's interfaces, the logical ones too: what a service can leave by (none on a profile's card) */
+  sourcePorts?: readonly SourcePort[];
   /** what stands under a setting that names servers: where each one leads (ui/server-links.ts) */
   servers?(id: string, value: SettingValue): HTMLElement | null;
   /** the problems of a setting as the form shows them; a fold that holds one is open */
@@ -159,8 +162,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   const eff: Map<string, EffectiveValue> = host.own
     ? new Map(Array.from(host.own.values, ([id, value]) => [id, { value, origin: { kind: 'device' } as SettingOrigin }]))
     : new Map([...effectiveSettings(host.model, host.dev, host.port), ...(host.port ? [] : Array.from(portDefaults(host.model, host.dev)))]);
-  // (an older key that another replaced shows only while it is written)
-  const defs = cardSettings(host).filter((s) => (!host.bridges || !isLayer3Setting(s) || eff.has(s.id)) && (!s.replacedBy || eff.has(s.id)));
+  // (an older key that another replaced shows only while it is written; a secret's form once there is a secret)
+  const defs = cardSettings(host).filter((s) => (!host.bridges || !isLayer3Setting(s) || eff.has(s.id)) && (!s.replacedBy || eff.has(s.id)) && (s.id !== 'management.enable_secret_form' || eff.has(s.id) || eff.has('management.enable_secret')));
   const groups = cardGroups(defs);
   const onCard = new Set(defs.map((s) => s.id));
   // the values a feature's gate is read from (a port card reads the device's features too)
@@ -188,11 +191,16 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     if (host.setMany) host.setMany(changes);
     else for (const [id, v] of changes) host.set(id, v);
   };
-  /** the feature a detail hangs under on this card (its gate, when the gate is on the card and is no several-gate box) */
+  /**
+   * The feature a detail hangs under on this card: its gate, or for a gate that is itself a detail and no toggle (the SNMP
+   * versions) the toggle above it, since only a toggle's row draws details. None: the gate is not on the card, is a
+   * several-gate box, or has no toggle (a secret): the detail is a row of its own.
+   */
   const parentOf = (s: SettingDef): SettingDef | undefined => {
     if (!s.requires || s.requires.label) return undefined;
     const g = gateOf(s, cls);
-    return g && onCard.has(g.id) && settingGroup(g) === settingGroup(s) ? g : undefined;
+    if (!g || !onCard.has(g.id) || settingGroup(g) !== settingGroup(s)) return undefined;
+    return isToggle(g) ? g : parentOf(g);
   };
 
   const issuesOf = (s: SettingDef): Array<{ message: string; node: HTMLElement }> => (host.issues ? host.issues(s.id) : []);
@@ -325,6 +333,11 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     if (!s.requires || look(s.id) === undefined || requirementHolds(s, look, cls)) return '';
     const g = gateOf(s, cls);
     const name = s.requires.label || (g ? g.label : 'its feature');
+    // (a gate that must hold one of several values: the SNMP versions)
+    if (s.requires.is && g && !isToggle(g)) {
+      const v = look(g.id);
+      return v === undefined ? `Applies only with ${g.label} ${s.requires.is.join(' or ')}` : requirementHolds(g, look, cls) ? `No effect: ${g.label} is ${valueText(v)}` : 'No effect: its feature is off';
+    }
     if (ruledOut(s, look, cls)) return s.requires.label ? `No effect: ${name.toLowerCase()} are off` : `No effect: ${name} is off`;
     return s.requires.label ? 'Applies only while a remote login is on' : `${name} is not stated: applies only if the device has it on`;
   };
@@ -414,7 +427,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     row.appendChild(err);
     for (const x of issuesOf(s)) row.appendChild(x.node);
     // the details on this card (the rare ones are in the group's More…)
-    const det = detailsOf(s.id).filter((x) => onCard.has(x.id) && parentOf(x) === s && !inMore(x) && (x.id !== 'logging.ntp_keys' || ntpKeysShown(look, folds)));
+    const det = defs.filter((x) => parentOf(x) === s && !inMore(x) && (x.id !== 'logging.ntp_keys' || ntpKeysShown(look, folds)));
     if (det.length) {
       const stated = det.filter((x) => look(x.id) !== undefined);
       if (ts.state === 'on') {
@@ -460,7 +473,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const t = s.type;
     const describedby = `${id}-err`;
     if (t.kind === 'bool' || t.kind === 'enum') {
-      const values = t.kind === 'bool' ? [['on', 'on'], ['off', 'off']] : t.values.filter((v) => !(feature && v === s.off)).map((v) => [v, v]);
+      const values = t.kind === 'bool' ? [['on', 'on'], ['off', 'off']] : t.values.filter((v) => !(feature && v === s.off)).map((v) => [v, s.id === 'management.enable_secret_form' ? secretFormText(v) : v]);
       const first = feature ? (value === undefined ? 'choose…' : '') : value === undefined ? '(not stated)' : '(take back the value set here)';
       const opts = [first ? el(d, 'option', { value: '' }, [first]) : null, ...values.map(([v, text]) => el(d, 'option', { value: v }, [text]))].filter((x): x is HTMLElement => !!x);
       const sel = el(d, 'select', { id, class: 'cfg-value', 'aria-describedby': describedby, 'aria-label': feature ? `${s.label}: value` : s.label }, opts) as HTMLSelectElement;
@@ -484,6 +497,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       return settingsTable({
         doc: d, readOnly: host.readOnly, folds, look, key: keyOf, inherited: stateOf(s) === 'inherited',
         problems: issuesOf(s).map((x) => x.message), redraw: again,
+        ports: host.sourcePorts || [],
+        openMore: (gid) => { if (folds.more.indexOf(gid) < 0) folds.more.push(gid); },
         commit: (v, key) => { host.set(s.id, v); step(key); },
       }, s, id, value);
     }
@@ -491,12 +506,34 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       // a VLAN map is edited in the model's text for now; the card shows what is in effect
       return el(d, 'div', { class: 'cfg-readonly', id }, [value === undefined ? 'not stated' : valueText(value), ' ', el(d, 'span', { class: 'help' }, ['(edit in the model text)'])]);
     }
+    if (s.id === 'aaa.authorization' && t.kind === 'list') {
+      // a choice of any, whose order says nothing
+      const have = Array.isArray(value) ? (value as string[]) : [];
+      const box = el(d, 'div', { class: 'cfg-checks', id, role: 'group', 'aria-label': s.label, 'aria-describedby': describedby });
+      for (const v of t.values || []) {
+        const key = keyOf(`${s.id} ${v}`);
+        const cb = el(d, 'input', { type: 'checkbox', 'data-cfg-key': key, 'data-cfg-item': v }) as HTMLInputElement;
+        cb.checked = have.indexOf(v) >= 0;
+        cb.disabled = ro;
+        cb.addEventListener('change', () => {
+          const next = (t.values || []).filter((x) => (x === v ? cb.checked : have.indexOf(x) >= 0));
+          if (next.length) commit(s, next, err);
+          else host.set(s.id, undefined);
+          step(key);
+        });
+        box.appendChild(el(d, 'label', { class: 'check' }, [cb, ` ${v === 'login' ? 'User’s rights after login' : v === 'commands' ? 'Each command' : v}`]));
+      }
+      return box;
+    }
     const input = el(d, 'input', { id, type: 'text', class: `cfg-value${t.kind === 'secret' ? ' mono' : ''}`, 'aria-describedby': describedby, 'aria-label': feature ? `${s.label}: value` : s.label, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     if (t.kind === 'secret') input.placeholder = 'a reference, e.g. vault:path (never the secret)';
-    else if (t.kind === 'list') input.placeholder = 'comma-separated';
+    else if (t.kind === 'list') input.placeholder = t.item === 'enum' && t.values && t.values.length < 4 ? `in order: ${t.values.join(', ')}` : 'comma-separated';
     else if (t.kind === 'number') input.placeholder = feature ? `${t.min === 0 ? 1 : t.min}–${t.max}${t.unit ? ' ' + t.unit : ''}` : t.unit ? t.unit : '';
     const sug = value === undefined && host.suggest ? host.suggest(s.id) : undefined;
     if (sug) input.placeholder = sug.value;
+    if (s.id === 'management.ssh_port') input.placeholder = '22';
+    const order = s.id === 'aaa.console_order' ? look('aaa.authentication_order') : undefined;
+    if (order !== undefined) input.placeholder = `as Authentication order: ${valueText(order)}`;
     input.value = value === undefined ? '' : valueText(value);
     input.disabled = ro;
     input.addEventListener('change', () => {
