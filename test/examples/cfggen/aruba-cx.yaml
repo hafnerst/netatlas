@@ -42,10 +42,16 @@ config_profiles:
         accounting: true
       logging:
         ntp: true
-        ntp_servers: [10.0.99.10, 10.0.99.11]
-        ntp_key: "vault:net/ntp"
+        ntp_servers:
+          - {host: 10.0.99.10, key: 1, prefer: true, fast_start: true}
+          - {host: 10.0.99.11, key: 1, fast_start: true}
+        ntp_keys:
+          - {id: 1, algorithm: sha-1, key: "vault:net/ntp"}
         syslog: true
-        syslog_servers: [10.0.99.20, 10.0.99.21]
+        syslog_servers:
+          - {host: 10.0.99.20, transport: tls, port: 6514, ca: "vault:pki/syslog-ca"}
+          - 10.0.99.21
+        syslog_facility: local6
         source_interface: mgmt
         syslog_severity: notice
         config_changes: true
@@ -278,7 +284,7 @@ devices:
     routes:
       - {prefix: 0.0.0.0/0, via: 10.0.98.1, vrf: default}
     services:
-      ptp: {clock: transparent, profile: default_e2e_udp4, interfaces: [1/1/3, lag1]}
+      ptp: {clock: transparent, profile: default_e2e_udp4, interfaces: [1/1/3, lag1], clock_step: one-step}
     x-aruba-cx: {ip dns server-address: "10.0.99.53 vrf mgmt"}
   - id: gm
     type: server
@@ -299,7 +305,7 @@ devices:
   - id: log1
     type: server
     interfaces: [{id: eth0, ip: 10.0.99.20/24}]
-    services: {syslog: {port: 6514, transport: tcp}}
+    services: {syslog: {port: 6514, transport: tls}}
   - id: pc1
     type: endpoint
     interfaces: [{id: eth0, ip: 10.0.10.50/24}]

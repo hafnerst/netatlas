@@ -278,16 +278,98 @@ test('defect 4: a password or a private key in the same place is still refused',
   }
 });
 
+// ------------------------------------------------------------ PR B: time and logging
+
+const logging = (r, id) => plainOf(r, id).settings.logging;
+
+test('NTP servers are rows with key, prefer, fast start and NTS; the keys carry their number and algorithm', () => {
+  const agg = logging(ARUBA, 'agg1');
+  assert.deepEqual(agg.ntp_servers, [{ host: '10.0.99.10', key: 1, prefer: true, fast_start: true }, { host: '10.0.99.11', key: 1, fast_start: true }]);
+  assert.deepEqual(agg.ntp_keys, [{ id: 1, algorithm: 'sha-1', key: 'vault:net/ntp' }]);
+  const rtr = logging(IOSXE, 'rtr1');
+  assert.deepEqual(rtr.ntp_keys, [{ id: 5, algorithm: 'sha-256', key: 'vault:net/ntp' }]);
+  assert.deepEqual(rtr.ntp_servers, [{ host: '10.0.99.10', key: 5 }, { host: '10.0.99.11', key: 5 }]);
+});
+
+test('one NTP list: the upstreams join the NTP servers, names included, and are not exported a second time', () => {
+  const fw = plainOf(VYOS, 'hq-fw1');
+  assert.deepEqual(fw.settings.logging.ntp_servers, [{ host: 'ptbtime1.ptb.de', nts: true }, { host: 'nts.netnod.se', nts: true }, '192.0.2.123']);
+  assert.equal(fw.services.ntp.upstreams, undefined);
+  // the same servers in both places are one list, not two
+  assert.equal(logging(IOSXE, 'rtr1').ntp_servers.length, 2);
+  assert.equal(plainOf(IOSXE, 'rtr1').services.ntp?.upstreams, undefined);
+});
+
+test('an NTP server says who may ask it and where it listens', () => {
+  const ntp = plainOf(VYOS, 'hq-fw1').services.ntp;
+  assert.deepEqual(ntp.allowed_networks, ['10.10.10.0/24', '10.10.20.0/24']);
+  assert.deepEqual(ntp.listen, ['10.10.99.1']);
+});
+
+test('syslog servers are rows with transport, port, CA reference and peer name; the facility is exported', () => {
+  const agg = logging(ARUBA, 'agg1');
+  assert.deepEqual(agg.syslog_servers, [{ host: '10.0.99.20', transport: 'tls', port: 6514, ca: 'vault:pki/syslog-ca' }, '10.0.99.21']);
+  assert.equal(agg.syslog_facility, 'local6');
+  assert.equal(logging(IOSXE, 'rtr1').syslog_facility, 'local6');
+  const fw = logging(VYOS, 'hq-fw1');
+  assert.deepEqual(fw.syslog_servers, [{ host: '10.10.99.30', transport: 'tls', port: 6514, ca: 'vault:pki/log-ca', peer_name: 'log1.corp.example' }, '10.10.99.31']);
+  assert.equal(fw.timestamps, 'datetime-ms-tz');
+  assert.equal(fw.syslog_facility, undefined, 'none written, none filled in');
+});
+
+test('a PTP clock step is exported where it is written, and nothing is filled in where it is not', () => {
+  assert.equal(plainOf(ARUBA, 'acc1').services.ptp.clock_step, 'one-step');
+  const agg = plainOf(ARUBA, 'agg1').services.ptp;
+  for (const k of ['clock_step', 'transport', 'delay_mechanism']) assert.equal(agg[k], undefined, k);
+});
+
+const PTP = (extra) => `netatlas: 1
+title: t
+devices:
+  - id: sw1
+    type: router
+    interfaces: [{id: e0, ip: [10.0.0.1/30, "fd00::1/64"]}, {id: e1, ip: [10.0.1.1/30, "fd00:1::1/64"]}]
+    services:
+      ptp: {clock: boundary, domain: 10, ${extra}, interfaces: [e0, e1]}
+`;
+
+test('every PTP profile, transport, delay mechanism and clock step is accepted and exported as written', () => {
+  let n = 0;
+  for (const profile of ['default_e2e_udp4', 'default_p2p', 'aes67', 'smpte_2059_2', 'g8275_1', 'g8275_2']) {
+    assert.equal(plainOf(loadText(PTP(`profile: ${profile}`)), 'sw1').services.ptp.profile, profile);
+    n++;
+  }
+  // (a profile that fixes its delay mechanism refuses the other one)
+  for (const [profile, key, values] of [['default_e2e_udp4', 'transport', ['udp4', 'udp6', 'ethernet']], ['default_e2e_udp4', 'delay_mechanism', ['e2e']],
+    ['default_p2p', 'delay_mechanism', ['p2p']], ['default_e2e_udp4', 'clock_step', ['one-step', 'two-step']]]) {
+    for (const v of values) {
+      assert.equal(plainOf(loadText(PTP(`profile: ${profile}, ${key}: ${v}`)), 'sw1').services.ptp[key], v, key);
+      n++;
+    }
+  }
+  assert.equal(n, 13);
+});
+
+const LIST = (value) => `netatlas: 1
+title: t
+devices:
+  - id: r1
+    type: router
+    interfaces: [{id: e0, ip: 10.0.0.1/30}]
+    x-cisco-ios:
+      ip domain list: ${value}
+`;
+
+test('passthrough takes a list of scalars per key; an empty or nested list is an error', () => {
+  const r = loadText(LIST('[corp.example, example.net]'));
+  assert.deepEqual(plainOf(r, 'r1').passthrough['x-cisco-ios']['ip domain list'], ['corp.example', 'example.net']);
+  assert.ok(yamlOf(r, 'r1').includes('corp.example'));
+  for (const v of ['[]', '[[a]]', '[{a: b}]']) assert.ok(validate.loadModel(LIST(v)).errors.length > 0, v);
+});
+
 // ------------------------------------------------------------ left for the later PRs (TASK-CFGGEN.md), pinned
 
 const LATER = {
-  B: [
-    'NTP servers as rows: key id, prefer, iburst, NTS; NTP keys with an algorithm; upstream names',
-    'NTP server: allowed clients and listen address; one NTP list, or a defined merge of the two',
-    'syslog servers as rows: transport, port, TLS with a CA reference, facility',
-    'PTP transport, delay mechanism, clock step and more profiles',
-    'passthrough: a list of scalars per key',
-  ],
   C: [
     'password history, maximum age, changed characters, lockout window',
     'several credentials per user, each with a declared form (plain text, vendor hash, public key)',

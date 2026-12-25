@@ -92,10 +92,14 @@ devices:
         accounting: true
       logging:
         ntp: true
-        ntp_servers: [10.0.99.10, 10.0.99.11]
-        ntp_key: vault:net/ntp
+        ntp_servers:
+          - {host: 10.0.99.10, key: 5}
+          - {host: 10.0.99.11, key: 5}
+        ntp_keys:
+          - {id: 5, algorithm: sha-256, key: vault:net/ntp}
         syslog: true
         syslog_servers: [10.0.99.20, 10.0.99.21]
+        syslog_facility: local6
         source_interface: GigabitEthernet0
       snmp:
         enabled: true
