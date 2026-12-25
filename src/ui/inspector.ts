@@ -1571,7 +1571,10 @@ export class Editor {
     const row = m.previousElementSibling;
     const inFold = (x: Element): boolean => !!x.closest('details:not([open])');
     const near = (e: Element | null): HTMLElement | null => (e ? ((Array.prototype.slice.call(e.querySelectorAll('input:not([type="hidden"]), select, textarea')) as HTMLElement[]).find((x) => !inFold(x)) || null) : null);
-    const ctl = described || near(row && row.classList.contains('g-row') ? row : null) || near(box);
+    // a message about the list itself stands above the button that adds an entry
+    const next = m.nextElementSibling;
+    const add = next && next.classList.contains('rule-add') ? (next.querySelector('button') as HTMLElement | null) : null;
+    const ctl = described || add || near(row && row.classList.contains('g-row') ? row : null) || near(box);
     if (typeof m.scrollIntoView === 'function') m.scrollIntoView({ block: 'nearest' });
     if (ctl) ctl.focus({ preventScroll: true });
   }
@@ -2974,6 +2977,8 @@ export class Editor {
         row.appendChild(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(gp), 'aria-label': `Delete filter group ${k + 1}` }, ['×']));
         gbox.appendChild(row);
       });
+      // what is missing from the list itself (no group for the traffic to the device) stands above the button that adds one
+      for (const is of this.doc.issuesAt(pp.concat('filter_groups'), true)) gbox.appendChild(this.issueMsg(is));
       gbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('filter_groups')), 'data-what': 'filter group' }, ['+ filter group'])]));
       box.appendChild(gbox);
     }

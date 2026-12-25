@@ -2204,6 +2204,11 @@ export class App {
     if (at && at.length) {
       const field = this.$('side-body').querySelector(`[data-p='${JSON.stringify(at)}']`) as HTMLElement | null;
       if (field && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName) && !(field as HTMLInputElement).disabled) this.focusInForm(field);
+      else {
+        // a list that lacks an entry has no field: the button that adds one
+        const add = this.$('side-body').querySelector(`button[data-act="add-svc-item"][data-p='${JSON.stringify(at)}']`) as HTMLButtonElement | null;
+        if (add && !add.disabled) this.focusInForm(add);
+      }
     }
   }
 
