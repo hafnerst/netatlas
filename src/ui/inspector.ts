@@ -48,6 +48,8 @@ import { suggestedServices } from '../analysis/identity';
 import { OffRow, offRows, protocolLine } from './service-rows';
 import { CategorySpec, FormKit, FormModule, PortField } from './form-kit';
 import { VrfList } from './vrf-list';
+import { vpnTunnelMode } from '../model/vpn-params';
+import { deviceVrfs } from '../model/vrfs';
 import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
@@ -171,13 +173,6 @@ export interface ConnectionDraft {
 const J = (p: Path): string => JSON.stringify(p);
 
 const TUNNEL_MODE_TEXT: Array<[string, string]> = [['gre', 'GRE'], ['ipip', 'IP in IP'], ['ipsec', 'IPsec'], ['wireguard', 'WireGuard'], ['vxlan', 'VXLAN']];
-/** What a VPN of the device makes of a tunnel interface: a peer's IPsec, or its WireGuard interface. */
-function derivedTunnelMode(d: Device, id: string): string | undefined {
-  const v = d.vpn;
-  if (!v || !v.params) return undefined;
-  if (v.params.block === 'ipsec') return v.params.peers.some((x) => x.get('tunnel') === id) ? 'ipsec' : undefined;
-  return v.tunnels.length === 1 && v.tunnels[0] === id ? 'wireguard' : undefined;
-}
 
 /** A suffix for element ids that tie a label or a list to its control: unique within the page. */
 let uidSeq = 0;
@@ -2388,14 +2383,15 @@ export class Editor {
     const written = doc.rowsAt(lp).map((r) => (r.find(([k]) => k === 'name') || ['', ''])[1]);
     const asn = bgpAsn(d);
     const rid = d.routerId ? d.routerId.text : undefined;
+    const names = deviceVrfs(d);
     const rows = used.concat(written.filter((n, k) => n && used.indexOf(n) < 0 && written.indexOf(n) === k)).map((name) => {
       const row = lp.concat(written.indexOf(name));
       const at = written.indexOf(name) >= 0;
-      const n = used.indexOf(name) + 1;
+      const n = names.indexOf(name) + 1;
       const text = (k: string): string => (at ? this.listTexts(row.concat(k)).join(', ') : '');
       const vni = text('vni');
       const auto = vni ? { rd: rid ? `${rid}:${vni}` : undefined, import: asn ? `${asn}:${vni}` : undefined, export: asn ? `${asn}:${vni}` : undefined } : n ? { rd: rid ? `${rid}:${n}` : undefined } : {};
-      return { name, used: n > 0, values: { vni, rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
+      return { name, used: used.indexOf(name) >= 0, values: { vni, rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
     });
     const guarded = (run: () => void): void => (this.host.guarded || ((f: () => void): void => f()))(run);
     return {
@@ -4114,7 +4110,7 @@ export class Editor {
   /** What a tunnel interface carries: written, or what the VPN's peers say (the rule of docs/DEVICE-CONFIG.md). */
   private tunnelModeField(devIndex: number, p: Path, id: string, o: string): HTMLElement {
     const dv = this.doc.result.model ? this.doc.result.model.index.devices.get(this.doc.text(['devices', devIndex, 'id']) || '') : undefined;
-    const auto = dv ? derivedTunnelMode(dv, id) : undefined;
+    const auto = dv ? vpnTunnelMode(dv, id) : undefined;
     const said = TUNNEL_MODE_TEXT.find(([k]) => k === auto);
     return this.field('Tunnel mode', this.labelledSelect(p.concat('tunnel_mode'), o, TUNNEL_MODE_TEXT, said ? `Automatic: ${said[1]}` : '(not stated)'), p.concat('tunnel_mode'), 'How it carries its packets. A VPN peer that names it decides it.');
   }

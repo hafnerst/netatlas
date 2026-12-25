@@ -19,6 +19,7 @@ const P_TYPE: { [v: string]: string } = {
   OSPF: 'OSPF routing (protocol 89)',
   SCTP: 'Stream control transmission, e.g. signalling (protocol 132)',
   'TCP,UDP': 'Both, with one NAT rule',
+  ANY: 'Every protocol, with one NAT rule; the ports stay empty',
 };
 
 const VALUES: { [column: string]: { [v: string]: string } } = {

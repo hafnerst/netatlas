@@ -43,6 +43,6 @@ export function newRuleCells(groups: ReadonlyArray<FilterGroup>): { [column: str
 /** What setting a NAT row's `nat-type` fills in: the other end, when it is empty (SNAT and NO_NAT: d-host ANY, DNAT: s-host ANY). */
 export function natHostDefaults(row: RulesetRow): { [column: string]: string } {
   const t = parseEnum(NAT_TYPES, row['nat-type'] || '');
-  const col = t === 'SNAT' || (t as string) === 'NO_NAT' ? 'd-host' : t === 'DNAT' ? 's-host' : '';
+  const col = t === 'SNAT' || t === 'NO_NAT' ? 'd-host' : t === 'DNAT' ? 's-host' : '';
   return col && isEmptyCell(row[col]) ? { [col]: 'ANY' } : {};
 }

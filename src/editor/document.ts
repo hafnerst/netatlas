@@ -892,6 +892,7 @@ export class ModelDoc {
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'communication_matrix') return 'cmRow';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'nat_rules') return 'natRow';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'port_pairs') return 'portPair';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'vrfs') return 'vrf';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'opaque_transit') return 'opaqueTransit';
     // an interconnect's technology or protocol, an endpoint
     if (path.length === 3 && path[0] === 'interconnects' && (path[2] === 'technology' || path[2] === 'protocol')) return 'icTechnology';

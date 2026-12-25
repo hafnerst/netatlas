@@ -113,16 +113,15 @@ function applies(h: VpnCardHost, pp: Path, b: VpnBlock, key: string): boolean {
   return true;
 }
 
-/** An IPsec peer's rare fields, behind its More…, and the second set of ciphers. */
-const RARE = ['revocation', 'pfs', 'dpd_interval', 'dpd_retries', 'dpd_action', 'initiate', 'ike_lifetime', 'ipsec_lifetime'];
+/** An IPsec peer's second set of ciphers, and its identities. */
 const DATA_CIPHERS = ['esp_encryption', 'esp_integrity'];
 const IDENTITIES = ['local_id', 'remote_id'];
 
 /** Where a field stands: in sight, under "Different ciphers for the data", or under More… (the identities with a pre-shared key: the addresses do then). */
-function placeOf(h: VpnCardHost, pp: Path, b: VpnBlock, key: string): 'shown' | 'data' | 'more' {
-  if (b === 'wireguard') return 'shown';
+function placeOf(h: VpnCardHost, pp: Path, b: VpnBlock, def: VpnParam): 'shown' | 'data' | 'more' {
+  const key = def.key;
   if (DATA_CIPHERS.indexOf(key) >= 0) return 'data';
-  if (RARE.indexOf(key) >= 0 || (IDENTITIES.indexOf(key) >= 0 && h.text(pp.concat('auth')) !== 'certificate')) return 'more';
+  if (def.advanced || (IDENTITIES.indexOf(key) >= 0 && h.text(pp.concat('auth')) !== 'certificate')) return 'more';
   return 'shown';
 }
 
@@ -172,7 +171,7 @@ function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCard
   const where = b === 'wireguard' ? h.text(pp.concat('endpoint')) : h.text(pp.concat('tunnel')) || h.text(pp.concat('remote'));
   const at = (where2: string): Array<{ key: string; node: HTMLElement }> =>
     vpnPeerParams(b)
-      .filter((x) => applies(h, pp, b, x.key) && placeOf(h, pp, b, x.key) === where2)
+      .filter((x) => applies(h, pp, b, x.key) && placeOf(h, pp, b, x) === where2)
       .map((x) => ({ key: x.key, node: paramField(h, pp.concat(x.key), order, x, o) }));
   const card = el(d, 'details', { class: 'card', 'data-card': J(pp), 'data-vpn-peer': String(k) }, [
     el(d, 'summary', {}, [

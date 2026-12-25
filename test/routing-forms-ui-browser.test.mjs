@@ -87,3 +87,118 @@ test('OSPF at an interface, a redundancy group’s rare fields and a BGP peer ad
     await page.close();
   }
 });
+
+const VPN = `netatlas: 1
+title: vpn forms
+devices:
+  - id: gw
+    type: vpn_gateway
+    interfaces: [{id: wan, ip: 203.0.113.2/30}, {id: lan, ip: 10.1.0.1/24}]
+    logical_interfaces:
+      - {id: tun0, type: tunnel, ip: 10.9.0.1/30, source: wan, destination: 198.51.100.2}
+      - {id: wg0, type: tunnel, ip: 10.8.0.1/24, source: wan, destination: 198.51.100.6}
+    services:
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [tun0, wg0]
+        protected: [10.1.0.0/24]
+        ipsec:
+          peers:
+            - {name: b1, tunnel: tun0, ike_version: "2", auth: psk, psk: "vault:vpn/b1", encryption: aes-256-gcm, dh_group: "19", ike_lifetime: 28800}
+`;
+
+test('the IPsec peer folds what is rare, a second technology has its own card, a peer decides the tunnel mode', { skip, timeout: 60000 }, async () => {
+  const page = await open(VPN);
+  try {
+    await select(page, 'device:gw');
+    const peer = '[data-vpn-params="ipsec"] [data-vpn-peer="0"]';
+    const inFold = (name, key) => has(page, `${peer} [data-vpn-fold="${name}"] [data-p$='"${key}"]']`);
+    for (const k of ['ike_lifetime', 'ipsec_lifetime', 'pfs', 'dpd_interval', 'initiate', 'local_id', 'remote_id']) assert.ok(await inFold('more', k), `${k} is under More…`);
+    assert.ok(!(await has(page, at(peer, 'ca'))), 'no CA with a pre-shared key');
+    assert.equal(await page.eval(`document.querySelector('#side-body ${peer} [data-vpn-fold="more"] > summary').textContent`), 'More… · 1 set');
+
+    // the data's own cipher: its integrity shows only with a CBC cipher
+    assert.ok(await inFold('data', 'esp_encryption'));
+    assert.ok(!(await inFold('data', 'esp_integrity')));
+    await set(page, at(peer, 'esp_encryption'), 'aes-256-cbc');
+    assert.ok(await inFold('data', 'esp_integrity'));
+    await set(page, at(peer, 'esp_encryption'), '');
+
+    // a certificate brings the CA and the identities into sight
+    await set(page, at(peer, 'auth'), 'certificate');
+    assert.ok(await has(page, at(peer, 'ca')));
+    assert.ok(!(await inFold('more', 'remote_id')) && (await has(page, at(peer, 'remote_id'))));
+    await set(page, at(peer, 'auth'), 'psk');
+
+    // the tunnel mode says what the peer decides; the other tunnel says nothing
+    const mode = (id) => page.eval(`document.querySelector('#side-body [data-iface="${id}"] [data-p$=\\'"tunnel_mode"]\\'] option').textContent`);
+    assert.equal(await mode('tun0'), 'Automatic: IPsec');
+    assert.equal(await mode('wg0'), '(not stated)');
+
+    await set(page, at('', 'second_technology'), 'wireguard');
+    assert.ok(await has(page, 'details[data-vpn-params="wireguard"]') && (await has(page, 'details[data-vpn-params="ipsec"]')), 'a card each');
+    await set(page, '[data-vpn-params="wireguard"] [data-p$=\'"wireguard","tunnel"]\']', 'wg0');
+    assert.equal(await mode('wg0'), 'Automatic: WireGuard');
+    assert.equal(await page.eval(`netatlas.mdoc.errors.map((e) => e.message).join(' | ')`), '');
+  } finally {
+    await page.close();
+  }
+});
+
+const L2 = `netatlas: 1
+title: layer 2 forms
+devices:
+  - id: acc
+    type: switch
+    settings: {l2: {stp_mode: mstp}}
+    interfaces: [{id: p1, vlans: 10}, {id: p2}, {id: p3, vlans: [10, 20]}, {id: mgmt, admin_state: up, vlans: 10}]
+    logical_interfaces: [{id: lag1, type: virtual, members: [p2], vlans: [10, 20]}]
+  - id: core
+    type: router
+    router_id: 10.255.0.9
+    protocols: {bgp: {asn: 65010}}
+    interfaces: [{id: e1, ip: 10.7.0.1/24, vrf: red}, {id: e2, ip: 10.8.0.1/24, vrf: blue}]
+`;
+
+test('MST rows, an out-of-band port, a voice VLAN, a static aggregate and the VRFs in use', { skip, timeout: 60000 }, async () => {
+  const page = await open(L2);
+  try {
+    await select(page, 'device:acc');
+    for (const id of ['mst_region', 'mst_instances', 'mst_revision']) assert.ok(await has(page, `[data-group="config"] [data-cfg-id="l2.${id}"]`), `${id} shows with MSTP`);
+    assert.ok(await has(page, '[data-group="config"] .cfg-more [data-cfg-id="l2.mst_revision"]'));
+    assert.ok(await has(page, at(iface('p1'), 'voice_vlan')), 'an access port');
+    assert.ok(!(await has(page, at(iface("p3"), "voice_vlan"))), 'not a trunk');
+    await set(page, at(iface('p1'), 'voice_vlan'), '20');
+    await set(page, at(iface('lag1'), 'lacp'), 'static');
+
+    // out of band: the VLANs go by hand, then it has an address
+    await page.eval(`document.querySelector(${jsLiteral(`#side-body ${iface('mgmt')} [data-act="oob-port"]`)}).click(), true`);
+    await page.settle(80);
+    assert.match(await text(page), /management: \[mgmt\]/);
+    assert.ok(await has(page, at(iface('mgmt'), 'vlans')), 'a VLAN that is written stays in sight, with its error');
+    await page.eval(`(() => { const d = netatlas.mdoc; d.remove(d.portPathOf('acc', 'mgmt').concat('vlans')); netatlas.select('device:acc', true); return true; })()`);
+    await select(page, 'device:acc');
+    assert.ok(await has(page, `${iface('mgmt')} [data-p$='"ip"]']`) && !(await has(page, at(iface('mgmt'), 'vlans'))));
+    assert.equal(await page.eval(`netatlas.mdoc.errors.map((e) => e.message).join(' | ')`), '');
+    await page.eval(`document.querySelector(${jsLiteral(`#side-body ${iface('mgmt')} [data-act="oob-port"]`)}).click(), true`);
+    await page.settle(80);
+    assert.doesNotMatch(await text(page), /management:/, 'the list goes with its last port');
+
+    // the VRFs its interfaces are in, each with what a generator derives
+    await select(page, 'device:core');
+    const before = await text(page);
+    const vrf = (n, k) => `[data-cfg-vrf="${n}"] [data-vrf-key="${k}"]`;
+    assert.equal(await page.eval(`[...document.querySelectorAll('#side-body [data-cfg-vrf]')].map((x) => x.dataset.cfgVrf).join()`), 'blue,red');
+    assert.equal(await page.eval(`document.querySelector('#side-body ${vrf('red', 'rd')}').placeholder`), 'automatic: 10.255.0.9:2');
+    assert.doesNotMatch(await page.eval(`document.querySelector('#side-body ${vrf('red', 'import')}').placeholder`), /automatic/, 'a target is never derived from the position');
+    await set(page, vrf('red', 'import'), '65010:7, 65010:8');
+    assert.match(await text(page), /vrfs:\s+- \{ ?name: red, import: \["?65010:7"?, "?65010:8"?\] ?\}/);
+    // (mgmt of acc is a switch port again, which needs its VLANs)
+    assert.equal(await page.eval(`netatlas.mdoc.errors.filter((e) => !/"mgmt" of switch "acc" needs its VLANs/.test(e.message)).map((e) => e.message).join(' | ')`), '');
+    await set(page, vrf('red', 'import'), '');
+    assert.equal(await text(page), before, 'the row goes with its last value');
+  } finally {
+    await page.close();
+  }
+});
