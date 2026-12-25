@@ -161,6 +161,7 @@ devices:
         delay_req_interval: 1s
         announce_receipt_timeout: 3
         timestamping: hardware
+        clock_step: two-step
     policy:
       enabled: true
       default_action: deny

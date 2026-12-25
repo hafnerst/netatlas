@@ -319,8 +319,9 @@ test('syslog servers are rows with transport, port, CA reference and peer name; 
 
 test('a PTP clock step is exported where it is written, and nothing is filled in where it is not', () => {
   assert.equal(plainOf(ARUBA, 'acc1').services.ptp.clock_step, 'one-step');
-  const agg = plainOf(ARUBA, 'agg1').services.ptp;
-  for (const k of ['clock_step', 'transport', 'delay_mechanism']) assert.equal(agg[k], undefined, k);
+  assert.equal(plainOf(ARUBA, 'agg1').services.ptp.clock_step, 'two-step');
+  const fw = plainOf(VYOS, 'hq-fw1').services.ptp;
+  for (const k of ['clock_step', 'transport', 'delay_mechanism']) assert.equal(fw[k], undefined, k);
 });
 
 const PTP = (extra) => `netatlas: 1
