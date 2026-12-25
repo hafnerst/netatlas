@@ -1363,8 +1363,15 @@ export class ModelDoc {
   /** Set a text field; empty text removes the key (or list item). */
   setText(path: Path, text: string): void {
     this.change('Edit ' + this.label(path), () => {
-      if (text === '') this.removeAt(path);
-      else this.setAt(path, strNode(text), this.orderFor(path.slice(0, -1)));
+      if (text === '') {
+        this.removeAt(path);
+        // (a relation's parameter of one end takes the block it was alone in along: no `attrs: {cost: {}}` stays)
+        for (let p = path.slice(0, -1); p.length > 2 && p[0] === 'relations' && p[2] === 'attrs'; p = p.slice(0, -1)) {
+          const b = this.get(p);
+          if (!b || b.kind !== 'map' || b.entries.size) break;
+          this.removeAt(p);
+        }
+      } else this.setAt(path, strNode(text), this.orderFor(path.slice(0, -1)));
     });
   }
 
