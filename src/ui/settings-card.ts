@@ -23,6 +23,7 @@ import {
 import { capabilities } from '../model/capabilities';
 import type { SourcePort } from '../model/service-sources';
 import { el, icon } from './dom';
+import { VrfList, vrfList } from './vrf-list';
 import { CardFolds, newFolds, ntpKeysShown, secretFormText, settingsTable } from './settings-table';
 
 /** What survives a redraw of the card: the open groups, the search, and a feature turned on whose value is still to choose. */
@@ -53,6 +54,8 @@ export interface ConfigCardHost {
   sourcePorts?: readonly SourcePort[];
   /** what stands under a setting that names servers: where each one leads (ui/server-links.ts) */
   servers?(id: string, value: SettingValue): HTMLElement | null;
+  /** the device's VRFs, in Routing & IP security (none on a port's or a profile's card) */
+  vrfs?: VrfList;
   /** the problems of a setting as the form shows them; a fold that holds one is open */
   issues?(id: string): Array<{ message: string; node: HTMLElement }>;
   state: CardState;
@@ -275,6 +278,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       const own = shown.filter((s) => !(deviceCard && s.scope === 'interface'));
       const ports = shown.filter((s) => deviceCard && s.scope === 'interface');
       appendRows(body, own, g.id);
+      const vrfs = host.vrfs && g.id === 'routing' ? vrfList({ doc: d, readOnly: host.readOnly, open: folds.vrfs, key: keyOf, step }, host.vrfs) : null;
+      if (vrfs) body.insertBefore(vrfs, body.querySelector(':scope > .cfg-more'));
       if (ports.length) {
         body.appendChild(el(d, 'h5', { class: 'cfg-sub' }, [capabilities(host.dev).settingsPorts === 'management' ? 'Default of every management interface' : 'Default of every port']));
         appendRows(body, ports, `${g.id} ports`);

@@ -40,13 +40,14 @@ import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, IcClass, IcRole, PartKind, endpointText } from '../model/types';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, PART_KIND_TEXT } from '../model/cable-parts';
-import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
+import { bgpAsn, BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
 import { DocEntry, attachDocSuggest, docEntries } from './doc-links';
 import { suggestedServices } from '../analysis/identity';
 import { OffRow, offRows, protocolLine } from './service-rows';
 import { CategorySpec, FormKit, FormModule, PortField } from './form-kit';
+import { VrfList } from './vrf-list';
 import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
@@ -168,6 +169,17 @@ export interface ConnectionDraft {
 }
 
 const J = (p: Path): string => JSON.stringify(p);
+
+/** A redundancy group's rare parameters: behind its More…. */
+const GROUP_RARE = ['hello', 'hold', 'preempt-delay', 'track', 'track-decrement'];
+const TUNNEL_MODE_TEXT: Array<[string, string]> = [['gre', 'GRE'], ['ipip', 'IP in IP'], ['ipsec', 'IPsec'], ['wireguard', 'WireGuard'], ['vxlan', 'VXLAN']];
+/** What a VPN of the device makes of a tunnel interface: a peer's IPsec, or its WireGuard interface. */
+function derivedTunnelMode(d: Device, id: string): string | undefined {
+  const v = d.vpn;
+  if (!v || !v.params) return undefined;
+  if (v.params.block === 'ipsec') return v.params.peers.some((x) => x.get('tunnel') === id) ? 'ipsec' : undefined;
+  return v.tunnels.length === 1 && v.tunnels[0] === id ? 'wireguard' : undefined;
+}
 
 /** A suffix for element ids that tie a label or a list to its control: unique within the page. */
 let uidSeq = 0;
@@ -2348,6 +2360,7 @@ export class Editor {
         return base ? this.doc.issuesAt((base as Path).concat('settings', ...id.split('.'))).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [];
       },
       sourcePorts: port ? undefined : deviceInterfaces(d),
+      vrfs: port ? undefined : this.vrfRows(d),
       servers: port ? undefined : (id, value) => serverLinks(this.serverLinksHost(model, d.id), id, serverEntries(value)),
       profiles: {
         kind: port ? 'port' : 'config',
@@ -2365,6 +2378,39 @@ export class Editor {
       },
     });
     return this.group('Configuration', [card], port ? 'port-config' : 'config');
+  }
+
+  /** The VRFs of a device for its card (ui/vrf-list.ts): those its interfaces and routes are in, and those its file still describes. */
+  private vrfRows(d: Device): VrfList | undefined {
+    if (!capabilities(d).l3Forward && !this.doc.get(['devices', this.doc.deviceIndexOf(d.id), 'vrfs'])) return undefined;
+    const doc = this.doc;
+    const index = doc.deviceIndexOf(d.id);
+    const lp: Path = ['devices', index, 'vrfs'];
+    const used = Array.from(new Set(deviceInterfaces(d).map((i) => i.vrf || '').concat(d.routes.map((r) => r.vrf || '')))).filter((v) => v).sort();
+    const written = doc.rowsAt(lp).map((r) => (r.find(([k]) => k === 'name') || ['', ''])[1]);
+    const asn = bgpAsn(d);
+    const rid = d.routerId ? d.routerId.text : undefined;
+    const rows = used.concat(written.filter((n, k) => n && used.indexOf(n) < 0 && written.indexOf(n) === k)).map((name) => {
+      const row = lp.concat(written.indexOf(name));
+      const at = written.indexOf(name) >= 0;
+      const n = used.indexOf(name) + 1;
+      const text = (k: string): string => (at ? this.listTexts(row.concat(k)).join(', ') : '');
+      const auto = n ? { rd: rid ? `${rid}:${n}` : undefined, import: asn ? `${asn}:${n}` : undefined, export: asn ? `${asn}:${n}` : undefined } : {};
+      return { name, used: n > 0, values: { rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
+    });
+    const guarded = (run: () => void): void => (this.host.guarded || ((f: () => void): void => f()))(run);
+    return {
+      rows,
+      vni: false,
+      set: (name, key, text) => guarded(() => {
+        doc.setVrfValue(index, name, key, text);
+        this.host.changed(`VRF ${name} on ${d.id}: ${key} ${text ? 'set' : 'taken back'}.`);
+      }),
+      remove: (name) => guarded(() => {
+        doc.removeVrf(index, name);
+        this.host.changed(`The values of VRF ${name} on ${d.id} were removed.`);
+      }),
+    };
   }
 
   // ------------------------------------------------------ Edit several ports
@@ -3206,6 +3252,11 @@ export class Editor {
       const atIf = def ? paramsAt(def, 'interface') : [];
       if (def && !atIf.length && here.indexOf(id) < 0) continue;
       const name = def ? def.label : id;
+      if (def && atIf.length && !atIf.some((x) => x.key === 'group')) {
+        const own = this.ifaceProtocolFields(devIndex, p, ifId, def, atIf, here.indexOf(id) >= 0);
+        if (own) out.push(own);
+        continue;
+      }
       if (here.indexOf(id) < 0) {
         out.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'iface-svc-on', 'data-p': J(p), 'data-svc': id, 'aria-label': `Add a ${name} group on ${ifId}` }, [`+ ${name} group`])]));
         continue;
@@ -3222,15 +3273,49 @@ export class Editor {
       const li = gm ? gm.index.interfaces.get(dn + ':' + ifId) : undefined;
       // (a redundancy group's key shows once its authentication is on, or while it is written)
       const auth = doc.text(sp.concat('auth'));
+      const rare: HTMLElement[] = [];
       for (const prm of atIf) {
         if (prm.key === 'auth-key' && (!auth || auth === 'none') && !doc.get(sp.concat('auth-key'))) continue;
         const extra = gm && li && def ? (prm.key === 'group' ? groupSuggestions(gm, li, def) : prm.key === 'virtual_ip' ? virtualIpSuggestions(gm, li, def) : undefined) : undefined;
-        card.appendChild(this.paramField(sp.concat(prm.key), prm, id, '', `${name} on ${dn} ${ifId}`, extra));
+        // (the interface a group watches is one of this device's others)
+        const others = prm.key === 'track' ? doc.interfaceEntries(devIndex).map((e) => e.id || '').filter((x) => x && x !== ifId) : [];
+        const f = this.paramField(sp.concat(prm.key), prm.key === 'track' ? { ...prm, type: 'enum', values: others } : prm, id, '', `${name} on ${dn} ${ifId}`, extra);
+        if (GROUP_RARE.indexOf(prm.key) >= 0) rare.push(f);
+        else card.appendChild(f);
+      }
+      if (rare.length) {
+        const mk = J(sp.concat('#more'));
+        const n = GROUP_RARE.filter((k) => !!doc.get(sp.concat(k))).length;
+        const more = this.e('details', { class: 'adv-section', 'data-card': mk, 'data-group-more': id }, [this.e('summary', {}, [`More…${n ? ` · ${n} set` : ''}`]), ...rare]);
+        if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
+        card.appendChild(more);
       }
       for (const is of this.fieldIssues(sp)) if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0)) card.appendChild(this.issueMsg(is));
       out.push(card);
     }
     return out;
+  }
+
+  /**
+   * What a protocol without groups says about one interface (OSPF: its area, and whether it is passive), on an interface
+   * where no relation of the protocol ends: there the relation says it. Null: nothing to show.
+   */
+  private ifaceProtocolFields(devIndex: number, p: Path, ifId: string, def: ServiceDef, params: ParamDef[], written: boolean): HTMLElement | null {
+    const doc = this.doc;
+    const model = doc.result.model;
+    const dev = doc.text(['devices', devIndex, 'id']) || '';
+    const rel = model ? model.relations.some((r) => protocolBase(model.protocols, r.protocol) === def.id && r.endpoints.some((e) => e.device === dev && e.iface === ifId)) : false;
+    const addressed = !!this.listTexts(p.concat('ip')).length || doc.dhcpOn(p);
+    if (!written && (rel || !addressed)) return null;
+    const box = this.e('div', { class: 'svc-card', 'data-svc': def.id, role: 'group', 'aria-label': `${def.label} on ${ifId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [def.label])])]);
+    for (const prm of params) {
+      const at = p.concat('protocols', def.id, prm.key);
+      const f = this.paramField(at, prm, def.id, '', `${def.label} on ${dev} ${ifId}`);
+      // (the block of the protocol comes and goes with its values: ModelDoc.setIfaceParam)
+      for (const c of Array.from(f.querySelectorAll('[data-p]'))) if (c.getAttribute('data-p') === J(at)) c.setAttribute('data-t', 'iface-param');
+      box.appendChild(f);
+    }
+    return box;
   }
 
   /**
@@ -3856,13 +3941,17 @@ export class Editor {
     // a Layer 2 switch's port has no IP: addresses, VRF and IPv6 only while its file has them (with their error)
     const caps = this.capsAt(devIndex);
     const plain = doc.switchKind(devIndex) === 'unmanaged';
-    const l2port = o === 'interface' && (plain || (caps.switchFeatures && !caps.l3Forward));
+    // (its out-of-band port, named in `management`, is no switch port: an address and a VRF, no VLANs)
+    const l2switch = !plain && caps.switchFeatures && !caps.l3Forward;
+    const oob = l2switch && o === 'interface' && !!id && this.listTexts(['devices', devIndex, 'management']).indexOf(id) >= 0;
+    const l2port = o === 'interface' && (plain || l2switch) && !oob;
     const written = (...keys: string[]): boolean => keys.some((k) => doc.get(p.concat(k)) !== undefined || doc.issuesAt(p.concat(k)).length > 0);
     // (the modules of the device types leave out what a port of theirs has no use for: ui/form-kit.ts)
-    const without = new Set<PortField>(l2port ? ['ip', 'ipv6', 'ra', 'vrf'] : []);
+    const without = new Set<PortField>(l2port ? ['ip', 'ipv6', 'ra', 'vrf'] : oob ? ['vlans', 'ra', 'dhcp_relay'] : []);
     for (const m of FORM_MODULES) if (m.hidePortFields) for (const k of m.hidePortFields(kit, entry)) without.add(k);
     const has = (k: PortField, ...keys: string[]): boolean => !without.has(k) || written(k, ...keys);
     const withIp = has('ip', 'ipv4');
+    if (l2switch && o === 'interface' && id) card.appendChild(this.outOfBandField(devIndex, id, oob));
     // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
     if (withIp) card.appendChild(this.addressField(p, loop, o, !without.has('dhcp')));
     if (withIp && !loop && !dhcp && id) {
@@ -3895,6 +3984,7 @@ export class Editor {
       if (kind === 'tunnel' || has('destination')) {
         card.appendChild(this.textField(p.concat('destination'), 'Tunnel destination', o, 'text', this.deviceIds().filter((x) => x !== doc.text(['devices', devIndex, 'id'])), 'An IP address, a device, or device:interface.', 'Address, device or device:interface'));
       }
+      if (kind === 'tunnel' || has('tunnel_mode')) card.appendChild(this.tunnelModeField(devIndex, p, id || '', o));
     }
     // its groups of the device's services (a VRRP group …)
     for (const sc of this.ifaceServiceCards(devIndex, p, id || '')) card.appendChild(sc);
@@ -3927,7 +4017,12 @@ export class Editor {
       const srvs = this.serviceAddrs('dhcp');
       moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
     }
-    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay'];
+    if ((addrs.length || dhcp) || doc.get(p.concat('tcp_mss'))) moreKids.push(this.textField(p.concat('tcp_mss'), 'TCP MSS clamp (bytes)', o, 'text', ['pmtu'], 'Lowers the segment size TCP connections agree on; pmtu: from the path’s MTU.', '1360 or pmtu'));
+    // a switch's access port: the VLAN its phone tags
+    if ((caps.switchFeatures && !plain && !oob && o === 'interface' && (this.cardL2(devIndex, p) || { kind: '' }).kind === 'access') || doc.get(p.concat('voice_vlan')))
+      moreKids.push(this.intField(p.concat('voice_vlan'), 'Voice VLAN', o, 'A phone on this port tags its traffic with it; the VLAN above stays untagged.'));
+    if (isLagCard || doc.get(p.concat('lacp'))) moreKids.push(this.field('Aggregation protocol', this.labelledSelect(p.concat('lacp'), o, [['static', 'None: a static aggregate']], 'As its LACP relation says'), p.concat('lacp'), 'Static: its members are bundled without LACP, on both ends.'));
+    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay', 'tcp_mss', 'voice_vlan', 'lacp'];
     const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
     const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
     more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
@@ -3970,6 +4065,22 @@ export class Editor {
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
     card.appendChild(this.otherProps(p, o));
     return card;
+  }
+
+  /** A Layer 2 switch's out-of-band management port: a switch of the port, written in the device's `management` list. */
+  private outOfBandField(devIndex: number, id: string, on: boolean): HTMLElement {
+    const mp: Path = ['devices', devIndex, 'management'];
+    const box = this.e('input', { type: 'checkbox', 'data-act': 'oob-port', 'data-p': J(mp), 'data-v': id }) as HTMLInputElement;
+    box.checked = on;
+    return this.field('Out-of-band', this.e('label', { class: 'check' }, [box, ' Management port']), mp, 'Outside the switched network: it has an address and a VRF, no VLANs.');
+  }
+
+  /** What a tunnel interface carries: written, or what the VPN's peers say (the rule of docs/DEVICE-CONFIG.md). */
+  private tunnelModeField(devIndex: number, p: Path, id: string, o: string): HTMLElement {
+    const dv = this.doc.result.model ? this.doc.result.model.index.devices.get(this.doc.text(['devices', devIndex, 'id']) || '') : undefined;
+    const auto = dv ? derivedTunnelMode(dv, id) : undefined;
+    const said = TUNNEL_MODE_TEXT.find(([k]) => k === auto);
+    return this.field('Tunnel mode', this.labelledSelect(p.concat('tunnel_mode'), o, TUNNEL_MODE_TEXT, said ? `Automatic: ${said[1]}` : '(not stated)'), p.concat('tunnel_mode'), 'How it carries its packets. A VPN peer that names it decides it.');
   }
 
   /**
@@ -5676,6 +5787,7 @@ export class Editor {
       card.appendChild(this.withHelpers(this.textField(p.concat('range'), 'Address range *', o, 'text', undefined, 'start-end, inside the network; not the gateway or a static address.', '10.1.1.100-10.1.1.199'), p.concat('range'), 'text', sug.range, 'range', owner));
       card.appendChild(this.withHelpers(this.textField(p.concat('gateway'), 'Default gateway *', o, 'text', undefined, 'The router’s address (or virtual address) in the network.', (model && suggestDhcpGateway(model, net || undefined)) || '10.1.1.1'), p.concat('gateway'), 'text', sug.gateway, 'default gateway', owner));
       card.appendChild(this.withHelpers(this.listField(p.concat('dns'), 'DNS servers *', o, '10.1.1.10', 'The DNS servers it gives its clients.'), p.concat('dns'), 'text', sug.dns, 'DNS servers', owner));
+      card.appendChild(this.listField(p.concat('ntp'), 'NTP servers', o, '10.1.1.10', 'The time servers it gives its clients (option 42).'));
       card.appendChild(this.textField(p.concat('lease'), 'Lease time', o, 'text', undefined, 'How long a lease lasts (renewed at half of it); empty: 1 day.', '1 day (default)'));
     }
     card.appendChild(this.listField(p.concat('exclude'), 'Excluded addresses', o, v6 ? '2001:db8:10::150' : '10.1.1.150', 'Addresses of the range it never leases.'));
@@ -7558,6 +7670,9 @@ export class Editor {
       case 'csv':
         doc.setTextList(p, trimmed);
         break;
+      case 'iface-param':
+        doc.setIfaceParam(p.slice(0, -3), String(p[p.length - 2]), String(p[p.length - 1]), trimmed);
+        break;
       case 'yesno':
         doc.setYesNo(p, trimmed as '' | 'true' | 'false');
         break;
@@ -8187,6 +8302,18 @@ export class Editor {
         if (card) this.open.add(card.getAttribute('data-card') as string);
         doc.addRule(p, btn.getAttribute('data-v') as string, p[p.length - 1] + ' rule');
         this.host.changed(`A ${btn.getAttribute('data-v')} rule was added at the end.`);
+        return true;
+      }
+      case 'oob-port': {
+        // a Layer 2 switch's out-of-band port on or off (the list goes with its last entry)
+        const v = btn.getAttribute('data-v') as string;
+        const cur = this.listTexts(p);
+        if ((btn as HTMLInputElement).checked) doc.appendText(p, v, `Out-of-band port ${v}`);
+        else if (cur.indexOf(v) >= 0) {
+          const n = doc.get(p);
+          doc.remove(cur.length === 1 || !n || n.kind !== 'seq' ? p : p.concat(cur.indexOf(v)), `Port ${v} is a switch port`);
+        }
+        this.host.changed((btn as HTMLInputElement).checked ? `${v} is an out-of-band management port: give it an address.` : `${v} is a switch port again: it needs its VLANs.`);
         return true;
       }
       case 'rp-red': {
