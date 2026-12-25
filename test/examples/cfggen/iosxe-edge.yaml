@@ -34,6 +34,9 @@ config_profiles:
         password_hash: scrypt
         lockout_attempts: 5
         lockout_time: 900
+        lockout_window: 60
+        password_max_age: 90
+        password_min_changed: 8
       crypto:
         ssh_host_key_type: rsa-4096
         ssh_ciphers: [aes256-gcm, aes256-ctr]
@@ -82,13 +85,15 @@ devices:
         interface: GigabitEthernet0
         allowed_networks: [10.0.99.0/24]
         enable_secret: vault:net/hq/enable
+        enable_secret_form: plain
       aaa:
         enabled: true
         servers:
-          - {host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}
-          - {host: 10.0.99.6, protocol: tacacs, key: "vault:net/tacacs"}
+          - {host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs", timeout: 5}
+          - {host: 10.0.99.6, protocol: tacacs, key: "vault:net/tacacs", timeout: 5}
           - {host: 10.0.99.7, protocol: radius, key: "vault:net/radius", port: 1812}
         authentication_order: [tacacs, local]
+        authorization: [login, commands]
         accounting: true
       logging:
         ntp: true
@@ -105,15 +110,18 @@ devices:
         enabled: true
         version: v3
         v3_users:
-          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp#auth", priv: aes-256, priv_key: "vault:net/snmp#priv"}
+          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp#auth", priv: aes-256, priv_key: "vault:net/snmp#priv", access: read-only, view: RO-VIEW}
         allowed_networks: [10.0.99.0/24]
-        trap_receivers: [10.0.99.30]
+        views:
+          - {name: RO-VIEW, oid: "1", mode: include}
+        trap_receivers:
+          - {host: 10.0.99.30, version: v3, user: nms}
       l3: {ip_routing: true, ipv6_unicast_routing: false, ecmp_max_paths: 4}
     users:
-      - {name: netadmin, role: admin, auth: password, secret: "vault:net/hq/netadmin"}
-      - {name: nocuser, role: noc, auth: password, secret: "vault:net/hq/nocuser"}
-      - {name: auditor1, role: auditor, auth: password, secret: "vault:net/hq/auditor1"}
-      - {name: backup, role: read-only, auth: ssh-key, secret: "vault:net/hq/backup-pubkey"}
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/hq/netadmin", secret_form: plain}
+      - {name: nocuser, role: noc, auth: password, secret: "vault:net/hq/nocuser", secret_form: plain}
+      - {name: auditor1, role: auditor, auth: password, secret: "vault:net/hq/auditor1", secret_form: plain}
+      - {name: backup, role: read-only, auth: ssh-key, ssh_keys: ["ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCtklK8IYgbgu0rOnbzpeosutcFPMeOyosb73UPh+ZJ8zU9fmiEkFEfHmpihMleTSIZOA+BM7So3PGVGqwMXejdsqg1dZ5QFFv3YwQx42kScchja9NcjCU0rd7/DIGqQI8U9OoZrT00RdFlZO59OOSMuasKoQJyf1CqvogTS+km/1AB0TVEMdf9JKZo7sW2bIII2n7blDsaUI37FpYPapWdevzwfa+Q3Wjo/Yw397cJ7rrlBf2vXplc0R3XIpWQkfZfTP41C48Mqi/HEaSirbSlwVyri9Fx1IxI3FOFBsc+FOcHv31kdbFN1Chv+lA7Gj77cQfC3rQ1gBUVCc820hZxPjjHKJ/Kr0h95VKEzSy5q2P4LiaBbYBlRNFywkqhnMQHcyuLf35Ni7HFduMX/fIGTT2QrZUM5KvJAHzeKcomdlL9lomDR/cXfiDoeLSVUD+9P55IT18JXzvhw8eO1gVbh4qnsiz1zmx2/rTpwJG6sQ7fER4t048mgJLen9TofEk= backup@example"]}
     x-cisco-ios:
       ip nat translation: "timeout 3600"
     dns_servers: [10.0.99.10]
@@ -143,12 +151,12 @@ devices:
         vlan: 10
         ip: 10.1.10.2/24
         dhcp_relay: [10.1.20.10]
-        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 110}}
+        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 110, auth: md5, auth-key: "vault:net/hsrp10"}}
       - id: GigabitEthernet0/0/1.20
         type: virtual
         vlan: 20
         ip: 10.1.20.2/24
-        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 110}}
+        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 110, auth: md5, auth-key: "vault:net/hsrp20"}}
       - id: Tunnel10
         type: tunnel
         ip: 172.16.10.1/30
@@ -354,12 +362,12 @@ devices:
         type: virtual
         vlan: 10
         ip: 10.1.10.3/24
-        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 90}}
+        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 90, auth: md5, auth-key: "vault:net/hsrp10"}}
       - id: GigabitEthernet0/0/1.20
         type: virtual
         vlan: 20
         ip: 10.1.20.3/24
-        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 90}}
+        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 90, auth: md5, auth-key: "vault:net/hsrp20"}}
   - id: core1
     type: router
     router_id: 10.255.0.10

@@ -32,6 +32,7 @@ config_profiles:
         password_hash: strongest
         lockout_attempts: 5
         lockout_time: 900
+        password_history: 5
       aaa:
         enabled: true
         servers:
@@ -39,6 +40,9 @@ config_profiles:
           - {host: 10.0.99.6, protocol: tacacs, key: "vault:net/tacacs"}
           - {host: 10.0.99.7, protocol: radius, key: "vault:net/radius", port: 1812}
         authentication_order: [tacacs, local]
+        authorization: [commands]
+        fail_through: true
+        dynamic_authorization: true
         accounting: true
       logging:
         ntp: true
@@ -61,9 +65,10 @@ config_profiles:
         enabled: true
         version: v3
         v3_users:
-          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-256, priv_key: "vault:net/snmp-priv"}
+          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-256, priv_key: "vault:net/snmp-priv", access: read-only}
         allowed_networks: [10.0.99.0/24]
-        trap_receivers: [10.0.99.30]
+        trap_receivers:
+          - {host: 10.0.99.30, version: v3, user: nms}
       discovery: {lldp: true, cdp: false}
       crypto:
         ssh_host_key_type: ecdsa-p256
@@ -80,10 +85,10 @@ config_profiles:
         unused_ports_vlan: 999
         unused_ports_shutdown: true
     users:
-      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
-      - {name: helpdesk, role: noc, auth: password, secret: "vault:net/helpdesk"}
-      - {name: audit, role: auditor, auth: password, secret: "vault:net/audit"}
-      - {name: ansible, role: network-engineer, auth: ssh-key, secret: "vault:net/ansible-pubkey"}
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin", secret_form: encrypted}
+      - {name: helpdesk, role: noc, auth: password, secret: "vault:net/helpdesk", secret_form: encrypted}
+      - {name: audit, role: auditor, auth: password, secret: "vault:net/audit", secret_form: encrypted}
+      - {name: ansible, role: network-engineer, auth: password, secret: "vault:net/ansible", secret_form: encrypted, ssh_keys: ["ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM17xd8DfpqsIRV4LjPi4q8aYAmIDREdUqPgLYg6+K3iAUdkftcSq0RP3XNGB73wQPMyScCyih/QeH1YE9cO0d4= ansible@example"]}
 port_profiles:
   - id: user-port
     label: User port
@@ -93,6 +98,9 @@ port_profiles:
         bpdu_guard: true
         root_guard: true
         port_auth: dot1x-mab
+        port_auth_clients: 2
+        port_auth_reauth: 3600
+        port_auth_critical_vlan: 10
         port_security: true
         port_security_max_macs: 2
         port_security_violation: shutdown
