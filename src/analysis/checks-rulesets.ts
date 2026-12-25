@@ -3,6 +3,7 @@
  * physical port of the device (validation); the traffic only gets somewhere if that port is cabled and the far end has
  * an address there to take it (the simulation's Engine.redirect and Trace path's redirectHops both stop otherwise).
  */
+import { capabilities } from '../model/capabilities';
 import { ACTIONS, cellText, parseEnum } from '../model/ruleset';
 import { hostMark, sharedAddresses, sharedNamesText } from '../model/host-list';
 import { modelHostIndex } from '../model/ruleset-ctx';
@@ -65,6 +66,18 @@ export const RULESET_CHECKS: CheckDef[] = [
     },
   },
   {
+    id: 'firewall-device-unfiltered',
+    severity: 'warning',
+    title: 'A firewall or router filters transit traffic, but not the traffic to itself',
+    reads: 'devices: type; policy: enabled, filter_groups (kind)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!leavesItselfOpen(d)) continue;
+        emit({ message: `${d.id}: traffic to the device itself is not filtered: its policy has no input filter group, and its default action decides transit traffic only`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'policy.filter_groups' } });
+      }
+    },
+  },
+  {
     id: 'rule-place-unreachable',
     severity: 'warning',
     title: 'A rule whose place its filter group is never bound to: it never matches',
@@ -110,6 +123,13 @@ export const RULESET_CHECKS: CheckDef[] = [
     },
   },
 ];
+
+/** Is a device a firewall or a router whose policy is on and has no group for the traffic to the device itself (input, or its other name control-plane)? */
+export function leavesItselfOpen(d: Device): boolean {
+  const cls = capabilities(d).settingsClass;
+  if ((cls !== 'firewall' && cls !== 'router') || !d.policy || d.policy.enabled !== true) return false;
+  return !d.policy.filterGroups.some((g) => g.kind === 'input' || g.kind === 'control-plane');
+}
 
 /** The VLANs a device's ports and interfaces carry or are (its access, trunk, native and SVI VLANs). */
 export function deviceVlans(d: Device): Set<number> {

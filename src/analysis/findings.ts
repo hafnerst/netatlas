@@ -69,6 +69,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'vlan1-in-use': M('risk', 'Put the port, the trunk’s native VLAN or the management interface in a VLAN of its own.', 'VLAN 1 is where every unconfigured port lands: traffic there reaches it.'),
   'management-in-band': M('risk', 'Set management.vrf (and management.interface) to separate management from the data plane.', 'Management shares the paths and failures of the data it forwards.'),
   'firewall-routing': M('risk', 'Use static routes on the firewall, or route on a router beside it.', 'A routing protocol on a firewall can be used to change where traffic goes.'),
+  'firewall-device-unfiltered': M('risk', 'Add a filter group of kind input with its own default action, and rows for the management and routing traffic it must admit.', 'Any host that reaches one of its addresses reaches its management and its services: the default action covers transit traffic only.'),
   'management-acl-outside': M('contradiction', 'Narrow the row’s s-ip to management.allowed_networks, or add the network there.', 'Management is admitted from where the device’s own setting says it is not.'),
   'secure-off-not-stated': M('missing', 'Write the features off on the Configuration card (“Write Off”), or list the Hardening profile.', 'The device keeps its own default; an unencrypted login or a neighbour protocol may be open.'),
   'feature-incomplete': M('missing', 'Give the feature what it needs, or turn it off.', 'The device refuses the configuration, or the feature does nothing.'),

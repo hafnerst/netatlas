@@ -267,7 +267,11 @@ are written by the same rules as everything else in this file.
 * **Roles** the device's users use are listed once, by id, with their
   permissions in the vocabulary's order and their vendor hints; roles nobody uses
   are not. The users come from the device's profiles and the device itself; a
-  later user of the same name replaces an earlier one.
+  later user of the same name replaces an earlier one. The permissions are what
+  a role means; a vendor hint is only a help, and a role without one for your
+  vendor has no level of that vendor with the same rights. **The generator owns
+  the mapping of permissions to commands** (privilege levels, parser views,
+  command authorization) and refuses a role it can't express, never rounds it up.
 * **Pass-through** (`x-<vendor>`) is merged from the profiles and the object in
   order (a later key replaces an earlier one), the vendors sorted, and each block
   is marked "not validated": NetAtlas does not know the vendor's syntax.
@@ -519,6 +523,12 @@ policy:
         - at: inside
           dir: in
     - name: from-wan
+      bind:
+        - at: wan
+          dir: in
+    - name: to-edge1
+      kind: input
+      default_action: deny
       bind:
         - at: wan
           dir: in

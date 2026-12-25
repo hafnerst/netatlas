@@ -6,7 +6,8 @@
 # for the inside networks out of its outside interface (a SNAT row per
 # network and protocol), and a port forward of 443 to the reverse proxy.
 # Its communication matrix permits the shop, NFS and Telnet; the rest is
-# denied (default action).
+# denied (default action). To the firewall itself, from the Internet, only
+# the branch's IPsec is permitted (the input filter group to-fw).
 #
 # A shopper's request to 203.0.113.2:443 is forwarded to rproxy (a server
 # with the Proxy service, reverse mode); the proxy ends the connection and
@@ -89,6 +90,7 @@ devices:
       default_action: deny
       filter_groups:
         - {name: all, bind: [{at: ANY, dir: in}]}
+        - {name: to-fw, kind: input, default_action: deny, bind: [{at: outside}]}
     communication_matrix:
       - id: cm-1
         s-host: ANY
@@ -134,6 +136,34 @@ devices:
         egress: ANY
         description: Telnet (for the IPS to block)
         filter-group: all
+        source: DMZ design
+      - id: cm-4
+        s-host: br-rtr
+        s-ip: 198.51.100.6/32
+        s-port: ANY
+        d-host: fw
+        d-ip: 203.0.113.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: outside
+        egress: ANY
+        description: IKE from the branch
+        filter-group: to-fw
+        source: DMZ design
+      - id: cm-5
+        s-host: br-rtr
+        s-ip: 198.51.100.6/32
+        d-host: fw
+        d-ip: 203.0.113.2/32
+        p-type: ESP
+        dir: UNI
+        action: ACCEPT
+        ingress: outside
+        egress: ANY
+        description: ESP from the branch
+        filter-group: to-fw
         source: DMZ design
     nat_rules:
       - {id: nat-1, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: "TCP,UDP", network-interface: dmz}

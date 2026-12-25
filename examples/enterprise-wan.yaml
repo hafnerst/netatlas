@@ -138,6 +138,7 @@ devices:
         - name: all
           bind:
             - {at: ANY, dir: in}
+        - {name: to-fw, kind: input, default_action: allow}
     communication_matrix:
       - id: cm-1
         s-host: ANY
