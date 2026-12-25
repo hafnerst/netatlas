@@ -95,7 +95,7 @@ test('servers are rows: a plain host stays plain, options fold behind it, a refu
     assert.equal(await text(page), same, 'a host listed twice is refused');
     assert.match(await page.eval(`document.querySelector('${row(ntp)} .cfg-trows > li:nth-child(3) .cfg-terr').textContent`), /listed twice/);
     await set(page, col(ntp, 2, 'host'), 'time.example.net');
-    assert.match(await text(page), /time\.example\.net/);
+    assert.ok((await text(page)).includes('ntp_servers: [10.0.99.10, 10.0.99.11, time.example.net]'), 'written as a plain host at the end of the list');
     await click(page, `${row(ntp)} .cfg-trows > li:nth-child(3) .cfg-tdel`);
     assert.equal(await text(page), same, 'removed again');
 
