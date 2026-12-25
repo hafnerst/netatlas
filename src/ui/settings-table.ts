@@ -258,7 +258,7 @@ function emptyText(s: SettingDef, c: TableColumn, row: ReadonlyMap<string, unkno
     const all = look('logging.syslog_severity');
     return all === undefined ? '(as Syslog severity: not stated)' : `(as Syslog severity: ${String(all)})`;
   }
-  if (c.id === 'transport') return row.has('port') ? '(UDP)' : '(not stated)';
+  if (c.id === 'transport') return '(UDP)';
   return c.id === 'key' ? '(no key)' : '(not stated)';
 }
 

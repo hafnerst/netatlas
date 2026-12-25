@@ -501,9 +501,9 @@ export function hostKey(host: string): string {
   return a ? addrKey(a) : dnsNameKey(host.trim());
 }
 
-/** Where a syslog row sends: its transport and port, the ones not written by their defaults; null: it states neither. */
-export function syslogTarget(row: ReadonlyMap<string, unknown>): { transport: 'udp' | 'tcp' | 'tls'; port: number } | null {
-  if (!row.has('transport') && !row.has('port')) return null;
+/** Where a syslog entry (a plain host or a row) sends: its transport and port, the ones not written by their defaults, so UDP 514 when it states neither. */
+export function syslogTarget(entry: string | ReadonlyMap<string, unknown>): { transport: 'udp' | 'tcp' | 'tls'; port: number } {
+  const row: ReadonlyMap<string, unknown> = typeof entry === 'string' ? new Map() : entry;
   const t = row.get('transport');
   const transport = t === 'tcp' || t === 'tls' ? t : 'udp';
   return { transport, port: typeof row.get('port') === 'number' ? (row.get('port') as number) : SYSLOG_PORTS[transport] };

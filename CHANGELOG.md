@@ -340,6 +340,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- A plain syslog host means UDP 514 everywhere, as the device export says. A
+  collector of the model that listens only on another port, on TCP or on TLS
+  gets no connection from it, and `server-setting-mismatch` says what to write
+  in the server's row. Before, the plain host followed the collector.
 - The device export states one NTP list for a managed network device: where
   both the NTP servers and the NTP service's upstreams are written, they are
   merged into the NTP servers.

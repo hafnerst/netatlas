@@ -294,10 +294,11 @@ are written by the same rules as everything else in this file.
   clients that may ask this device; an access list on NTP also has to admit its
   own servers. `services.ntp.listen` are the addresses it answers on.
 * **Logging.** A syslog entry without `transport` uses UDP, without `port` 514,
-  or 6514 with TLS. An entry's `severity` wins over `syslog_severity`. `ca`
-  is a reference to the CA certificate; the last part of the reference is the name
-  of the trust anchor. `peer_name` is the name the certificate must have; without
-  it, the host. Without `syslog_facility` every message keeps its own.
+  or 6514 with TLS; so a plain host is UDP 514, also where the model's collector
+  listens elsewhere (the check `server-setting-mismatch` warns then). An entry's
+  `severity` wins over `syslog_severity`. `ca` is a reference to the CA
+  certificate; the last part of the reference is the name of the trust anchor.
+  `peer_name` is the name the certificate must have; without it, the host. Without `syslog_facility` every message keeps its own.
 * **Where time and log messages leave from.** From `management.interface`, in
   `management.vrf`, when they are stated; for syslog `logging.source_interface`
   wins. Nothing stated: the routing table decides.

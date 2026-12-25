@@ -80,15 +80,23 @@ test('coverage and not_stated do not name what nobody has to state: old exports 
 
 // ------------------------------------------------------------ syslog: static and simulated
 
+// (the last column: where it goes when it runs, else what the finding says to write)
 for (const [what, row, collector, runs, port] of [
-  ['a plain host follows the collector', '10.0.0.9', 'transport: tcp, port: 1514', true, 'tcp/1514'],
-  ['a row without transport or port follows it too', '{host: 10.0.0.9, severity: error}', 'transport: tls', true, 'tcp/6514'],
+  ['a plain host to a UDP 514 collector', '10.0.0.9', '', true, 'udp/514'],
+  ['a row without transport or port is UDP 514 too', '{host: 10.0.0.9, severity: error}', 'port: 514', true, 'udp/514'],
+  ['a plain host to a collector on TCP only', '10.0.0.9', 'transport: tcp', false, 'transport: tcp'],
+  ['a plain host to a collector on a TCP port of its own', '10.0.0.9', 'transport: tcp, port: 1514', false, 'transport: tcp, port: 1514'],
+  ['a plain host to a collector on TLS only', '10.0.0.9', 'transport: tls', false, 'transport: tls'],
+  ['a plain host to a collector on another UDP port', '10.0.0.9', 'port: 1514', false, 'port: 1514'],
+  ['a plain host to a TLS collector that lists it as its sender', '10.0.0.9', 'transport: tls, senders: [r1]', false, 'transport: tls'],
+  ['a row without transport or port to a TLS collector', '{host: 10.0.0.9, severity: error}', 'transport: tls', false, 'transport: tls'],
+  ['a sender only the collector lists follows the collector', '', 'transport: tls, senders: [r1]', true, 'tcp/6514'],
   ['TLS on both sides: 6514', '{host: 10.0.0.9, transport: tls}', 'transport: tls', true, 'tcp/6514'],
   ['TCP on both sides, a port of its own', '{host: 10.0.0.9, transport: tcp, port: 1514}', 'transport: tcp, port: 1514', true, 'tcp/1514'],
-  ['TCP to a UDP collector', '{host: 10.0.0.9, transport: tcp}', '', false],
-  ['another port', '{host: 10.0.0.9, port: 1514}', '', false],
-  ['plain TCP to the TLS port', '{host: 10.0.0.9, transport: tcp, port: 6514}', 'transport: tls', false],
-  ['a mismatch the collector lists as its sender', '{host: 10.0.0.9, transport: tcp}', 'senders: [r1]', false],
+  ['TCP to a UDP collector', '{host: 10.0.0.9, transport: tcp}', '', false, 'transport: udp'],
+  ['another port', '{host: 10.0.0.9, port: 1514}', '', false, 'port: 514'],
+  ['plain TCP to the TLS port', '{host: 10.0.0.9, transport: tcp, port: 6514}', 'transport: tls', false, 'transport: tls'],
+  ['a mismatch the collector lists as its sender', '{host: 10.0.0.9, transport: tcp}', 'senders: [r1]', false, 'transport: udp'],
 ]) test(`syslog, ${what}: ${runs ? 'one connection' : 'none'}, statically and in the simulation`, () => {
   const m = model(NET({ logging: `syslog_servers: [${row}]`, srv: `syslog: {${collector}}` }));
   const im = I.impliedConnections(m);
@@ -100,16 +108,23 @@ for (const [what, row, collector, runs, port] of [
   assert.deepEqual(pairs(s, 'syslog'), runs ? ['r1>srv'] : []);
   assert.equal(C.serviceClients(m, 'srv', 'syslog').length, runs ? 1 : 0);
   assert.equal(mismatch.length, runs ? 0 : 1);
-  if (!runs) assert.match(im.unresolved.map((u) => u.text).join(), /srv listens on (UDP|TLS) \d+, not (UDP|TCP) \d+/);
-  else {
+  if (!runs) {
+    assert.match(im.unresolved.map((u) => u.text).join(), /srv listens on (UDP|TCP|TLS) \d+, not (UDP|TCP) \d+/);
+    assert.ok(mismatch[0].message.includes(`: write ${port} in the server’s row`), mismatch[0].message);
+    // (following the message ends the mismatch)
+    const host = row.replace(/^\{host: ([^,}]+).*$/, '$1');
+    const fixed = model(NET({ logging: `syslog_servers: [{host: ${host}, ${port}}]`, srv: `syslog: {${collector}}` }));
+    assert.deepEqual(CK.runChecks(fixed).filter((f) => f.id === 'server-setting-mismatch' || f.check === 'server-setting-mismatch'), []);
+    assert.equal(I.impliedConnections(fixed).connections.filter((x) => x.kind === 'syslog').length, 1);
+  } else {
     assert.ok(L.deviceListening(m, 'srv', undefined).rules.some((r) => `${r.proto}/${r.from}` === port), 'the port is open');
     assert.ok(s.sessions('r1', 'syslog', 'srv').some((x) => x.up), 'messages arrive');
   }
 });
 
 test('syslog over TCP to a server whose written listening ports leave the port out: refused in the simulation, as over UDP', () => {
-  for (const [collector, open] of [['transport: tcp, port: 1514', 'tcp/1514'], ['', 'udp/514']]) for (const [listening, up] of [[open, true], ['tcp/22', false]]) {
-    const s = sim(model(NET({ logging: 'syslog_servers: [10.0.0.9]', srv: `syslog: {${collector}}` }).replace('  - id: srv\n', `  - id: srv\n    simulation: {listening: "${listening}"}\n`)));
+  for (const [collector, open, row] of [['transport: tcp, port: 1514', 'tcp/1514', '{host: 10.0.0.9, transport: tcp, port: 1514}'], ['', 'udp/514', '10.0.0.9']]) for (const [listening, up] of [[open, true], ['tcp/22', false]]) {
+    const s = sim(model(NET({ logging: `syslog_servers: [${row}]`, srv: `syslog: {${collector}}` }).replace('  - id: srv\n', `  - id: srv\n    simulation: {listening: "${listening}"}\n`)));
     s.runTo(60000);
     assert.equal(s.sessions('srv', 'syslog', 'r1').some((x) => x.device === 'srv' && x.up), up, `${open}, listening on ${listening}`);
   }
@@ -170,7 +185,7 @@ test('NTS: a client that was powered off exchanges keys again after it boots', (
 });
 
 test('syslog over TCP: a client that was powered off opens a new connection, and its messages arrive again', () => {
-  const s = sim(model(NET({ logging: 'syslog_servers: [10.0.0.9]', srv: 'syslog: {transport: tcp, port: 1514}' })));
+  const s = sim(model(NET({ logging: 'syslog_servers: [{host: 10.0.0.9, transport: tcp, port: 1514}]', srv: 'syslog: {transport: tcp, port: 1514}' })));
   s.runTo(100000);
   assert.ok(s.powerOff('r1'));
   s.runTo(110000);
