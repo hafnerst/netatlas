@@ -542,8 +542,8 @@ export function dcPlain(v: DcValue): unknown {
 }
 
 /**
- * The paths outside `devices.<id>` whose errors are about a device too: the device and port profiles it uses and the
- * roles of its users. An error there (a secret written as text in a profile's user or passthrough, which validation
+ * The paths outside `devices.<id>` whose errors are about a device too: the device and port profiles it uses, the
+ * roles of its users and the relations of the protocols it enables. An error there (a secret written as text in a profile's user or passthrough, which validation
  * does not keep) would otherwise leave the export to go on without it.
  */
 export function deviceErrorScopes(model: Model, dev: Device): string[] {
@@ -555,13 +555,16 @@ export function deviceErrorScopes(model: Model, dev: Device): string[] {
     for (const u of (p && p.users) || []) out.add('roles.' + u.role);
   }
   for (const u of dev.users || []) out.add('roles.' + u.role);
+  // the relations its protocols are written from: a value refused there (a key written as text) is not kept, and the
+  // session would be exported as if it had none
+  for (const s of dev.services) for (const r of relationsOf(model, dev.id, s.id)) out.add('relations.' + r.id);
   return Array.from(out).sort();
 }
 
 /**
  * The messages of the errors that are about one device: an issue's path starts with `devices.<id>` (a device id may
  * contain dots, so the longest device id that fits the path owns it), or with one of `scopes`
- * (`deviceErrorScopes`: the profiles and roles it uses).
+ * (`deviceErrorScopes`: the profiles, roles and relations it uses).
  */
 export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: string; message: string }>, deviceIds: readonly string[], id: string, scopes: readonly string[] = []): string[] {
   const owner = (path: string): string | null => {

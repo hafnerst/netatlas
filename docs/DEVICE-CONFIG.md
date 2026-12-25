@@ -153,7 +153,7 @@ a number.
 
 The export is refused while any of these holds (each is listed in the dialog, and no file is made):
 
-* the model has an error on this device;
+* the model has an error on this device, on a profile or role it uses, or on a relation of a protocol it enables (a key written as text there is not kept, and the session would look as if it had none);
 * a reference the file would write does not resolve (a `router_id` loopback, a route's exit interface, an aggregate's member);
 * a feature does not state its state: `policy.enabled` or `services.nat.enabled` is not written. Not stated is neither enabled nor disabled, and the file never makes it one;
 * the ACL / firewall feature has no `default_action` (none is ever assumed), unless it is off (`enabled: false`): then it filters nothing and needs none;
@@ -687,9 +687,6 @@ not_stated:
   discovery: [lldp]
   crypto: [fips_mode]
   security: [gratuitous_arp_send]
-not_represented:
-  - what: policy.input
-    why: "no filter group of kind input or control-plane: traffic to the device itself is not filtered (default_action covers transit traffic only)"
 ```
 
 The minimal access switch, `acc1` of `test/examples/access-switch-minimal.yaml`: it states only its ports, so nothing else is in the file. No hostname, no administrative state, no protocols, no policy: absent is not empty and not disabled.

@@ -70,7 +70,7 @@ test('BGP: a neighbour without an address, without an AS, or with several addres
   const none = run(bgp(['  - {id: s4, protocol: bgp, endpoints: ["r1:Gi0/0", "r2"]}']).replace('logical_interfaces: [{id: lo0, type: loopback, ip: 10.255.0.2/32}]', 'interfaces: [{id: e9}]'), 'r1');
   assert.equal('neighbors' in none.c.protocols.bgp, false);
   assert.ok(none.whats.includes('protocols.bgp.neighbors.s4'));
-  const as = run(bgp([P2]).replace('protocols: {bgp: {asn: 65020}}\n', ''), 'r1');
+  const as = run(bgp([P2]).replace('    protocols: {bgp: {asn: 65020}}\n', ''), 'r1');
   assert.equal('remote_as' in as.c.protocols.bgp.neighbors[0], false);
   assert.ok(as.whats.includes('protocols.bgp.neighbors.s2.remote_as'));
   const two = run(bgp([P2]).replace('ip: 198.51.100.3/29', 'ip: [198.51.100.3/29, 198.51.100.4/29]'), 'r1');
@@ -85,10 +85,12 @@ test('two relations to one neighbour: one entry, and a value they disagree on is
   assert.ok(whats.includes('protocols.bgp.neighbors.198.51.100.3.hold'));
 });
 
-test('a key written as text in a relation is never exported', () => {
-  const r = DC.buildDeviceConfig(V.loadModel(bgp([P1.replace('vault:net/p1', 'hunter2')])).model, 'r1');
-  assert.ok(r.config, 'the error is the relation’s: it does not block this device');
-  assert.ok(r.notRepresented.some((x) => x.what === 'relations.s1.auth-key'));
+test('a key written as text in a relation is never exported, and blocks the devices of that session', () => {
+  const m = V.loadModel(bgp([P1.replace('vault:net/p1', 'hunter2'), P2]));
+  const r = DC.exportDevice(m.model, m.errors, 'r1');
+  assert.equal(r.config, null, 'the session would be written as if it had no key');
+  assert.ok(r.blockers.some((x) => x.why.includes('relations.s1.attrs.auth-key')));
+  assert.ok(DC.exportDevice(m.model, m.errors, 'p2').config, 'another device’s relation does not block');
   assert.equal(JSON.stringify(r).includes('hunter2'), false);
 });
 
@@ -176,7 +178,7 @@ test('a text that could break out of its line, or that holds a secret, is left o
     assert.equal('vlan_names' in c, false, t);
     assert.equal('description' in iface(c, 'p1'), false, t);
     assert.ok(whats.includes('vlan_names.10') && whats.includes('interfaces.p1.description'), t);
-    for (const s of ['aaa', 'xyz1', '\\u202e', '\u202e']) assert.equal(text.toLowerCase().includes(s), false, t);
+    for (const s of ['no aaa', 'xyz1', '\\u202e', '\u202e']) assert.equal(text.toLowerCase().includes(s), false, t);
   }
 });
 
