@@ -6145,7 +6145,7 @@
   "value": "\u017fnat",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"\u017fnat\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"\u017fnat\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -6153,7 +6153,7 @@
   "value": "dnat\u0131",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"dnat\u0131\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"dnat\u0131\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "communication_matrix",
@@ -6950,6 +6950,14 @@
  {
   "kind": "nat_rules",
   "column": "nat-type",
+  "value": "NO_NAT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
   "value": "dnat",
   "ptype": "",
   "nattype": "",
@@ -6959,6 +6967,14 @@
   "kind": "nat_rules",
   "column": "nat-type",
   "value": "snat",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "no_nat",
   "ptype": "",
   "nattype": "",
   "expect": ""
@@ -6977,7 +6993,7 @@
   "value": "NOPE",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"NOPE\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"NOPE\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -6985,7 +7001,7 @@
   "value": "Tcp",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"Tcp\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"Tcp\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -6993,7 +7009,7 @@
   "value": "tcp ",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"tcp\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"tcp\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -7001,7 +7017,7 @@
   "value": "DNATDNAT",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"DNATDNAT\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"DNATDNAT\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -7009,7 +7025,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -7017,7 +7033,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -7025,7 +7041,7 @@
   "value": "xxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"xxxxxxxxxxxx\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"xxxxxxxxxxxx\" is not one of DNAT, SNAT, NO_NAT"
  },
  {
   "kind": "nat_rules",
@@ -7469,6 +7485,150 @@
  },
  {
   "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
   "column": "translation-ip",
   "value": "203.0.113.5",
   "ptype": "",
@@ -7793,7 +7953,7 @@
   "value": "1.2.3",
   "ptype": "",
   "nattype": "SNAT",
-  "expect": "E|translation-ip: \"1.2.3\" is no IPv4 address"
+  "expect": ""
  },
  {
   "kind": "nat_rules",
@@ -7873,7 +8033,7 @@
   "value": "1234567890123456",
   "ptype": "",
   "nattype": "SNAT",
-  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+  "expect": ""
  },
  {
   "kind": "nat_rules",
@@ -7898,6 +8058,366 @@
   "ptype": "",
   "nattype": "SNAT",
   "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"eth0\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "Gi0/0/0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1/1/1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "Gi0/0/0.100",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0, eth1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"eth0, eth1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0:1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"eth0:1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth 0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"eth 0\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "Gi0/0/0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1/1/1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "Gi0/0/0.100",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0, eth1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"eth0, eth1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0:1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"eth0:1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth 0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"eth 0\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "Gi0/0/0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1/1/1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "Gi0/0/0.100",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0, eth1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth0:1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eth 0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-ip: a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
  },
  {
   "kind": "nat_rules",
@@ -7911,6 +8431,14 @@
   "kind": "nat_rules",
   "column": "p-type",
   "value": "UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "ANY",
   "ptype": "",
   "nattype": "",
   "expect": ""
@@ -7934,6 +8462,14 @@
  {
   "kind": "nat_rules",
   "column": "p-type",
+  "value": "any",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
   "value": " TCP ",
   "ptype": "",
   "nattype": "",
@@ -7945,7 +8481,7 @@
   "value": "NOPE",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"NOPE\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"NOPE\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -7969,7 +8505,7 @@
   "value": "TCPTCP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCPTCP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCPTCP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -7977,7 +8513,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -7985,7 +8521,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -7993,7 +8529,7 @@
   "value": "xxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxx\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxx\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8001,7 +8537,7 @@
   "value": "ICMP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"ICMP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"ICMP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8009,7 +8545,7 @@
   "value": "SCTP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"SCTP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"SCTP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8057,7 +8593,7 @@
   "value": "TCP,",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCP,\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCP,\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8065,7 +8601,7 @@
   "value": ",UDP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \",UDP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \",UDP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8073,7 +8609,7 @@
   "value": "TCP,TCP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCP,TCP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCP,TCP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8081,7 +8617,7 @@
   "value": "TCP;UDP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCP;UDP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCP;UDP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8089,7 +8625,7 @@
   "value": "TCP UDP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCP UDP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCP UDP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8097,7 +8633,7 @@
   "value": "TCP,UDP,TCP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCP,UDP,TCP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCP,UDP,TCP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "nat_rules",
@@ -8105,7 +8641,7 @@
   "value": "TCP,ICMP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCP,ICMP\" is not one of TCP, UDP or TCP,UDP"
+  "expect": "E|p-type: \"TCP,ICMP\" is not one of TCP, UDP, TCP,UDP or ANY"
  },
  {
   "kind": "communication_matrix",
@@ -8197,6 +8733,30 @@
  },
  {
   "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "W|network-interface is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": " ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "W|network-interface is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
   "column": "nat-port",
   "value": "443",
   "ptype": "",
@@ -8581,6 +9141,134 @@
  },
  {
   "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|nat-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
   "column": "translation-port",
   "value": "443",
   "ptype": "",
@@ -8961,6 +9649,230 @@
   "value": "  ",
   "ptype": "",
   "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": "E|translation-port doesn't apply to a NO_NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "NO_NAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "ANY",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "ANY",
+  "nattype": "DNAT",
+  "expect": "E|nat-port doesn't apply with p-type ANY: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "any",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "any",
+  "nattype": "DNAT",
+  "expect": "E|nat-port doesn't apply with p-type ANY: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "DNAT",
+  "expect": "W|nat-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "TCP",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "ANY",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "ANY",
+  "nattype": "DNAT",
+  "expect": "E|translation-port doesn't apply with p-type ANY: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "any",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "any",
+  "nattype": "DNAT",
+  "expect": "E|translation-port doesn't apply with p-type ANY: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "DNAT",
+  "expect": "W|translation-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "TCP",
+  "nattype": "DNAT",
   "expect": ""
  },
  {

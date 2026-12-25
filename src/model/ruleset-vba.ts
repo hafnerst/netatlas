@@ -29,7 +29,7 @@
  * Pure, DOM-free.
  */
 import { ICMPV6_SHARED_CODES, ICMP_TYPES } from './icmp-types';
-import { COLUMNS, CELL_MAX, ID_ALIAS, ID_PREFIX, RULESET_NAME, NAT_TYPES, PORT_LIST_MAX, PORT_P_TYPES, P_TYPES, RulesetKind } from './ruleset';
+import { COLUMNS, CELL_MAX, ID_ALIAS, ID_PREFIX, RULESET_NAME, NAT_P_TYPES, NAT_TYPES, PORT_LIST_MAX, PORT_P_TYPES, P_TYPES, RulesetKind } from './ruleset';
 
 /** The markers around the pure part of the module (the test runs what is between them). */
 export const VBA_PURE_BEGIN = "' ==== pure rules begin ====";
@@ -97,7 +97,7 @@ function pureRules(kind: RulesetKind): string[] {
     ? [
         '    NA_Applies = True',
         '    If colId = "nat-port" Or colId = "translation-port" Then',
-        '        NA_Applies = (t <> "SNAT")',
+        '        NA_Applies = (t <> "SNAT" And t <> "NO_NAT" And NA_EnumVal(' + vbaString(list(NAT_P_TYPES)) + ', ptype) <> "ANY")',
         '    End If',
       ]
     : [
@@ -757,6 +757,31 @@ Public Function NA_Applies(ByVal colId As String, ByVal ptype As String, ByVal n
 ${applies.join('\n')}
 End Function
 
+' Is a translation-ip no interface name: ANY, over 64 characters, with the dots of an address, or with , ; : or a space?
+Public Function NA_NoIface(ByVal value As String) As Boolean
+    Dim t As String
+    Dim i As Long
+    Dim dots As Long
+    Dim c As String
+    t = NA_CellText(value)
+    NA_NoIface = (NA_IsAny(t) Or Len(t) > 64)
+    If NA_NoIface Then
+        Exit Function
+    End If
+    dots = 0
+    For i = 1 To Len(t)
+        c = Mid(t, i, 1)
+        If c = "." Then
+            dots = dots + 1
+        End If
+        If c = "," Or c = ";" Or c = ":" Or c = " " Then
+            NA_NoIface = True
+            Exit Function
+        End If
+    Next i
+    NA_NoIface = (dots > 2)
+End Function
+
 ' One cell's verdict: "" (good), "W|message" (a warning) or "E|message" (an error). value is the cell as text;
 ' ptype, nattype and optype (p-option-type) are the row's cells (what decides whether a column applies).
 Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal ptype As String, ByVal nattype As String, ByVal optype As String) As String
@@ -782,7 +807,14 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
         If Not NA_IsEmpty(value) Then
             If Not ((grammar = "ports" Or (colId = "p-option-code" And NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "IPV6")) And NA_IsAny(value)) Then
                 If nat Then
-                    NA_Check = "E|" & colId & " doesn't apply to a source NAT rule: leave it empty"
+                    q = NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype)
+                    If q = "SNAT" Then
+                        NA_Check = "E|" & colId & " doesn't apply to a source NAT rule: leave it empty"
+                    ElseIf q = "NO_NAT" Then
+                        NA_Check = "E|" & colId & " doesn't apply to a NO_NAT rule: leave it empty"
+                    Else
+                        NA_Check = "E|" & colId & " doesn't apply with p-type ANY: leave it empty"
+                    End If
                 ElseIf colId = "p-option-code" And NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "IPV6" Then
                     NA_Check = "E|" & colId & " applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
                 ElseIf grammar = "icmp" Then
@@ -802,6 +834,9 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
             Exit Function
         End If
         If nat And colId = "nat-ip" And NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype) = "SNAT" Then
+            Exit Function
+        End If
+        If nat And (colId = "nat-ip" Or colId = "translation-ip") And NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype) = "NO_NAT" Then
             Exit Function
         End If
         If f(1) = "warn" Then
@@ -826,7 +861,7 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
             p = NA_Ports(value)
         Case "icmp"
             p = NA_Icmp(value)
-        Case "ipv4"
+        Case "ipv4", "nat-to"
             p = NA_Ipv4(value)
         Case "port"
             p = NA_Port(value)
@@ -843,6 +878,19 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
             If q <> "" Then
                 NA_Check = "E|" & colId & ": " & q
                 Exit Function
+            End If
+        End If
+    End If
+    If nat And colId = "translation-ip" Then
+        q = NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype)
+        If q = "NO_NAT" Then
+            p = ""
+            If NA_NoIface(value) Then
+                p = "P:a NO_NAT row translates to nothing: name the interface its traffic leaves by, or leave it empty"
+            End If
+        ElseIf q = "SNAT" Then
+            If Not NA_NoIface(value) Then
+                p = ""
             End If
         End If
     End If

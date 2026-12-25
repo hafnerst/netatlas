@@ -35,7 +35,7 @@ export interface RulesetSpec {
 /** The communication matrix's default columns (decision 19); a NAT ruleset shows them all. */
 const MATRIX_CORE = ['id', 's-host', 's-ip', 's-port', 'd-host', 'd-ip', 'p-type', 'd-port', 'action', 'dir', 'description'];
 
-const WIDTH: { [k: string]: number } = { host: 130, cidr: 140, ports: 110, enum: 120, icmp: 110, place: 120, group: 130, text: 220, number: 100, ipv4: 140, port: 110, iface: 130 };
+const WIDTH: { [k: string]: number } = { host: 130, cidr: 140, ports: 110, enum: 120, icmp: 110, place: 120, group: 130, text: 220, number: 100, ipv4: 140, 'nat-to': 140, port: 110, iface: 130 };
 const NARROW: { [id: string]: number } = { dir: 70, 'p-type': 90, 'nat-type': 90, id: 84 };
 
 const TITLE: { [k in RulesetKind]: string } = { communication_matrix: 'Communication matrix', nat_rules: 'NAT rules' };

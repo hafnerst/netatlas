@@ -216,6 +216,7 @@ const LISTS: ReadonlyMap<string, ListDef> = new Map(
       ['devices[].interfaces', 'interface', 'id', 'iface'],
       ['devices[].logical_interfaces', 'logical interface', 'id', 'iface'],
       ['devices[].routes', 'route', 'route'],
+      ['devices[].vrfs', 'VRF', 'name'],
       ['devices[].users', 'user', 'name'],
       ['devices[].dns_names', 'DNS name', 'name'],
       ['devices[].communication_matrix', 'rule', 'id', 'ordered'],

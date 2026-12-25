@@ -84,12 +84,15 @@ export function inputs() {
   for (const col of ['s-host', 'd-host', 'ingress', 'egress', 'description', 'filter-group', 'source', 'Comment']) out.push(...cm(col, TEXT));
   out.push(...cm('description', LONG), ...cm('Comment', LONG), ...nat('Comment', LONG));
   // NAT rules
-  out.push(...nat('nat-type', ENUM(['DNAT', 'SNAT'])), ...nat('nat-type', ['']));
-  for (const col of ['nat-ip', 'translation-ip']) for (const t of ['', 'DNAT', 'SNAT']) out.push(...nat(col, IPV4.concat(['', '   ']), t));
-  out.push(...nat('p-type', ENUM(['TCP', 'UDP']).concat(['ICMP', 'SCTP', ''])));
+  out.push(...nat('nat-type', ENUM(['DNAT', 'SNAT', 'NO_NAT'])), ...nat('nat-type', ['']));
+  for (const col of ['nat-ip', 'translation-ip']) for (const t of ['', 'DNAT', 'SNAT', 'NO_NAT']) out.push(...nat(col, IPV4.concat(['', '   ']), t));
+  // a translation-ip that names an interface (masquerade), and what is none
+  for (const t of ['DNAT', 'SNAT', 'NO_NAT']) out.push(...nat('translation-ip', ['eth0', 'Gi0/0/0', '1/1/1', 'Gi0/0/0.100', 'eth0, eth1', 'eth0:1', 'eth 0', 'e'.repeat(64), 'e'.repeat(65)], t));
+  out.push(...nat('p-type', ENUM(['TCP', 'UDP', 'ANY']).concat(['ICMP', 'SCTP', ''])));
   out.push(...nat('p-type', ['TCP,UDP', 'UDP,TCP', 'udp, tcp', ' tcp , udp ', 'TCP,', ',UDP', 'TCP,TCP', 'TCP;UDP', 'TCP UDP', 'TCP,UDP,TCP', 'TCP,ICMP']), ...cm('p-type', ['TCP,UDP', 'UDP,TCP']));
-  for (const t of ['DNAT', 'dnat', 'SNAT']) out.push(...nat('network-interface', ['', ' ', 'eth0'], t));
-  for (const col of ['nat-port', 'translation-port']) for (const t of ['', 'DNAT', 'SNAT']) out.push(...nat(col, PORT1.concat(['', '  ']), t));
+  for (const t of ['DNAT', 'dnat', 'SNAT', 'NO_NAT']) out.push(...nat('network-interface', ['', ' ', 'eth0'], t));
+  for (const col of ['nat-port', 'translation-port']) for (const t of ['', 'DNAT', 'SNAT', 'NO_NAT']) out.push(...nat(col, PORT1.concat(['', '  ']), t));
+  for (const col of ['nat-port', 'translation-port']) for (const p of ['ANY', 'any', 'TCP']) out.push(...['', '443'].map((v) => V('nat_rules', col, v, p, 'DNAT')));
   for (const col of ['s-host', 'd-host', 'network-interface', 'Comment']) out.push(...nat(col, TEXT));
   // the plain "id" column (the editor's header): a row id of the ruleset, blank, or a warning
   const ALIAS = ['', '  ', 'cm-1', ' cm-12 ', 'cm-0', 'cm-01', 'cm-', 'cm-1x', 'CM-1', 'nat-1', 'nat-7', 'cm-1@0123abcd', 'cm-' + '9'.repeat(15), 'cm-' + '9'.repeat(16), 'r1', 'x'.repeat(50)];
@@ -111,7 +114,10 @@ export function verdict(R, v) {
     row['p-type'] = v.ptype;
     if (v.optype && v.column !== 'p-option-type') row['p-option-type'] = v.optype;
   }
-  else row['nat-type'] = v.nattype;
+  else {
+    row['nat-type'] = v.nattype;
+    if (v.ptype) row['p-type'] = v.ptype;
+  }
   if (v.column === 'p-type' || v.column === 'nat-type') row[v.column] = v.value;
   const problems = R.rowProblems(v.kind, row).filter((p) => p.column === v.column);
   if (problems.length === 0) return '';

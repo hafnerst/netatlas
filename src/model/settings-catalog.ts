@@ -109,7 +109,9 @@ export type TextKind =
   /** a host: an IP address or a DNS name (a device id is a name too) */
   | 'host'
   /** an SNMP object identifier in numbers (1.3.6.1.2.1) */
-  | 'oid';
+  | 'oid'
+  /** VLANs and ranges in one text (10,20,30-39) */
+  | 'vlans';
 
 export type ListItem = 'host' | 'cidr' | 'vlan' | 'enum';
 
@@ -421,6 +423,14 @@ export const SETTINGS: readonly SettingDef[] = [
   S('l2.stp_mode', 'l2', 'Spanning tree mode', 'device', SW, { kind: 'enum', values: ['rstp', 'mstp', 'pvst', 'stp', 'off'] }, 'Its spanning-tree protocol: RSTP, MSTP, Rapid PVST+, STP, or off', 'rstp', { simulated: 'yes', sim: 'stp-mode', off: 'off' }),
   S('l2.stp_priority', 'l2', 'Bridge priority', 'device', SW, { kind: 'number', min: 0, max: 61440, step: 4096, integer: true }, 'Its bridge priority (lower wins the root election), a multiple of 4096', '4096', { simulated: 'yes', sim: 'bridge-priority', requires: on('l2.stp_mode') }),
   S('l2.stp_vlan_priority', 'l2', 'Bridge priority per VLAN', 'vlan', SW, { kind: 'vlanmap', min: 0, max: 61440, step: 4096 }, 'MSTP or Rapid PVST+: its bridge priority per VLAN (range: priority)', '{"10": 4096, "20-29": 8192}', { simulated: 'yes', sim: 'bridge-priority-vlans', requires: is('l2.stp_mode', 'mstp', 'pvst') }),
+  S('l2.mst_region', 'l2', 'MST region', 'device', SW, { kind: 'text', text: 'name', max: 32 }, 'The name of its MST region: switches share instances only when name, revision and VLANs agree', 'CAMPUS', { requires: is('l2.stp_mode', 'mstp'), optional: true }),
+  S('l2.mst_revision', 'l2', 'MST revision', 'device', SW, { kind: 'number', min: 0, max: 65535, integer: true }, 'The revision number of its MST region, the same on every switch of it', '1', { requires: is('l2.stp_mode', 'mstp'), advanced: true, optional: true }),
+  S('l2.mst_instances', 'l2', 'MST instances', 'device', SW, {
+    kind: 'table', max: 64, unique: 'id', columns: [
+      { id: 'id', type: 'number', min: 1, max: 4094, integer: true, required: true, help: 'The instance’s number, the same in the whole region' },
+      { id: 'vlans', type: 'text', text: 'vlans', required: true, help: 'Its VLANs; a VLAN in none is in instance 0' },
+    ],
+  }, 'Which VLANs share a spanning tree; its priority is the one of its VLANs (l2.stp_vlan_priority)', '[{id: 1, vlans: "10,20"}, {id: 2, vlans: "30-39"}]', { requires: is('l2.stp_mode', 'mstp'), optional: true }),
   S('l2.portfast', 'l2', 'PortFast (edge port)', 'interface', SW, B, 'Whether the port forwards at once as an edge port (for hosts, never for uplinks)', 'true', { simulated: 'yes', sim: 'stp-edge', requires: on('l2.stp_mode') }),
   S('l2.bpdu_guard', 'l2', 'BPDU guard', 'interface', SW, B, 'Whether the port shuts down when a BPDU arrives', 'true', { simulated: 'yes', sim: 'stp-bpdu-guard', requires: on('l2.stp_mode') }),
   S('l2.root_guard', 'l2', 'Root guard', 'interface', SW, B, 'Whether the port refuses a better root bridge behind it', 'false', { simulated: 'yes', sim: 'stp-root-guard', requires: on('l2.stp_mode') }),
@@ -644,6 +654,7 @@ function kindProblem(kind: TextKind, t: string): string {
   if (kind === 'timezone' && !TZ.test(t)) return `"${clip(t)}" is no time zone: an IANA zone (Europe/Berlin) or UTC with an offset (UTC+01:00)`;
   if (kind === 'host' && !parseAddress(t) && !DOMAIN.test(t)) return `"${clip(t)}" is no address or host name`;
   if (kind === 'oid' && !OID.test(t)) return `"${clip(t)}" is no object identifier in numbers (1.3.6.1.2.1)`;
+  if (kind === 'vlans' && !t.split(',').every((x) => !!parseVlanRange(x.trim()))) return `"${clip(t)}" is no list of VLANs (10,20,30-39)`;
   return '';
 }
 

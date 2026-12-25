@@ -2847,6 +2847,8 @@ export class Engine {
 
   /** published-port translations: "host|container addr|container port|remote|remote port" → the host's address and port the client used */
   private dnatTable = new Map<string, { addr: IpAddr; port: number }>();
+  /** whole addresses a DNAT row publishes: "device|inside addr|remote|protocol" → the address the client used */
+  private dnatWhole = new Map<string, IpAddr>();
 
   /** A packet from a container bridge with NAT, out of another interface: its source becomes the host's address there. */
   private snat(dev: string, from: L3Iface, out: L3Iface, pkt: Pkt): Pkt {
@@ -2858,13 +2860,26 @@ export class Engine {
         return { ...pkt, src: d.addr, l4: { ...pkt.l4, sport: d.port } };
       }
     }
+    // … or from an address a DNAT row of p-type ANY publishes as a whole
+    const whole = this.dnatWhole.get(`${dev}|${formatAddr(pkt.src)}|${formatAddr(pkt.dst)}|${pkt.l4 ? pkt.l4.proto : ''}`);
+    if (whole) {
+      this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply from its published address: source ${formatAddr(pkt.src)} → ${formatAddr(whole)} (${pkt.msg.label})`, this.now, pkt.msg);
+      return { ...pkt, src: whole };
+    }
     // the NAT rules: from a row's network-interface out of the interface its translation-ip belongs to, a source its SNAT row names (analysis/nat.ts)
     const nat = natOf(this.model, dev);
-    if (nat && pkt.l4 && (pkt.l4.proto === 'tcp' || pkt.l4.proto === 'udp')) {
-      const rule = snatFor(nat, from.id, out.id, pkt.src, pkt.l4.proto);
-      const to = rule ? rule.translationIp : undefined;
+    if (nat) {
+      const rule = snatFor(nat, from.id, out.id, pkt.src, pkt.l4 ? pkt.l4.proto : '', pkt.dst);
+      if (rule && rule.type === 'NO_NAT') {
+        if (rule.gaps.length) this.natUnsimulated(dev, nat, pkt);
+        else this.note('route', pkt.msg.protocol, dev, '', 'NO_NAT', '', `${dev} leaves the source untranslated (${rule.id}, NO_NAT, ${from.id} → ${out.id}): ${formatAddr(pkt.src)} to ${formatAddr(pkt.dst)} (${pkt.msg.label})`, this.now, pkt.msg);
+        return pkt;
+      }
+      // (a masquerade: the address the interface has now, DHCP's too)
+      const own = rule && rule.masquerade !== undefined ? out.addrs.find((x) => x.addr.version === 4) : undefined;
+      const to = rule ? rule.translationIp || (own ? own.addr : undefined) : undefined;
       if (rule && to) {
-        const pat = !!rule.natNet;
+        const pat = !!rule.natNet || rule.masquerade !== undefined;
         const sport = natPort(pkt.l4, 'src');
         const port = this.translate(dev, to, pkt, from.vrf, pat);
         const moved = port !== sport && port !== undefined;
@@ -2912,6 +2927,14 @@ export class Engine {
       const moved = back.port !== undefined && back.port !== dport;
       this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
       return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
+    }
+    // a DNAT row of p-type ANY: the whole address, whatever the protocol
+    const every = nat ? dnatFor(nat, inIface, pkt.dst, proto, dport) : null;
+    if (every && every.anyProto && every.translationIp) {
+      const to = every.translationIp;
+      this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards ${formatAddr(pkt.dst)} to ${formatAddr(to)} (${every.id}, destination NAT, every protocol) (${pkt.msg.label})`, this.now, pkt.msg);
+      this.dnatWhole.set(`${dev}|${formatAddr(to)}|${formatAddr(pkt.src)}|${proto}`, pkt.dst);
+      return { ...pkt, dst: to };
     }
     // a published port: on to the container (TCP and UDP); a NAT service's port forward: on to its inside address
     if (!pkt.l4 || (pkt.l4.proto !== 'tcp' && pkt.l4.proto !== 'udp') || dport === undefined) return null;

@@ -1,4 +1,5 @@
 /** Validated, typed network model produced from the YAML input. */
+import type { VrfConfig } from './vrfs';
 import type { CustomRole, CustomSettingDef, LocalUser, SettingValues, SettingsProfile, VendorBlocks } from './settings-catalog';
 import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
@@ -135,6 +136,10 @@ export interface TunnelEnd {
   iface?: string;
 }
 
+/** How a tunnel interface carries packets (`tunnel_mode:`). */
+export const TUNNEL_MODES = ['gre', 'ipip', 'ipsec', 'wireguard', 'vxlan'] as const;
+export type TunnelMode = (typeof TUNNEL_MODES)[number];
+
 export interface Interface {
   id: string;
   device: string;
@@ -190,6 +195,14 @@ export interface Interface {
   source?: TunnelEnd;
   /** tunnel: the remote address, device or interface */
   destination?: TunnelEnd;
+  /** tunnel: how it carries packets, when written (`tunnel_mode:`) */
+  tunnelMode?: TunnelMode;
+  /** a switch port's voice VLAN (`voice_vlan:`): the phone behind it tags it; configuration only */
+  voiceVlan?: number;
+  /** the largest TCP segment of the connections it routes (`tcp_mss:`), or by the path MTU; configuration only */
+  tcpMss?: number | 'pmtu';
+  /** an aggregate that runs without LACP (`lacp: static`) */
+  lacpStatic?: true;
   /** vnic: the port group (by name) on a virtual switch of its host (a VM's host, or the hypervisor itself) */
   portGroup?: string;
   /** vnic: the host's physical port it is bound to directly (passthrough / SR-IOV), instead of a port group */
@@ -458,6 +471,8 @@ export interface Device {
   dnsNames: DnsName[];
   /** the DNS servers a host is configured with (`dns_servers:`, static); a DHCP client also gets them from its lease */
   dnsServers?: string[];
+  /** what it writes about its VRFs (`vrfs:`, model/vrfs.ts), in the file's order; absent when nothing is written */
+  vrfs?: VrfConfig[];
   /** a server's network services (`services:`): a DHCP server and / or a DNS server */
   netServices?: NetServices;
   /** a server's Hypervisor service (`services.hypervisor`): its virtual switches and port groups; it runs VMs */
@@ -579,6 +594,9 @@ export interface VpnService {
   protected: string[];
   /** the configuration parameters of its technology (`wireguard:` / `ipsec:`, model/vpn-params.ts); absent when not written */
   params?: VpnParams;
+  /** a second technology on the same device (`second_technology:`: IPsec beside WireGuard), and its parameters */
+  secondTechnology?: string;
+  secondParams?: VpnParams;
   line: number;
 }
 
@@ -846,6 +864,8 @@ export interface DhcpScope {
   end?: string;
   gateway?: string;
   dns: string[];
+  /** the time servers it hands out (option 42), when written */
+  ntp?: string[];
   /** the lease time (ms) when written; else 1 day */
   lease?: number;
   exclude: string[];

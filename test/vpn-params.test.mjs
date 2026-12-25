@@ -34,7 +34,7 @@ const vpnOf = (t) => {
 };
 
 const WG = `wireguard: {private_key: "vault:vpn/r1", listen_port: 51820, peers: [{name: b1, public_key: "${KEY}", endpoint: "198.51.100.2:51820", allowed_ips: [10.2.0.0/16], keepalive: 25}]}`;
-const IPSEC = 'ipsec: {peers: [{name: b1, tunnel: t0, ike_version: 2, auth: psk, psk: "vault:vpn/b1", encryption: aes-256-gcm, dh_group: 19, ike_lifetime: 28800, ipsec_lifetime: 3600}]}';
+const IPSEC = 'ipsec: {peers: [{name: b1, tunnel: t0, ike_version: 2, auth: psk, psk: "vault:vpn/b1", encryption: aes-256-gcm, dh_group: 19, pfs: 19, ike_lifetime: 28800, ipsec_lifetime: 3600}]}';
 
 test('the parameter definitions and the format schema name the same keys', () => {
   const keys = (l) => l.map((p) => p.key).sort();

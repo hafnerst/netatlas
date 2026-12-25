@@ -508,11 +508,12 @@ links:
 | `description`, `attrs` | | |
 | `interfaces` | | List of the device's **physical interfaces** (its ports, below). The shorthand `interfaces: [eth0, eth1]` is allowed. |
 | `logical_interfaces` | | List of the device's **logical interfaces** (below): loopbacks, virtual interfaces and tunnel interfaces; a VM's virtual NICs (`vnic`) and a container's network attachments (`veth`). |
+| `vrfs` | | The route distinguisher and route targets of the device's VRFs. See [VRFs](#vrfs-vrfs). |
 | `dns_names` | | List of the device's **DNS names**, each associated with one or more of its interfaces. See [DNS names](#dns-names). |
 | `dns_servers` | | The DNS servers the device asks (a list of addresses), when they are not given by a DHCP lease. See [DNS servers of a host](#dns-servers-of-a-host-dns_servers). |
 | `services` | | The **services** the device runs, by the [service registry](#services-the-registry-and-its-catalog): `services: {dhcp: {…}, ntp: {…}, wireless: {…}}`. Who may run which is the registry's (with the reason when a device may not); the built-in functions of the appliances are written here too: a VPN gateway's `vpn`, a Security gateway's `separation`, an access point's `wireless` (required), a load balancer's `load_balancing` and an IDS/IPS's `inspection` (optional). See also [Network services](#network-services-services-dhcp-and-dns-servers), [Virtualization](#virtualization-hypervisors-vms-and-containers), [VPN gateway](#vpn-gateway), [Security gateway](#security-gateway) and [Wireless access](#wireless-access-wi-fi-networks-on-vlans). |
 | `port_pairs` | inline and pass-through devices: yes | The pairs of ports traffic passes between: `port_pairs: [{a: in, b: out}]`, with `direction: a_to_b` for one way and `copy: [mon]` for monitor ports that get a copy. See [Port pairs](#port-pairs). |
-| `management` | | The device's management interfaces (`management: [mgmt0]`): never forwarded, in no domain. Firewalls, IDS/IPS, Security gateways and passive monitors. See [Management interfaces](#management-interfaces). |
+| `management` | | The device's management interfaces (`management: [mgmt0]`): never forwarded, in no domain. Firewalls, IDS/IPS, Security gateways, passive monitors and switches (an out-of-band port). See [Management interfaces](#management-interfaces). |
 | `routes` | | List of the device's **static routes**. See [Static routes](#static-routes). Only devices whose type has a routing table may have them. |
 
 A device has no `vendor`, `model` or `mgmt` key; like every key the
@@ -611,15 +612,15 @@ can declare its own). A parameter is written in one of three places, its
 
 | Protocol | Device parameters | Interface parameters | Endpoint parameters (relation `attrs`) | Router ID |
 |---|---|---|---|---|
-| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `cluster-id` (the reflector's cluster), `auth` (`none`, `md5`, `tcp-ao`), `auth-key`, `auth-key-id` (0–255), `ttl-security` (GTSM, 1–254 hops), `distance` | optional |
-| `ospf` | `process` (1–65535) | | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `auth` (`none`, `simple`, `md5`, `hmac-sha-1` … `hmac-sha-512`), `auth-key`, `auth-key-id` (1–255), `distance` | **required** |
+| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `peer-address` (which address of the other end it peers with, when that end has several; one the other end doesn't have is a warning and not used), `hold` (0 or 3–65535 s), `keepalive`, `max-prefix` and `next-hop-self` (`true`, `false`; iBGP only), both configuration only, `rr-client` (`true` on the reflector's side), `cluster-id` (the reflector's cluster), `auth` (`none`, `md5`, `tcp-ao`), `auth-key`, `auth-key-id` (0–255), `ttl-security` (GTSM, 1–254 hops), `distance` | optional |
+| `ospf` | `process` (1–65535), `reference_bandwidth` (Mbit/s, 1–4294967; not written: 100) | `passive` (`true`: its network is announced, no adjacency forms on it), `area` (for an interface without an OSPF relation; configuration only) | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `auth` (`none`, `simple`, `md5`, `hmac-sha-1` … `hmac-sha-512`), `auth-key`, `auth-key-id` (1–255), `distance` | **required** |
 | `isis` | **`net`** (a NET: `49.0001.1921.6800.1001.00`), `level` (`level-1`, `level-2`, `level-1-2`) | | `cost`, `auth` (as OSPF's), `auth-key`, `auth-key-id` (0–65535), `distance` | |
 | `eigrp` | **`asn`** (1–65535) | | `cost`, `distance` | optional |
 | `rip` | `version` (`1`, `2`, `ng`) | | `distance` | |
 | `ldp` | | | | optional |
 | `pim` | `mode` (`sparse`, `dense`, `ssm`); `rp` (the static rendezvous point, an address); `candidate_rp`, `candidate_bsr` (`yes`, `no`) | | `rp` (a relation's, as before) | |
 | `bfd` | | | `interval`, `multiplier` | |
-| `vrrp`, `hsrp`, `glbp`, `carp` | | **`group`**, **`virtual_ip`**, `virtual_ipv6`, `priority`; VRRP, HSRP, GLBP: `auth` (`none`, `text`, `md5`), `auth-key` | | |
+| `vrrp`, `hsrp`, `glbp`, `carp` | | **`group`**, **`virtual_ip`**, `virtual_ipv6`, `priority`, `hello` (1–254 s), HSRP and GLBP: `hold` (2–255 s, above `hello`), `preempt_delay` (0–3600 s; configuration only), `track` (an interface of the device: while it is down the priority is lower) and `track_decrement` (by how much, 1–255; not written: 10); VRRP, HSRP, GLBP: `auth` (`none`, `text`, `md5`), `auth-key` | | |
 
 Bold: mandatory once the protocol is enabled. Rules:
 
@@ -634,6 +635,10 @@ Bold: mandatory once the protocol is enabled. Rules:
   warning). A protocol that uses none has no `router_id` key.
 * **AS number** only with BGP (or EIGRP's own): the device has no `asn` key.
 * **Layer 3+ only**: `protocols:` on another device type is an error.
+* **OSPF on an interface without a relation** is its own `protocols:` block:
+  `{id: lo0, protocols: {ospf: {area: 0, passive: true}}}`. An `area` other
+  than the interface's relation says is an error; `passive: true` beside a
+  relation is a warning (its adjacency can't form).
 * **Unknown** protocols and parameters, and parameters written in the wrong
   scope, are errors that say where they belong.
 * Values are checked by their type: whole numbers in their range, IPv4 and
@@ -827,7 +832,7 @@ tooltips and the spreadsheet's legend sheet also show):
 | `p-option-code` | ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0 | ANY or 0–255 | warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise |
 | `dir` | Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering | UNI, BI, MC, BC | warns |
 | `action` | What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule | ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY | warns |
-| `ingress` | Where the traffic enters this device | an interface, a zone or ANY | warns |
+| `ingress` | Where the traffic enters this device | an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel) | warns |
 | `egress` | Where the traffic leaves this device. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
 | `description` | Short purpose of the rule, e.g. "web access to the shop" | text | warns |
 | `priority` | Business importance of the flow. Not the evaluation order: the row order is | LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY | allowed |
@@ -839,12 +844,12 @@ tooltips and the spreadsheet's legend sheet also show):
 
 | Field | What it means | Values | Empty |
 |---|---|---|---|
-| `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address | DNAT, SNAT | warns |
-| `s-host` | The original source (SNAT: the inside hosts or network being translated) | text, or a model reference | warns |
-| `d-host` | The original destination (DNAT: the published service) | text, or a model reference | warns |
+| `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address. NO_NAT exempts: what it matches is not translated, and no later row is tried | DNAT, SNAT, NO_NAT | warns |
+| `s-host` | The original source (SNAT: the inside hosts or network being translated; NO_NAT: whose traffic is not) | text, or a model reference; for NO_NAT also a network such as 10.1.0.0/16 | warns |
+| `d-host` | The original destination (DNAT: the published service; NO_NAT: towards which nothing is translated) | text, or a model reference; for NO_NAT also a network such as 10.3.0.0/16, or ANY | warns |
 | `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT. A destination NAT rule matches what comes in through the interface whose own network holds this address | one IPv4 address | warns |
-| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address | one IPv4 address | warns |
-| `p-type` | Protocol of the translated traffic. TCP,UDP translates both with one rule | TCP, UDP or TCP,UDP | warns; such a rule isn't simulated |
+| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address. SNAT may name an interface of the device instead: its address then counts (masquerade) | one IPv4 address; for SNAT also an interface | warns |
+| `p-type` | Protocol of the translated traffic. TCP,UDP translates both with one rule, ANY every protocol (the ports then stay empty) | TCP, UDP, TCP,UDP or ANY | warns; such a rule isn't simulated |
 | `nat-port` | Original destination port | 1–65535 | warns |
 | `translation-port` | Port after translation | 1–65535 | warns |
 | `network-interface` | The inbound interface for SNAT rules, on this device, e.g. eth0. For DNAT rules the outbound interface, optional: routing decides it | an interface of this device | warns for SNAT; may stay empty for DNAT |
@@ -1053,10 +1058,36 @@ does. When no interface or more than one holds the outside address, the row
 gets a warning and is not simulated: nothing is guessed. A row whose inside
 and outside would be the same interface gets a warning too. A row outside these
 semantics (an empty or invalid field) is not simulated either, and
-the simulation says so. Only TCP and UDP are translated; `p-type: TCP,UDP`
+the simulation says so. `p-type: TCP,UDP`
 translates both with one row (`UDP,TCP` is read as the same; in a `{…}`
-mapping it is quoted, `"TCP,UDP"`). Trace path notes
+mapping it is quoted, `"TCP,UDP"`), and `p-type: ANY` every protocol: its port
+fields stay empty, and a DNAT row then forwards the whole address. Trace path notes
 the source translation and traces a port forward on from the NAT device.
+
+* **Masquerade.** A SNAT row's `translation-ip` may name an interface of the
+  device instead of an address: the row translates what leaves there to the
+  address the interface has at that time, one from DHCP too.
+* **Exemption.** A `NO_NAT` row says what is *not* translated, for example what
+  goes into a VPN: from its `s-host` (or `nat-ip`) to its `d-host` (names of the
+  model, a prefix such as `10.3.0.0/16`, or `ANY`), coming in on its
+  `network-interface`, and with an interface in `translation-ip` only on the way
+  out there. No later SNAT row is tried, so it stands above the row it exempts
+  from. The filter rules decide as always. When such a row can't be evaluated,
+  what its other fields fit stays untranslated and is reported.
+
+```yaml
+nat_rules:
+  - {id: nat-1, nat-type: NO_NAT, s-host: lan, d-host: 10.3.0.0/16, p-type: ANY, network-interface: lan}
+  - {id: nat-2, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+```
+
+**What came through IPsec.** A row's `ingress` may name an IPsec peer of the
+device, `ipsec:<peer>`: only what came through that peer's tunnel matches, never
+the same addresses in the clear. A peer with a `tunnel` interface: what came in
+there. A peer with subnets only: the model does not decrypt, so a packet between
+its subnets at the interface with its `local` address is *not evaluated*, never
+a match. It is no `egress` and no binding of a group; a zone with that name is an
+error.
 
 **Rules written for 0.1.12.** The rule forms of 0.1.12 are removed keys
 (see the table above): `policy.default`, `policy.rules`, a firewall's
@@ -1349,8 +1380,10 @@ ports.
 
 `management` lists a device's management interfaces: they are its own (an
 address, SSH, SNMP), never forwarded, in no domain and in no port pair.
-Firewalls, IDS/IPS, Security gateways and passive monitors may have
-them; a transparent firewall's and a filtering bridge's management
+Firewalls, IDS/IPS, Security gateways, passive monitors and switches may have
+them; on a switch it is its **out-of-band port**: a physical port without VLANs
+and outside every aggregate, with an address and a VRF of its own, never
+switched. A transparent firewall's and a filtering bridge's management
 interface is the only one with an address. The physical view writes
 "management" under the port.
 
@@ -1388,7 +1421,14 @@ yet). Without it nothing changes. Once it is written, what a configuration
 needs and the block does not state is a warning at its key and is listed by
 the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The
 parameters are configuration only: the trace and the simulation do not use
-them. The block of the other technology is an error.
+them, except that a rule's `ingress` can name an IPsec peer
+([rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)). The block of
+another technology is an error.
+
+A device that runs **IPsec and WireGuard** names the other one as
+`second_technology` (`ipsec` or `wireguard`) and writes both blocks;
+`wireguard: {tunnel: wg0}` then says which of the `tunnels` is the WireGuard
+interface.
 
 Every private key, pre-shared key and certificate is a **secret reference**
 (`vault:`, `env:` … as for [users](#device-settings-config_profiles-port_profiles-custom_settings-roles)), never the secret: a
@@ -1399,6 +1439,7 @@ literal is an error, is not kept, and no message quotes it.
 | Key | Needed | Description |
 |---|---|---|
 | `private_key` | yes | the device's private key, a secret reference |
+| `tunnel` | beside IPsec | which of the VPN's `tunnels` is the WireGuard interface |
 | `address` | unless its tunnel interface has one | the WireGuard interface's addresses, with their prefix length |
 | `listen_port` | remote access | the UDP port it listens on (1–65535) |
 | `peers` | yes | at most 128: `name`, `public_key` (needed), `preshared_key` (a secret reference), `endpoint` (`address:port` or `name:port`; an IPv6 address in brackets; none: the peer connects to the device), `allowed_ips` (needed; prefixes), `keepalive` (seconds) |
@@ -1413,10 +1454,17 @@ literal is an error, is not kept, and no message quotes it.
 | `local`, `remote` | without `tunnel` (`remote`: site to site) | this device's address; the other end's address or name |
 | `auth` | yes | `psk` or `certificate` |
 | `psk`, `certificate` | the one `auth` names | a secret reference |
+| `ca` | | with a certificate: the authority that must have signed the peer's, a secret reference |
+| `revocation` | | `crl`, `ocsp` or `off`: how a withdrawn certificate of the peer is noticed |
+| `local_id`, `remote_id` | | what this device calls itself, and what the peer must: an address, a DNS name, an e-mail address or a certificate's subject (`CN=…, O=…`). Quotes, backslashes, invisible characters and a value every peer matches (`%any`, `*`, `0.0.0.0`) are errors |
 | `local_subnets`, `remote_subnets` | without `tunnel` (`remote_subnets`: site to site) | the prefixes the tunnel carries |
 | `encryption` | yes | `aes-256-gcm`, `aes-128-gcm`, `chacha20-poly1305`, `aes-256-cbc`, `aes-128-cbc`, `3des-cbc` |
 | `integrity` | with a CBC cipher | `sha-256`, `sha-384`, `sha-512`, `sha-1` |
 | `dh_group` | yes | 14, 15, 16, 19, 20, 21, 31, or the legacy 5 and 2 |
+| `esp_encryption`, `esp_integrity` | `esp_integrity` with a CBC `esp_encryption` | the ciphers of the traffic, when they aren't those of the key exchange |
+| `pfs` | | perfect forward secrecy: `off`, or a group as `dh_group` |
+| `initiate` | | `start` (at start, and again when it closes), `traffic` (when there is traffic) or `respond` (it waits for the peer) |
+| `dpd_interval`, `dpd_retries`, `dpd_action` | | the dead peer check: seconds between checks (0–3600; 0: none), unanswered ones until it is dead (1–100), and then `restart`, `clear` or `trap` (connect again when there is traffic) |
 | `ike_lifetime`, `ipsec_lifetime` | | seconds (60–604800) |
 
 ```yaml
@@ -1580,8 +1628,9 @@ reports anything else on a Layer 2 switch as an error:
 |---|---|
 | ports that are switch ports: each with its VLANs (or its aggregate's), see [Port VLANs](#port-vlans-access-trunk-routed) | a port without VLANs, a routed port (`routed: true`), an address on a port |
 | addresses on **one** interface: its management interface (its one VLAN interface), or DHCP there | addresses on a second interface (that would route between subnets or VLANs), a `dhcp_relay` |
+| an out-of-band port (listed under `management`) with an address and a VRF of its own | VLANs on it |
 | a VRF on that management interface | a VRF on any other interface |
-| static routes in the default table or in the management interface's VRF | routes in another VRF |
+| static routes in the default table or in the VRF of the management interface or an out-of-band port | routes in another VRF |
 | relations of services (SNMP, syslog, NTP …), LACP, MLAG, STP, LLDP, CDP and the model's own protocols | `protocols:` (routing services), `router_id`, VRRP / HSRP / GLBP / CARP groups on an interface, tunnel interfaces |
 | | being an endpoint of a routing, BFD, LDP, PIM or first-hop redundancy relation, or of a tunnel or overlay |
 
@@ -1744,11 +1793,13 @@ devices:
 | `label` | optional display name (defaults to the id) |
 | `dhcp` | `true` or `false`; **omitted means `false`**. `true`: the interface obtains its address by DHCP, so it has no manually configured addresses. Not on a loopback. See [DHCP](#dhcp). |
 | `ip` | the manually configured addresses: one address or a list, `ip: 10.0.0.1/30` or `ip: [192.0.2.1/24, 2001:db8::1/64]`. Addresses that aren't valid IPv4/IPv6 addresses give a *warning* and are shown as written (on a loopback they are an error); for `ip: dhcp` the warning says to write `ipv4: dhcp` instead (on a loopback: to write its address). **The addresses decide which networks the device belongs to.** |
-| `vrf` | name of the VRF the interface is assigned to (free text, display only). Membership in a network is decided by the address alone. |
+| `vrf` | name of the VRF the interface is assigned to (free text). Membership in a network is decided by the address alone. Its route distinguisher and targets: the device's [`vrfs`](#vrfs-vrfs). |
+| `tcp_mss` | an interface with an address or a tunnel: the largest TCP segment size its connections may state, 500–9000, or `pmtu` (by the path MTU). Configuration only. |
 | `vlans`, `native`, `routed` | a port's (or an aggregate's) VLANs: see [Port VLANs](#port-vlans-access-trunk-routed). |
 | `admin_state` | `up` or `down`: the interface's administrative state (shut down or not), on a physical or a logical interface. Not written: **not stated**, which is neither `up` nor `down`: nothing is derived from cabling, and the analysis and the simulation ignore it (the simulation has its own interface events). Read by the [device configuration export](DEVICE-CONFIG.md). |
 | `mtu` | the interface's MTU in bytes, a whole number from 68 to 65535: the largest IP packet it sends, and receives from its cable. Omitted: not modelled (no MTU is assumed, so nothing is compared; the simulation sends with its default MTU). On a tunnel interface: the largest inner packet it takes (omitted: what its underlay leaves room for). Read by the [consistency checks](#consistency-checks) `link-mtu-mismatch` and `tunnel-mtu`, the path MTU and the simulation. |
 | `multicast` | the groups the device joins on the interface and the streams it sends from it, for the protocol simulation. See [Multicast](#multicast). |
+| `voice_vlan` | a switch's physical port: the VLAN its phone tags, another one than the port's access VLAN. Configuration only: the simulation carries it only when it is one of the port's `vlans` too. |
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
 | `simulation` | the interface's **simulation attributes** (ARP timers, spanning tree per port, IGMP, DHCP client retries …): only what it overrides. See [Levels](#levels-where-an-attribute-is-written). |
 | `side` | Physical view: the edge of its device's box its port sits on, `top`, `bottom`, `left` or `right`. It wins over the device's `port_sides`. On an aggregate: the edge of its member ports (a member's own `side` wins). Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
@@ -1766,8 +1817,10 @@ A **logical interface** additionally has:
 | `type` | required: `loopback`, `virtual` or `tunnel`. No other value is accepted. |
 | `members` | `virtual` only. See [Aggregates](#aggregates-member-ports). An aggregate carries VLANs like a port (`vlans`, `native`). |
 | `min_links` | `virtual` with `members` only: how many member links must be up for the aggregate to be up (1–64). See [Aggregates](#aggregates-member-ports). |
+| `lacp` | an aggregate only: `static`, it runs without LACP. Together with an LACP relation, `lacp_mode` or `lacp_rate` it is an error. |
 | `vlan` | `virtual` only. See [VLAN interfaces](#vlan-interfaces-bound-to-their-bridge-ports). |
 | `source`, `destination` | `tunnel` only. See [Tunnel interfaces](#tunnel-interfaces-source-and-destination). |
+| `tunnel_mode` | `tunnel` only: `gre`, `ipip`, `ipsec`, `wireguard` or `vxlan`. Not written: what the device's VPN says about it (its IPsec peer's `tunnel`, its WireGuard interface); against that it is an error. Configuration only. |
 
 * `loopback`: an address of the device itself. See [Loopbacks](#loopbacks).
 * `virtual`: every other interface that isn't a port and isn't a tunnel: a
@@ -1994,6 +2047,27 @@ that comparison are ordered by their exact spelling, and identical ids
 display only: the order of the lists in the YAML file means nothing to
 NetAtlas, is never changed by viewing or editing an entry, and new entries
 are appended to the end of their list.
+
+### VRFs (`vrfs`)
+
+A VRF exists by its name on an interface or a route (`vrf: blue`). What its
+configuration needs beyond the name is a row of the device's `vrfs`:
+
+```yaml
+vrfs:
+  - {name: blue, rd: "65001:10", import: ["65001:10"], export: ["65001:10"]}
+```
+
+| Key | Description |
+|---|---|
+| `name` | required, once per device; a VRF that no interface and no route of the device uses is a warning |
+| `rd` | the route distinguisher, `<asn>:<number>` or `<IPv4 address>:<number>`; two VRFs of a device with the same one are an error |
+| `import`, `export` | the route targets, lists in the same form (at most 32); `[]` says: none |
+
+All of it is configuration only. A missing `rd` is worked out by the
+[export](DEVICE-CONFIG.md); a missing target is listed as not stated, because
+a made-up one could join two tenants. Importing another VRF's target joins
+them on the real device: the analysis and the simulation keep them apart.
 
 ### Loopbacks
 
@@ -2591,6 +2665,7 @@ each.
             range: 10.10.10.100-10.10.10.199   # the addresses it leases
             gateway: 10.10.10.1                # the default gateway it gives
             dns: [10.10.10.10]                 # the DNS servers it gives
+            ntp: [10.10.10.10]                 # optional: the NTP servers it gives (configuration only)
             lease: 8h                          # optional (default 1 day)
             exclude: [10.10.10.150]            # optional: never leased
             reservations:                      # optional: always this address
@@ -3210,6 +3285,9 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `l2.stp_mode` | device | Layer 2 switch, Layer 3 switch | rstp / mstp / pvst / stp / off | Its spanning-tree protocol: RSTP, MSTP, Rapid PVST+, STP, or off | `rstp` | yes |
 | `l2.stp_priority` | device | Layer 2 switch, Layer 3 switch | 0–61440, step 4096 | Its bridge priority (lower wins the root election), a multiple of 4096 | `4096` | yes |
 | `l2.stp_vlan_priority` | vlan | Layer 2 switch, Layer 3 switch | VLAN range: number | MSTP or Rapid PVST+: its bridge priority per VLAN (range: priority) | `{"10": 4096, "20-29": 8192}` | yes |
+| `l2.mst_region` | device | Layer 2 switch, Layer 3 switch | text (name) | The name of its MST region: switches share instances only when name, revision and VLANs agree | `CAMPUS` | configuration only |
+| `l2.mst_revision` | device | Layer 2 switch, Layer 3 switch | 0–65535 | The revision number of its MST region, the same on every switch of it | `1` | configuration only |
+| `l2.mst_instances` | device | Layer 2 switch, Layer 3 switch | rows: id, vlans | Which VLANs share a spanning tree; its priority is the one of its VLANs (l2.stp_vlan_priority) | `[{id: 1, vlans: "10,20"}, {id: 2, vlans: "30-39"}]` | configuration only |
 | `l2.portfast` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port forwards at once as an edge port (for hosts, never for uplinks) | `true` | yes |
 | `l2.bpdu_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port shuts down when a BPDU arrives | `true` | yes |
 | `l2.root_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port refuses a better root bridge behind it | `false` | yes |

@@ -280,17 +280,16 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     id: 'vpn-weak-crypto',
     severity: 'warning',
     title: 'VPN with a weak key exchange or cipher',
-    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group, pfs, esp_encryption, esp_integrity',
+    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group, esp_encryption, esp_integrity, pfs',
     run(model: Model, emit) {
       for (const d of model.devices) {
-        // (IPsec may be the device's second technology)
-        const ps = d.vpn ? vpnParamSets(d.vpn).find((x) => x.block === 'ipsec') : undefined;
-        if (!ps) continue;
-        const weak = vpnWeak(ps);
-        ps.peers.forEach((p, k) => {
-          const what = weak.filter((w) => w.peer === k);
-          if (what.length) emit({ message: `${d.id}: the VPN's ${vpnPeerName(p, k)} uses ${what.map((w) => w.what).join(', ')}, which hardening guides no longer accept`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `services.vpn.ipsec.peers[${k}].${what[0].key}` } });
-        });
+        for (const ps of d.vpn ? vpnParamSets(d.vpn) : []) {
+          const weak = vpnWeak(ps);
+          ps.peers.forEach((p, k) => {
+            const what = weak.filter((w) => w.peer === k);
+            if (what.length) emit({ message: `${d.id}: the VPN's ${vpnPeerName(p, k)} uses ${what.map((w) => w.what).join(', ')}, which hardening guides no longer accept`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `services.vpn.ipsec.peers[${k}].${what[0].key}` } });
+          });
+        }
       }
     },
   },

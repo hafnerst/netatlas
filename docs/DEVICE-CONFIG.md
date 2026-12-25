@@ -51,7 +51,8 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `hostname` | Only when the model writes one (`hostname:`). Never taken from the label or the id. |
 | `type` | The device type; `mode` only when written. |
 | `router_id` | As written (a loopback id or an IPv4 address). |
-| `vrfs` | The VRF names the device's interfaces and routes use; a VRF has no other setting in the model. |
+| `vrfs` | The VRF names the device's interfaces and routes use; what else the model says about them is in `vrf_settings`. |
+| `vrf_settings` | `[{name, rd, import, export}]`, only on a device that writes `vrfs`. Without a written `rd` it is `<router id>:<n>`, `n` the VRF's place in `vrfs` from 1. A route target is never made up from the place, because two devices whose lists differ would join two tenants: a missing one is in the row's `not_stated`. |
 | `vlans` | The VLAN ids its interfaces carry, ascending, runs as `30-39`, and the VLAN unused ports are parked in (`unused_ports_vlan`). |
 | `vlan_names` | `[{id, name}]`: a VLAN's name is the label of the network with that VLAN (its id when it has no label). When several networks have the VLAN, those the device has an address in decide; labels that still differ are reported and no name is written. |
 | `interfaces` | One list: `type: physical`, then `loopback`, `virtual`, `tunnel`. See below. |
@@ -59,7 +60,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
 | `dns_servers` | The resolvers written on the device. |
 | `protocols` | The routing protocols the device enables, with the parameters written on the device, the **bindings**, the BGP **neighbours** and the route **policy** (below). |
-| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`. |
+| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`: for an IPsec peer also `pfs`, and with a certificate `ca`, `remote_id` and `revocation`. With `second_technology` it has both blocks. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
 | `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
 | `users`, `roles` | The local users (a secret only as the reference written in the model, with its form when stated; public SSH keys as they are) and the roles they use, with their permissions and vendor hints. |
@@ -73,8 +74,10 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 on `Gi0/0`, from the format's naming rule), `admin_state` (`up` or `down`),
 `mtu`, `speed` and `duplex`, `vrf`, `ipv4: dhcp`, `addresses`, `ipv6` (only a
 method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`,
-`native`, `routed`, `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
-(an aggregate), `stp` (a switch port), `source` and `destination` (a tunnel), and `protocols` (the settings
+`native`, `voice_vlan`, `routed`, `out_of_band` (a switch's port outside its
+switching, with an address of its own), `tcp_mss` (a number, or `pmtu`), `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
+(an aggregate), `stp` (a switch port), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
+IPsec peer names is `ipsec` and the WireGuard interface `wireguard`), and `protocols` (the settings
 of a VRRP group and the like on that interface).
 
 **LACP.** `lacp: {mode, rate}` says the aggregate uses LACP: `mode` (`active` or
@@ -82,14 +85,16 @@ of a VRRP group and the like on that interface).
 the LACP relation's `attrs`. `lacp: {}` means a relation says LACP and nobody
 stated the mode or the rate. When the model has neither a relation nor a value,
 there is no `lacp` key and `interfaces.<id>.lacp` is in `not_represented`: the
-aggregate may be static or use LACP.
+aggregate may be static or use LACP. `lacp: {mode: static}` says it runs without.
 
 **Spanning tree.** `stp: {cost, port_priority}`, from the port's `simulation`
 block. A cost of 0 means "by speed" and is not written.
 
 **First-hop redundancy.** A VRRP, HSRP, GLBP or CARP group has `preempt: true` or
 `false` when its relation writes it (`attrs: {preempt: true}`, or per device).
-Not written is not "off": VRRP preempts by default, the others don't.
+Not written is not "off": VRRP preempts by default, the others don't. `hello`, `hold`,
+`preempt_delay`, `track` and `track_decrement` are as written; a `track` without a
+decrement means 10. HSRP is version 2.
 
 **Speed and duplex belong to the port, not to the cable.** The model writes
 them on the end of a link (`a: {device, interface, speed, duplex}`); the file
@@ -106,7 +111,9 @@ relations of that protocol that name this device's interface, only with keys
 the relation writes. Two relations that write different values for one key on
 one interface are reported and **neither** is written, whatever their order. A
 relation that names the device and no interface has no binding to write
-(reported). An alias counts as its protocol (`ebgp` and `ibgp` as `bgp`). Timers
+(reported). OSPF's list also has the interfaces that write their own `area` or
+`passive` without a relation. A generator that makes OSPF passive by default
+enables it on the interfaces that have a relation. An alias counts as its protocol (`ebgp` and `ibgp` as `bgp`). Timers
 such as `hello`, `dead`, `hold` and `keepalive` are in seconds.
 
 ### BGP neighbours
@@ -116,11 +123,11 @@ not `interfaces`, to configure sessions: one interface can have several.
 
 | Key | From |
 |---|---|
-| `address` | The other end of the relation: its address on the shared network, else its endpoint interface's, else its router ID or loopback (the address the path trace uses). If the relation could mean another one too, `not_represented` lists it. |
+| `address` | The other end of the relation: its address on the shared network, else its endpoint interface's, else its router ID or loopback (the address the path trace uses). If the relation could mean another one too, `not_represented` lists it; a written `peer-address` settles it. |
 | `remote_as` | `peer-as` as this device writes it; else the neighbour's own AS (in an `ibgp` relation, the device's own). |
 | `source_interface` | The interface of this device the relation names. |
 | `vrf` | That interface's VRF. |
-| `hold`, `keepalive`, `auth`, `auth-key`, `ttl-security` … | This end's values, spelled as in the relation. |
+| `hold`, `keepalive`, `max-prefix`, `next-hop-self`, `auth`, `auth-key`, `ttl-security` … | This end's values, spelled as in the relation. |
 
 A session without an address for the neighbour is not written but reported, and so
 is a missing AS number. Two relations to one neighbour make one entry; a value they
@@ -174,11 +181,12 @@ A security function that says nothing is named there too, so that the file never
 The ACL / firewall feature (`policy`), the NAT feature (`nat`) and the two rulesets are written by `src/analysis/device-config-rulesets.ts`, from the model's rows and the rulesets contract (`src/model/ruleset.ts`).
 
 * **The default action covers transit traffic only.** `default_action_scope: transit` says so. Traffic to the device itself is decided by the filter groups of kind `input` (on a switch `control-plane`, the same meaning), each with its own `default_action`. When a policy that is not off has no such group, `not_represented` has `policy.input`: the device's own services are not filtered, even with `default_action: deny`.
-* `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, and `inside` and `outside` as the NAT rows say: inside is every SNAT row's `network-interface` and every DNAT row's way out (its `network-interface`, else the interface whose network holds its `translation-ip`); outside is the interface whose network holds a SNAT row's `translation-ip` or a DNAT row's `nat-ip`. Both are sorted; an address that no interface or several interfaces hold adds none, and its row is listed in `not_represented`. A row with `p-type: TCP,UDP` is written as one row; a device that takes one protocol per statement needs two.
+* `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, and `inside` and `outside` as the NAT rows say: inside is every SNAT row's `network-interface` and every DNAT row's way out (its `network-interface`, else the interface whose network holds its `translation-ip`); outside is the interface whose network holds a SNAT row's `translation-ip` (or the interface it names: masquerade) or a DNAT row's `nat-ip`. Both are sorted; an address that no interface or several interfaces hold adds none, and its row is listed in `not_represented`. A row with `p-type: TCP,UDP` is written as one row; a device that takes one protocol per statement needs two. A `NO_NAT` row is an exemption: what it matches is not translated, and no later row is tried.
 * A **Layer 2 switch** may have `policy` and `communication_matrix` (never `nat` or `nat_rules`): its rows decide the IP packets it bridges, its ports as `ingress` and `egress`. Its `stateful` is written only when the model writes it; without it a switch is stateless.
 * `communication_matrix` and `nat_rules`: **every row, in the order it was written**: that order is the rules' meaning (the first row that decides wins), so these lists are never sorted. A row is its `id` (`cm-<n>` or `nat-<n>`, unique in the model) and then the contract's fields in the contract's order and spelling: enumerated values in upper case, `ANY` in upper case, everything else as written. **An empty field is left out**: empty is never `ANY` and never a default.
 * **Disabled.** `enabled: false` means the feature does not filter or translate: **its rules must not be applied**. The file still carries all of them, in order, so that enabling the feature again needs no other change. A feature whose `enabled` is missing blocks the export (above).
-* **The prefixes behind a NAT name.** A NAT row's `s-host` and `d-host` are names. When the model knows them, `s-prefix` and `d-prefix` follow with the IPv4 prefixes they stand for, always as a list: a network's prefix, a device's or interface's addresses, or the address in the host list. They are derived, not fields of the model. For a DNAT row, `d-prefix` is the inside server's address; the address to match is `nat-ip`. A name that nothing resolves is reported unless the row's own address says it.
+* **The prefixes behind a NAT name.** A NAT row's `s-host` and `d-host` are names. When the model knows them, `s-prefix` and `d-prefix` follow with the IPv4 prefixes they stand for, always as a list: a network's prefix, a device's or interface's addresses, or the address in the host list. A prefix written there (a `NO_NAT` row) is its own. They are derived, not fields of the model. For a DNAT row, `d-prefix` is the inside server's address; the address to match is `nat-ip`. A name that nothing resolves is reported unless the row's own address says it.
+* **`ingress: ipsec:<peer>`** matches only what came through the tunnel of that peer of `services.vpn.ipsec`. A generator writes the target's own match for decrypted traffic, never a rule for the subnets alone: the same packet could arrive in the clear.
 * `relation` (the optional link from a row to a relation) is not exported: it is metadata of the model, never matched.
 * The row text is exported as written, `description` and `Comment` included: do not put a secret into one. The ids are exported (a row can be named in a review); a reader that does not need them can ignore them.
 
@@ -201,7 +209,7 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 | `p-option-code` | ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0 | ANY or 0–255 | warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise |
 | `dir` | Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering | UNI, BI, MC, BC | warns |
 | `action` | What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule | ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY | warns |
-| `ingress` | Where the traffic enters this device | an interface, a zone or ANY | warns |
+| `ingress` | Where the traffic enters this device | an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel) | warns |
 | `egress` | Where the traffic leaves this device. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
 | `description` | Short purpose of the rule, e.g. "web access to the shop" | text | warns |
 | `priority` | Business importance of the flow. Not the evaluation order: the row order is | LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY | allowed |
@@ -215,12 +223,12 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 
 | Field | What it means | Values | Empty |
 |---|---|---|---|
-| `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address | DNAT, SNAT | warns |
-| `s-host` | The original source (SNAT: the inside hosts or network being translated) | text, or a model reference | warns |
-| `d-host` | The original destination (DNAT: the published service) | text, or a model reference | warns |
+| `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address. NO_NAT exempts: what it matches is not translated, and no later row is tried | DNAT, SNAT, NO_NAT | warns |
+| `s-host` | The original source (SNAT: the inside hosts or network being translated; NO_NAT: whose traffic is not) | text, or a model reference; for NO_NAT also a network such as 10.1.0.0/16 | warns |
+| `d-host` | The original destination (DNAT: the published service; NO_NAT: towards which nothing is translated) | text, or a model reference; for NO_NAT also a network such as 10.3.0.0/16, or ANY | warns |
 | `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT. A destination NAT rule matches what comes in through the interface whose own network holds this address | one IPv4 address | warns |
-| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address | one IPv4 address | warns |
-| `p-type` | Protocol of the translated traffic. TCP,UDP translates both with one rule | TCP, UDP or TCP,UDP | warns; such a rule isn't simulated |
+| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address. SNAT may name an interface of the device instead: its address then counts (masquerade) | one IPv4 address; for SNAT also an interface | warns |
+| `p-type` | Protocol of the translated traffic. TCP,UDP translates both with one rule, ANY every protocol (the ports then stay empty) | TCP, UDP, TCP,UDP or ANY | warns; such a rule isn't simulated |
 | `nat-port` | Original destination port | 1–65535 | warns |
 | `translation-port` | Port after translation | 1–65535 | warns |
 | `network-interface` | The inbound interface for SNAT rules, on this device, e.g. eth0. For DNAT rules the outbound interface, optional: routing decides it | an interface of this device | warns for SNAT; may stay empty for DNAT |

@@ -5,7 +5,8 @@
  */
 import type { HostModelInfo } from './host-draft';
 import { HostIndex, HostRowList, hostIndex, hostProblems } from './host-list';
-import { parseAddress } from './ip';
+import { IpPrefix, parseAddress, parsePrefix } from './ip';
+import { IPSEC_PLACE, vpnParamSets } from './vpn-params';
 import { bothSides, outsideColumn, outsideOf } from './nat-ways';
 import type { RulesetDeviceCtx, HostRef } from './ruleset';
 import { cellText } from './ruleset';
@@ -89,6 +90,27 @@ export function modelHostIndex(model: Model, lists?: readonly HostRowList[]): Ho
   return ix;
 }
 
+/**
+ * The prefixes a NAT row's host cell stands for: a CIDR as written, a network's, a device's or an interface's addresses,
+ * or a host of the host list; IPv4 only; [] for a free label.
+ */
+export function natHostNets(model: Model, text: string, ix = modelHostIndex(model)): IpPrefix[] {
+  const t = cellText(text);
+  let found = hostRefOf(model, t) ? refAddressesOf(model, t) : [];
+  if (!hostRefOf(model, t)) {
+    const h = ix.exact.get(t) || ix.aliases.get(t);
+    found = [h ? h.ip : t];
+  }
+  return found.map((x) => parsePrefix(x, false)).filter((p): p is IpPrefix => !!p && p.version === 4);
+}
+
+/** Where a peer of the device's IPsec VPN is named in a row's `ingress`: `ipsec:<peer>`. No interface id holds a colon, and a zone of that name is an error. */
+export function ipsecPlaces(dev: Device): string[] {
+  const out: string[] = [];
+  for (const ps of dev.vpn ? vpnParamSets(dev.vpn) : []) if (ps.block === 'ipsec') for (const p of ps.peers) if (typeof p.get('name') === 'string') out.push(IPSEC_PLACE + String(p.get('name')));
+  return out;
+}
+
 /** The device's context for the contract's reference checks (`hosts`: another host index, e.g. a draft's). */
 export function rulesetCtx(model: Model, dev: Device, hosts?: HostIndex): RulesetDeviceCtx {
   const pol = dev.policy;
@@ -99,6 +121,8 @@ export function rulesetCtx(model: Model, dev: Device, hosts?: HostIndex): Rulese
     physical: dev.interfaces.map((i) => i.id),
     zones: pol ? pol.zones.map((z) => z.name) : [],
     groups: pol ? pol.filterGroups.map((g) => g.name) : [],
+    ipsec: ipsecPlaces(dev),
+    natNets: (t) => natHostNets(model, t, ix).map((p) => p.bytes.join('.') + '/' + p.prefix),
     host: (t) => hostRefOf(model, t),
     natBothSides: (row) => bothSides(dev, row),
     natWay: (row) => {

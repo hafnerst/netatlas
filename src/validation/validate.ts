@@ -6,6 +6,8 @@ import { CLASS_ROLES, CLASS_TEXT, IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_T
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
 import { DEVICE_TYPE_IDS, deviceTypeInText, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint, withArticle } from '../model/device-types';
+import { checkRoutingSettings } from './routing-settings';
+import { checkPortKeys, readPortKeys, readVrfs } from './ports-vrfs';
 import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3, unmanagedOption } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
@@ -717,6 +719,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
           else destinations.push({ iface, node, path: `${ipath}.destination` });
         }
       }
+      readPortKeys(r, c, im, ipath, iface, dev);
       interfaces.set(key, iface);
       ifaceAddrNodes.set(key, addrsAt);
       ifacePaths.set(key, ipath);
@@ -734,6 +737,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     dev.opaqueTransit = readOpaqueTransit(r, c, m, dpath, dev);
     dev.dnsNames = readDnsNames(r, c, m, dpath, dev, dnsOwner);
     dev.routes = readRoutes(r, c, m, dpath, dev, routeNodes);
+    readVrfs(r, c, m, dpath, dev);
     const pol = readNetPolicy(r, c, m, dpath, dev, policyNodes);
     if (pol) dev.policy = pol;
     // the router IDs: the device's (shared by its protocols) and a protocol's own; applicable only with a protocol that uses one
@@ -1362,6 +1366,9 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkNetServices(c, model, svcNodes);
   // the network policies' interfaces, zones and objects
   checkNetPolicies(c, model, policyNodes);
+  // the routing parameters that name an interface, an area or a peer's address
+  checkRoutingSettings(c, model, top);
+  checkPortKeys(c, model, top);
   // the services' references, the Wi-Fi networks against the uplinks, the wireless connections, the controllers
   checkServices(c, model, svcBlocks, linkNodes);
   checkApplications(c, model, svcBlocks.map((b) => b.apps).filter((x): x is AppNodes => !!x));
@@ -1575,7 +1582,10 @@ function portRules(c: Ctx, dev: Device, nodes: Map<string, { node: YMap; path: s
       }
     }
     const cfg = lag || i;
-    if (capabilities(dev).switchFeatures && !lag && !configured(i)) {
+    const oob = dev.management.indexOf(i.id) >= 0;
+    if (oob && (i.vlans.length || i.routed || i.voiceVlan !== undefined)) c.error(a.node, a.path + '.vlans', `"${i.id}" is a management interface, kept apart from the switched ports: it has no VLANs — delete them, or take it out of "management"`);
+    else if (oob && lag) c.error(a.node, a.path, `"${i.id}" is a management interface and a member of the aggregate "${lag.id}": take it out of one of them`);
+    if (capabilities(dev).switchFeatures && !lag && !oob && !configured(i)) {
       c.error(a.node, a.path + '.vlans', `"${i.id}" of switch "${dev.id}" needs its VLANs: one VLAN (an access port) or several (a trunk)${dev.layer3 ? ', or "routed: true" for a routed port' : ''}`, { key: 'vlans' });
     }
     if (cfg.vlans.length && ipConfigured(i)) {
@@ -1842,7 +1852,9 @@ function layer2SwitchRules(c: Ctx, m: YMap, dpath: string, dev: Device): void {
   const ridNode = get(m, 'router_id');
   if (ridNode && !isNull(ridNode)) c.error(ridNode as YNode, dpath + '.router_id', `"${dev.id}" is a Layer 2 switch: it has no router ID (${fix})`);
   const all = deviceInterfaces(dev);
-  const addressed = all.filter((i) => ipConfigured(i));
+  // (an out-of-band port, listed under "management", is a host's port of its own: any address and VRF)
+  const oob = (i: Interface): boolean => dev.management.indexOf(i.id) >= 0;
+  const addressed = all.filter((i) => ipConfigured(i) && !oob(i));
   const mgmt = addressed[0];
   for (const i of addressed.slice(1)) {
     const at = nodeOf(i);
@@ -1852,11 +1864,11 @@ function layer2SwitchRules(c: Ctx, m: YMap, dpath: string, dev: Device): void {
     const at = nodeOf(i);
     if (i.type === 'tunnel') c.error(at.node, at.path, `"${dev.id}" is a Layer 2 switch: tunnel interface ${i.id} needs routing (${fix})`);
     if (i.services.length) c.error(at.node, at.path + '.protocols', `"${dev.id}" is a Layer 2 switch: ${i.id} can't be a member of a ${i.services.map((s) => s.id.toUpperCase()).join(', ')} group (${fix})`);
-    if (i.vrf !== undefined && i !== mgmt) c.error(at.node, at.path + '.vrf', `"${dev.id}" is a Layer 2 switch: only its management interface may be in a VRF (VRF ${i.vrf} on ${i.id}; ${fix})`);
+    if (i.vrf !== undefined && i !== mgmt && !oob(i)) c.error(at.node, at.path + '.vrf', `"${dev.id}" is a Layer 2 switch: only its management interface may be in a VRF (VRF ${i.vrf} on ${i.id}; ${fix})`);
   }
   const mvrf = mgmt ? mgmt.vrf : undefined;
   dev.routes.forEach((rt) => {
-    if (rt.vrf === undefined || rt.vrf === mvrf) return;
+    if (rt.vrf === undefined || rt.vrf === mvrf || all.some((i) => oob(i) && i.vrf === rt.vrf)) return;
     c.error(m, `${dpath}.routes[${rt.index}].vrf`, `"${dev.id}" is a Layer 2 switch: its routes are for management, in ${mvrf ? 'VRF ' + mvrf + ' or ' : ''}the default table (VRF ${rt.vrf}; ${fix})`);
   });
 }
@@ -1966,7 +1978,7 @@ function readServices(
         const allowed = own.map((p) => p.key).concat(scope === 'device' && def.routerId !== 'none' ? [ROUTER_ID_KEY] : [], policyKeys);
         const where: { [k: string]: string } = {};
         for (const p of def.params) {
-          if (p.scope === scope) continue;
+          if (p.scope === scope || where[p.key] !== undefined) continue;
           where[p.key] = p.scope === 'interface' ? `${p.label} is set per interface, in the interface's protocols:` : p.scope === 'endpoint' ? `${p.label} is set on ${def.label} relations, in their attrs (per device: ${p.key}: {${device}: …})` : `${p.label} is set on the device, in its protocols:`;
         }
         if (scope === 'interface' || def.routerId === 'none') where[ROUTER_ID_KEY] = `${def.label} uses no router ID`;
