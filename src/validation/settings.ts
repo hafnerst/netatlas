@@ -609,8 +609,9 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
     if (o.indexOf('local') >= 0 && o[o.length - 1] !== 'local') c.warn(at, path + '.settings', `${dev.id}: aaa.authentication_order puts local before the AAA servers; local is the fallback, last`);
     if (o[0] !== 'local' && servers === 1) c.warn(at, path + '.settings', `${dev.id} asks one AAA server first: the hardening guides ask for two`);
   }
+  // (a user that may write without privacy is the check snmpv3-write-unencrypted's to report)
   const v3 = eff.get('snmp.v3_users');
-  if (v3 && Array.isArray(v3.value)) for (const row of v3.value as Array<Map<string, unknown>>) if (row instanceof Map && !row.has('priv')) c.warn(at, path + '.settings', `${dev.id}: the SNMPv3 user ${String(row.get('name'))} has no privacy (priv): its traffic is not encrypted`);
+  if (v3 && Array.isArray(v3.value)) for (const row of v3.value as Array<Map<string, unknown>>) if (row instanceof Map && !row.has('priv') && row.get('access') !== 'read-write') c.warn(at, path + '.settings', `${dev.id}: the SNMPv3 user ${String(row.get('name'))} has no privacy (priv): its traffic is not encrypted`);
   const comm = eff.get('snmp.communities');
   if (comm && Array.isArray(comm.value) && (comm.value as Array<Map<string, unknown>>).some((r) => r instanceof Map && r.get('access') === 'read-write')) c.warn(at, path + '.settings', `${dev.id} has a read-write SNMPv2c community: anyone who learns it can change the configuration`);
   const park = eff.get('l2.unused_ports_vlan');
