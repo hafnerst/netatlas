@@ -11,6 +11,7 @@ import { SettingDef, SettingsProfile, SettingValue, SettingsClass, catalogSettin
 import type { Model } from '../model/types';
 import { el } from './dom';
 import { renderConfigCard } from './settings-card';
+import { CardFolds, newFolds } from './settings-table';
 
 type Kind = 'config' | 'port';
 
@@ -41,6 +42,9 @@ interface ViewState {
   open: string[];
   pending: string[];
   search: string;
+  /** the folds and drafts of the profile card that is open (another profile's card starts anew) */
+  folds: CardFolds;
+  foldsOf?: string;
 }
 
 const KIND_WORD: { [k in Kind]: string } = { config: 'Device profiles', port: 'Port profiles' };
@@ -58,7 +62,7 @@ export function applyTargets(model: Model, kind: Kind): Array<{ group: string; i
 
 export function renderProfiles(host: ProfilesHost, state?: Partial<ViewState>): HTMLElement {
   const d = host.doc;
-  const st: ViewState = { kind: 'config', panel: null, targets: new Set(), open: [], pending: [], search: '', ...state };
+  const st: ViewState = { kind: 'config', panel: null, targets: new Set(), open: [], pending: [], search: '', folds: newFolds(), ...state };
   const root = el(d, 'div', { class: 'pv', 'data-pv': '' });
   const ro = (): string => host.readOnly();
 
@@ -185,7 +189,8 @@ export function renderProfiles(host: ProfilesHost, state?: Partial<ViewState>): 
     const box = el(d, 'div', { class: 'pv-panel', 'data-pv-panel': what });
     if (what === 'edit') {
       const stub = { id: p.id, type: 'router', interfaces: [] } as never;
-      const cardState = { open: st.open, pending: st.pending, search: st.search };
+      if (st.foldsOf !== `${kind} ${p.id}`) { st.folds = newFolds(); st.foldsOf = `${kind} ${p.id}`; }
+      const cardState = { open: st.open, pending: st.pending, search: st.search, folds: st.folds };
       box.appendChild(renderConfigCard({
         doc: d, model, dev: stub, cls: 'router' as SettingsClass, state: cardState, readOnly: ro(),
         own: { kind, values: p.settings },

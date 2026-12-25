@@ -6,7 +6,7 @@
  * never builds YAML. Values are written as the catalog types them (`settingNode`).
  */
 import type { ModelDoc } from './document';
-import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingRow, SettingValue, SettingsDevice, SettingsModel, catalogSetting, effectiveSettings, holdsLiteralSecret, sameValue } from '../model/settings-catalog';
+import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingRow, SettingValue, SettingsDevice, SettingsModel, catalogSetting, checkValue, effectiveSettings, holdsLiteralSecret, hostRows, sameValue } from '../model/settings-catalog';
 import { isSecretRef, literalSecretIn } from '../model/secret-ref';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { YMap, YNode, boolNode, cloneNode, mapNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -126,6 +126,58 @@ export function setSettings(doc: ModelDoc, t: SettingsTarget, changes: ReadonlyA
     { layout: false },
   );
   return true;
+}
+
+/** The upstreams a device's NTP service writes and the list its NTP servers setting would hold with them. */
+function ntpMove(doc: ModelDoc, index: number): { problem: string } | { value: SettingValue; added: number } {
+  const model = doc.result.model;
+  const dev = model && model.devices.find((d) => doc.deviceIndexOf(d.id) === index);
+  const svc = dev && dev.appServices ? dev.appServices.get('ntp') : undefined;
+  const ups = svc && Array.isArray(svc.values.upstreams) ? (svc.values.upstreams as unknown[]).map(String) : [];
+  if (!model || !dev || !ups.length) return { problem: 'Correct the upstream servers first.' };
+  // (with the ports and logical interfaces the resolution does not need: these are device settings)
+  const eff = effectiveSettings(model as unknown as SettingsModel, dev as unknown as SettingsDevice);
+  const off = eff.get('logging.ntp');
+  if (off && off.value === false) return { problem: 'NTP is off in its Configuration: turn it on there first.' };
+  const at = eff.get('logging.ntp_servers');
+  const have = at ? (at.value as unknown[]) : [];
+  const hosts = new Set(hostRows(have).map((r) => String(r.get('host')).toLowerCase()));
+  const more = ups.filter((u, k) => !hosts.has(u.toLowerCase()) && ups.findIndex((x) => x.toLowerCase() === u.toLowerCase()) === k);
+  const r = checkValue(catalogSetting('logging.ntp_servers') as (typeof SETTINGS)[number], have.concat(more));
+  const bad = r.problems.find((x) => x.severity === 'error');
+  if (bad || r.value === undefined) return { problem: `NTP servers ${bad ? bad.message : 'can’t hold them'}.` };
+  return { value: r.value, added: more.length };
+}
+
+/** Why a device's NTP upstreams can't move to its NTP servers setting ('' when they can). */
+export function ntpMoveProblem(doc: ModelDoc, index: number): string {
+  const r = ntpMove(doc, index);
+  return 'problem' in r ? r.problem : '';
+}
+
+/**
+ * "Move to NTP servers" (one NTP list per managed network device): the service's upstreams that the setting doesn't name
+ * are added to it, after its own (a profile's list is written out on the device with them), and leave the service, which
+ * stays on. One undo step; returns how many were added, -1 when it is not possible.
+ */
+export function moveNtpUpstreams(doc: ModelDoc, index: number): number {
+  const r = ntpMove(doc, index);
+  if ('problem' in r) return -1;
+  const owner: Path = ['devices', index];
+  doc.change(
+    'Move the upstream servers to NTP servers',
+    () => {
+      if (r.added) {
+        const sp = owner.concat('settings');
+        doc.ensureMap(sp, ownerOrder(owner));
+        doc.ensureMap(sp.concat('logging'), CAT_ORDER);
+        doc.setAt(sp.concat('logging', 'ntp_servers'), settingNode(r.value), nameOrder('logging'));
+      }
+      doc.removeAt(owner.concat('services', 'ntp', 'upstreams'));
+    },
+    { layout: false },
+  );
+  return r.added;
 }
 
 const ownerOrder = (owner: Path): string[] =>

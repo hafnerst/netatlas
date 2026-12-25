@@ -22,6 +22,7 @@ import {
 } from '../model/settings-catalog';
 import { capabilities } from '../model/capabilities';
 import { el, icon } from './dom';
+import { CardFolds, newFolds, ntpKeysShown, settingsTable } from './settings-table';
 
 /** What survives a redraw of the card: the open groups, the search, and a feature turned on whose value is still to choose. */
 export interface CardState {
@@ -30,6 +31,8 @@ export interface CardState {
   open?: string[];
   /** features with an enum or number off value that the person turned on and has not given a value yet (nothing written) */
   pending?: string[];
+  /** the open More… folds and row options, and the rows being added */
+  folds?: CardFolds;
 }
 
 export interface ConfigCardHost {
@@ -47,6 +50,8 @@ export interface ConfigCardHost {
   suggest?(id: string): { value: string; fill?: string } | undefined;
   /** what stands under a setting that names servers: where each one leads (ui/server-links.ts) */
   servers?(id: string, value: SettingValue): HTMLElement | null;
+  /** the problems of a setting as the form shows them; a fold that holds one is open */
+  issues?(id: string): Array<{ message: string; node: HTMLElement }>;
   state: CardState;
   /** write (or, with undefined, delete) one setting on this object; one model step */
   set(id: string, value: SettingValue | undefined): void;
@@ -154,7 +159,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   const eff: Map<string, EffectiveValue> = host.own
     ? new Map(Array.from(host.own.values, ([id, value]) => [id, { value, origin: { kind: 'device' } as SettingOrigin }]))
     : new Map([...effectiveSettings(host.model, host.dev, host.port), ...(host.port ? [] : Array.from(portDefaults(host.model, host.dev)))]);
-  const defs = cardSettings(host).filter((s) => !host.bridges || !isLayer3Setting(s) || eff.has(s.id));
+  // (an older key that another replaced shows only while it is written)
+  const defs = cardSettings(host).filter((s) => (!host.bridges || !isLayer3Setting(s) || eff.has(s.id)) && (!s.replacedBy || eff.has(s.id)));
   const groups = cardGroups(defs);
   const onCard = new Set(defs.map((s) => s.id));
   // the values a feature's gate is read from (a port card reads the device's features too)
@@ -168,6 +174,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   const state = host.state;
   if (!state.open) state.open = [];
   if (!state.pending) state.pending = [];
+  if (!state.folds) state.folds = newFolds();
+  const folds = state.folds;
   const ro = !!host.readOnly;
 
   const stateOf = (s: SettingDef): 'none' | 'inherited' | 'here' => {
@@ -186,6 +194,31 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const g = gateOf(s, cls);
     return g && onCard.has(g.id) && settingGroup(g) === settingGroup(s) ? g : undefined;
   };
+
+  const issuesOf = (s: SettingDef): Array<{ message: string; node: HTMLElement }> => (host.issues ? host.issues(s.id) : []);
+  /** The keys of this card's controls: its owner's, so two cards on the page never share one. */
+  const keyOf = (part: string): string => `${host.own ? `profile ${host.own.kind}` : ''} ${host.dev.id}:${host.port || ''} ${part}`;
+  /** Focus a control by its key, in this card or in the one drawn in its place. */
+  const focusKey = (key: string): void => {
+    const c = Array.prototype.find.call(d.querySelectorAll('[data-cfg-key]'), (x: Element) => x.getAttribute('data-cfg-key') === key) as HTMLElement | undefined;
+    if (c) c.focus({ preventScroll: true });
+  };
+  // Tab out of a changed field: the change redraws the card, so the focus goes on from the field drawn in its place
+  let tab = 0;
+  const step = (key: string): void => {
+    const by = tab;
+    tab = 0;
+    focusKey(key);
+    const at = d.activeElement;
+    if (!by || !at || at.getAttribute('data-cfg-key') !== key) return;
+    const area = at.closest('.cfg-card') as HTMLElement;
+    const all = (Array.prototype.slice.call(area.querySelectorAll('input, select, textarea, button, summary')) as HTMLElement[]).filter((x) => !(x as HTMLButtonElement).disabled && !x.hidden && (x.tagName === 'SUMMARY' ? !(x.parentElement as HTMLElement).parentElement?.closest('details:not([open])') : !x.closest('details:not([open])')));
+    const next = all[all.indexOf(at as HTMLElement) + by];
+    if (next) next.focus();
+  };
+  root.addEventListener('keydown', (e) => { tab = (e as KeyboardEvent).key === 'Tab' ? ((e as KeyboardEvent).shiftKey ? -1 : 1) : 0; });
+  root.addEventListener('focusin', () => { tab = 0; });
+  root.addEventListener('pointerdown', () => { tab = 0; });
 
   const search = el(d, 'input', { type: 'search', class: 'cfg-search', 'aria-label': 'Search the settings', placeholder: 'Search settings…', autocomplete: 'off' }) as HTMLInputElement;
   search.value = state.search;
@@ -233,20 +266,40 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     } else {
       const own = shown.filter((s) => !(deviceCard && s.scope === 'interface'));
       const ports = shown.filter((s) => deviceCard && s.scope === 'interface');
-      appendRows(body, own);
+      appendRows(body, own, g.id);
       if (ports.length) {
         body.appendChild(el(d, 'h5', { class: 'cfg-sub' }, [capabilities(host.dev).settingsPorts === 'management' ? 'Default of every management interface' : 'Default of every port']));
-        appendRows(body, ports);
+        appendRows(body, ports, `${g.id} ports`);
       }
     }
     box.appendChild(body);
     return box;
   };
 
-  /** Top-level rows (features with their details nested), then the several-gate boxes (Remote sessions). */
-  const appendRows = (body: HTMLElement, rows: SettingDef[]): void => {
+  /** Is a rare setting in the More… fold? While its feature acts; a stated one whose feature is off is kept there instead. */
+  const inMore = (s: SettingDef): boolean => !!s.advanced && requirementHolds(s, look, cls);
+
+  /** The rare settings of a group, folded; the line says how many are set, and a problem in one opens it. */
+  const moreFold = (rows: SettingDef[], key: string): HTMLElement | null => {
+    const defs = rows.filter(inMore);
+    if (!defs.length) return null;
+    const set = defs.filter((s) => look(s.id) !== undefined || eff.has(s.id)).length;
+    const box = el(d, 'details', { class: 'cfg-more', 'data-cfg-more': key }, [el(d, 'summary', { 'data-cfg-key': keyOf(`more ${key}`) }, [`More…${set ? ` · ${set} set` : ''}`])]) as HTMLDetailsElement;
+    box.open = folds.more.indexOf(key) >= 0 || defs.some((s) => issuesOf(s).length > 0);
+    box.addEventListener('toggle', () => {
+      const at = folds.more.indexOf(key);
+      if (box.open && at < 0) folds.more.push(key);
+      if (!box.open && at >= 0) folds.more.splice(at, 1);
+    });
+    for (const s of defs) box.appendChild(isToggle(s) ? toggleRow(s) : settingRow(s, false));
+    return box;
+  };
+
+  /** Top-level rows (features with their details nested), then the several-gate boxes (Remote sessions), then More…. */
+  const appendRows = (body: HTMLElement, rows: SettingDef[], key: string): void => {
     const boxes = new Map<string, SettingDef[]>();
     for (const s of rows) {
+      if (inMore(s)) continue;
       if (parentOf(s)) continue;
       if (s.requires && s.requires.label) {
         boxes.set(s.requires.label, (boxes.get(s.requires.label) || []).concat(s));
@@ -263,6 +316,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       for (const s of live ? ds : stated) b.appendChild(isToggle(s) ? toggleRow(s) : settingRow(s, false));
       body.appendChild(b);
     }
+    const more = moreFold(rows, key);
+    if (more) body.appendChild(more);
   };
 
   /** A detail's mark when its feature does not let it act: "No effect: SSH is off", or the gate is not stated. */
@@ -287,7 +342,9 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const err = el(d, 'div', { class: 'field-err cfg-err', id: `${id}-err`, role: 'status' });
     const control = valueControl(s, id, e ? e.value : undefined, err);
     const reset = resetButton(s, st);
-    row.append(el(d, 'div', { class: 'cfg-head' }, [label, ...badges, chip]), el(d, 'div', { class: 'cfg-body' }, [control, reset]));
+    // (a table takes the whole width: its Reset stands beside the label)
+    const wide = s.type.kind === 'table';
+    row.append(el(d, 'div', { class: 'cfg-head' }, [label, ...badges, chip, wide ? reset : null]), el(d, 'div', { class: 'cfg-body' }, [control, wide ? null : reset]));
     const servers = e && host.servers ? host.servers(s.id, e.value) : null;
     if (servers) row.appendChild(servers);
     const ne = noEffect(s);
@@ -297,6 +354,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       if (g || s.requires.label) row.appendChild(el(d, 'p', { class: 'help small' }, [`Detail of ${s.requires.label || (g as SettingDef).label}`]));
     }
     row.appendChild(err);
+    for (const x of issuesOf(s)) row.appendChild(x.node);
     return row;
   };
 
@@ -354,8 +412,9 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const ne = noEffect(s);
     if (ne) row.appendChild(el(d, 'p', { class: 'cfg-noeffect small', 'data-cfg-noeffect': '' }, [ne]));
     row.appendChild(err);
-    // the details on this card
-    const det = detailsOf(s.id).filter((x) => onCard.has(x.id) && parentOf(x) === s);
+    for (const x of issuesOf(s)) row.appendChild(x.node);
+    // the details on this card (the rare ones are in the group's More…)
+    const det = detailsOf(s.id).filter((x) => onCard.has(x.id) && parentOf(x) === s && !inMore(x) && (x.id !== 'logging.ntp_keys' || ntpKeysShown(look, folds)));
     if (det.length) {
       const stated = det.filter((x) => look(x.id) !== undefined);
       if (ts.state === 'on') {
@@ -420,8 +479,16 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       ta.addEventListener('change', () => (ta.value === '' ? host.set(s.id, undefined) : commit(s, ta.value, err)));
       return ta;
     }
-    if (t.kind === 'table' || t.kind === 'vlanmap') {
-      // a table or a VLAN map is edited in the model's text for now; the card shows what is in effect
+    if (t.kind === 'table') {
+      const again = (key: string): void => { draw(); focusKey(key); };
+      return settingsTable({
+        doc: d, readOnly: host.readOnly, folds, look, key: keyOf, inherited: stateOf(s) === 'inherited',
+        problems: issuesOf(s).map((x) => x.message), redraw: again,
+        commit: (v, key) => { host.set(s.id, v); step(key); },
+      }, s, id, value);
+    }
+    if (t.kind === 'vlanmap') {
+      // a VLAN map is edited in the model's text for now; the card shows what is in effect
       return el(d, 'div', { class: 'cfg-readonly', id }, [value === undefined ? 'not stated' : valueText(value), ' ', el(d, 'span', { class: 'help' }, ['(edit in the model text)'])]);
     }
     const input = el(d, 'input', { id, type: 'text', class: `cfg-value${t.kind === 'secret' ? ' mono' : ''}`, 'aria-describedby': describedby, 'aria-label': feature ? `${s.label}: value` : s.label, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;

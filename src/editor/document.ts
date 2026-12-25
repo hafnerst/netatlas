@@ -2542,6 +2542,14 @@ export class ModelDoc {
   createRelationsFromRows(specs: readonly CD.RowsRelation[], opts?: { joinSerial?: number; label?: string }): string[] {
     return CD.createRelationsFromRows(this, specs, opts);
   }
+  /** Why a device's NTP upstreams can't move to its NTP servers setting ('' when they can). */
+  ntpMoveProblem(index: number): string {
+    return SD.ntpMoveProblem(this, index);
+  }
+  /** Move a network device's NTP upstreams to its NTP servers setting (one step); how many were added, -1: not possible. */
+  moveNtpUpstreams(index: number): number {
+    return SD.moveNtpUpstreams(this, index);
+  }
   /** Add the server a setting names, with its service on (one undo step); returns its id, or why not. */
   addServerFor(s: CD.AddServer): { id: string } | { problem: string } {
     return CD.addServerFor(this, s);
