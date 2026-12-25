@@ -270,6 +270,41 @@ export function isPublicSshKey(text: string): boolean {
   return SSH_KEY_TYPE.test(toks[0]) ? toks.length > 1 && publicSshBlob(toks[1]) === toks[0] : toks.length === 1 && publicSshBlob(toks[0]) !== null;
 }
 
+/** The longest public key line: its type, its key data and a comment. */
+export const SSH_KEY_MAX = BLOB_MAX + 24 + 128;
+
+/** The start of an unencrypted or encrypted OpenSSH private key's data ("openssh-key-v1"), without its BEGIN line. */
+const OPENSSH_PRIVATE = 'b3BlbnNzaC1rZXktdjE';
+
+/** Does a text hold a private SSH key: a PEM or OpenSSH block (or only its data), or a PuTTY key file? */
+export function holdsPrivateKey(text: string): boolean {
+  return (text.indexOf('-----BEGIN') >= 0 && text.indexOf('PRIVATE KEY') >= 0) || text.indexOf(OPENSSH_PRIVATE) >= 0 || text.indexOf('PuTTY-User-Key-File') >= 0;
+}
+
+/**
+ * Why a text can't stand where a public SSH key is written as a plain value (`users[].ssh_keys`), or null when it can.
+ * Stricter than `isPublicSshKey`: the comment is exported with the key, so it is short, printable ASCII without a
+ * secret. The reason never quotes the text, which may be a private key.
+ */
+export function publicSshKeyProblem(text: string): string | null {
+  if (holdsPrivateKey(text)) return 'this is a private key: write the public key (the .pub file). The private key was in this file, so replace the pair';
+  if (text.length > SSH_KEY_MAX || !isPublicSshKey(text)) return 'this is no complete public SSH key: write one line, "ssh-ed25519 AAAA… comment" (Ed25519, RSA or ECDSA)';
+  const comment = text.split(/[ \t]+/).slice(2).join(' ');
+  if (comment.length > 128) return 'the comment after the public key is too long: at most 128 characters';
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x20 || c > 0x7e) return 'the comment after the public key holds a character that is not printable ASCII';
+  }
+  if (literalSecretIn(comment, 'prose').length) return 'the comment after the public key looks like it holds a secret: remove it';
+  return null;
+}
+
+/** The key data (base64) of a public SSH key: two lines with it are one key, whatever their comments say. */
+export function publicSshKeyData(text: string): string {
+  const toks = text.split(/[ \t]+/, 2);
+  return toks.length > 1 ? toks[1] : toks[0];
+}
+
 /** What a public key's words are read as: a reference is no finding after any keyword. */
 const PUBLIC_KEY = '<public-key>';
 
@@ -332,6 +367,10 @@ export function literalSecretIn(text: string, mode: ScanMode = 'config'): Secret
       const tok = toks[i];
       if (HASH.test(tok)) {
         found('hash');
+        break;
+      }
+      if (tok.startsWith(OPENSSH_PRIVATE)) {
+        found('private key');
         break;
       }
       const j = joined(tok);
