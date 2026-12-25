@@ -53,9 +53,16 @@ config_profiles:
         directed_broadcast: false
       discovery: {lldp: false}
     users:
-      - {name: netadmin, role: admin, auth: ssh-key, ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPedOv4liK3qPfkmCwwvmnQkkhvnDMJtp4DZcrpkNQb4 netadmin@example"], full_name: Network admin}
+      - name: netadmin
+        role: admin
+        auth: ssh-key
+        ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPedOv4liK3qPfkmCwwvmnQkkhvnDMJtp4DZcrpkNQb4 netadmin@example"]
+        full_name: Network admin
       - {name: breakglass, role: admin, auth: password, secret: "vault:net/vyos/breakglass", secret_form: sha512}
-      - {name: noc, role: noc, auth: ssh-key, ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF+VQihmP2icEGJm4sUd3XtxHfUMFACO+NSI6MzubPnn noc@example"]}
+      - name: noc
+        role: noc
+        auth: ssh-key
+        ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF+VQihmP2icEGJm4sUd3XtxHfUMFACO+NSI6MzubPnn noc@example"]
       - {name: audit1, role: auditor, auth: password, secret: "vault:net/vyos/audit1", secret_form: sha512}
 port_profiles:
   - {id: wan-port, label: WAN port, settings: {security: {urpf: strict}, discovery: {lldp: false}}}
@@ -83,9 +90,11 @@ devices:
       management:
         allowed_networks: [10.10.99.0/24]
         interface: eth1.99
+        sources:
+          - {service: snmp, interface: eth1.99}
       aaa:
         servers:
-          - {host: 10.10.99.20, protocol: radius, key: "vault:net/radius", port: 1812, timeout: 5}
+          - {host: 10.10.99.20, protocol: radius, key: "vault:net/radius", port: 1812, interface: eth1.99, timeout: 5}
         authentication_order: [radius, local]
       logging:
         ntp_servers:
@@ -99,7 +108,13 @@ devices:
         enabled: true
         version: v3
         v3_users:
-          - {name: nms, auth: sha, auth_key: "vault:net/snmp#auth", priv: aes-128, priv_key: "vault:net/snmp#priv", access: read-only, view: all}
+          - name: nms
+            auth: sha
+            auth_key: "vault:net/snmp#auth"
+            priv: aes-128
+            priv_key: "vault:net/snmp#priv"
+            access: read-only
+            view: all
         allowed_networks: [10.10.99.0/24]
         views:
           - {name: all, oid: "1", mode: include}

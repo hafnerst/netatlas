@@ -368,16 +368,85 @@ test('passthrough takes a list of scalars per key; an empty or nested list is an
   for (const v of ['[]', '[[a]]', '[{a: b}]']) assert.ok(validate.loadModel(LIST(v)).errors.length > 0, v);
 });
 
+// ------------------------------------------------------------ identity and access
+
+test('password history, maximum age, changed characters and lockout window are exported', () => {
+  const aruba = plainOf(ARUBA, 'agg1').settings.users;
+  assert.equal(aruba.password_history, 5);
+  const iosxe = plainOf(IOSXE, 'rtr1').settings.users;
+  assert.deepEqual([iosxe.password_max_age, iosxe.password_min_changed, iosxe.lockout_window], [90, 8, 60]);
+});
+
+test('a user has a password with its form and SSH keys beside it; a public key is a value, never a secret', () => {
+  const user = (r, dev, name) => plainOf(r, dev).users.find((u) => u.name === name);
+  const ansible = user(ARUBA, 'agg1', 'ansible');
+  assert.deepEqual([ansible.auth, ansible.secret, ansible.secret_form, ansible.ssh_keys.length], ['password', 'vault:net/ansible', 'encrypted', 1]);
+  assert.match(ansible.ssh_keys[0], /^ecdsa-sha2-nistp256 AAAA/);
+  const backup = user(IOSXE, 'rtr1', 'backup');
+  assert.equal(backup.secret, undefined);
+  assert.match(backup.ssh_keys[0], /^ssh-rsa AAAA/);
+  assert.equal(user(IOSXE, 'rtr1', 'netadmin').secret_form, 'plain');
+  assert.equal(plainOf(IOSXE, 'rtr1').settings.management.enable_secret_form, 'plain');
+  assert.equal(user(VYOS, 'hq-fw1', 'breakglass').secret_form, 'sha512');
+  assert.equal(user(VYOS, 'hq-fw1', 'netadmin').full_name, 'Network admin');
+  assert.ok(yamlOf(VYOS, 'hq-fw1').includes(user(VYOS, 'hq-fw1', 'noc').ssh_keys[0]));
+});
+
+test('AAA authorization, going on after a reject, and a server’s timeout and source are exported', () => {
+  assert.deepEqual(plainOf(IOSXE, 'rtr1').settings.aaa.authorization, ['login', 'commands']);
+  const aruba = plainOf(ARUBA, 'agg1').settings.aaa;
+  assert.deepEqual([aruba.authorization, aruba.fail_through, aruba.dynamic_authorization], [['commands'], true, true]);
+  assert.deepEqual(plainOf(IOSXE, 'rtr1').settings.aaa.servers.map((s) => s.timeout), [5, 5, undefined]);
+  const [radius] = plainOf(VYOS, 'hq-fw1').settings.aaa.servers;
+  assert.deepEqual([radius.timeout, radius.interface], [5, 'eth1.99']);
+  const [row] = plainOf(loadText(readFileSync(join(root, 'test', 'examples', 'cfggen', 'aruba-cx.yaml'), 'utf8')
+    .replace('{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}', '{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs", vrf: mgmt}')), 'agg1').settings.aaa.servers;
+  assert.equal(row.vrf, 'mgmt');
+});
+
+test('SNMPv3 users have a right and a view, the views are listed and a trap receiver names its user', () => {
+  const snmp = plainOf(IOSXE, 'rtr1').settings.snmp;
+  assert.deepEqual([snmp.v3_users[0].access, snmp.v3_users[0].view], ['read-only', 'RO-VIEW']);
+  assert.deepEqual(snmp.views, [{ name: 'RO-VIEW', oid: '1', mode: 'include' }]);
+  assert.deepEqual(snmp.trap_receivers, [{ host: '10.0.99.30', version: 'v3', user: 'nms' }]);
+  assert.deepEqual(plainOf(VYOS, 'hq-fw1').settings.snmp.trap_receivers, [{ host: '10.10.99.40', user: 'nms' }]);
+});
+
+test('SSH keys only and the port are exported', () => {
+  const m = plainOf(VYOS, 'hq-fw1').settings.management;
+  assert.deepEqual([m.ssh_password_login, m.ssh_port], [false, 22]);
+});
+
+test('with a different source for one service the export states the source of each service that is on', () => {
+  const sources = plainOf(VYOS, 'hq-fw1').settings.management.sources;
+  const by = Object.fromEntries(sources.map((s) => [s.service, s.interface]));
+  assert.equal(by.snmp, 'eth1.99');
+  assert.equal(by.syslog, 'lo', 'the syslog source setting');
+  assert.equal(by.aaa, 'eth1.99');
+  assert.equal(plainOf(IOSXE, 'rtr1').settings.management.sources, undefined, 'nothing is added where nobody wrote a row');
+});
+
+test('802.1X clients, reauthentication and the critical VLAN are on the port, and the VLAN is among the VLANs', () => {
+  const l2 = itf(plainOf(ARUBA, 'acc1'), '1/1/1').settings.l2;
+  assert.deepEqual([l2.port_auth_clients, l2.port_auth_reauth, l2.port_auth_critical_vlan], [2, 3600, 10]);
+  assert.ok(plainOf(ARUBA, 'acc1').vlans.map((v) => v.id ?? v).includes(10));
+});
+
+test('HSRP authentication is on the group’s interface, on both routers', () => {
+  let n = 0;
+  for (const dev of ['rtr1', 'rtr2']) {
+    for (const [id, group] of [['GigabitEthernet0/0/1.10', 10], ['GigabitEthernet0/0/1.20', 20]]) {
+      const h = itf(plainOf(IOSXE, dev), id).protocols.hsrp;
+      assert.deepEqual([h.auth, h['auth-key']], ['md5', `vault:net/hsrp${group}`], `${dev} ${id}`);
+      n++;
+    }
+  }
+  assert.equal(n, 4);
+});
+
 // ------------------------------------------------------------ left for the later PRs (TASK-CFGGEN.md), pinned
 
 const LATER = {
-  C: [
-    'password history, maximum age, changed characters, lockout window',
-    'several credentials per user, each with a declared form (plain text, vendor hash, public key)',
-    'AAA authorization, fail-through, server VRF, timeout and source',
-    'SNMPv3 access, views and trap rows',
-    'SSH keys only and port; source interface or VRF per management service; 802.1X details; HSRP authentication',
-  ],
   D: [
     'BGP: several neighbours per interface, max-prefix; OSPF passive and area of a network without a neighbour',
     'IPsec identity, CA, revocation, DPD, PFS, separate IKE and ESP proposals, initiator, tunnel mode, "came through IPsec"',

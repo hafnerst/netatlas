@@ -110,7 +110,13 @@ devices:
         enabled: true
         version: v3
         v3_users:
-          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp#auth", priv: aes-256, priv_key: "vault:net/snmp#priv", access: read-only, view: RO-VIEW}
+          - name: nms
+            auth: sha-256
+            auth_key: "vault:net/snmp#auth"
+            priv: aes-256
+            priv_key: "vault:net/snmp#priv"
+            access: read-only
+            view: RO-VIEW
         allowed_networks: [10.0.99.0/24]
         views:
           - {name: RO-VIEW, oid: "1", mode: include}
@@ -121,7 +127,11 @@ devices:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/hq/netadmin", secret_form: plain}
       - {name: nocuser, role: noc, auth: password, secret: "vault:net/hq/nocuser", secret_form: plain}
       - {name: auditor1, role: auditor, auth: password, secret: "vault:net/hq/auditor1", secret_form: plain}
-      - {name: backup, role: read-only, auth: ssh-key, ssh_keys: ["ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCtklK8IYgbgu0rOnbzpeosutcFPMeOyosb73UPh+ZJ8zU9fmiEkFEfHmpihMleTSIZOA+BM7So3PGVGqwMXejdsqg1dZ5QFFv3YwQx42kScchja9NcjCU0rd7/DIGqQI8U9OoZrT00RdFlZO59OOSMuasKoQJyf1CqvogTS+km/1AB0TVEMdf9JKZo7sW2bIII2n7blDsaUI37FpYPapWdevzwfa+Q3Wjo/Yw397cJ7rrlBf2vXplc0R3XIpWQkfZfTP41C48Mqi/HEaSirbSlwVyri9Fx1IxI3FOFBsc+FOcHv31kdbFN1Chv+lA7Gj77cQfC3rQ1gBUVCc820hZxPjjHKJ/Kr0h95VKEzSy5q2P4LiaBbYBlRNFywkqhnMQHcyuLf35Ni7HFduMX/fIGTT2QrZUM5KvJAHzeKcomdlL9lomDR/cXfiDoeLSVUD+9P55IT18JXzvhw8eO1gVbh4qnsiz1zmx2/rTpwJG6sQ7fER4t048mgJLen9TofEk= backup@example"]}
+      - name: backup
+        role: read-only
+        auth: ssh-key
+        ssh_keys:
+          - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCtklK8IYgbgu0rOnbzpeosutcFPMeOyosb73UPh+ZJ8zU9fmiEkFEfHmpihMleTSIZOA+BM7So3PGVGqwMXejdsqg1dZ5QFFv3YwQx42kScchja9NcjCU0rd7/DIGqQI8U9OoZrT00RdFlZO59OOSMuasKoQJyf1CqvogTS+km/1AB0TVEMdf9JKZo7sW2bIII2n7blDsaUI37FpYPapWdevzwfa+Q3Wjo/Yw397cJ7rrlBf2vXplc0R3XIpWQkfZfTP41C48Mqi/HEaSirbSlwVyri9Fx1IxI3FOFBsc+FOcHv31kdbFN1Chv+lA7Gj77cQfC3rQ1gBUVCc820hZxPjjHKJ/Kr0h95VKEzSy5q2P4LiaBbYBlRNFywkqhnMQHcyuLf35Ni7HFduMX/fIGTT2QrZUM5KvJAHzeKcomdlL9lomDR/cXfiDoeLSVUD+9P55IT18JXzvhw8eO1gVbh4qnsiz1zmx2/rTpwJG6sQ7fER4t048mgJLen9TofEk= backup@example"
     x-cisco-ios:
       ip nat translation: "timeout 3600"
     dns_servers: [10.0.99.10]

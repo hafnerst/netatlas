@@ -88,7 +88,13 @@ config_profiles:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin", secret_form: encrypted}
       - {name: helpdesk, role: noc, auth: password, secret: "vault:net/helpdesk", secret_form: encrypted}
       - {name: audit, role: auditor, auth: password, secret: "vault:net/audit", secret_form: encrypted}
-      - {name: ansible, role: network-engineer, auth: password, secret: "vault:net/ansible", secret_form: encrypted, ssh_keys: ["ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM17xd8DfpqsIRV4LjPi4q8aYAmIDREdUqPgLYg6+K3iAUdkftcSq0RP3XNGB73wQPMyScCyih/QeH1YE9cO0d4= ansible@example"]}
+      - name: ansible
+        role: network-engineer
+        auth: password
+        secret: "vault:net/ansible"
+        secret_form: encrypted
+        ssh_keys:
+          - "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM17xd8DfpqsIRV4LjPi4q8aYAmIDREdUqPgLYg6+K3iAUdkftcSq0RP3XNGB73wQPMyScCyih/QeH1YE9cO0d4= ansible@example"
 port_profiles:
   - id: user-port
     label: User port
