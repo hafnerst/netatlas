@@ -2,7 +2,7 @@
  * Consistency checks of a data-centre fabric (MLAG pairs, anycast gateways, EVPN sessions, VNIs, route targets): where
  * it is less redundant, less protected or less separated than it looks. What nobody stated is quiet.
  *
- *   mlag-peer-link           an MLAG pair without a cable between its two members, or with one only;
+ *   mlag-peer-link           an MLAG pair without a cable between its two members;
  *   anycast-gateway-alone    an anycast gateway that no other device has;
  *   anycast-mac-differs      one anycast address whose holders state different gateway MAC addresses, or some none;
  *   evpn-session-no-auth     an EVPN session without authentication on a device that authenticates another BGP session;
@@ -52,16 +52,14 @@ export const FABRIC_CHECKS: CheckDef[] = [
   {
     id: 'mlag-peer-link',
     severity: 'warning',
-    title: 'An MLAG pair without a redundant peer link',
+    title: 'An MLAG pair without a peer link',
     reads: 'relations with protocol mlag (or vpc): endpoints; links',
     run(model, emit) {
       for (const r of model.relations) {
         const p = baseProtocol(model, r) === 'mlag' ? pair(r) : null;
         if (!p) continue;
-        const cables = model.links.filter((l) => (l.a.device === p[0] && l.b.device === p[1]) || (l.a.device === p[1] && l.b.device === p[0]));
-        if (cables.length > 1) continue;
-        const text = cables.length ? 'one cable joins them: when it fails, each of the two acts alone, and one of them may shut its ports' : 'no cable joins them: without a peer link the two do not work as a pair';
-        emit({ message: `relation ${r.id} (MLAG between ${p[0]} and ${p[1]}): ${text}`, refs: [`relation:${r.id}`, ...cables.map((l) => `link:${l.id}`)], at: { ref: `relation:${r.id}` } });
+        if (model.links.some((l) => (l.a.device === p[0] && l.b.device === p[1]) || (l.a.device === p[1] && l.b.device === p[0]))) continue;
+        emit({ message: `relation ${r.id} (MLAG between ${p[0]} and ${p[1]}): no cable joins them: without a peer link the two do not work as a pair`, refs: [`relation:${r.id}`], at: { ref: `relation:${r.id}` } });
       }
     },
   },

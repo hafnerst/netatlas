@@ -12,9 +12,9 @@ const TUNNEL = 'name: a, tunnel: tun1, encryption: aes-256-gcm, dh_group: 19';
 const POLICY = 'name: b, local: 198.51.100.2, remote: 192.0.2.72, local_subnets: [10.1.0.0/16], remote_subnets: [10.72.0.0/16], encryption: aes-256-gcm, dh_group: 19';
 const PSK = 'ike_version: 2, auth: psk, psk: "vault:v/a"';
 const CERT = 'ike_version: 2, auth: certificate, certificate: "vault:v/c"';
-const row = (o) => ({ id: 'cm-1', 's-host': 'ANY', 's-ip': 'ANY', 's-port': 'ANY', 'd-host': 'ANY', 'd-ip': 'ANY', 'd-port': '443', 'p-type': 'TCP', dir: 'UNI', action: 'ACCEPT', ingress: 'ANY', egress: 'ANY', ...o });
+const row = (o) => ({ id: 'cm-1', 's-host': 'ANY', 's-ip': 'ANY', 's-port': 'ANY', 'd-host': 'ANY', 'd-ip': 'ANY', 'd-port': '443', 'p-type': 'TCP', dir: 'UNI', action: 'ACCEPT', ingress: 'ANY', egress: 'ANY', description: 'test', 'filter-group': 'transit', source: 'test', ...o });
 
-const text = ({ peers = [`${TUNNEL}, ${PSK}`], operation = 'site_to_site', vpn = '', rows = [], nat = [], policy = '{enabled: true, default_action: deny, zones: [{name: WAN, interfaces: [wan]}], filter_groups: [{name: self, kind: input, default_action: deny}]}' }) => `netatlas: 1
+const text = ({ peers = [`${TUNNEL}, ${PSK}`], operation = 'site_to_site', vpn = '', rows = [], nat = [], policy = '{enabled: true, default_action: deny, zones: [{name: WAN, interfaces: [wan]}], filter_groups: [{name: transit, kind: forward}, {name: self, kind: input, default_action: deny}]}' }) => `netatlas: 1
 title: t
 networks: [{id: users, cidr: 10.1.1.0/24}]
 devices:
@@ -24,7 +24,7 @@ devices:
     logical_interfaces: [{id: tun1, type: tunnel, source: 198.51.100.2, destination: 192.0.2.71, ip: 10.254.1.1/30}]
     services:
       nat: {enabled: true}
-      vpn: {operation: ${operation}, technology: ipsec, tunnels: [tun1]${vpn}, ipsec: {peers: [${peers.map((p) => `{${p}}`).join(', ')}]}}
+      vpn: {operation: ${operation}, technology: ipsec, tunnels: [tun1], protected: [users]${vpn}, ipsec: {peers: [${peers.map((p) => `{${p}}`).join(', ')}]}}
     policy: ${policy}
     communication_matrix: ${JSON.stringify(rows)}
     nat_rules: ${JSON.stringify(nat)}
@@ -91,7 +91,7 @@ test('ipsec-row-clear-text: a row for a peer’s networks on the outside interfa
   assert.deepEqual(at({ ingress: 'wan', 's-ip': '10.71.0.0/16' }, [`${TUNNEL}, ${PSK}, remote_subnets: [10.71.0.0/16]`]), []);
 });
 
-const EXEMPT = { id: 'nat-1', 'nat-type': 'NO_NAT', 's-host': 'users', 'd-host': '10.72.0.0/16', 'network-interface': 'lan' };
+const EXEMPT = { id: 'nat-1', 'nat-type': 'NO_NAT', 's-host': 'users', 'd-host': '10.72.0.0/16', 'p-type': 'ANY', 'network-interface': 'lan' };
 const SNAT = { id: 'nat-2', 'nat-type': 'SNAT', 's-host': 'users', 'translation-ip': 'wan', 'p-type': 'ANY', 'network-interface': 'lan' };
 
 test('nat-exempt-wide: an exemption for the internet before a row that translates', () => {
@@ -113,7 +113,7 @@ test('nat-exempt-unfiltered: the web row lets the users into the partner’s net
   assert.deepEqual(at([web]), ['nat-exempt-unfiltered']);
   assert.deepEqual(at([]), []);
   // a row for those networks comes first: permitted or denied on purpose
-  for (const action of ['ACCEPT', 'DENY']) assert.deepEqual(at([row({ id: 'cm-0', 's-ip': '10.1.1.0/24', 'd-ip': '10.72.0.0/16', action }), { ...web, id: 'cm-2' }]), [], action);
+  for (const action of ['ACCEPT', 'DENY']) assert.deepEqual(at([row({ id: 'cm-3', 's-ip': '10.1.1.0/24', 'd-ip': '10.72.0.0/16', action }), { ...web, id: 'cm-2' }]), [], action);
   assert.deepEqual(at([{ ...web, 's-ip': '10.1.2.0/24' }]), []);
   assert.deepEqual(at([{ ...web, ingress: 'WAN' }]), []);
   assert.deepEqual(at([web], { nat: [SNAT] }), []);

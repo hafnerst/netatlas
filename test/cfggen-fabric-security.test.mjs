@@ -8,11 +8,12 @@ const CK = load('analysis/checks.js');
 const IDS = load('analysis/checks-fabric.js').FABRIC_CHECKS.map((c) => c.id);
 
 const leaf = (id, n, { ifaces = '', mac = '', vrfs = '' } = {}) => `  - id: ${id}
-    type: l3_switch
+    type: switch
+    layer3: true
     router_id: 10.255.0.${n}
     protocols: {bgp: {asn: 65000}}
     ${mac ? `settings: {l3: {anycast_mac: "${mac}"}}` : 'label: leaf'}
-    interfaces: [{id: e1}, {id: e2}, {id: e3}]
+    interfaces: [{id: e1, vlans: 10}, {id: e2, vlans: 10}, {id: e3, vlans: 10}]
     logical_interfaces: [{id: lo0, type: loopback, ip: 10.255.0.${n}/32}${ifaces ? `, ${ifaces}` : ''}]
 ${vrfs ? `    vrfs: ${vrfs}\n` : ''}`;
 const found = ({ a = {}, b = {}, networks = '[]', links = '[]', relations = '[]' }) => {
@@ -24,12 +25,11 @@ const ids = (o) => found(o).map((f) => f.check);
 const gw = (more = ', anycast: true', ip = '10.1.0.1/24') => `{id: vlan10, type: virtual, vlan: 10, ip: ${ip}, vrf: A${more}}`;
 const MAC = '00:1c:73:00:00:01';
 
-test('mlag-peer-link: no cable, one cable, two cables', () => {
+test('mlag-peer-link: only without a cable between the two', () => {
   const relations = '[{id: m, protocol: mlag, endpoints: [l1, l2]}]';
   const at = (n) => found({ relations, links: `[${['e1', 'e2'].slice(0, n).map((p) => `{id: k-${p}, a: "l1:${p}", b: "l2:${p}"}`).join(', ')}]` });
   assert.match(at(0)[0].message, /no cable joins them/);
-  assert.match(at(1)[0].message, /one cable joins them/);
-  assert.deepEqual(at(2), []);
+  for (const n of [1, 2]) assert.deepEqual(at(n), []);
 });
 
 test('an anycast gateway: on one leaf only, and with different MAC addresses', () => {

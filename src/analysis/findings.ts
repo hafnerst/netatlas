@@ -86,7 +86,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'ipsec-row-clear-text': M('risk', 'Set the row’s ingress to ipsec:<peer>, or check that the platform drops clear text for the tunnel’s networks.', 'Someone on the outside network can send packets as if they came from the peer.'),
   'nat-exempt-wide': M('risk', 'Name the networks behind the tunnel as the row’s destination (d-host).', 'The traffic gets no answers, and shows internal addresses outside.'),
   'nat-exempt-unfiltered': M('risk', 'Put a row for the networks behind the peer before the row for every destination.', 'Internal hosts reach the peer’s networks although nobody permitted that on purpose.'),
-  'mlag-peer-link': M('risk', 'Join the two by at least two cables and name them in the relation (over).', 'One failure splits the pair, and hosts lose their connection or see each frame twice.'),
+  'mlag-peer-link': M('risk', 'Join the two by at least two cables and name them in the relation (over).', 'Each of the two acts alone: hosts lose their connection or see each frame twice.'),
   'anycast-gateway-alone': M('risk', 'Give the gateway to the other leaves of the network, or remove anycast.', 'One device’s failure takes the gateway away.'),
   'anycast-mac-differs': M('contradiction', 'State one l3.anycast_mac on all of them, best in a configuration profile.', 'Hosts keep the MAC address of the leaf they left: their traffic is lost until they ask again.'),
   'evpn-session-no-auth': M('risk', 'Give the session authentication (auth and auth-key) on both ends.', 'A false peer can redirect the traffic of any tenant.'),

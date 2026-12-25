@@ -171,7 +171,8 @@ function identityProblem(t: string): string {
   if (t.length > 255) return `is ${t.length} characters long (at most 255)`;
   if (/["'`\\;{}]/.test(t) || textProblems(t, 255).some((x) => x.severity === 'error')) return 'may hold no quotes, backslashes, braces, semicolons, line breaks or invisible characters';
   const a = parseAddress(t);
-  if (t.indexOf('*') >= 0 || t.charAt(0) === '%' || (a && a.bytes.every((b) => b === 0))) return 'must name one peer: a value that every peer matches checks nothing';
+  // ("any" is a DNS name by its form, and every peer to some devices)
+  if (t.toLowerCase() === 'any' || t.indexOf('*') >= 0 || t.charAt(0) === '%' || (a && a.bytes.every((b) => b === 0))) return 'must name one peer: a value that every peer matches checks nothing';
   if (a || isHostName(t)) return '';
   const at = t.indexOf('@');
   if (at > 0 && MAIL_USER.test(t.slice(0, at)) && isHostName(t.slice(at + 1))) return '';
