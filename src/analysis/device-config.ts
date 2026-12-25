@@ -83,6 +83,8 @@ export type FeatureProvider = (model: Model, dev: Device) => FeatureBlock;
 export interface DeviceConfigOptions {
   /** the validation errors that touch this device, as sentences: any of them blocks the export */
   errors?: string[];
+  /** validation errors that no device can be named for (what they refused is not in the model): they block every export */
+  unplaced?: string[];
   features?: FeatureProvider;
   /** write where each setting's value comes from (a profile, the device, the port) as a comment */
   origins?: boolean;
@@ -416,6 +418,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   const blockers: DcFinding[] = [];
   const notRep: DcFinding[] = [];
   for (const e of (opts.errors || []).slice(0, 10)) blockers.push({ what: 'model', why: 'the model has an error on this device: ' + e });
+  for (const e of (opts.unplaced || []).filter((x) => (opts.errors || []).indexOf(x) < 0).slice(0, 10)) blockers.push({ what: 'model', why: 'the model has an error whose device is not known, so this file could lack what it refused: ' + e });
 
   // references the document writes must resolve (a dangling one would be written as if it were configuration)
   const ifaceIds = new Set<string>(dev.interfaces.map((i) => i.id).concat(dev.logical.map((i) => i.id)));
@@ -540,7 +543,7 @@ export function exportDevice(model: Model, issues: ReadonlyArray<{ severity: str
     return !best || !other.some((s) => s.length > best && under(x.path, s));
   });
   const errors = deviceErrors(mine, model.devices.map((d) => d.id), id, scopes);
-  return buildDeviceConfig(model, id, { errors: Array.from(new Set(errors.concat(unplacedErrors(model, issues)))) });
+  return buildDeviceConfig(model, id, { errors, unplaced: unplacedErrors(model, issues) });
 }
 
 /**

@@ -120,6 +120,8 @@ test('an error that cannot be placed at a device blocks every export: what it re
     const r = DC.exportDevice(m.model, m.errors, 'r1');
     assert.equal(r.config, null, name);
     assert.ok(r.blockers.some((b) => b.why.includes(path + ': ')), name + ': the blocker names the error');
+    // an error that no device can be named for does not claim to be on this one
+    if (/^(devices|relations)\[|^relation$/.test(path)) assert.ok(r.blockers.some((b) => b.why.includes(path + ': ') && b.why.includes('whose device is not known')), name + ': ' + JSON.stringify(r.blockers));
   }
 });
 
