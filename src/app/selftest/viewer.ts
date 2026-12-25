@@ -266,8 +266,8 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     const right = (Array.prototype.map.call(doc.querySelectorAll('#view-filters > .devices-wrap, #view-filters > .types-wrap, #view-filters > label.opt:not([hidden])'), (e: Element) => (e.textContent || '').replace(/\s+/g, ' ').trim()) as string[]);
     const vis = (sel: string): boolean => !!q(sel) && (q(sel) as HTMLElement).offsetParent !== null;
     check(
-      'top-right diagram controls: Devices (all selected), Device types (all), Labels, Groups / Locations, in both views; Networks and Routes only in the logical view; no Underlay, Endpoints or Servers switches',
-      /^Devices: all \(15\)/.test(right[0] || '') && /^Device types: All/.test(right[1] || '') && right[2] === 'Labels' && right[3] === 'Groups / Locations' && right[4] === 'Networks' && right[5] === 'Routes' && right.length === 6 && !q('#opt-underlay') &&
+      'top-right diagram controls: Devices (all selected), Device types (all), Labels, Groups / Locations, in both views; Networks, Routes and Automatic connections only in the logical view; no Underlay, Endpoints or Servers switches',
+      /^Devices: all \(15\)/.test(right[0] || '') && /^Device types: All/.test(right[1] || '') && right[2] === 'Labels' && right[3] === 'Groups / Locations' && right[4] === 'Networks' && right[5] === 'Routes' && right[6] === 'Automatic connections' && right.length === 7 && !vis('#opt-auto') && (q('#opt-auto') as HTMLInputElement).checked && !q('#opt-underlay') &&
         (q('#opt-labels') as HTMLInputElement).checked && (q('#opt-groups') as HTMLInputElement).checked && vis('#opt-groups') && !vis('#opt-networks') && !vis('#opt-routes') && (q('#opt-routes') as HTMLInputElement).checked && !btn.disabled && hint.hidden && !s().isFiltered() &&
         !q('#opt-type-endpoint') && !q('#opt-type-server') && vis('#types-btn') && !(q('#types-btn') as HTMLButtonElement).disabled,
       right.join(' | '),

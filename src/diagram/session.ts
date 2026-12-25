@@ -43,6 +43,8 @@ import { filterModel, selectsAll, withConnections } from '../model/filter';
 import { FOCUS_MAX_HOPS, FOCUS_MIN_HOPS, FocusContext, FocusUp, contextFocus, focusNeighbourhood, focusSeeds } from '../analysis/focus';
 import type { FailureResult } from '../analysis/failure';
 import { refExists, relatedRefs } from '../model/queries';
+import { HUB_FROM, ImpliedConnection, drawnImplied } from '../analysis/implied';
+import type { AutoLine } from './auto-lines';
 import { typeKey } from '../model/device-types';
 import { Device, Model } from '../model/types';
 import { hostOf, isGuest, machineOf, withPlacement, withVirtualNetworks } from '../model/virtual';
@@ -63,6 +65,8 @@ export interface ViewState {
   showNetworks: boolean;
   /** route tables in the device boxes and next-hop lines (logical view); hiding them never moves anything */
   showRoutes: boolean;
+  /** automatic connections (analysis/implied.ts) in the logical view; hiding them never moves anything */
+  showAuto: boolean;
   /** frames of groups / locations, in both views (hiding them never moves a device) */
   showGroups: boolean;
   hiddenProtocols: Set<string>;
@@ -93,6 +97,7 @@ export function createViewState(): ViewState {
     showLabels: true,
     showNetworks: true,
     showRoutes: true,
+    showAuto: true,
     showGroups: true,
     hiddenProtocols: new Set(),
     devices: null,
@@ -108,6 +113,9 @@ interface ViewCache {
   model: Model;
   input: LayoutInput;
 }
+
+/** Is this the ref of an automatic connection (one, or a bundle of them)? */
+export const isAutoRef = (ref: string): boolean => ref.indexOf('auto:') === 0 || ref.indexOf('auto-hub:') === 0;
 
 export class Session {
   readonly state: ViewState = createViewState();
@@ -192,10 +200,10 @@ export class Session {
     this.model = model;
     this.input = layoutInput(model);
     this.resolved = { physical: null, logical: null };
-    if (this.state.selected && !refExists(model, this.state.selected)) this.state.selected = null;
+    if (this.state.selected && !this.has(this.state.selected)) this.state.selected = null;
     // objects an edit removed leave the set; one left is selected alone (a renamed one is no longer selected)
     if (this.state.multi.length) {
-      const left = this.state.multi.filter((r) => refExists(model, r));
+      const left = this.state.multi.filter((r) => this.has(r));
       if (this.state.selected === null && left.length) this.state.selected = left[left.length - 1];
       this.state.multi = left.length >= 2 ? left : [];
       if (left.length === 1) this.state.selected = left[0];
@@ -688,7 +696,7 @@ export class Session {
       const n = withVirtualNetworks(this.model).index.networks.get(ref.slice(8));
       if (n && n.cnet) ref = n.cnet;
     }
-    this.state.selected = ref && refExists(this.model, ref) ? ref : null;
+    this.state.selected = ref && this.has(ref) ? ref : null;
     this.state.multi = [];
   }
 
@@ -708,13 +716,22 @@ export class Session {
 
   /** Shift/Ctrl+click: add a movable object to the selection, or take it out (multi-select.ts toggleInSelection). */
   toggleSelect(ref: string): void {
+    // automatic connections form a set of their own (Keep n as relations): they don't move, so none joins a set that does
+    if (isAutoRef(ref)) {
+      if (!this.has(ref)) return;
+      const cur = this.multiSel;
+      this.setMulti(toggleInSelection(cur.primary && isAutoRef(cur.primary) ? cur : { set: [], primary: null }, ref, isAutoRef));
+      return;
+    }
     if (!refExists(this.model, ref) || !isMovableRef(ref, this.state.view)) return;
+    if (this.state.selected && isAutoRef(this.state.selected)) this.select(null);
     this.setMulti(toggleInSelection(this.multiSel, ref, (r) => isMovableRef(r, this.state.view)));
   }
 
   /** A selection rectangle's objects: they replace the selection, or (add) join it. */
   selectRefs(refs: readonly string[], add: boolean): void {
     const ok = refs.filter((r) => refExists(this.model, r) && isMovableRef(r, this.state.view));
+    if (this.state.selected && isAutoRef(this.state.selected)) this.select(null);
     const cur = this.multiSel;
     // adding to one object that can't move (a cable …): it leaves
     if (add && !cur.set.length && cur.primary && !isMovableRef(cur.primary, this.state.view)) cur.primary = null;
@@ -844,7 +861,83 @@ export class Session {
       hiddenProtocols: s.hiddenProtocols,
       positions: s.positions.logical,
       orthogonal: this.routingFor('logical') === 'orthogonal' || undefined,
+      auto: this.autoLines(),
     });
+  }
+
+  // ------------------------------------------------------------ automatic connections
+
+  private implied: { model: Model; drawn: ReturnType<typeof drawnImplied> } | null = null;
+
+  /** What settings and services imply and no relation covers, of the whole model (a filter must not change what an address is). */
+  private drawnImplied(): ReturnType<typeof drawnImplied> {
+    if (!this.implied || this.implied.model !== this.model) this.implied = { model: this.model, drawn: drawnImplied(this.model) };
+    return this.implied.drawn;
+  }
+
+  /** The automatic connections a ref stands for: one line's, or all of a bundle's ([]: none, or it is no longer there). */
+  autoConnections(ref: string): ImpliedConnection[] {
+    if (!isAutoRef(ref)) return [];
+    const { lines, hubs } = this.drawnImplied();
+    const hub = hubs.find((x) => x.id === ref);
+    if (hub) return hub.members;
+    const one = lines.find((c) => c.id === ref);
+    if (one) return [one];
+    for (const x of hubs) for (const c of x.members) if (c.id === ref) return [c];
+    return [];
+  }
+
+  /** Every automatic connection of the model, whatever is shown now. */
+  allAutoConnections(): ImpliedConnection[] {
+    const { lines, hubs } = this.drawnImplied();
+    return lines.concat(...hubs.map((x) => x.members));
+  }
+
+  /** The automatic connections the Logical view draws now: on, both ends shown, their protocol not hidden. */
+  autoLines(): AutoLine[] {
+    const s = this.state;
+    if (s.view !== 'logical' || !s.showAuto) return [];
+    const { lines, hubs } = this.drawnImplied();
+    const shown = this.viewModel('logical').index.devices;
+    const ok = (c: ImpliedConnection): boolean => !s.hiddenProtocols.has(c.protocol) && shown.has(c.client) && shown.has(c.server);
+    const line = (c: ImpliedConnection): AutoLine => ({ ref: c.id, protocol: c.protocol, text: `${c.label} · auto`, from: [c.client], to: [c.server] });
+    const out = lines.filter(ok).map(line);
+    for (const x of hubs) {
+      const members = x.members.filter(ok);
+      // (a filter left only a few of its ends: a line each)
+      if (members.length < HUB_FROM) out.push(...members.map(line));
+      else {
+        const text = `${x.label.replace(` ${x.members.length} `, ` ${members.length} `)} · auto`;
+        const ends = members.map((c) => (x.direction === 'in' ? c.client : c.server));
+        out.push({ ref: x.id, protocol: x.protocol, text, from: x.direction === 'in' ? ends : [x.hub], to: x.direction === 'in' ? [x.hub] : ends });
+      }
+    }
+    return out;
+  }
+
+  /** Is this something of the model, or an automatic connection it implies? */
+  private has(ref: string): boolean {
+    return isAutoRef(ref) ? this.autoConnections(ref).length > 0 : refExists(this.model, ref);
+  }
+
+  /** What stays lit with a ref: what belongs to it, a device's automatic connections too, and an automatic connection's devices. */
+  private related(m: Model, ref: string): Set<string> | null {
+    if (isAutoRef(ref)) {
+      const out = new Set<string>([ref]);
+      for (const l of this.autoLines()) {
+        const own = this.autoConnections(l.ref);
+        if (l.ref === ref || own.some((c) => c.id === ref)) out.add(l.ref);
+      }
+      for (const c of this.autoConnections(ref)) out.add('device:' + c.client).add('device:' + c.server);
+      return out;
+    }
+    if (!refExists(m, ref)) return null;
+    const out = relatedRefs(m, ref);
+    if (ref.indexOf('device:') === 0) {
+      const id = ref.slice(7);
+      for (const l of this.autoLines()) if (l.from.indexOf(id) >= 0 || l.to.indexOf(id) >= 0) out.add(l.ref);
+    }
+    return out;
   }
 
   /**
@@ -855,13 +948,14 @@ export class Session {
     const sel = this.state.selected;
     if (!sel) return null;
     const m = this.viewModel();
-    if (!this.state.multi.length) return refExists(m, sel) ? relatedRefs(m, sel) : null;
+    if (!this.state.multi.length) return this.related(m, sel);
     // several objects: what belongs to any of them
     let out: Set<string> | null = null;
     for (const r of this.state.multi) {
-      if (!refExists(m, r)) continue;
+      const own = this.related(m, r);
+      if (!own) continue;
       if (!out) out = new Set();
-      relatedRefs(m, r).forEach((x) => (out as Set<string>).add(x));
+      own.forEach((x) => (out as Set<string>).add(x));
     }
     return out;
   }

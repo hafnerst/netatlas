@@ -14,6 +14,30 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Automatic connections**: connections that device settings and services
+  imply (syslog, NTP, AAA, SNMP polling and traps, CAPWAP, DNS, DHCP relay)
+  are drawn in the Logical view as thin dashed lines from client to server,
+  labelled "… · auto", with their source. They are worked out once for the
+  diagram, the simulation, the checks and the communication matrix, and never
+  written to the file. More than 8 clients of one server are bundled into
+  one line. *Automatic connections* (Filters, palette) shows or hides them;
+  on by default.
+- **Keep as relation**: an automatic connection, a selection of them or all
+  of them (*Keep all automatic connections…*, with a preview) become
+  ordinary relations, in one undo step.
+- A device's form lists its connections, automatic and drawn, and the
+  servers its settings name that the model does not have, with
+  **+ Add server**. Fields that name servers say where each server is.
+- **The communication matrix marks each row**: modelled, covered by an
+  automatic connection, not modelled, or no connection. One click on a
+  hollow mark creates the relation; *Not modelled (n)* filters the rows, and
+  *Create relations for n rows* creates them all after a preview. The
+  spreadsheet has a read-only `connection` column.
+- The check `relation-not-in-settings`: a drawn relation to a server that
+  its client's settings don't name.
+- draw.io and PDF exports put automatic connections on a layer of their own,
+  and the design report lists them by device.
+
 - **Configuration for more device types**: VPN gateways, load balancers,
   access points, IDS/IPS and Security gateways can hold device settings,
   configuration profiles and local users, and their Edit form has the
@@ -276,6 +300,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- The attribute `service-proto` gives a relation of a custom protocol its
+  port in the simulation.
+- The release size budget is 7 MiB (was 6.5 MiB).
 - When a device's type changes, the settings the new type can't hold are
   listed under *Not used by this device* ("Settings that do not apply"),
   with one Remove.

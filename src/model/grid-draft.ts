@@ -30,7 +30,7 @@ export interface ViewQuery {
 export const cellOf = (r: GridRow, col: string): string => (col === 'id' ? r.id : r.cells[col] || '');
 
 export class Draft {
-  readonly base: readonly GridRow[];
+  base: readonly GridRow[];
   rows: GridRow[];
   private past: Array<{ rows: GridRow[]; tag?: object }> = [];
   private future: Array<{ rows: GridRow[]; tag?: object }> = [];
@@ -91,6 +91,13 @@ export class Draft {
     this.past.push({ rows: this.rows, tag: f.tag });
     this.rows = f.rows;
     return true;
+  }
+  /** The model was written meanwhile and has these rows now (nothing was edited here): the draft starts again from them. */
+  rebase(rows: readonly GridRow[]): void {
+    this.base = rows.slice();
+    this.rows = rows.slice();
+    this.past = [];
+    this.future = [];
   }
   /**
    * Replace all rows as ONE step, even when they are the same rows (the step keeps a twin draft's history in line: the hosts

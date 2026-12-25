@@ -34,6 +34,8 @@ export interface ExchangeHost {
   rows(): RulesetRow[];
   /** why the model can't be changed now ('' when it can): import is then off */
   readOnly: string;
+  /** a communication matrix: what each row's connection mark says, by row id (the export's read-only `connection` column) */
+  connections?(): ReadonlyMap<string, string>;
   /** write the ruleset's rows into the model as one change (one undo step named `label`) */
   write(rows: RulesetRow[], label: string): void;
   /** new row ids not used anywhere in the model */
@@ -73,12 +75,12 @@ export function exportName(device: string, kind: RulesetKind, format: ExportForm
 }
 
 /** The bytes or text of an export, or why not. */
-export function exportFile(h: Pick<ExchangeHost, 'kind' | 'device' | 'rows'>, format: ExportFormat, selectedIds: readonly string[] | null): { name: string; blob?: Blob; text?: string; notes: string[] } | { error: string } {
+export function exportFile(h: Pick<ExchangeHost, 'kind' | 'device' | 'rows' | 'connections'>, format: ExportFormat, selectedIds: readonly string[] | null): { name: string; blob?: Blob; text?: string; notes: string[] } | { error: string } {
   const all = h.rows();
   const sel = selectedIds ? new Set(selectedIds) : null;
   const rows = sel ? all.filter((r) => sel.has(r.id || '')) : all;
   if (sel && !rows.length) return { error: 'None of the selected rows is in the model yet: apply the editor\'s changes first.' };
-  const e = { kind: h.kind, device: h.device, rows, ...(sel ? { selectionOf: all.length } : {}) };
+  const e = { kind: h.kind, device: h.device, rows, ...(sel ? { selectionOf: all.length } : {}), ...(h.connections ? { connections: h.connections() } : {}) };
   const name = exportName(h.device, h.kind, format, !!sel);
   if (format === 'csv') {
     const c = rulesetCsv(e);

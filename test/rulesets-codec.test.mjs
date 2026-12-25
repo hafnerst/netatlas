@@ -599,6 +599,37 @@ test('a ruleset exports to CSV and XLSX and imports back to the same rows, ids a
   assert.match(S.rulesetTable({ ...e, rows: [{ 's-ip': 'ANY' }] }).error, /has no id/);
 });
 
+test('the read-only connection column: exported before the id, never imported, whatever its cells hold', async () => {
+  const plain = { kind: 'communication_matrix', device: 'fw-1', rows: ROWS };
+  const e = { ...plain, connections: new Map([['cm-1', 'modelled: web-db'], ['cm-2', 'automatic: from web › Logging'], ['cm-99', 'x']]) };
+  const t = S.rulesetTable(e);
+  assert.deepEqual(t.header.slice(-2), ['connection', 'netatlas-id full fw-1 communication_matrix']);
+  assert.deepEqual(t.rows.map((r) => r[r.length - 2]), ['modelled: web-db', 'automatic: from web › Logging', '']);
+  // the baselines are those of a file without the column
+  assert.deepEqual(t.rows.map((r) => r[r.length - 1]), S.rulesetTable(plain).rows.map((r) => r[r.length - 1]));
+  const same = (tbl) => {
+    assert.ok(!tbl.error, tbl.error);
+    assert.deepEqual(tbl.rows.map((r) => r.row), ROWS);
+    assert.ok(tbl.rows.every((r) => r.id.hash && !r.problems.some((p) => p.column === 'connection' || p.severity === 'error')));
+  };
+  const text = S.rulesetCsv(e).text;
+  same(S.importRulesetCsv('communication_matrix', text));
+  same(S.importRulesetCsv('communication_matrix', text.replace('modelled: web-db', '=cmd()')));
+  for (const vbaSource of [undefined, VBA_STUB]) {
+    const imp = await S.importRulesetXlsx(S.rulesetXlsx(e, vbaSource === undefined ? {} : { vbaSource }).bytes);
+    assert.ok(!imp.error, imp.error);
+    same(imp.tables[0]);
+  }
+  // a row that holds nothing but a connection is a blank one
+  const cols = t.header.length;
+  const blank = S.importRulesetCsv('communication_matrix', text.trimEnd() + '\r\n' + Array.from({ length: cols }, (_, k) => (k === cols - 2 ? 'left over' : '')).join(',') + '\r\n');
+  same(blank);
+  assert.equal(blank.blank, 1);
+  // NAT rules have no such column
+  assert.ok(!S.rulesetTable({ kind: 'nat_rules', device: 'fw-1', rows: [], connections: new Map() }).header.includes('connection'));
+  assert.ok(S.importRulesetCsv('nat_rules', RS.columnIds('nat_rules').concat(['connection']).join(',') + '\r\n').error);
+});
+
 test('an import maps variant headers, reports cell problems with places, and refuses bad headers', async () => {
   const ids = RS.columnIds('communication_matrix');
   const header = ids.map((h) => (h === 'bandwith' ? 'Bandwidth' : h === 'max-latency' ? 'max_latency' : h));

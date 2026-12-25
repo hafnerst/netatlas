@@ -17,6 +17,10 @@ export type Rgb = readonly [number, number, number];
 /** One command of a path, in absolute coordinates: move, line, cubic Bézier (two control points, then the end), close. */
 export type PathOp = readonly ['M', number, number] | readonly ['L', number, number] | readonly ['C', number, number, number, number, number, number] | readonly ['Z'];
 
+/** The parts of a picture a reader can hide on their own (a PDF layer each), with their names: fixed text, never the model's. */
+export const VECTOR_LAYERS = { auto: 'Automatic connections' } as const;
+export type VectorLayer = keyof typeof VECTOR_LAYERS;
+
 /** How a shape or text is painted. An opacity is 0–1 and already includes the opacity of the element and its groups. */
 export interface VectorPaint {
   /** fill colour, null for none */
@@ -27,6 +31,8 @@ export interface VectorPaint {
   readonly strokeOpacity: number;
   /** stroke width in picture units (scaled by the transform) */
   readonly strokeWidth: number;
+  /** the layer it is on (absent: always shown) */
+  readonly layer?: VectorLayer;
 }
 
 /** A filled and/or stroked path. */

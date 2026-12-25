@@ -22,6 +22,8 @@ import { Suggest, Suggestion } from './suggest';
 
 export const ROW_H = 28;
 const NUM_W = 56;
+/** the connection mark's own narrow column at the left of the row number (the communication matrix only) */
+const MARK_W = 22;
 /** the header: the group band (22) over the column names (28) */
 export const BAND_H = 22;
 const HEAD_H = BAND_H + ROW_H;
@@ -46,7 +48,21 @@ export function windowOf(scrollTop: number, viewH: number, rowH: number, count: 
 
 export type GridCommand = 'insert' | 'insert-above' | 'duplicate' | 'delete' | 'up' | 'down' | 'undo' | 'redo' | 'detail';
 
+/**
+ * Whether a row's traffic is modelled: `modelled` a drawn relation, `new` one this draft creates, `auto` an automatic
+ * connection covers it, `none` nothing yet (a click creates the relation), `no` the row describes no single connection.
+ */
+export interface RowMark {
+  state: 'modelled' | 'new' | 'auto' | 'none' | 'no';
+  /** the relation it is, or why it is none (the tooltip) */
+  text: string;
+}
+
 export interface GridHost {
+  /** the row's connection mark; without this function the grid has no mark column */
+  rowMark?(row: GridRow): RowMark;
+  /** the mark was pressed */
+  pressMark?(rowId: string): void;
   columns(): readonly GridColumn[];
   /** the number of rows in the view */
   count(): number;
@@ -166,9 +182,14 @@ export class RulesetGrid {
 
   // ------------------------------------------------------------ geometry
 
+  /** the row header's width: the number, with the mark's column before it where there are marks */
+  private get numW(): number {
+    return NUM_W + (this.host.rowMark ? MARK_W : 0);
+  }
+
   private offsets(): number[] {
     const out: number[] = [];
-    let x = NUM_W;
+    let x = this.numW;
     for (const c of this.host.columns()) {
       out.push(x);
       x += c.width;
@@ -227,7 +248,7 @@ export class RulesetGrid {
     // the band: one coloured segment per column group, over its columns (DECISIONS-RS-UX D6); the text is fixed, never model text
     const band = el(d, 'div', { class: 'rs-band', 'aria-hidden': 'true' });
     const lead = el(d, 'div', { class: 'rs-bseg rs-blead' });
-    lead.style.width = NUM_W + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0) + 'px';
+    lead.style.width = this.numW + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0) + 'px';
     band.appendChild(lead);
     let seg: HTMLElement | null = null;
     let segId = '';
@@ -252,11 +273,11 @@ export class RulesetGrid {
         el(d, 'button', { type: 'button', class: 'rs-hbtn', tabindex: '-1', 'aria-label': `${c.id}: sort the view (the order of the rows does not change)` }, [c.id, sorted ? (sorted === 'asc' ? ' ▲' : ' ▼') : '']),
       ]);
       h.style.width = c.width + 'px';
-      if (k === 0 && c.kind === 'id') h.style.left = NUM_W + 'px';
+      if (k === 0 && c.kind === 'id') h.style.left = this.numW + 'px';
       names.appendChild(h);
     });
     const numCell = names.firstChild as unknown as HTMLElement;
-    numCell.style.width = NUM_W + 'px';
+    numCell.style.width = this.numW + 'px';
     // the gutter's head (the row strip's column): empty, opaque, at the right edge like the strips below it
     if (!this.host.readOnly()) {
       names.appendChild(el(d, 'div', { class: 'rs-hcell rs-hgut', 'aria-hidden': 'true' }));
@@ -343,7 +364,8 @@ export class RulesetGrid {
     row.style.height = ROW_H + 'px';
     if (i === this.active.row) row.classList.add('rs-cur');
     const num = el(d, 'div', { class: 'rs-cell rs-num', role: 'rowheader', 'aria-colindex': '1', title: sel ? 'Selected: click to change the selection' : 'Click to select the row' }, [String(this.host.position(i))]);
-    num.style.width = NUM_W + 'px';
+    if (this.host.rowMark) this.addMark(num, this.host.rowMark(r));
+    num.style.width = this.numW + 'px';
     row.appendChild(num);
     cols.forEach((c, k) => {
       const text = cellOf(r, c.id);
@@ -382,7 +404,7 @@ export class RulesetGrid {
         cell.appendChild(el(d, 'span', { class: 'sr-only' }, [(p.severity === 'error' ? ' Error: ' : ' Warning: ') + p.message]));
       }
       cell.style.width = c.width + 'px';
-      if (k === 0 && c.kind === 'id') cell.style.left = NUM_W + 'px';
+      if (k === 0 && c.kind === 'id') cell.style.left = this.numW + 'px';
       row.appendChild(cell);
     });
     if (!ro) {
@@ -390,6 +412,16 @@ export class RulesetGrid {
       if (i === this.active.row) this.fillStrip(row);
     }
     return row;
+  }
+
+  /** The row's connection mark at the left of its number: its shape says the state (filled, dashed, hollow, none), its name and tooltip which. */
+  private addMark(num: HTMLElement, m: RowMark): void {
+    num.classList.add('rs-marked');
+    if (m.state === 'no') {
+      num.insertBefore(el(this.doc, 'span', { class: 'rs-mk-no', title: m.text }), num.firstChild);
+      return;
+    }
+    num.insertBefore(el(this.doc, 'button', { type: 'button', class: 'rs-mk rs-mk-' + m.state, tabindex: '-1', title: m.text, 'aria-label': m.text }), num.firstChild);
   }
 
   /** Draw the rows of the window. A redraw caused by the person's scrolling (`scrolled`) never scrolls back to the active cell. */
@@ -468,7 +500,7 @@ export class RulesetGrid {
     }
     const off = this.offsets();
     const cols = this.host.columns();
-    const frozen = NUM_W + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0);
+    const frozen = this.numW + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0);
     const left = off[this.active.col];
     const right = off[this.active.col + 1];
     const viewW = sc.clientWidth - (this.host.readOnly() ? 0 : ACT_W);
@@ -547,6 +579,15 @@ export class RulesetGrid {
     if (fix) {
       const frow = fix.closest('.rs-row') as HTMLElement | null;
       if (frow && this.host.hostFix) this.host.hostFix(frow.getAttribute('data-id') || '', fix.getAttribute('data-fix') || '');
+      return;
+    }
+    const mk = (e.target as Element).closest ? (e.target as Element).closest('.rs-mk') : null;
+    if (mk) {
+      const mrow = mk.closest('.rs-row') as HTMLElement | null;
+      const id = mrow ? mrow.getAttribute('data-id') || '' : '';
+      const at = this.host.viewIndexOf(id);
+      if (at >= 0) this.activate(at, this.active.col);
+      if (at >= 0 && this.host.pressMark) this.host.pressMark(id);
       return;
     }
     const act = (e.target as Element).closest ? ((e.target as Element).closest('.rs-act') as HTMLElement | null) : null;

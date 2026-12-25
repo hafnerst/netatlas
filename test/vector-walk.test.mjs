@@ -134,3 +134,29 @@ test('broken path data is drawn up to the error; numbers never print as -0 or Na
   assert.ok(Object.is(pic.items[1].ops[0][1], 0));
   assert.equal(JSON.stringify(W.svgToVectors(el('svg', { viewBox: '0 0 10 10' }, el('path', { d: 'M1 1 L2 2', stroke: '#000' })))), JSON.stringify(W.svgToVectors(el('svg', { viewBox: '0 0 10 10' }, el('path', { d: 'M1 1 L2 2', stroke: '#000' })))), 'deterministic');
 });
+
+test('automatic connections are on a layer of their own: marked by the walker, one optional content group in the PDF; without them the file has none', () => {
+  const line = (d) => el('path', { d, fill: 'none', stroke: '#1864ab', 'stroke-width': 1.4, 'stroke-dasharray': '5 4' });
+  const svg = (auto) =>
+    el('svg', { viewBox: '0 0 100 100' }, el('g', { class: 'layer-members' }, line('M0 0H9')), ...(auto ? [el('g', { class: 'layer-auto' }, el('g', { class: 'auto-conn' }, line('M0 5H9')))] : []), el('g', { class: 'layer-relations' }, line('M0 9H9')), ...(auto ? [el('g', { class: 'layer-auto-labels' }, el('text', { x: 1, y: 1, fill: '#000' }, 'syslog · auto'))] : []));
+  const pic = W.svgToVectors(svg(true));
+  assert.deepEqual(pic.items.map((i) => i.layer), [undefined, 'auto', undefined, 'auto']);
+  assert.deepEqual(pic.omitted, []);
+  const { PdfDocument } = load('model/pdf-pages.js');
+  const { drawPicture } = load('model/pdf-vector.js');
+  const file = (p) => {
+    const doc = new PdfDocument();
+    for (let i = 0; i < 2; i++) drawPicture(doc.addPage(200, 200), p, 0, 200, 1);
+    return Buffer.from(doc.build({ title: 't', compress: false })).toString('latin1');
+  };
+  const pdf = file(pic);
+  const count = (s, re) => (s.match(re) || []).length;
+  // one group for both pages, listed in the catalog, named in each page's resources; every mark is closed
+  assert.equal(count(pdf, /\/Type \/OCG/g), 1);
+  assert.equal(count(pdf, /\/OCProperties << \/OCGs \[\d+ 0 R\] \/D << \/Order \[\d+ 0 R\] >> >>/g), 1);
+  assert.equal(count(pdf, /\/Properties << \/OC_auto \d+ 0 R >>/g), 2);
+  assert.equal(count(pdf, /\/OC \/OC_auto BDC/g), 4);
+  assert.equal(count(pdf, /^EMC$/gm), 4);
+  const plain = file(W.svgToVectors(svg(false)));
+  assert.ok(!/OCG|OCProperties|BDC|\/Properties/.test(plain));
+});

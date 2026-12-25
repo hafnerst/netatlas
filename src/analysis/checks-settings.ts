@@ -17,6 +17,8 @@
  *                           ARP inspection without DHCP snooping, 802.1X without a RADIUS server …);
  *   server-setting-mismatch an AAA, syslog or NTP server its settings name that is a device of the model without that
  *                           service, or an AAA server that speaks the other protocol;
+ *   relation-not-in-settings  a drawn syslog, NTP, AAA, SNMP trap, DNS, DHCP relay or CAPWAP relation to a server its
+ *                           client's settings don't name, though they name others (every model);
  *   setting-no-effect       a detail the device itself writes for a feature that is written off;
  *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
  *   unmanaged-vlan-mix, unmanaged-behind-port-auth, unmanaged-behind-port-security
@@ -36,6 +38,8 @@ import { ClientService, SERVER_SETTING, aaaProtocol, namedServers, runsService }
 import { virtualGateways } from './identity';
 import { authRefusal, routingProtocol } from './routing';
 import { relationDevices } from '../model/types';
+import { relationProfile } from './relation-profile';
+import { contradictedRelation } from './implied';
 import { prefixCovers } from './ipmath';
 
 /** Is a device configured with settings: it lists profiles or writes settings (on itself or a port)? */
@@ -214,6 +218,30 @@ export const SETTINGS_CHECKS: CheckDef[] = [
           const runs = n.holders.filter((h) => runsService(model, h, n.service));
           if (!runs.length) say(`${n.host} is ${names(n.holders)}’s, which run${n.holders.length === 1 ? 's' : ''} no ${WHAT[n.service]}`);
           else if (n.service === 'aaa' && n.protocol !== undefined && runs.every((h) => aaaProtocol(model, h) !== n.protocol)) say(`it asks ${n.host} (${names(runs)}) by ${PROTO[n.protocol] || n.protocol}, but that server speaks ${PROTO[aaaProtocol(model, runs[0])]}`);
+        }
+      }
+    },
+  },
+  {
+    id: 'relation-not-in-settings',
+    severity: 'warning',
+    title: 'A relation to a server that its client’s settings don’t name',
+    reads: 'relations (syslog, ntp, radius / tacacs, snmp-trap, dns, dhcp, capwap: endpoints); settings: logging.syslog_servers, logging.ntp_servers, aaa.servers, snmp.trap_receivers; dns_servers; interfaces: dhcp_relay; services: ntp upstreams, wireless controller',
+    run(model: Model, emit) {
+      for (const r of model.relations) {
+        const { behaviour } = relationProfile(model, r);
+        if (behaviour !== 'service' && behaviour !== 'custom' && behaviour !== 'dhcp-server') continue;
+        const devs = relationDevices(r);
+        const server = devs[devs.length - 1];
+        for (const client of devs.slice(0, -1)) {
+          const x = contradictedRelation(model, r.protocol, client, server);
+          if (!x) continue;
+          const more = x.named.length > 5 ? ` and ${x.named.length - 5} more` : '';
+          emit({
+            message: `${r.id}: ${client} uses ${server} as its ${x.what}, but its settings name ${x.named.slice(0, 5).join(', ')}${more} (${x.source.text}): add ${server} there, or change the relation`,
+            refs: ['relation:' + r.id, 'device:' + client, 'device:' + server],
+            at: x.source.at,
+          });
         }
       }
     },

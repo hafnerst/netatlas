@@ -75,9 +75,9 @@ export function relationSwatchParts(def: ProtocolDef): VNode[] {
  * Legend of a view for the current model: only symbols that the model uses,
  * plus the fixed ones. Protocols, cable media and group kinds come in the
  * file's order, or by name with `byName` (an exported file whose bytes must
- * not depend on the order of the model's lists).
+ * not depend on the order of the model's lists). `auto`: the view draws automatic connections.
  */
-export function legendOf(model: Model, view: View, byName = false): Legend {
+export function legendOf(model: Model, view: View, byName = false, auto = false): Legend {
   const named = <T>(list: T[], name: (x: T) => string): T[] => (byName ? list.slice().sort((a, b) => compareNames(name(a), name(b))) : list);
   const sections: LegendSection[] = [];
   if (view === 'physical') {
@@ -201,6 +201,7 @@ export function legendOf(model: Model, view: View, byName = false): Legend {
       { swatch: [h('path', { class: 'member', d: LINE })], label: 'Network membership (from addresses)' },
       ...(model.devices.some((d) => d.dnsNames.length > 0) ? [DNS_ITEM] : []),
       ...(model.devices.some((d) => d.routes.length > 0) ? [ROUTES_ITEM, NEXT_HOP_ITEM] : []),
+      ...(auto ? [AUTO_ITEM] : []),
     ],
     note: Array.from(used.values()).some((u) => u.def.custom) ? '* defined in this file’s "protocols" section' : undefined,
   });
@@ -292,6 +293,13 @@ const NEXT_HOP_ITEM: LegendItem = {
   label: NEXT_HOP_LABEL,
 };
 
+/** the automatic connections (diagram/auto-lines.ts), listed only where some are drawn */
+export const AUTO_LABEL = 'auto: from settings and services';
+const AUTO_ITEM: LegendItem = {
+  swatch: [h('path', { class: 'auto-line', d: 'M3 9H35' }), h('path', { class: 'auto-arrow', d: 'M41 9L33 4.5L33 13.5Z' })],
+  label: AUTO_LABEL,
+};
+
 /** a device's DNS names, as written under it in the logical view */
 const DNS_LABEL = 'DNS name (as configured, not looked up)';
 const DNS_ITEM: LegendItem = {
@@ -311,6 +319,8 @@ export interface ExportOptions {
   dnsShown?: boolean;
   /** route tables and next-hop lines are drawn (logical view; default true) */
   showRoutes?: boolean;
+  /** automatic connections are drawn (logical view; default false) */
+  autoShown?: boolean;
   /** protocols, media and group kinds by name instead of in the file's order (legendOf) */
   byName?: boolean;
 }
@@ -329,7 +339,7 @@ export const LEGEND_GAP = 28;
  */
 export function exportLegendSections(model: Model, view: View, opts: ExportOptions): LegendSection[] {
   const out: LegendSection[] = [];
-  for (const s of legendOf(model, view, !!opts.byName).sections) {
+  for (const s of legendOf(model, view, !!opts.byName, !!opts.autoShown).sections) {
     let items = s.items.concat(s.more || []);
     if (view === 'logical') {
       items = items.filter((i) => {

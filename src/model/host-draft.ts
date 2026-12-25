@@ -186,6 +186,13 @@ export class HostDraft {
     this.rules.replaceAll(rows, tag);
   }
 
+  /** The rules start again from the model's rows (Draft.rebase): no step of before can be taken back. */
+  rebase(rows: readonly GridRow[]): void {
+    this.rules.rebase(rows);
+    this.past = [];
+    this.future = [];
+  }
+
   /** Take the last step back, whatever it changed. The editor's Undo calls this instead of the rows' own. */
   undo(): boolean {
     const tag = this.rules.undoTag;

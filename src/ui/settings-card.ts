@@ -45,6 +45,8 @@ export interface ConfigCardHost {
   readOnly: string;
   /** what the model says for a setting without a value: its placeholder and, with `fill` (what it is), a button that writes it */
   suggest?(id: string): { value: string; fill?: string } | undefined;
+  /** what stands under a setting that names servers: where each one leads (ui/server-links.ts) */
+  servers?(id: string, value: SettingValue): HTMLElement | null;
   state: CardState;
   /** write (or, with undefined, delete) one setting on this object; one model step */
   set(id: string, value: SettingValue | undefined): void;
@@ -286,6 +288,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const control = valueControl(s, id, e ? e.value : undefined, err);
     const reset = resetButton(s, st);
     row.append(el(d, 'div', { class: 'cfg-head' }, [label, ...badges, chip]), el(d, 'div', { class: 'cfg-body' }, [control, reset]));
+    const servers = e && host.servers ? host.servers(s.id, e.value) : null;
+    if (servers) row.appendChild(servers);
     const ne = noEffect(s);
     if (ne) row.appendChild(el(d, 'p', { class: 'cfg-noeffect small', 'data-cfg-noeffect': '' }, [ne]));
     if (searching && s.requires) {

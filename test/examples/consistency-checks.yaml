@@ -423,6 +423,8 @@ networks:
 
 relations:
   - {id: pim-mc-r3-r4, protocol: pim, endpoints: ["mc-r3:e0", "mc-r4:e0"], over: l-mc-r3-r4}
+  # relation-not-in-settings: acc-sw's settings name other syslog servers than r1
+  - {id: syslog-acc-sw, protocol: syslog, endpoints: [acc-sw, r1]}
   # ospf-area-mismatch, ospf-network-type-mismatch, ospf-timer-mismatch
   - id: ospf-12
     protocol: ospf

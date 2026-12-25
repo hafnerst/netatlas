@@ -253,6 +253,19 @@ const MANUAL: Section[] = [
     figures: [['ruleset-editor', 'The communication matrix of edge1 in edge-router.yaml in the ruleset editor: the search and filter bar, the rows with their ids and positions, and Apply.']],
   },
   {
+    id: 'auto-connections',
+    title: 'Automatic connections from settings and services',
+    intro: 'The connections that device settings and services already imply are drawn for you in the **Logical** view: the syslog, NTP, AAA and SNMP trap servers a device names, the targets a monitoring server polls, an access point’s Wireless controller, a host’s DNS servers and a DHCP relay’s servers. They are worked out from the model and never written into the file.',
+    steps: [
+      'An automatic connection is a thin dashed line from the client to the server, marked **auto** (*syslog · auto*). Eight or more clients of one server are one bundle (*syslog · 24 senders · auto*). Point at a line to see where it comes from. The **Automatic connections** switch in **Filters** hides them; nothing moves.',
+      'Click a line: its card shows the client, the server, the port and the setting it comes from. **Go to setting** opens that field. A line is not deleted by itself: change or remove the setting and the line follows. SNMP traps are drawn only; the simulation does not send them.',
+      '**Keep as relation** writes an ordinary relation that you can label and describe; it no longer follows the setting. Select several lines (`Shift` or `Ctrl` and click) or a bundle for **Keep n as relations**, and **Find → Keep all automatic connections…** keeps every one, after a preview. Each is one step in **Edit → Undo**.',
+      'A device’s **Connections** category lists what it asks and what asks it, drawn and automatic. A server address that no device has draws no line and reads *not in the model*: **+ Add server** adds a server with that address and the service on, in one undo step (it asks for the network when the model does not say which).',
+      'In the communication matrix a mark at each row says whether its traffic is modelled: filled (a relation), dashed (an automatic connection), hollow (not modelled) and none (the row is no connection; point at it for why). A click on a hollow mark creates the relation, **Create relations for n rows** creates them all after a preview, and **Not modelled (n)** shows only those rows. With unapplied edits in the editor the relation waits for **Apply**, together with them.',
+    ],
+    notes: ['A drawn relation between the same two devices with the same protocol replaces the automatic line. A relation that the settings contradict is reported as a warning. draw.io and PDF exports put the lines on a layer of their own when the switch is on, and the design report lists them by device.'],
+  },
+  {
     id: 'device-settings',
     title: 'Configure devices: settings, profiles, roles and users',
     steps: [
@@ -909,7 +922,7 @@ function supportSection(doc: Document): HTMLElement {
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'device-settings', 'protocols', 'switches', 'checks'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'auto-connections', 'device-settings', 'protocols', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'saved-views', 'experiments', 'trace', 'results', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },

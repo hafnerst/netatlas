@@ -459,6 +459,20 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openStartDialog(),
     },
     {
+      id: 'edit.keep-auto',
+      label: 'Keep all automatic connections as relations…',
+      menuLabel: 'Keep all automatic connections…',
+      group: 'Edit',
+      edits: true,
+      keywords: 'automatic implied connections settings services syslog ntp radius snmp dns relation write materialize',
+      state: (app) => {
+        if (!app.session) return off(NO_MODEL);
+        const n = app.auto.count();
+        return n ? on(`Writes ${n === 1 ? 'the connection' : `the ${n} connections`} that settings and services imply into the file as relations, after a preview (one undo step)`) : off('No automatic connections: settings and services imply none, or relations cover them');
+      },
+      run: (app) => void app.auto.keepAll(),
+    },
+    {
       id: 'edit.bulk-ports',
       label: 'Edit several ports…',
       group: 'Find',
@@ -718,6 +732,7 @@ export function buildCommands(): Command[] {
         ['opt-groups', 'Groups / Locations', 'The frames of groups and locations', false],
         ['opt-networks', 'Networks', 'Network nodes and their membership lines', true],
         ['opt-routes', 'Routes', 'Route tables and next-hop lines', true],
+        ['opt-auto', 'Automatic connections', 'Connections from settings and services', true],
 
       ] as Array<[string, string, string, boolean]>
     ).map(
