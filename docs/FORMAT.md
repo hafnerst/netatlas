@@ -5363,6 +5363,12 @@ VLANs is routed, not "access in VLAN 1").
 | `ipsec-row-clear-text` | info | a permit row whose source is within the `remote_subnets` of a peer without a tunnel interface, and whose `ingress` holds the interface with the peer's `local` address: clear text matches it as well. `ipsec:<peer>` as ingress does not have this. Some platforms drop such clear text by themselves | `communication_matrix`; `services.vpn` |
 | `nat-exempt-wide` | warning | a `NO_NAT` row for every destination, or for public addresses that no VPN peer names, before an `SNAT` row for the same traffic | `nat_rules`; `services.vpn` |
 | `nat-exempt-unfiltered` | warning | a `NO_NAT` row into the `remote_subnets` of a peer without a tunnel interface, when the first filter row that lets it pass permits every destination: no row names those networks | `nat_rules`, `communication_matrix`; `services.vpn` |
+| `mlag-peer-link` | warning | an `mlag` (or `vpc`) relation between two devices that no cable joins, or one cable only | relations; links |
+| `anycast-gateway-alone` | warning | an interface with `anycast: true` whose address no other device has in that VRF | interfaces: `anycast`, `ip` |
+| `anycast-mac-differs` | warning | anycast gateways of one address whose devices state different `l3.anycast_mac`, or only some state one | interfaces: `anycast`; `settings.l3` |
+| `evpn-session-no-auth` | warning | an `evpn` relation whose BGP session has no `auth`, on a device that authenticates another BGP session | relations: `auth` |
+| `vni-shared` | warning | one VNI for two networks, or for a network and a VRF, or for two VRFs of different names | `networks`: `vni`; `vrfs` |
+| `vrf-targets-shared` | info | a VRF whose `import` holds a target that a VRF of another name exports (only written targets). It is a legal way to join them; the static analysis and the simulation keep them apart | `vrfs` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
 | `unmanaged-behind-port-security` | info | two or more devices on an unmanaged switch behind a port with `l2.port_security_max_macs: 1` | `settings` of the port |

@@ -425,6 +425,32 @@ devices:
       - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: 10.71.1.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: "ipsec:partner-a", egress: lan}  # ipsec-row-wide
       - {id: cm-2, s-host: ANY, s-ip: 10.72.0.0/16, s-port: ANY, d-host: ANY, d-ip: 10.71.1.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: wan, egress: lan}  # ipsec-row-clear-text
       - {id: cm-3, s-host: ANY, s-ip: 10.71.1.0/24, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: lan, egress: wan}
+  # a fabric: mlag-peer-link (no cable), anycast-gateway-alone (10.73.2.1), anycast-mac-differs (10.73.1.1),
+  # evpn-session-no-auth (evpn-lf), vni-shared (10073), vrf-targets-shared (GUEST imports TENANT's)
+  - id: lf1
+    type: l3_switch
+    group: core
+    router_id: 10.255.73.1
+    protocols: {bgp: {asn: 65073}}
+    settings: {l3: {anycast_mac: "00:1c:73:00:00:01"}}
+    interfaces: [{id: e1}, {id: e2}]
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.73.1/32}
+      - {id: vlan73, type: virtual, vlan: 73, ip: 10.73.1.1/24, vrf: TENANT, anycast: true}
+      - {id: vlan74, type: virtual, vlan: 74, ip: 10.73.2.1/24, vrf: GUEST, anycast: true}
+    vrfs:
+      - {name: TENANT, vni: 50073, import: ["65073:50073"], export: ["65073:50073"]}
+      - {name: GUEST, vni: 50074, import: ["65073:50074", "65073:50073"], export: ["65073:50074"]}
+  - id: lf2
+    type: l3_switch
+    group: core
+    router_id: 10.255.73.2
+    protocols: {bgp: {asn: 65073}}
+    settings: {l3: {anycast_mac: "00:1c:73:00:00:02"}}
+    interfaces: [{id: e1}, {id: e2}]
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.73.2/32}
+      - {id: vlan73, type: virtual, vlan: 73, ip: 10.73.1.1/24, vrf: TENANT, anycast: true}
   # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
   - {id: um1, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
   - {id: um2, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
@@ -501,6 +527,8 @@ networks:
   - {id: voice, cidr: 10.10.20.0/24, vlan: 20}
   - {id: core-12, cidr: 10.0.12.0/30}
   - {id: dhcp-lan, cidr: 10.80.0.0/24}
+  - {id: tenant, cidr: 10.73.1.0/24, vlan: 73, vni: 10073}
+  - {id: guest, cidr: 10.73.2.0/24, vlan: 74, vni: 10073}
 
 relations:
   - {id: pim-mc-r3-r4, protocol: pim, endpoints: ["mc-r3:e0", "mc-r4:e0"], over: l-mc-r3-r4}
@@ -533,6 +561,10 @@ relations:
   - {id: ospf-13, protocol: ospf, endpoints: ["r1:e1", "r3:e0"], over: l13}
   # tunnel-endpoint-mismatch (see r1:tun0); tunnel-underlay: l13 joins r1 and r3, not r2
   - {id: gre-12, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"], over: l13}
+  - {id: mlag-lf, protocol: mlag, endpoints: [lf1, lf2]}
+  - {id: bgp-lf, protocol: ibgp, endpoints: ["lf1:lo0", "lf2:lo0"]}
+  - {id: evpn-lf, protocol: evpn, endpoints: ["lf1:lo0", "lf2:lo0"], over: bgp-lf}
+  - {id: bgp-lf1-r1, protocol: bgp, endpoints: [lf1, r1], attrs: {auth: md5, auth-key: "vault:net/bgp-lf"}}
   # relation-vrf-mismatch: VRF red at r1, VRF blue at r2
   - {id: bfd-vrf, protocol: bfd, endpoints: ["r1:e7", "r2:e7"], over: l-vrf}
 
