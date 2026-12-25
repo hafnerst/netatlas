@@ -28,7 +28,8 @@
 
 import { DeviceLike, capabilities } from './capabilities';
 import { deviceTypeInText } from './device-types';
-import { parseAddress, parsePrefix } from './ip';
+import { dnsNameKey } from './dns';
+import { addrKey, parseAddress, parsePrefix } from './ip';
 import { cellText } from './ruleset';
 import { SECRET_REF_HINT, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from './secret-ref';
 
@@ -492,6 +493,12 @@ export type SettingRow = Map<string, string | number | boolean>;
 export function hostRows(v: unknown): SettingRow[] {
   if (!Array.isArray(v)) return [];
   return (v as unknown[]).map((x) => (x instanceof Map ? (x as SettingRow) : new Map([['host', String(x)]]) as SettingRow));
+}
+
+/** What makes two written hosts one server: the address however it is spelled, else the DNS name. */
+export function hostKey(host: string): string {
+  const a = parseAddress(host.trim());
+  return a ? addrKey(a) : dnsNameKey(host.trim());
 }
 
 /** Where a syslog row sends: its transport and port, the ones not written by their defaults; null: it states neither. */

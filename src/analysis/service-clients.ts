@@ -20,7 +20,7 @@ import { subinterfaceParent } from '../model/derive';
 import { dnsNameKey } from '../model/dns';
 import { IpAddr, addrKey, parseAddress } from '../model/ip';
 import { compareNames } from '../model/order';
-import { SettingDef, SettingsDevice, SettingsModel, SettingRow, catalogSetting, hostRows, lookupFor, settingsClass, syslogTarget, toggleState } from '../model/settings-catalog';
+import { SettingDef, SettingsDevice, SettingsModel, SettingRow, catalogSetting, hostKey, hostRows, lookupFor, settingsClass, syslogTarget, toggleState } from '../model/settings-catalog';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { compareAddr, formatAddr, inPrefix } from './ipmath';
 import { NTS_PORT, syslogListener } from './listeners';
@@ -220,10 +220,9 @@ export function mergedNtpServers(model: Model, dev: string): Array<string | Sett
   if (!d || !ups.length || !named.length) return null;
   const look = lookupFor(model as unknown as SettingsModel, { ...(d as unknown as SettingsDevice), interfaces: deviceInterfaces(d) as unknown as SettingsDevice['interfaces'] });
   const out = (look(SERVER_SETTING.ntp.setting) as Array<string | SettingRow>).slice();
-  const key = (h: string): string => { const a = parseAddress(h.trim()); return a ? addrKey(a) : dnsNameKey(h.trim()); };
-  const have = new Set(hostRows(out).map((r) => key(String(r.get('host')))));
-  for (const u of ups) if (!have.has(key(u))) {
-    have.add(key(u));
+  const have = new Set(hostRows(out).map((r) => hostKey(String(r.get('host')))));
+  for (const u of ups) if (!have.has(hostKey(u))) {
+    have.add(hostKey(u));
     out.push(u);
   }
   return out;

@@ -83,7 +83,7 @@ import { suggestDhcpGateway, suggestManagementInterface, suggestManagementVrf } 
 import { vpnFill } from '../analysis/vpn-fill';
 import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
 import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
-import { PTP_DELAYS, PTP_TRANSPORTS, ptpMode } from '../model/ptp';
+import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS, ptpMode } from '../model/ptp';
 import { SYSLOG_PORTS, effectiveSettings, portHoldsSettings, settingOf, settingsClass, valueText } from '../model/settings-catalog';
 /** how many of the model's links an empty link field offers at most */
 const DOC_SUGGESTIONS = 8;
@@ -5218,7 +5218,7 @@ export class Editor {
       case 'port':
         return this.intField(p, label, order, prm.help, order === 'syslog' && prm.key === 'port' && doc.text(base.concat('transport')) === 'tls' ? String(SYSLOG_PORTS.tls) : prm.placeholder);
       case 'enum':
-        return this.field(label, this.labelledSelect(p, order, (prm.options || []).map((o) => [o.id, o.label]), order === 'ptp' ? this.ptpEmpty(base, prm.key) : 'Select'), p, prm.help);
+        return this.field(label, this.labelledSelect(p, order, (prm.options || []).filter((o) => order !== 'ptp' || this.ptpAllows(base, prm.key, o.id)).map((o) => [o.id, o.label]), order === 'ptp' ? this.ptpEmpty(base, prm.key) : 'Select'), p, prm.help);
       case 'bool':
         return this.field(label, this.selectEl(p, 'yesno', order, ['true', 'false'], doc.text(p) || '', 'not set'), p, prm.help);
       case 'addresses':
@@ -5236,6 +5236,13 @@ export class Editor {
       default:
         return this.textField(p, label, order, 'text', prm.suggestions ? (prm.suggestions as string[]) : undefined, prm.help, prm.placeholder);
     }
+  }
+
+  /** Can a PTP clock of its profile have this transport or delay mechanism? (what is written stays shown, with its error) */
+  private ptpAllows(base: Path, key: string, value: string): boolean {
+    const pr = PTP_PROFILES.find((x) => x.id === this.doc.text(base.concat('profile')));
+    const list: readonly string[] | null = !pr ? null : key === 'transport' ? pr.transports : key === 'delay_mechanism' ? pr.delays : null;
+    return !list || list.indexOf(value) >= 0 || this.doc.text(base.concat(key)) === value;
   }
 
   /** An empty choice of a PTP clock: what holds then, by its profile. */

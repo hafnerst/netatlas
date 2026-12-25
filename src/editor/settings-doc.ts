@@ -6,7 +6,7 @@
  * never builds YAML. Values are written as the catalog types them (`settingNode`).
  */
 import type { ModelDoc } from './document';
-import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingRow, SettingValue, SettingsDevice, SettingsModel, catalogSetting, checkValue, effectiveSettings, holdsLiteralSecret, hostRows, sameValue } from '../model/settings-catalog';
+import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingRow, SettingValue, SettingsDevice, SettingsModel, catalogSetting, checkValue, effectiveSettings, holdsLiteralSecret, hostKey, hostRows, sameValue } from '../model/settings-catalog';
 import { isSecretRef, literalSecretIn } from '../model/secret-ref';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { YMap, YNode, boolNode, cloneNode, mapNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -141,8 +141,8 @@ function ntpMove(doc: ModelDoc, index: number): { problem: string } | { value: S
   if (off && off.value === false) return { problem: 'NTP is off in its Configuration: turn it on there first.' };
   const at = eff.get('logging.ntp_servers');
   const have = at ? (at.value as unknown[]) : [];
-  const hosts = new Set(hostRows(have).map((r) => String(r.get('host')).toLowerCase()));
-  const more = ups.filter((u, k) => !hosts.has(u.toLowerCase()) && ups.findIndex((x) => x.toLowerCase() === u.toLowerCase()) === k);
+  const hosts = new Set(hostRows(have).map((r) => hostKey(String(r.get('host')))));
+  const more = ups.filter((u, k) => !hosts.has(hostKey(u)) && ups.findIndex((x) => hostKey(x) === hostKey(u)) === k);
   const r = checkValue(catalogSetting('logging.ntp_servers') as (typeof SETTINGS)[number], have.concat(more));
   const bad = r.problems.find((x) => x.severity === 'error');
   if (bad || r.value === undefined) return { problem: `NTP servers ${bad ? bad.message : 'can’t hold them'}.` };

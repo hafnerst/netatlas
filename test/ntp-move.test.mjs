@@ -33,6 +33,13 @@ test('the upstreams join the list after its own entries; a row stays a row, a re
   assert.equal(body(doc), before);
 });
 
+test('an address spelled another way is the same server, as in the export', () => {
+  const doc = open(model('{ntp_servers: ["2001:db8::1", time.example.net]}', '"2001:DB8:0::1", TIME.example.net'));
+  assert.equal(doc.moveNtpUpstreams(0), 0);
+  assert.match(body(doc), /ntp_servers: \["?2001:db8::1"?, time\.example\.net\]/);
+  assert.ok(!/upstreams/.test(body(doc)));
+});
+
 test('without settings of its own the device gets them; a profile’s servers are kept', () => {
   const plain = open(model('', '10.0.0.2'));
   assert.equal(plain.moveNtpUpstreams(0), 1);
