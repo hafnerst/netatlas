@@ -702,6 +702,8 @@ export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?:
             continue;
           }
           const r = scalar(c.type, row.get(c.id), c);
+          // (a key pasted where its number belongs is not quoted)
+          if (r.problem && c.type === 'number' && isSecretName(c.id)) r.problem = `it must be a whole number from ${c.min} to ${c.max} (the number of a key, never the key itself)`;
           // (a secret pasted where the number of a key belongs is not quoted)
           if (r.problem && c.type === 'number' && isSecretName(c.id)) return bad(`${what} ${i + 1}: ${c.id}: write the key’s number, ${c.min} to ${c.max}, never the key itself`, i + 1);
           if (r.problem) return bad(text !== undefined ? `entry ${i + 1}: ${r.problem}` : `${what} ${i + 1}: ${c.id}: ${r.problem}`, i + 1);
