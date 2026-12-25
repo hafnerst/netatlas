@@ -1820,6 +1820,8 @@ A **logical interface** additionally has:
 | `lacp` | an aggregate only: `static`, it runs without LACP. Together with an LACP relation, `lacp_mode` or `lacp_rate` it is an error. |
 | `vlan` | `virtual` only. See [VLAN interfaces](#vlan-interfaces-bound-to-their-bridge-ports). |
 | `source`, `destination` | `tunnel` only. See [Tunnel interfaces](#tunnel-interfaces-source-and-destination). |
+| `vtep_source` | `virtual` only: the loopback the device's VXLAN tunnels start from. See [VXLAN fabric](#vxlan-fabric-vtep_source-vni-anycast). |
+| `anycast` | a VLAN interface with an address: `true`, every device of the fabric has this address. See [VXLAN fabric](#vxlan-fabric-vtep_source-vni-anycast). |
 | `tunnel_mode` | `tunnel` only: `gre`, `ipip`, `ipsec`, `wireguard` or `vxlan`. Not written: what the device's VPN says about it (its IPsec peer's `tunnel`, its WireGuard interface); against that it is an error. Configuration only. |
 
 * `loopback`: an address of the device itself. See [Loopbacks](#loopbacks).
@@ -2056,18 +2058,60 @@ configuration needs beyond the name is a row of the device's `vrfs`:
 ```yaml
 vrfs:
   - {name: blue, rd: "65001:10", import: ["65001:10"], export: ["65001:10"]}
+  - {name: red, vni: 50001}
 ```
 
 | Key | Description |
 |---|---|
 | `name` | required, once per device; a VRF that no interface and no route of the device uses is a warning |
+| `vni` | the VXLAN network identifier the VRF is routed with (its Layer 3 VNI, 1–16777215), once per device; never the one of a network |
 | `rd` | the route distinguisher, `<asn>:<number>` or `<IPv4 address>:<number>`; two VRFs of a device with the same one are an error |
 | `import`, `export` | the route targets, lists in the same form (at most 32); `[]` says: none |
 
 All of it is configuration only. A missing `rd` is worked out by the
 [export](DEVICE-CONFIG.md); a missing target is listed as not stated, because
-a made-up one could join two tenants. Importing another VRF's target joins
+a made-up one could join two tenants. With a `vni` both follow from it. Importing another VRF's target joins
 them on the real device: the analysis and the simulation keep them apart.
+
+### VXLAN fabric (`vtep_source`, `vni`, `anycast`)
+
+```yaml
+devices:
+  - id: leaf1
+    type: switch
+    layer3: true
+    router_id: Lo0
+    vrfs: [{name: tenant-a, vni: 50001}]
+    settings: {l3: {anycast_mac: "00:1c:73:00:00:99"}}
+    logical_interfaces:
+      - {id: Lo0, type: loopback, ip: 10.255.0.11/32}
+      - {id: Lo1, type: loopback, ip: 10.255.1.12/32}
+      - {id: Vxlan1, type: virtual, vtep_source: Lo1}
+      - {id: Vlan110, type: virtual, vlan: 110, vrf: tenant-a, ip: 10.1.110.1/24, anycast: true}
+networks:
+  - {id: web, cidr: 10.1.110.0/24, vlan: 110, vni: 10110}
+```
+
+* **VTEP.** `vtep_source` on a virtual interface makes it the device's VXLAN
+  tunnel endpoint and names the **loopback** its tunnels start from. A device has
+  one; it has no address, VLAN or members of its own.
+* **VNIs.** A network's `vni` belongs to its VLAN, a VRF's to the VRF. One VNI on
+  a network and a VRF, or on two VRFs of a device, is an error.
+* **Anycast gateway.** `anycast: true` on a VLAN interface says that every
+  device of the fabric has this address. It is then no duplicate; when one
+  holder doesn't say so, the warning names it. The MAC address they answer with
+  is the setting `l3.anycast_mac`.
+* **EVPN and BFD on a session** are the relations: an `evpn` relation between the
+  same ends as a BGP relation says that the session carries EVPN, a `bfd`
+  relation between the ends of a BGP or OSPF relation that BFD watches it.
+* **MLAG** is an `mlag` (or `vpc`) relation between the two devices. Its `attrs`
+  take `domain-id` (1–64 letters, digits, `.`, `_`, `-`), `reload-delay` (seconds,
+  0–3600) and, per device, `peer-address`. The peer link (the relation's `over`,
+  else the aggregate that goes to the peer only), the VLAN interface the two talk
+  over and the dual-homed aggregates are worked out from the cables.
+
+All of this is configuration only, for the [device configuration](DEVICE-CONFIG.md);
+the simulation does not run it.
 
 ### Loopbacks
 
@@ -3256,6 +3300,11 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `logging.syslog_facility` | device | every class | kern / user / daemon / auth / syslog / local0 / local1 / local2 / local3 / local4 / local5 / local6 / local7 | The facility its syslog messages carry (not stated: each message keeps its own) | `local6` | configuration only |
 | `logging.buffer_size` | device | every class | 4096–2147483647 bytes | The size of its local log buffer (bytes) | `65536` | configuration only |
 | `logging.timestamps` | device | every class | none / uptime / datetime / datetime-ms / datetime-ms-tz | How its log messages are stamped (tz: with the time zone) | `datetime-ms` | configuration only |
+| `logging.sflow` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether it sends samples of its traffic to collectors (not stated with collectors listed: on) | `true` | configuration only |
+| `logging.sflow_collectors` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | hosts, or rows: host, port | Where it sends its samples, each a host or a row | `[10.0.99.50]` | configuration only |
+| `logging.sflow_sample_rate` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 256–16777216 | One packet in this many is sampled | `16384` | configuration only |
+| `logging.sflow_interval` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 1–3600 s | How often it sends the counters of its ports (seconds) | `20` | configuration only |
+| `logging.sflow_port` | interface | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether the port’s traffic is sampled (not stated: as the device) | `false` | configuration only |
 | `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | configuration only |
 | `snmp.version` | device | every class | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
 | `snmp.communities` | device | every class | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
@@ -3315,6 +3364,10 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `l3.ip_routing` | device | Layer 3 switch, Router | bool | Whether it routes IPv4 between its interfaces | `true` | configuration only |
 | `l3.ipv6_unicast_routing` | device | Layer 3 switch, Router | bool | Whether it routes IPv6 between its interfaces | `true` | configuration only |
 | `l3.ecmp_max_paths` | device | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 1–64 | The most equal-cost next hops it uses for one destination | `4` | yes |
+| `l3.anycast_mac` | device | Layer 3 switch, Router | text (mac) | The MAC address its anycast gateways answer with, the same on every device of the fabric | `"00:1c:73:00:00:99"` | configuration only |
+| `qos.enabled` | device | Layer 2 switch, Layer 3 switch, Router | bool | Whether it sorts traffic into queues by its marking | `true` | configuration only |
+| `qos.trust` | interface | Layer 2 switch, Layer 3 switch, Router | none / cos / dscp | Which marking of incoming traffic the port believes: none, the VLAN tag’s (CoS) or the IP header’s (DSCP) | `dscp` | configuration only |
+| `qos.classes` | device | Layer 2 switch, Layer 3 switch, Router | rows: dscp, queue, schedule, share | Which marking goes into which queue, and how the queues are served | `[{dscp: "46", queue: 5, schedule: strict}, {dscp: "10,12,14", queue: 3, schedule: weighted, share: 40}]` | configuration only |
 | `interface.description` (the `description` key) | interface | every class | text (line) | What the port is for | `uplink to core-1` | configuration only |
 | `interface.admin_state` (the `admin_state` key) | interface | every class | up / down | Whether the port is enabled | `up` | yes |
 | `interface.mtu` (the `mtu` key) | interface | every class | 68–65535 | The largest IP packet the port sends (bytes) | `9000` | yes |
@@ -3823,6 +3876,8 @@ Their positions are kept in `layout.physical` under their ids.
 | `label` | |
 | `cidr` | required: **exactly one** IPv4 or IPv6 prefix **with a prefix length**, written as one value: `10.10.10.0/24` or `2001:db8::/64`. The prefix decides who is a member. A list is an error, even a one-element list; use one network per prefix (e.g. an IPv4 and an IPv6 network for one segment, both with the same `vlan`). |
 | `vlan` | the VLAN ID (1–4094) this IP network lives in, if any |
+| `vni` | the VXLAN network identifier (1–16777215) its VLAN has between the VTEPs; needs `vlan`. Two networks may share one (an IPv4 and an IPv6 prefix of one VLAN); a VRF may not have the same one. Configuration only. See [VXLAN fabric](#vxlan-fabric-vtep_source-vni-anycast). |
+| `route_target` | with `vni`: the EVPN route target, `<asn>:<number>` or `<IPv4 address>:<number>`. Needed where the VTEPs are in different autonomous systems; else it follows from the VNI. |
 | `simulation` | the VLAN's **simulation attributes** (the snooping querier, unregistered multicast, fast leave), for every switch carrying the VLAN (IGMP / MLD snooping itself is each switch's `igmp_mld_snooping`); only on a network with a `vlan`. See [Levels](#levels-where-an-attribute-is-written). |
 | `doc` | its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one |
 | `description`, `attrs` | |

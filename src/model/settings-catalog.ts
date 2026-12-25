@@ -46,7 +46,7 @@ export const SETTINGS_TYPES_TEXT = 'routers, switches, firewalls, VPN gateways, 
 
 export type SettingScope = 'device' | 'interface' | 'vlan';
 
-export type CategoryId = 'system' | 'management' | 'users' | 'aaa' | 'logging' | 'snmp' | 'discovery' | 'crypto' | 'security' | 'l2' | 'l3' | 'interface' | 'custom';
+export type CategoryId = 'system' | 'management' | 'users' | 'aaa' | 'logging' | 'snmp' | 'discovery' | 'crypto' | 'security' | 'l2' | 'l3' | 'qos' | 'interface' | 'custom';
 
 export interface Category {
   id: CategoryId;
@@ -66,6 +66,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'security', label: 'Security' },
   { id: 'l2', label: 'Layer 2' },
   { id: 'l3', label: 'Layer 3' },
+  { id: 'qos', label: 'Quality of service' },
   { id: 'interface', label: 'Interface' },
   { id: 'custom', label: 'Custom' },
 ];
@@ -74,7 +75,7 @@ export const CATEGORIES: readonly Category[] = [
  * The Configuration card's groups (display only: the YAML path, the export and the profiles keep the categories). Each
  * setting is in one group (`settingGroup`); the card shows the groups that hold a setting of the device's class.
  */
-export type GroupId = 'system' | 'access' | 'auth' | 'monitoring' | 'switching' | 'routing' | 'custom';
+export type GroupId = 'system' | 'access' | 'auth' | 'monitoring' | 'switching' | 'routing' | 'qos' | 'custom';
 export const GROUPS: ReadonlyArray<{ id: GroupId; label: string }> = [
   { id: 'system', label: 'System' },
   { id: 'access', label: 'Remote access' },
@@ -82,11 +83,12 @@ export const GROUPS: ReadonlyArray<{ id: GroupId; label: string }> = [
   { id: 'monitoring', label: 'Monitoring' },
   { id: 'switching', label: 'Switching' },
   { id: 'routing', label: 'Routing & IP security' },
+  { id: 'qos', label: 'Quality of service' },
   { id: 'custom', label: 'Custom' },
 ];
 const GROUP_OF: { readonly [c in CategoryId]: GroupId } = {
   system: 'system', management: 'access', users: 'auth', aaa: 'auth', logging: 'monitoring', snmp: 'monitoring', discovery: 'monitoring',
-  crypto: 'access', security: 'routing', l2: 'switching', l3: 'routing', interface: 'system', custom: 'custom',
+  crypto: 'access', security: 'routing', l2: 'switching', l3: 'routing', qos: 'qos', interface: 'system', custom: 'custom',
 };
 
 /** The card group of a setting: its category's, except the banners (System) and the privileged-mode secret (Users). */
@@ -111,7 +113,11 @@ export type TextKind =
   /** an SNMP object identifier in numbers (1.3.6.1.2.1) */
   | 'oid'
   /** VLANs and ranges in one text (10,20,30-39) */
-  | 'vlans';
+  | 'vlans'
+  /** a unicast MAC address (00:1c:73:00:00:99) */
+  | 'mac'
+  /** DSCP values in one text (10,12,14) */
+  | 'dscp';
 
 export type ListItem = 'host' | 'cidr' | 'vlan' | 'enum';
 
@@ -240,6 +246,9 @@ const ALL: readonly SettingsClass[] = SETTINGS_CLASSES;
 const L3: readonly SettingsClass[] = ['l3switch', 'router', 'firewall', 'appliance_l3'];
 const ROUTING: readonly SettingsClass[] = ['l3switch', 'router'];
 const SW: readonly SettingsClass[] = ['l2switch', 'l3switch'];
+/** what has queues to sort traffic into */
+const QOS: readonly SettingsClass[] = ['l2switch', 'l3switch', 'router'];
+const SFLOW: readonly SettingsClass[] = ['l2switch', 'l3switch', 'router', 'firewall', 'appliance_l3'];
 const B = { kind: 'bool' } as const;
 const SEVERITIES = ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'informational', 'debugging'] as const;
 /** The transports of a syslog message and the port each uses when none is written (RFC 5426, RFC 6587's practice, RFC 5425). */
@@ -377,6 +386,16 @@ export const SETTINGS: readonly SettingDef[] = [
   S('logging.syslog_facility', 'logging', 'Syslog facility', 'device', ALL, { kind: 'enum', values: FACILITIES }, 'The facility its syslog messages carry (not stated: each message keeps its own)', 'local6', { requires: on('logging.syslog'), advanced: true, optional: true }),
   S('logging.buffer_size', 'logging', 'Log buffer', 'device', ALL, { kind: 'number', min: 4096, max: 2147483647, unit: 'bytes', integer: true }, 'The size of its local log buffer (bytes)', '65536'),
   S('logging.timestamps', 'logging', 'Log timestamps', 'device', ALL, { kind: 'enum', values: ['none', 'uptime', 'datetime', 'datetime-ms', 'datetime-ms-tz'] }, 'How its log messages are stamped (tz: with the time zone)', 'datetime-ms'),
+  S('logging.sflow', 'logging', 'sFlow', 'device', SFLOW, B, 'Whether it sends samples of its traffic to collectors (not stated with collectors listed: on)', 'true', { implied: 'logging.sflow_collectors', optional: true }),
+  S('logging.sflow_collectors', 'logging', 'sFlow collectors', 'device', SFLOW, {
+    kind: 'table', max: 8, plain: 'host', unique: 'host', columns: [
+      { id: 'host', type: 'text', text: 'host', required: true },
+      { id: 'port', type: 'number', min: 1, max: 65535, integer: true, advanced: true, help: 'The collector’s UDP port (6343).' },
+    ],
+  }, 'Where it sends its samples, each a host or a row', '[10.0.99.50]', { requires: on('logging.sflow'), optional: true }),
+  S('logging.sflow_sample_rate', 'logging', 'sFlow sampling', 'device', SFLOW, { kind: 'number', min: 256, max: 16777216, integer: true }, 'One packet in this many is sampled', '16384', { requires: on('logging.sflow'), advanced: true, optional: true }),
+  S('logging.sflow_interval', 'logging', 'sFlow counters', 'device', SFLOW, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How often it sends the counters of its ports (seconds)', '20', { requires: on('logging.sflow'), advanced: true, optional: true }),
+  S('logging.sflow_port', 'logging', 'sFlow on this port', 'interface', SFLOW, B, 'Whether the port’s traffic is sampled (not stated: as the device)', 'false', { requires: on('logging.sflow'), advanced: true, optional: true }),
   // SNMP
   S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true'),
   S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3', { requires: on('snmp.enabled') }),
@@ -459,6 +478,18 @@ export const SETTINGS: readonly SettingDef[] = [
   S('l3.ip_routing', 'l3', 'IP routing', 'device', ROUTING, B, 'Whether it routes IPv4 between its interfaces', 'true'),
   S('l3.ipv6_unicast_routing', 'l3', 'IPv6 unicast routing', 'device', ROUTING, B, 'Whether it routes IPv6 between its interfaces', 'true'),
   S('l3.ecmp_max_paths', 'l3', 'ECMP paths', 'device', L3, { kind: 'number', min: 1, max: 64, integer: true }, 'The most equal-cost next hops it uses for one destination', '4', { simulated: 'yes', sim: 'ecmp-max', requires: on('l3.ip_routing') }),
+  S('l3.anycast_mac', 'l3', 'Anycast gateway MAC', 'device', ROUTING, { kind: 'text', text: 'mac', max: 17 }, 'The MAC address its anycast gateways answer with, the same on every device of the fabric', '"00:1c:73:00:00:99"', { advanced: true, optional: true }),
+  // Quality of service
+  S('qos.enabled', 'qos', 'Quality of service', 'device', QOS, B, 'Whether it sorts traffic into queues by its marking', 'true', { optional: true }),
+  S('qos.trust', 'qos', 'Trusted marking', 'interface', QOS, { kind: 'enum', values: ['none', 'cos', 'dscp'] }, 'Which marking of incoming traffic the port believes: none, the VLAN tag’s (CoS) or the IP header’s (DSCP)', 'dscp', { requires: on('qos.enabled'), optional: true }),
+  S('qos.classes', 'qos', 'Traffic classes', 'device', QOS, {
+    kind: 'table', max: 64, columns: [
+      { id: 'dscp', type: 'text', text: 'dscp', required: true, help: 'The DSCP values of the class (46, or 10,12,14); they leave as they came.' },
+      { id: 'queue', type: 'number', min: 0, max: 7, integer: true, required: true, help: 'The queue it waits in.' },
+      { id: 'schedule', type: 'enum', values: ['strict', 'weighted'], advanced: true, help: 'strict: before every weighted queue; weighted: by its share.' },
+      { id: 'share', type: 'number', min: 1, max: 100, integer: true, advanced: true, help: 'Its share of the link in percent, for a weighted queue.' },
+    ],
+  }, 'Which marking goes into which queue, and how the queues are served', '[{dscp: "46", queue: 5, schedule: strict}, {dscp: "10,12,14", queue: 3, schedule: weighted, share: 40}]', { requires: on('qos.enabled'), optional: true }),
   // Interface (written on the interface itself)
   S('interface.description', 'interface', 'Description', 'interface', ALL, { kind: 'text', text: 'line', max: 255 }, 'What the port is for', 'uplink to core-1', { home: 'description' }),
   S('interface.admin_state', 'interface', 'Admin state', 'interface', ALL, { kind: 'enum', values: ['up', 'down'] }, 'Whether the port is enabled', 'up', { simulated: 'yes', home: 'admin_state' }),
@@ -647,6 +678,19 @@ export function parseVlanRange(t: string): { from: number; to: number } | null {
   return a >= 1 && b <= 4094 && a <= b ? { from: a, to: b } : null;
 }
 
+const MAC = /^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$/;
+
+/** The DSCP values of a class's text (10,12,14), or null when it is none. */
+export function dscpValues(t: string): number[] | null {
+  const out: number[] = [];
+  for (const x of t.split(',')) {
+    const v = x.trim();
+    if (!/^(0|[1-9][0-9]?)$/.test(v) || Number(v) > 63) return null;
+    out.push(Number(v));
+  }
+  return out;
+}
+
 /** What is wrong with a one-line text of a kind ('' : nothing). */
 function kindProblem(kind: TextKind, t: string): string {
   if (kind === 'name' && !NAME.test(t)) return `"${clip(t)}" is no name: letters, digits, ".", "_", "-", "/" and ":", at most 64`;
@@ -655,6 +699,8 @@ function kindProblem(kind: TextKind, t: string): string {
   if (kind === 'host' && !parseAddress(t) && !DOMAIN.test(t)) return `"${clip(t)}" is no address or host name`;
   if (kind === 'oid' && !OID.test(t)) return `"${clip(t)}" is no object identifier in numbers (1.3.6.1.2.1)`;
   if (kind === 'vlans' && !t.split(',').every((x) => !!parseVlanRange(x.trim()))) return `"${clip(t)}" is no list of VLANs (10,20,30-39)`;
+  if (kind === 'mac' && (!MAC.test(t) || parseInt(t.slice(0, 2), 16) % 2 === 1 || /^00([:-]00){5}$/.test(t))) return `"${clip(t)}" is no MAC address of one device: six pairs of hex digits, not a multicast address (00:1c:73:00:00:99)`;
+  if (kind === 'dscp' && !dscpValues(t)) return `"${clip(t)}" is no list of DSCP values: whole numbers from 0 to 63, such as 46 or 10,12,14`;
   return '';
 }
 

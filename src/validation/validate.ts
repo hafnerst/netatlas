@@ -7,7 +7,7 @@ import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
 import { DEVICE_TYPE_IDS, deviceTypeInText, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint, withArticle } from '../model/device-types';
 import { checkRoutingSettings } from './routing-settings';
-import { checkPortKeys, readPortKeys, readVrfs } from './ports-vrfs';
+import { checkPortKeys, readPortKeys, readVni, readVrfs } from './ports-vrfs';
 import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3, unmanagedOption } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
@@ -328,7 +328,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
   /** "device:iface" -> where the interface is declared, e.g. "devices.r1.logical_interfaces[1]" */
   const ifacePaths = new Map<string, string>();
   /** canonical address -> first "device:iface" using it */
-  const addrOwner = new Map<string, { where: string; node: YNode }>();
+  const addrOwner = new Map<string, { where: string; node: YNode; anycast: boolean }>();
+  const isTrue = (n: YNode | undefined): boolean => !!n && n.kind === 'scalar' && n.value === true;
   /** "device:iface" -> the node of a virtual interface's "vlan" */
   const vlanNodes = new Map<string, YNode>();
   /** DNS name key -> the device that configures it first */
@@ -578,8 +579,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
         seenHere.add(k2);
         if (!ownAddrs.has(k2)) ownAddrs.set(k2, iid);
         const owner = addrOwner.get(k2);
-        if (owner) c.warn(an, `${ipath}.ip[${j}]`, `address ${a.split('/')[0]} is also assigned to ${owner.where}`);
-        else addrOwner.set(k2, { where: key, node: an });
+        // (an anycast gateway: every device has the address, and says so)
+        const any = isTrue(get(im, 'anycast'));
+        if (owner && !(any && owner.anycast)) {
+          const silent = any ? owner.where : key;
+          c.warn(an, `${ipath}.ip[${j}]`, `address ${a.split('/')[0]} is also assigned to ${owner.where}${any || owner.anycast ? `, and ${silent} doesn't say that it is an anycast gateway (anycast: true)` : ''}`);
+        }
+        if (!owner) addrOwner.set(k2, { where: key, node: an, anycast: any });
       });
       if (dhcp && isLoop) {
         // an address of the device itself is always configured; the flag is reported, not dropped
@@ -1019,11 +1025,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
     }
     const nsb = readSimBlock(r, c, get(m, 'simulation'), npath + '.simulation', 'vlan');
     if (nsb) simBlocks.push({ kind: 'network', ref: id, block: nsb });
+    const vlan = r.vlanId(get(m, 'vlan'), npath + '.vlan');
     networks.push({
       id,
       label: r.field(m, 'label', npath, L.maxLabel) || id,
       cidr,
-      vlan: r.vlanId(get(m, 'vlan'), npath + '.vlan'),
+      vlan,
+      ...readVni(r, c, m, npath, vlan),
       simulation: nsb ? nsb.values : undefined,
       description: r.field(m, 'description', npath, L.maxDescription),
       doc: r.doc(m, npath),
