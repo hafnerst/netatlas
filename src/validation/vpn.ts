@@ -7,7 +7,7 @@ import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { SECRET_REF_HINT, isSecretRef } from '../model/secret-ref';
 import { Device, Interface, VpnService } from '../model/types';
-import { VPN_BLOCKS, VPN_BLOCK_LABEL, VPN_MAX_PEERS, VPN_MAX_PREFIXES, VpnParam, VpnParams, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnPeerName, vpnPeerParams, vpnTunnelAddress, vpnValueProblem } from '../model/vpn-params';
+import { VPN_BLOCKS, VPN_BLOCK_LABEL, VPN_MAX_PEERS, VPN_MAX_PREFIXES, VpnParam, VpnParams, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnPeerName, vpnParamSets, vpnPeerParams, vpnTunnelAddress, vpnValueProblem } from '../model/vpn-params';
 import { Ctx, Reader, get, isNull } from './reader';
 import { parseAddress } from '../model/ip';
 
@@ -63,8 +63,8 @@ export function readVpnParams(r: Reader, c: Ctx, m: YMap, path: string, v: VpnSe
     const n = get(m, b);
     if (isNull(n)) continue;
     const at = `${path}.${b}`;
-    if (v.technology !== undefined && v.technology !== b) {
-      c.error(n as YNode, at, `"${b}" holds the parameters of ${VPN_BLOCK_LABEL[b]}; this VPN's technology is ${v.technology} — delete it`);
+    if (v.technology !== undefined && v.technology !== b && v.secondTechnology !== b) {
+      c.error(n as YNode, at, `"${b}" holds the parameters of ${VPN_BLOCK_LABEL[b]}; this VPN's technology is ${v.technology} — delete it, or name ${b} as its second_technology`);
       continue;
     }
     const bm = r.map(n as YNode, at);
@@ -92,15 +92,19 @@ export function readVpnParams(r: Reader, c: Ctx, m: YMap, path: string, v: VpnSe
       if (key !== undefined) keys.add(key);
       params.peers.push(vals);
     });
-    v.params = params;
+    if (v.secondTechnology === b) v.secondParams = params;
+    else v.params = params;
   }
 }
 
 /** The checks that need the device's interfaces: what is missing, the tunnels the peers name, addresses written twice. */
 export function checkVpnParams(c: Ctx, vm: YMap, path: string, dev: Device, ifaceOf: (id: string) => Interface | undefined): void {
   const v = dev.vpn as VpnService;
-  const ps = v.params;
-  if (!ps) return;
+  for (const ps of vpnParamSets(v)) checkParamSet(c, vm, path, dev, ps, ifaceOf);
+}
+
+function checkParamSet(c: Ctx, vm: YMap, path: string, dev: Device, ps: VpnParams, ifaceOf: (id: string) => Interface | undefined): void {
+  const v = dev.vpn as VpnService;
   const at = `${path}.${ps.block}`;
   const bm = get(vm, ps.block) as YMap;
   const list = get(bm, 'peers');
@@ -113,10 +117,13 @@ export function checkVpnParams(c: Ctx, vm: YMap, path: string, dev: Device, ifac
     c.warn(m, x.peer === undefined ? `${at}.${x.key}` : `${at}.peers[${x.peer}].${x.key}`, `a ${VPN_BLOCK_LABEL[ps.block]} configuration needs ${x.why}`, { key: x.key });
   }
   if (ps.block === 'wireguard') {
-    if (v.tunnels.length > 1) c.warn(bm, at, `"wireguard" describes one interface, but the VPN has ${v.tunnels.length} tunnels: its key, port and peers are those of one of them`);
+    const wg = ps.own.get('tunnel') as string | undefined;
+    if (wg !== undefined && v.tunnels.indexOf(wg) < 0) c.error(nodeOf(bm, 'tunnel'), at + '.tunnel', `"${wg}" is none of the VPN's tunnels${v.tunnels.length ? ` (${v.tunnels.join(', ')})` : ''}`);
+    else if (wg === undefined && v.secondTechnology !== undefined && v.tunnels.length) c.warn(bm, at + '.tunnel', 'beside IPsec it has to say which of the VPN’s tunnels is the WireGuard interface', { key: 'tunnel' });
+    if (wg === undefined && v.secondTechnology === undefined && v.tunnels.length > 1) c.warn(bm, at, `"wireguard" describes one interface, but the VPN has ${v.tunnels.length} tunnels: its key, port and peers are those of one of them`);
     // the interface address is the tunnel interface's own: written twice, the two must agree
     const own = (ps.own.get('address') as string[] | undefined) || [];
-    const t = v.tunnels.map(ifaceOf).filter((i): i is Interface => !!i && i.addresses.length > 0);
+    const t = (wg !== undefined ? [wg] : v.tunnels).map(ifaceOf).filter((i): i is Interface => !!i && i.addresses.length > 0);
     if (own.length && t.length === 1) {
       const have = t[0].addresses;
       if (!own.some((a) => have.indexOf(a) >= 0)) c.warn(nodeOf(bm, 'address'), `${at}.address`, `its tunnel interface ${t[0].id} has ${have.join(', ')}: the two addresses differ`);
@@ -137,6 +144,9 @@ export function checkVpnParams(c: Ctx, vm: YMap, path: string, dev: Device, ifac
     const m = peerNode(k);
     const unused = p.get('auth') === 'psk' ? 'certificate' : p.get('auth') === 'certificate' ? 'psk' : '';
     if (unused && p.has(unused)) c.warn(nodeOf(m, unused), `${pp}.${unused}`, `it authenticates by ${p.get('auth') === 'psk' ? 'pre-shared key' : 'certificate'}: "${unused}" is not used`);
+    if (p.get('auth') === 'psk') for (const k2 of ['ca', 'revocation']) if (p.has(k2)) c.warn(nodeOf(m, k2), `${pp}.${k2}`, `it authenticates by pre-shared key: "${k2}" is not used`);
+    if (p.has('revocation') && !p.has('ca') && p.get('auth') !== 'psk') c.warn(nodeOf(m, 'revocation'), pp + '.revocation', 'without "ca" there is no authority whose list could be asked');
+    if (p.get('dpd_interval') === 0) for (const k2 of ['dpd_retries', 'dpd_action']) if (p.has(k2)) c.warn(nodeOf(m, k2), `${pp}.${k2}`, `the dead peer check is off (dpd_interval: 0): "${k2}" is not used`);
     const id = p.get('tunnel') as string | undefined;
     if (id === undefined) return;
     if (v.tunnels.indexOf(id) < 0) {

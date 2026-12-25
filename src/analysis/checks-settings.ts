@@ -31,7 +31,7 @@ import { compareNames } from '../model/order';
 import { parsePrefix } from '../model/ip';
 import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, portHoldsSettings, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
 import { portsHold } from '../model/ruleset';
-import { vpnPeerName, vpnWeak } from '../model/vpn-params';
+import { vpnParamSets, vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
 import { ClientService, SERVER_SETTING, aaaProtocol, collectorAt, namedServers, offersNts, runsService, syslogRowFix, syslogText, targetFits } from './service-clients';
@@ -280,16 +280,16 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     id: 'vpn-weak-crypto',
     severity: 'warning',
     title: 'VPN with a weak key exchange or cipher',
-    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group',
+    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group, esp_encryption, esp_integrity, pfs',
     run(model: Model, emit) {
       for (const d of model.devices) {
-        const ps = d.vpn && d.vpn.params;
-        if (!ps) continue;
-        const weak = vpnWeak(ps);
-        ps.peers.forEach((p, k) => {
-          const what = weak.filter((w) => w.peer === k);
-          if (what.length) emit({ message: `${d.id}: the VPN's ${vpnPeerName(p, k)} uses ${what.map((w) => w.what).join(', ')}, which hardening guides no longer accept`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `services.vpn.ipsec.peers[${k}].${what[0].key}` } });
-        });
+        for (const ps of d.vpn ? vpnParamSets(d.vpn) : []) {
+          const weak = vpnWeak(ps);
+          ps.peers.forEach((p, k) => {
+            const what = weak.filter((w) => w.peer === k);
+            if (what.length) emit({ message: `${d.id}: the VPN's ${vpnPeerName(p, k)} uses ${what.map((w) => w.what).join(', ')}, which hardening guides no longer accept`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `services.vpn.ipsec.peers[${k}].${what[0].key}` } });
+          });
+        }
       }
     },
   },
