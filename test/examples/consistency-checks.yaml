@@ -373,6 +373,58 @@ devices:
         ip: 10.70.2.2/24
         protocols:
           hsrp: {group: 2, virtual_ip: 10.70.2.1}
+  # IPsec peers and the rows around them: vpn-pfs-off, vpn-cert-any-peer, vpn-cert-no-revocation, vpn-psk-identity-open,
+  # ipsec-row-wide, ipsec-row-clear-text, nat-exempt-wide, nat-exempt-unfiltered
+  - id: vpn-fw
+    type: firewall
+    group: core
+    interfaces:
+      - {id: wan, ip: 198.51.100.2/29}
+      - {id: lan, ip: 10.71.1.1/24}
+    logical_interfaces:
+      - {id: tun1, type: tunnel, source: 198.51.100.2, destination: 192.0.2.71, ip: 10.71.254.1/30}
+    services:
+      nat: {enabled: true}
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [tun1]
+        ipsec:
+          peers:
+            - name: partner-a
+              tunnel: tun1
+              ike_version: 1                                  # vpn-psk-identity-open: IKEv1, a key and a name
+              auth: psk
+              psk: "vault:vpn/partner-a"
+              remote_id: vpn.partner-a.example
+              encryption: aes-256-cbc
+              integrity: sha-256
+              dh_group: 14
+              pfs: "off"                                      # vpn-pfs-off
+            - name: partner-b
+              ike_version: 2
+              local: 198.51.100.2
+              remote: 192.0.2.72
+              auth: certificate
+              certificate: "vault:vpn/vpn-fw"
+              ca: "vault:pki/partner-ca"                      # vpn-cert-any-peer, vpn-cert-no-revocation: a CA alone
+              local_subnets: [10.71.1.0/24]
+              remote_subnets: [10.72.0.0/16]
+              encryption: aes-256-gcm
+              dh_group: 19
+              pfs: 19
+    nat_rules:
+      - {id: nat-1, nat-type: NO_NAT, s-host: 10.71.1.0/24, d-host: ANY, network-interface: lan}  # nat-exempt-wide, nat-exempt-unfiltered
+      - {id: nat-2, nat-type: SNAT, nat-ip: 10.71.1.10, translation-ip: 198.51.100.3, p-type: "TCP,UDP", network-interface: lan}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: self, kind: input, default_action: deny}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: 10.71.1.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: "ipsec:partner-a", egress: lan}  # ipsec-row-wide
+      - {id: cm-2, s-host: ANY, s-ip: 10.72.0.0/16, s-port: ANY, d-host: ANY, d-ip: 10.71.1.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: wan, egress: lan}  # ipsec-row-clear-text
+      - {id: cm-3, s-host: ANY, s-ip: 10.71.1.0/24, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: lan, egress: wan}
   # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
   - {id: um1, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
   - {id: um2, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}

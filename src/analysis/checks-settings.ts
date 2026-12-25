@@ -23,7 +23,7 @@
  *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
  *   unmanaged-vlan-mix, unmanaged-behind-port-auth, unmanaged-behind-port-security
  *                           what an unmanaged switch undoes of the ports around it (every model);
- *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH group 2 / 5 (services.vpn.ipsec).
+ *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH or PFS group 2 / 5 (services.vpn.ipsec).
  */
 import { capabilities } from '../model/capabilities';
 import { portL2, vlanRangesText } from '../model/derive';
@@ -31,7 +31,7 @@ import { compareNames } from '../model/order';
 import { parsePrefix } from '../model/ip';
 import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, portHoldsSettings, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
 import { portsHold } from '../model/ruleset';
-import { vpnPeerName, vpnWeak } from '../model/vpn-params';
+import { vpnParamSets, vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
 import { ClientService, SERVER_SETTING, aaaProtocol, collectorAt, namedServers, offersNts, runsService, syslogRowFix, syslogText, targetFits } from './service-clients';
@@ -280,10 +280,11 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     id: 'vpn-weak-crypto',
     severity: 'warning',
     title: 'VPN with a weak key exchange or cipher',
-    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group',
+    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group, pfs, esp_encryption, esp_integrity',
     run(model: Model, emit) {
       for (const d of model.devices) {
-        const ps = d.vpn && d.vpn.params;
+        // (IPsec may be the device's second technology)
+        const ps = d.vpn ? vpnParamSets(d.vpn).find((x) => x.block === 'ipsec') : undefined;
         if (!ps) continue;
         const weak = vpnWeak(ps);
         ps.peers.forEach((p, k) => {

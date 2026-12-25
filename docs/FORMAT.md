@@ -5354,7 +5354,15 @@ VLANs is routed, not "access in VLAN 1").
 | `user-secret-plain` | info | a user's `secret` or `management.enable_secret` whose stated form is `plain`: the generated configuration holds the password in clear text. A form that is not stated is not reported | `users`; `settings.management` |
 | `ssh-key-private` | warning | an SSH key user whose key is a reference named like a private key (its last name or field has the word `private` or `priv`). A private key written as text is a format error | `users`: `ssh_keys`, `secret` |
 | `fhrp-auth-partial` | warning | an HSRP or GLBP group without authentication on a device that authenticates another VRRP, HSRP or GLBP group | interfaces: `protocols` |
-| `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |
+| `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1, or DH or PFS group 2 or 5 (`esp_encryption` and `esp_integrity` too) | `services.vpn` |
+| `vpn-pfs-off` | warning | an IPsec peer with `pfs: off`. PFS that is not stated is not reported (the export lists it) | `services.vpn` |
+| `vpn-cert-any-peer` | warning | an IPsec peer with `auth: certificate`, a `ca` and no `remote_id`: every certificate of that CA is accepted as this peer. Not for remote access, whose clients are meant to be any | `services.vpn` |
+| `vpn-cert-no-revocation` | warning | an IPsec peer with `auth: certificate` and a `ca` whose `revocation` is `off` or not stated | `services.vpn` |
+| `vpn-psk-identity-open` | warning | an IPsec peer with IKEv1, `auth: psk` and a `local_id` or `remote_id` that is no address: this needs aggressive mode, which shows the identity and lets a listener guess the key offline | `services.vpn` |
+| `ipsec-row-wide` | warning | a permit row with `ingress: ipsec:<peer>`, for a peer with a tunnel interface, whose `s-ip` is `ANY` or outside the peer's `remote_subnets` (when they are written) | `communication_matrix`; `services.vpn` |
+| `ipsec-row-clear-text` | info | a permit row whose source is within the `remote_subnets` of a peer without a tunnel interface, and whose `ingress` holds the interface with the peer's `local` address: clear text matches it as well. `ipsec:<peer>` as ingress does not have this. Some platforms drop such clear text by themselves | `communication_matrix`; `services.vpn` |
+| `nat-exempt-wide` | warning | a `NO_NAT` row for every destination, or for public addresses that no VPN peer names, before an `SNAT` row for the same traffic | `nat_rules`; `services.vpn` |
+| `nat-exempt-unfiltered` | warning | a `NO_NAT` row into the `remote_subnets` of a peer without a tunnel interface, when the first filter row that lets it pass permits every destination: no row names those networks | `nat_rules`, `communication_matrix`; `services.vpn` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
 | `unmanaged-behind-port-security` | info | two or more devices on an unmanaged switch behind a port with `l2.port_security_max_macs: 1` | `settings` of the port |
