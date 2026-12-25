@@ -52,7 +52,7 @@ import { exchangePanel } from './ruleset-exchange';
 import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
 import { HostDraft } from '../model/host-draft';
 import { modelAddresses } from '../model/host-picks';
-import { hostModelInfo, rulesetCtx } from '../model/ruleset-ctx';
+import { hostModelInfo, ipsecPlaces, rulesetCtx } from '../model/ruleset-ctx';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -3185,6 +3185,7 @@ export class App {
       }
       for (const i of ifaces) all.push({ value: i.id, detail: 'Interface' });
       for (const z of dev.policy ? dev.policy.zones : []) all.push({ value: z.name, detail: 'Zone' });
+      if ((col as { id?: string }).id === 'ingress') for (const p of ipsecPlaces(dev)) all.push({ value: p, detail: 'Came through this IPsec peer' });
       return all.filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
     };
     const res = await openRulesetEditor({

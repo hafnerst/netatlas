@@ -105,10 +105,39 @@ function paramField(h: VpnCardHost, p: Path, order: string, def: VpnParam, o: Vp
 function applies(h: VpnCardHost, pp: Path, b: VpnBlock, key: string): boolean {
   if (h.has(pp.concat(key)) || b === 'wireguard') return true;
   if (key === 'psk') return h.text(pp.concat('auth')) === 'psk';
-  if (key === 'certificate') return h.text(pp.concat('auth')) === 'certificate';
+  if (key === 'certificate' || key === 'ca') return h.text(pp.concat('auth')) === 'certificate';
+  if (key === 'revocation') return h.has(pp.concat('ca'));
   if (key === 'integrity') return h.has(pp.concat('encryption')) && !isAead(h.text(pp.concat('encryption')));
+  if (key === 'esp_integrity') return h.has(pp.concat('esp_encryption')) && !isAead(h.text(pp.concat('esp_encryption')));
   if (key === 'local' || key === 'remote' || key === 'local_subnets' || key === 'remote_subnets') return !h.has(pp.concat('tunnel'));
   return true;
+}
+
+/** An IPsec peer's second set of ciphers, and its identities. */
+const DATA_CIPHERS = ['esp_encryption', 'esp_integrity'];
+const IDENTITIES = ['local_id', 'remote_id'];
+
+/** Where a field stands: in sight, under "Different ciphers for the data", or under More… (the identities with a pre-shared key: the addresses do then). */
+function placeOf(h: VpnCardHost, pp: Path, b: VpnBlock, def: VpnParam): 'shown' | 'data' | 'more' {
+  const key = def.key;
+  if (DATA_CIPHERS.indexOf(key) >= 0) return 'data';
+  if (def.advanced || (IDENTITIES.indexOf(key) >= 0 && h.text(pp.concat('auth')) !== 'certificate')) return 'more';
+  return 'shown';
+}
+
+/** A fold of a peer: its line says how many of its fields are set; one with a problem inside is open. */
+function fold(h: VpnCardHost, pp: Path, name: string, title: string, fields: ReadonlyArray<{ key: string; node: HTMLElement }>, note?: string): HTMLElement | null {
+  if (!fields.length) return null;
+  const d = h.d;
+  const key = J(pp.concat(`#${name}`));
+  const set = fields.filter((x) => h.has(pp.concat(x.key))).length;
+  const box = el(d, 'details', { class: 'adv-section', 'data-card': key, 'data-vpn-fold': name }, [
+    el(d, 'summary', {}, [`${title}${set ? ` · ${set} set` : ''}`]),
+    note ? el(d, 'p', { class: 'muted small' }, [note]) : null,
+    ...fields.map((x) => x.node),
+  ]);
+  if (h.isOpen(key) || box.querySelector('.field-err:not([hidden]), .field-warn:not([hidden]), .field.invalid')) box.setAttribute('open', '');
+  return box;
 }
 
 /**
@@ -140,29 +169,41 @@ function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCard
   const order = b === 'wireguard' ? 'vpnWireguardPeer' : 'vpnIpsecPeer';
   const name = h.text(pp.concat('name')) || `Peer ${k + 1}`;
   const where = b === 'wireguard' ? h.text(pp.concat('endpoint')) : h.text(pp.concat('tunnel')) || h.text(pp.concat('remote'));
+  const at = (where2: string): Array<{ key: string; node: HTMLElement }> =>
+    vpnPeerParams(b)
+      .filter((x) => applies(h, pp, b, x.key) && placeOf(h, pp, b, x) === where2)
+      .map((x) => ({ key: x.key, node: paramField(h, pp.concat(x.key), order, x, o) }));
   const card = el(d, 'details', { class: 'card', 'data-card': J(pp), 'data-vpn-peer': String(k) }, [
     el(d, 'summary', {}, [
       el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [where ? `${name} · ${where}` : name]),
       el(d, 'button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Delete', 'aria-label': `Delete ${name}` }, ['×']),
     ]),
     ...h.issues(pp),
-    ...vpnPeerParams(b)
-      .filter((x) => applies(h, pp, b, x.key))
-      .map((x) => paramField(h, pp.concat(x.key), order, x, o)),
+    ...at('shown').map((x) => x.node),
     fillRow(h, pp, k, b),
+    fold(h, pp, 'data', 'Different ciphers for the data', at('data'), 'Empty: the data uses the encryption and integrity above.'),
+    fold(h, pp, 'more', 'More…', at('more')),
   ]);
   if (h.isOpen(J(pp)) || card.querySelector('.field-err:not([hidden]), .field.invalid')) card.setAttribute('open', '');
   return card;
 }
 
-/** The parameters of the chosen technology, and the other's block when one is left over (validation's error, with its way out). */
+/** The technologies whose parameters it has: the chosen one, and a second one beside it. */
+function technologies(h: VpnCardHost, o: VpnCardOptions): VpnBlock[] {
+  const ids = [h.text(o.path.concat('technology')), h.text(o.path.concat('second_technology'))];
+  return VPN_BLOCKS.filter((b) => ids.indexOf(b) >= 0);
+}
+
+/** The parameters of the chosen technology (or both), and the other's block when one is left over (validation's error, with its way out). */
 function parameters(h: VpnCardHost, o: VpnCardOptions): HTMLElement[] {
   const d = h.d;
   const tech = h.text(o.path.concat('technology'));
+  const used = technologies(h, o);
+  const both = used.length > 1;
   const out: HTMLElement[] = [];
   for (const b of VPN_BLOCKS) {
     const bp = o.path.concat(b);
-    if (b !== tech) {
+    if (used.indexOf(b) < 0) {
       if (!h.has(bp) || !tech) continue;
       out.push(
         el(d, 'div', { class: 'vpn-left', 'data-vpn-left': b }, [
@@ -174,15 +215,20 @@ function parameters(h: VpnCardHost, o: VpnCardOptions): HTMLElement[] {
     }
     const list = bp.concat('peers');
     const n = h.count(list);
-    const box = el(d, 'div', { class: 'vpn-params', 'data-vpn-params': b, role: 'group', 'aria-label': `${VPN_BLOCK_LABEL[b]} parameters` }, [
-      el(d, 'h5', { class: 'vpn-head' }, [`${VPN_BLOCK_LABEL[b]} parameters`]),
+    const key = J(bp.concat('#tech'));
+    // (two technologies: a card each, so that one can be folded away)
+    const box = el(d, both ? 'details' : 'div', { class: both ? 'card vpn-params' : 'vpn-params', 'data-vpn-params': b, ...(both ? { 'data-card': key } : { role: 'group', 'aria-label': `${VPN_BLOCK_LABEL[b]} parameters` }) }, [
+      both
+        ? el(d, 'summary', {}, [el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [`${VPN_BLOCK_LABEL[b]} · ${n} peer${n === 1 ? '' : 's'}`])])
+        : el(d, 'h5', { class: 'vpn-head' }, [`${VPN_BLOCK_LABEL[b]} parameters`]),
       h.has(bp) ? null : el(d, 'p', { class: 'help small' }, ['None stated yet. The device configuration names them as not stated.']),
       ...h.issues(bp),
-      ...(b === 'wireguard' ? WIREGUARD_PARAMS.map((x) => paramField(h, bp.concat(x.key), 'vpnWireguard', x, o)) : []),
+      ...(b === 'wireguard' ? WIREGUARD_PARAMS.filter((x) => x.key !== 'tunnel' || both || h.has(bp.concat('tunnel'))).map((x) => paramField(h, bp.concat(x.key), 'vpnWireguard', x, o)) : []),
       ...h.issues(list),
     ]);
     for (let k = 0; k < n; k++) box.appendChild(peerCard(h, list, k, b, o));
     box.appendChild(el(d, 'div', { class: 'field' }, [el(d, 'button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(list), 'data-what': 'peer' }, ['+ Add peer'])]));
+    if (both && (h.isOpen(key) || box.querySelector('.field-err:not([hidden]), .field.invalid'))) box.setAttribute('open', '');
     out.push(box);
   }
   if (tech === 'openvpn') out.push(el(d, 'p', { class: 'help small' }, ['OpenVPN has no configuration parameters in the model yet.']));
@@ -193,9 +239,19 @@ const labelIn = (list: ReadonlyArray<{ id: string; label: string }>, id: string)
 // (the registry's label of ipsec names IKEv2; here the version is a field of each peer)
 const TECHS = VPN_TECHNOLOGIES.map((x) => (x.id === 'ipsec' ? { id: x.id, label: VPN_BLOCK_LABEL.ipsec } : x));
 
-/** "WireGuard · Remote access" */
+/** "WireGuard and IPsec · Remote access" */
 function saysOf(h: VpnCardHost, o: VpnCardOptions): string[] {
-  return [labelIn(TECHS, h.text(o.path.concat('technology'))), labelIn(VPN_OPERATIONS, h.text(o.path.concat('operation')))].filter((x) => x !== '');
+  const techs = [labelIn(TECHS, h.text(o.path.concat('technology'))), labelIn(TECHS, h.text(o.path.concat('second_technology')))].filter((x) => x !== '');
+  return [techs.join(' and '), labelIn(VPN_OPERATIONS, h.text(o.path.concat('operation')))].filter((x) => x !== '');
+}
+
+/** A device can run IPsec and WireGuard: the other of the two, once one is chosen (anything else only while it is written, to remove it). */
+function second(h: VpnCardHost, o: VpnCardOptions): HTMLElement | null {
+  const p = o.path.concat('second_technology');
+  const tech = h.text(o.path.concat('technology'));
+  const others = VPN_BLOCKS.filter((b) => b !== tech);
+  if (others.length > 1 && !h.has(p)) return null;
+  return h.field('Second technology', h.select(p, 'vpn', others.map((b): [string, string] => [b, VPN_BLOCK_LABEL[b]]), 'None'), p, 'IPsec and WireGuard side by side, each with its own peers.');
 }
 
 /** The two choices everything else follows from. */
@@ -211,7 +267,7 @@ function choices(h: VpnCardHost, o: VpnCardOptions): HTMLElement[] {
 function vpnFields(h: VpnCardHost, o: VpnCardOptions): Child[] {
   const at = (k: string): Path => o.path.concat(k);
   const op = h.text(at('operation'));
-  const kids: Child[] = choices(h, o);
+  const kids: Child[] = [...choices(h, o), second(h, o)];
   if (op === 'site_to_site' || h.has(at('tunnels'))) kids.push(h.chipsField(at('tunnels'), 'Tunnels *', o.tunnels, 'Its tunnel interfaces, each with its source (local end) and destination (peer).', 'Add a tunnel interface'));
   if (op === 'remote_access' || h.has(at('listener'))) {
     const now = h.text(at('listener'));
@@ -231,13 +287,12 @@ function vpnFields(h: VpnCardHost, o: VpnCardOptions): Child[] {
 export function vpnPart(h: VpnCardHost, o: VpnCardOptions): MainPart {
   const on = h.has(o.path);
   const says = saysOf(h, o);
-  const tech = h.text(o.path.concat('technology'));
-  const block = VPN_BLOCKS.find((b) => b === tech);
-  const n = block ? h.count(o.path.concat(block, 'peers')) : 0;
+  const blocks = technologies(h, o);
+  const n = blocks.reduce((sum, b) => sum + h.count(o.path.concat(b, 'peers')), 0);
   const kids: Array<HTMLElement | null> = [...blockIssues(h, o.path), ...(on ? vpnFields(h, o) : [...choices(h, o), o.support])].map((x) => (typeof x === 'string' ? null : (x as HTMLElement | null)));
   return {
     title: 'VPN',
-    summary: says.length ? says.concat(block ? [`${n} peer${n === 1 ? '' : 's'}`] : []).join(' · ') : 'operation and technology not chosen',
+    summary: says.length ? says.concat(blocks.length ? [`${n} peer${n === 1 ? '' : 's'}`] : []).join(' · ') : 'operation and technology not chosen',
     warn: !says.length,
     info: 'Built in: the VPN this gateway ends. It forwards only to and from its VPN: traffic between its other interfaces is refused.',
     kids,

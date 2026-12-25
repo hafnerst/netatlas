@@ -3334,3 +3334,7 @@ button.ports-action[aria-checked="true"], .ports-choice button[aria-pressed="tru
 
 /* ---- the Edit form of load balancers and clouds (ui/form-network.ts) */
 .fgroup.cat[data-group="load_balancing"] .field, .fgroup.cat[data-group="transit"] .field { margin: 8px 0; }
+/* the VRFs on the Configuration card (ui/vrf-list.ts) */
+.cfg-vrf-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.cfg-vrfs .cfg-collabel { display: flex; flex-direction: column; gap: 2px; }
+.cfg-vrfs .cfg-collabel > input { width: 100%; min-width: 0; box-sizing: border-box; }
