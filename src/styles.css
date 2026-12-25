@@ -1581,6 +1581,10 @@ table.spof-table td.num, table.spof-table td.nowrap { white-space: nowrap; overf
 .alloc-bar > .ab-sub { background: var(--muted); }
 .addr-legend { max-width: 70em; }
 /* Design checks */
+/* Export device configuration…: what blocks it, and what the file leaves out, by part */
+.dc-list { margin: 4px 0; padding-left: 18px; }
+.dc-list li { margin: 3px 0; overflow-wrap: anywhere; }
+.dc-area > summary { cursor: pointer; padding: 3px 0; font-weight: 600; }
 .dc-section { margin-top: 6px; }
 .dc-table th .dc-name { font-weight: 600; }
 .dc-shared-box { margin: 6px 0; padding: 4px 8px; border-left: 3px solid var(--warn); background: var(--raised); }
