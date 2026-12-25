@@ -18,7 +18,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   and NTS; NTP keys have a number and an algorithm; syslog servers can carry
   a transport (UDP, TCP, TLS), port, trusted CA, certificate name and
   severity; the syslog facility can be set. An NTP server can say which
-  networks may ask it, where it listens and that it offers NTS. PTP has more
+  networks may ask it (one written with host bits set gets a warning and is
+  exported as its network), where it listens and that it offers NTS. PTP has more
   profiles, a transport, a delay mechanism and a clock step (configuration
   only: the simulation runs the default end-to-end profile). Passthrough
   takes a list per key. The device export carries all of it.

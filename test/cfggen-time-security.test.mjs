@@ -132,3 +132,26 @@ test('the model comparison shows no secret written as text in a new column', () 
   const shown = D.modelDiff(before, validate.loadModel(text(`{ntp_servers: [{host: 10.9.9.9, key: 1}], ${KEYS}}`)));
   assert.match(shown.objects.map((o) => o.fields.map((f) => D.fieldText(f)).join()).join() + JSON.stringify(shown.objects), /key/);
 });
+
+test('an NTP server’s allowed network with host bits set: a warning that names the network, and only the network is exported', () => {
+  const at = (nets) => text('{ntp: true, ntp_servers: [10.9.9.9]}', `    services: {ntp: {allowed_networks: [${nets}]}}\n`);
+  const run = (nets) => {
+    const r = validate.loadModel(at(nets));
+    assert.deepEqual(r.errors, []);
+    return { said: r.warnings.filter((w) => /allowed_networks/.test(w.path)).map((w) => w.message), out: DC.dcPlain(DC.exportDevice(r.model, r.errors, 'r1').config).services.ntp.allowed_networks };
+  };
+  const v4 = run('10.0.0.5/24, 10.0.1.0/24');
+  assert.deepEqual(v4.said, ['10.0.0.5/24 has bits set beyond /24: write the network, 10.0.0.0/24']);
+  assert.deepEqual(v4.out, ['10.0.0.0/24', '10.0.1.0/24']);
+  const v6 = run('"2001:db8::5/64"');
+  assert.equal(v6.said.length, 1);
+  assert.deepEqual(v6.out, ['2001:db8::/64']);
+  // the same network twice is one; a network and a single host stay as they are, without a warning
+  assert.deepEqual(run('10.0.0.5/24, 10.0.0.0/24').out, ['10.0.0.0/24']);
+  assert.deepEqual(run('10.0.0.0/24, 10.0.0.7/32, 0.0.0.0/0'), { said: [], out: ['10.0.0.0/24', '10.0.0.7/32', '0.0.0.0/0'] });
+  // the file keeps what was written
+  const t = at('10.0.0.5/24');
+  const { doc } = ModelDoc.fromText(t);
+  doc.setText(['devices', 0, 'description'], 'changed');
+  assert.ok(doc.exportText().includes('10.0.0.5/24'));
+});
