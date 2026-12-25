@@ -8,7 +8,8 @@
  * DOM only. Model text reaches the page as text nodes and control values; a secret column shows its reference, and the
  * Options line only says that there is one.
  */
-import { Lookup, SYSLOG_PORTS, SettingDef, SettingRow, SettingValue, TableColumn, ValueProblem, checkValue } from '../model/settings-catalog';
+import { Lookup, SYSLOG_PORTS, SecretForm, SettingDef, SettingRow, SettingValue, SourceService, TableColumn, ValueProblem, checkValue, hostRows, settingGroup, catalogSetting } from '../model/settings-catalog';
+import { SourcePort, effectiveSource } from '../model/service-sources';
 import { isSecretRef } from '../model/secret-ref';
 import { el } from './dom';
 
@@ -29,6 +30,10 @@ export interface SettingsTableHost {
   readOnly: string;
   folds: CardFolds;
   look: Lookup;
+  /** the device's interfaces, to choose from (none on a profile's card: a name is typed) */
+  ports: readonly SourcePort[];
+  /** open a group's More… at the next redraw (a new row of a rare table is there) */
+  openMore(group: string): void;
   /** the messages of the setting's problems: a row that one names has its Options open */
   problems: readonly string[];
   /** the value comes from a profile: a change writes the device's own list */
@@ -45,13 +50,17 @@ type TableType = Extract<SettingDef['type'], { kind: 'table' }>;
 
 const LABELS: { readonly [id: string]: string } = {
   id: 'Number', nts: 'NTS', ca: 'Trusted CA', peer_name: 'Certificate name', fast_start: 'Fast start', auth: 'Authentication', auth_key: 'Authentication key',
-  priv: 'Encryption', priv_key: 'Encryption key',
+  priv: 'Encryption', priv_key: 'Encryption key', vrf: 'VRF', oid: 'Object identifier',
 };
 /** A column's name in the form. */
 export const columnLabel = (id: string): string => LABELS[id] || (id.charAt(0).toUpperCase() + id.slice(1)).replace(/_/g, ' ');
 
-const WORDS: { readonly [v: string]: string } = { udp: 'UDP', tcp: 'TCP', tls: 'TLS', radius: 'RADIUS', tacacs: 'TACACS+' };
+const WORDS: { readonly [v: string]: string } = { udp: 'UDP', tcp: 'TCP', tls: 'TLS', radius: 'RADIUS', tacacs: 'TACACS+', v2c: 'SNMPv2c', v3: 'SNMPv3', ssh: 'SSH', https: 'HTTPS', snmp: 'SNMP', ntp: 'NTP', syslog: 'Syslog', aaa: 'AAA servers' };
 const word = (v: string): string => WORDS[v] || v;
+
+const FORM_WORDS: { readonly [f in SecretForm]: string } = { plain: 'plain text', sha512: 'SHA-512 hash', scrypt: 'scrypt hash', pbkdf2: 'PBKDF2 hash', encrypted: 'as the configuration shows it' };
+/** What a password reference resolves to, in words. */
+export const secretFormText = (f: string): string => FORM_WORDS[f as SecretForm] || f;
 
 /** What the Options of a row hold, in a few words; a secret only by its column's name. */
 export function optionsText(columns: readonly TableColumn[], row: ReadonlyMap<string, unknown>): string {
@@ -61,8 +70,8 @@ export function optionsText(columns: readonly TableColumn[], row: ReadonlyMap<st
     if (!c.advanced || v === undefined || v === '') continue;
     if (c.type === 'bool') out.push(v === true ? columnLabel(c.id) : `${columnLabel(c.id)}: no`);
     else if (c.type === 'secret') out.push(columnLabel(c.id));
-    else if (c.type === 'enum' && c.id === 'transport') out.push(word(String(v)));
-    else out.push(`${columnLabel(c.id).toLowerCase()} ${word(String(v))}`);
+    else if (c.id === 'transport' || c.id === 'version') out.push(word(String(v)));
+    else out.push(`${c.id === 'vrf' ? 'VRF' : columnLabel(c.id).toLowerCase()} ${word(String(v))}${c.id === 'timeout' ? ' s' : ''}`);
   }
   return out.join(' · ');
 }
@@ -73,15 +82,38 @@ function rowsOf(t: TableType, v: SettingValue | undefined): SettingRow[] {
   return (v as unknown[]).map((x) => (x instanceof Map ? new Map(x as SettingRow) : (new Map([[t.plain || t.columns[0].id, String(x)]]) as SettingRow)));
 }
 
-/** Do the TLS columns apply to a row? They show with TLS, and while they are written. */
-const tlsOnly = (id: string): boolean => id === 'ca' || id === 'peer_name';
+/** Does a rare column apply to a row? The TLS ones with TLS, a trap's user but with v2c; each while it is written. */
+function applies(c: TableColumn, row: ReadonlyMap<string, unknown>, s: SettingDef, look: Lookup): boolean {
+  if (row.has(c.id)) return true;
+  if (c.id === 'ca' || c.id === 'peer_name') return row.get('transport') === 'tls';
+  if (s.id === 'snmp.trap_receivers' && c.id === 'user') return (row.get('version') || look('snmp.version')) !== 'v2c';
+  return true;
+}
+
+/** What a column's value can be when it names something else of the device: the choices, and the table a new one is added to. */
+interface Named {
+  options: Array<[string, string]>;
+  /** what a written value is that none of them has */
+  missing: string;
+  add?: { setting: string; text: string };
+}
+function namedBy(s: SettingDef, c: TableColumn, look: Lookup, ports: readonly SourcePort[]): Named | null {
+  const names = (id: string): Array<[string, string]> => Array.from(new Set(hostRows(look(id)).map((r) => String(r.get('name') || '')))).filter((n) => n).map((n) => [n, n]);
+  if (s.id === 'logging.ntp_servers' && c.id === 'key') return { options: ntpKeys(look).map((x) => [x.id, x.algorithm ? `${x.id} (${x.algorithm})` : x.id]), missing: 'no such key', add: { setting: 'logging.ntp_keys', text: '+ NTP key' } };
+  if (s.id === 'snmp.v3_users' && c.id === 'view') return { options: names('snmp.views'), missing: 'no such view', add: { setting: 'snmp.views', text: '+ SNMP view' } };
+  if (s.id === 'snmp.trap_receivers' && c.id === 'user') return { options: names('snmp.v3_users'), missing: 'no such user' };
+  if (!ports.length || (s.id !== 'management.sources' && s.id !== 'aaa.servers')) return null;
+  if (c.id === 'interface') return { options: ports.map((p) => [p.id, p.vrf ? `${p.id} (VRF ${p.vrf})` : p.id]), missing: 'no such interface' };
+  if (c.id === 'vrf') return { options: Array.from(new Set(ports.map((p) => p.vrf || ''))).filter((v) => v).sort().map((v) => [v, v]), missing: 'no interface is in it' };
+  return null;
+}
 
 export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, value: SettingValue | undefined): HTMLElement {
   const d = h.doc;
   const t = s.type as TableType;
   const ro = !!h.readOnly;
   const rows = rowsOf(t, value);
-  const item = s.label.replace(/ies$/, 'y').replace(/s$/, '');
+  const item = s.id === 'management.sources' ? 'Service' : s.label.replace(/ies$/, 'y').replace(/s$/, '');
   const box = el(d, 'div', { class: 'cfg-table', id, role: 'group', 'aria-label': s.label });
 
   /** A checked list goes to the model; a refusal is shown at its row, or at the row that was changed. */
@@ -109,9 +141,10 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
     const cid = `${id}-${k}-${c.id}`;
     const key = h.key(`${s.id} ${k} ${c.id}`);
     const name = `${columnLabel(c.id)} of ${item} ${k + 1}`;
-    const attrs = { id: cid, 'data-cfg-key': key, 'data-cfg-col': c.id, 'aria-label': name, 'aria-describedby': `${id}-${k}-err${c.help ? ` ${cid}-help` : ''}` };
+    const attrs = { id: cid, 'data-cfg-key': key, 'data-cfg-col': c.id, 'aria-label': name, 'aria-describedby': `${id}-${k}-err${c.help && c.advanced ? ` ${cid}-help` : ''}`, ...(c.help && !c.advanced ? { title: c.help } : {}) };
     const v = row.get(c.id);
-    const help = c.help ? el(d, 'span', { class: 'cfg-colhelp muted small', id: `${cid}-help` }, [c.help]) : null;
+    // (a column in sight says it on hover: a line of help under it would pull the row apart)
+    const help = c.help && c.advanced ? el(d, 'span', { class: 'cfg-colhelp muted small', id: `${cid}-help` }, [c.help]) : null;
     if (c.type === 'bool') {
       const cb = el(d, 'input', { ...attrs, type: 'checkbox' }) as HTMLInputElement;
       cb.checked = v === true;
@@ -120,15 +153,17 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
       return el(d, 'div', { class: 'cfg-col cfg-col-check' }, [el(d, 'label', { class: 'check', for: cid }, [cb, ` ${columnLabel(c.id)}`]), help]);
     }
     let ctl: HTMLInputElement | HTMLSelectElement;
-    const keys = s.id === 'logging.ntp_servers' && c.id === 'key' ? ntpKeys(h.look) : null;
-    if (c.type === 'enum' || keys) {
+    const named = namedBy(s, c, h.look, h.ports);
+    if (c.type === 'enum' || named) {
       const cur = v === undefined ? '' : String(v);
       // a weak value is kept where it is written, and not offered for a new choice
-      const opts: Array<[string, string]> = keys
-        ? keys.map((x) => [x.id, x.algorithm ? `${x.id} (${x.algorithm})` : x.id])
-        : (c.values || []).filter((x) => x === cur || (c.discouraged || []).indexOf(x) < 0).map((x) => [x, (c.discouraged || []).indexOf(x) >= 0 ? `${x} (weak)` : word(x)]);
-      if (keys && cur && !keys.some((x) => x.id === cur)) opts.push([cur, `${cur} (no such key)`]);
-      ctl = el(d, 'select', attrs, [el(d, 'option', { value: '' }, [emptyText(s, c, row, h.look)]), ...opts.map(([o, text]) => el(d, 'option', { value: o }, [text]))]) as HTMLSelectElement;
+      // (and a value that no two rows may have is not offered twice)
+      const taken = t.unique === c.id ? rows.filter((_r, i) => i !== k).map((r) => r.get(c.id)) : [];
+      const opts: Array<[string, string]> = named
+        ? named.options.slice()
+        : (c.values || []).filter((x) => x === cur || ((c.discouraged || []).indexOf(x) < 0 && taken.indexOf(x) < 0)).map((x) => [x, (c.discouraged || []).indexOf(x) >= 0 ? `${x} (weak)` : word(x)]);
+      if (named && cur && !opts.some(([o]) => o === cur)) opts.push([cur, `${cur} (${named.missing})`]);
+      ctl = el(d, 'select', attrs, [el(d, 'option', { value: '' }, [emptyText(s, c, row, h.look, h.ports)]), ...opts.map(([o, text]) => el(d, 'option', { value: o }, [text]))]) as HTMLSelectElement;
       ctl.value = cur;
     } else {
       ctl = el(d, 'input', { ...attrs, type: 'text', autocomplete: 'off', spellcheck: 'false', class: c.type === 'secret' ? 'mono' : '', inputmode: c.type === 'number' ? 'numeric' : 'text', placeholder: placeholderOf(s, c, row) }) as HTMLInputElement;
@@ -137,11 +172,14 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
     ctl.disabled = ro;
     ctl.addEventListener('change', () => set(ctl.value.trim(), key));
     const kids: Array<HTMLElement | null> = [solo ? null : el(d, 'label', { class: 'cfg-collabel', for: cid }, [columnLabel(c.id)]), ctl, help];
-    if (keys && !ro) {
-      const add = el(d, 'button', { type: 'button', class: 'link cfg-newkey', 'data-cfg-newkey': '' }, ['+ NTP key']);
+    if (named && named.add && !ro) {
+      const to = catalogSetting(named.add.setting) as SettingDef;
+      const add = el(d, 'button', { type: 'button', class: 'link cfg-newkey', 'data-cfg-newkey': '' }, [named.add.text]);
       add.addEventListener('click', () => {
-        if (!h.folds.drafts.has('logging.ntp_keys')) h.folds.drafts.set('logging.ntp_keys', new Map());
-        h.redraw(h.key(`logging.ntp_keys ${ntpKeys(h.look).length} id`));
+        if (!h.folds.drafts.has(to.id)) h.folds.drafts.set(to.id, new Map());
+        if (to.advanced) h.openMore(settingGroup(to));
+        const list = h.look(to.id);
+        h.redraw(h.key(`${to.id} ${Array.isArray(list) ? list.length : 0} ${(to.type as TableType).columns[0].id}`));
       });
       kids.push(add);
     }
@@ -166,6 +204,10 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
       const next = rows.map((r) => new Map(r) as SettingRow);
       if (v === '' || v === false) next[k].delete(c.id);
       else next[k].set(c.id, c.type === 'number' && typeof v === 'string' && /^\d{1,10}$/.test(v) ? Number(v) : v);
+      if (saysNothing(s, next[k])) {
+        errs[k].textContent = 'Choose an interface or a VRF, or remove the row.';
+        return;
+      }
       commit(next, k, errs, focus);
     };
     const line = el(d, 'div', { class: 'cfg-tmain' }, main.map((c) => field(c, k, row, set(c), main.length === 1)));
@@ -188,9 +230,8 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
         if (opts.open && at < 0) h.folds.rows.push(fold);
         if (!opts.open && at >= 0) h.folds.rows.splice(at, 1);
       });
-      const tls = row.get('transport') === 'tls';
       const inner = el(d, 'div', { class: 'cfg-ropts-body' });
-      for (const c of rare) if (tls || !tlsOnly(c.id) || row.has(c.id)) inner.appendChild(field(c, k, row, set(c), false));
+      for (const c of rare) if (applies(c, row, s, h.look)) inner.appendChild(field(c, k, row, set(c), false));
       opts.appendChild(inner);
       li.appendChild(opts);
     }
@@ -213,7 +254,7 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
         err.textContent = r.problems.map((p) => p.message).join(' ');
         return;
       }
-      if (main.some((x) => x.required && !draft.has(x.id))) return;
+      if (main.some((x) => x.required && !draft.has(x.id)) || saysNothing(s, draft)) return;
       const row: SettingRow = new Map();
       for (const x of main) {
         const y = draft.get(x.id);
@@ -251,9 +292,32 @@ export function ntpKeysShown(look: Lookup, folds: CardFolds): boolean {
   return look('logging.ntp_keys') !== undefined || folds.drafts.has('logging.ntp_keys') || look('logging.ntp_key') !== undefined || (Array.isArray(servers) && (servers as unknown[]).some((x) => x instanceof Map && x.has('key')));
 }
 
+/** A source row that names neither an interface nor a VRF says nothing. */
+const saysNothing = (s: SettingDef, row: ReadonlyMap<string, unknown>): boolean => s.id === 'management.sources' && !row.has('interface') && !row.has('vrf');
+
 /** An empty choice, saying what holds then when the model knows. */
-function emptyText(s: SettingDef, c: TableColumn, row: ReadonlyMap<string, unknown>, look: Lookup): string {
+function emptyText(s: SettingDef, c: TableColumn, row: ReadonlyMap<string, unknown>, look: Lookup, ports: readonly SourcePort[]): string {
   if (c.required) return 'choose…';
+  if (c.id === 'interface' || c.id === 'vrf') {
+    // what the service leaves by without this value: the rest of the row still counts
+    const rest = new Map(row);
+    rest.delete(c.id);
+    const service = (s.id === 'aaa.servers' ? 'aaa' : row.get('service')) as SourceService | undefined;
+    if (!service) return '(not stated)';
+    const all: Lookup = s.id === 'aaa.servers' ? look : (id) => (id === 'management.sources' ? [rest as SettingRow] : look(id));
+    const e = effectiveSource(all, ports, service, s.id === 'aaa.servers' ? rest : undefined);
+    const v = e ? e[c.id] : undefined;
+    return v === undefined ? '(not stated)' : `(automatic: ${v})`;
+  }
+  if (s.id === 'snmp.v3_users' && c.id === 'view') return '(everything)';
+  if (s.id === 'snmp.v3_users' && c.id === 'priv') return '(no encryption)';
+  if (s.id === 'snmp.trap_receivers') {
+    const all = look('snmp.version');
+    const version = c.id === 'version' && row.has('user') ? 'v3' : c.id === 'user' && row.has('version') ? row.get('version') : row.has('user') ? 'v3' : all;
+    if (c.id === 'version') return version === 'v3' || version === 'v2c' ? `(automatic: ${word(version)})` : '(not stated)';
+    const users = hostRows(look('snmp.v3_users'));
+    return version === 'v3' && users.length === 1 ? `(automatic: ${String(users[0].get('name'))})` : '(not stated)';
+  }
   if (s.id === 'logging.syslog_servers' && c.id === 'severity') {
     const all = look('logging.syslog_severity');
     return all === undefined ? '(as Syslog severity: not stated)' : `(as Syslog severity: ${String(all)})`;
@@ -265,6 +329,8 @@ function emptyText(s: SettingDef, c: TableColumn, row: ReadonlyMap<string, unkno
 function placeholderOf(s: SettingDef, c: TableColumn, row: ReadonlyMap<string, unknown>): string {
   if (c.type === 'secret') return 'a reference, e.g. vault:path';
   if (s.id === 'logging.syslog_servers' && c.id === 'port') return String(SYSLOG_PORTS[String(row.get('transport') || 'udp')] || SYSLOG_PORTS.udp);
+  if (s.id === 'aaa.servers' && c.id === 'port') return row.get('protocol') === 'tacacs' ? '49' : row.get('protocol') === 'radius' ? '1812' : '';
+  if (c.id === 'oid') return 'e.g. 1.3.6.1.2.1.2';
   if (c.id === 'peer_name') return String(row.get('host') || '');
   if (c.type === 'number') return c.min !== undefined && c.max !== undefined ? `${c.min}–${c.max}` : '';
   return c.text === 'host' ? 'address or name' : '';
