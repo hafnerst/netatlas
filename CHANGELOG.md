@@ -14,6 +14,25 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Compare with model…** (File menu, palette) compares the open model with
+  a NetAtlas file and lists the differences in a tool window:
+  - **Model differences:** objects added, removed or changed, matched by
+    their id; formatting, comments and key order don't count. ACL and NAT
+    rows are compared in order, so moved rows show. Layout and saved views
+    are in a folded group. A rename shows as removed and added, with
+    "probably renamed from …" when nothing else changed. Secrets are never
+    shown.
+  - **Functional differences:** the same analyses on both models: the
+    services each device depends on (reachable or not, with the reason),
+    each device's effective configuration as the device export writes it
+    ("not comparable" when it is blocked in both), and the consistency
+    findings that are new or resolved.
+  - A click selects the object in the diagram. After an edit the window
+    says Outdated and offers *Compare again*. *Save comparison…* writes the
+    same content as a standalone HTML or CSV file.
+- `npm run diff -- a.yaml b.yaml [--json]` prints the same comparison
+  without a browser.
+
 - **Automatic connections**: connections that device settings and services
   imply (syslog, NTP, AAA, SNMP polling and traps, CAPWAP, DNS, DHCP relay)
   are drawn in the Logical view as thin dashed lines from client to server,

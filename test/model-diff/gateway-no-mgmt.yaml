@@ -1,0 +1,36 @@
+# Fixture of test/model-diff-pairs.test.mjs: a Security gateway that uses msrv for AAA, syslog and NTP by its
+# management interface mgmt0 (rows 3, 4, 6, 7 and 9 of the comparison proposal’s test table).
+netatlas: 1
+title: Management gateway
+devices:
+  - id: gw
+    type: security_gateway
+    services:
+      separation:
+        implementation: filtering_bridge
+        domains:
+          - {name: Office, interfaces: [p1]}
+          - {name: Lab, interfaces: [p2]}
+        directions:
+          - {from: Office, to: Lab}
+        rules:
+          - {id: office-web, from: Office, to: Lab, source: 10.30.0.0/24, destination: 10.30.0.20, protocol: tcp, ports: "443"}
+    settings:
+      aaa: {enabled: true, servers: [{host: 10.99.0.9, protocol: radius, key: "vault:net/aaa"}]}
+      logging: {syslog: true, syslog_servers: [10.99.0.9], ntp: true, ntp_servers: [10.99.0.9]}
+    interfaces:
+      - {id: p1}
+      - {id: p2}
+  - id: msrv
+    type: server
+    services: {aaa: {protocol: radius, secret: <one>}, syslog: {}, ntp: {stratum: 2}}
+    interfaces: [{id: m0, ip: 10.99.0.9/24}]
+  - id: col
+    type: server
+    services: {syslog: {}}
+    interfaces: [{id: c0, ip: 10.20.0.9/24}]
+  - id: h
+    type: endpoint
+    interfaces: [{id: e0, ip: 10.20.0.5/24}]
+links:
+  - {id: lh, medium: copper, a: "h:e0", b: "col:c0"}

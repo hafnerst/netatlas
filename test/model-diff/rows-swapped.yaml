@@ -1,0 +1,11 @@
+# Fixture of test/model-diff-pairs.test.mjs (row 5 of the comparison proposal’s test table).
+netatlas: 1
+title: t
+devices:
+  - id: fw
+    type: firewall
+    policy: {enabled: true, default_action: deny, stateful: true}
+    interfaces: [{id: e0, ip: 10.1.0.1/24}, {id: e1, ip: 10.2.0.1/24}]
+    communication_matrix:
+      - {id: cm-2, action: DENY, s-ip: 10.1.0.6/32, d-ip: 10.2.0.6/32, p-type: TCP, d-port: 22}
+      - {id: cm-1, action: ACCEPT, s-ip: 10.1.0.5/32, d-ip: 10.2.0.5/32, p-type: TCP, d-port: 443}

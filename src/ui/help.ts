@@ -366,6 +366,19 @@ const MANUAL: Section[] = [
     figures: [['views', 'Find → Saved views…: the private house’s two views, and a name to save the one on screen.']],
   },
   {
+    id: 'model-compare',
+    title: 'Compare with another model',
+    intro: 'Find out what differs between the open model and another NetAtlas file: what was edited, and what that does. The other file is only read, from your computer; the open model stays as it is.',
+    steps: [
+      'Choose **File → Compare with model…** and pick the file. It opens in a window beside the diagram. Read it as from the open model to the file: **added** is only in the file, **removed** only in the open model.',
+      '**Model differences** lists devices, interfaces, cables, networks, rules, settings and the other objects that were added, removed, changed or **moved**. Objects are matched by their id, so formatting, comments and key order make no difference. A rename shows as removed and added, marked *probably renamed* only when nothing but the id differs. Layout and saved views are folded under **Layout and views**.',
+      '**Functional differences** runs the same analyses on both: the services each device depends on (reachable or not, with the reason), each device’s configuration as **Export configuration** would write it, and the findings that are new or resolved. A device whose export is blocked in both files is **not comparable**, never *unchanged*. A removed cable can leave a service still reachable with its way no longer drawn: the window says so beside the cable.',
+      'Click a name to select the object in the diagram; an object the open model does not have is listed only. After an edit the window reads **Outdated**: **Compare again** uses the same file content. Opening another model or entering a workspace closes the window.',
+      '**Save comparison…** writes everything the window lists as one HTML page or a CSV file. Passwords, keys and secret references are never shown, only that they changed.',
+    ],
+    notes: ['A file with a YAML syntax error, or one that is no model, is not compared. A file with validation errors is compared and its errors are listed first; its consistency checks did not run, so their findings are not compared. Routing tables and the reachability of every relation are not compared.'],
+  },
+  {
     id: 'experiments',
     title: 'Build and run an experiment',
     steps: [
@@ -924,7 +937,7 @@ export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
   { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'auto-connections', 'device-settings', 'protocols', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
-  { title: 'Analyze', ids: ['windows', 'saved-views', 'experiments', 'trace', 'results', 'addressing'] },
+  { title: 'Analyze', ids: ['windows', 'saved-views', 'model-compare', 'experiments', 'trace', 'results', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
 ];
 

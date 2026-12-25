@@ -1,0 +1,11 @@
+# Fixture of test/model-diff-pairs.test.mjs (row 2 of the comparison proposal’s test table).
+netatlas: 1
+title: t
+config_profiles:
+  - {id: base, settings: {management: {ssh: true}}}
+devices:
+  - id: r1
+    type: router
+    profiles: [base]
+    settings: {logging: {syslog: true, syslog_servers: [10.0.0.9]}}
+    interfaces: [{id: e0, ip: 10.0.0.1/24}]

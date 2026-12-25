@@ -166,6 +166,14 @@ export function buildCommands(): Command[] {
       state: (app) => (app.isViewOnly() ? on('Leave view-only mode: this model can be edited again') : off('Only while the model is view only (opened from a view-only link)')),
       run: (app) => app.setViewOnly(false),
     },
+    {
+      id: 'file.compare',
+      label: 'Compare with model…',
+      group: 'File',
+      keywords: 'diff difference changes review versions before after yaml',
+      state: (app) => needDiagram(app, 'Choose another model file on this computer and list how it differs from the open model, and what that changes; the file is only read'),
+      run: (app) => app.compareWithModel(),
+    },
     { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
     // -------------------------------------------------------------- Export
     { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },

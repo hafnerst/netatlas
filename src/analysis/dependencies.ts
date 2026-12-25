@@ -51,7 +51,7 @@ import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { formatAddr, inPrefix } from './ipmath';
 import { ClientService, aaaProtocol, managementEnds, ntpUpstreams, serviceClients } from './service-clients';
 import { timingSource } from './timing';
-import { pathRefs } from './trace';
+import { Hop, pathRefs } from './trace';
 
 export type DepKind = 'application' | 'mqtt' | 'dns' | 'dhcp' | 'timing' | 'syslog' | 'aaa';
 
@@ -230,6 +230,21 @@ export interface DepState {
   way?: string;
   /** the consumer itself is down in this state */
   consumerDown?: boolean;
+  /** where the way that meets it is not drawn in the model: the interface without a cable, and the trace's note about it */
+  undrawn?: Array<{ iface: string; text: string }>;
+}
+
+/** The hops of a check's paths (what it needs first included) whose way is not drawn, each interface once. */
+function undrawnOf(c: CommCheck): Array<{ iface: string; text: string }> {
+  const out = new Map<string, { iface: string; text: string }>();
+  const walk = (hops: Hop[]): void => {
+    for (const h of hops) {
+      if (h.undrawn && !out.has(h.undrawn.text)) out.set(h.undrawn.text, h.undrawn);
+      if (h.underlay) walk(h.underlay.hops);
+    }
+  };
+  for (const x of [c, ...c.legs.map((g) => g.check)]) for (const p of x.trace ? x.trace.paths : []) walk(p.hops);
+  return Array.from(out.values());
 }
 
 /**
@@ -271,7 +286,12 @@ export function evaluateDependency(model: Model, dep: ServiceDependency, ctx: Ro
     // (what it needs first: a host name's DNS query, and the objects of every layer)
     for (const g of c.legs) if (g.check.trace) for (const p of g.check.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
     for (const l of c.layers) for (const r of l.refs) refs.add(r);
-    if (c.verdict === 'satisfied') return { verdict: 'satisfied', via: k, text: `${o.text}: ${c.headline}`, refs, way: `${k}|${c.trace && c.trace.paths[0] ? c.trace.paths[0].hops.map((h) => h.device + (h.l2.length ? '(' + h.l2.join(',') + ')' : '')).join('>') : ''}` };
+    if (c.verdict === 'satisfied') {
+      const st: DepState = { verdict: 'satisfied', via: k, text: `${o.text}: ${c.headline}`, refs, way: `${k}|${c.trace && c.trace.paths[0] ? c.trace.paths[0].hops.map((h) => h.device + (h.l2.length ? '(' + h.l2.join(',') + ')' : '')).join('>') : ''}` };
+      const undrawn = undrawnOf(c);
+      if (undrawn.length) st.undrawn = undrawn;
+      return st;
+    }
     outcomes.push({ v: c.verdict, text: `${o.text}: ${c.headline}` });
   }
   const pick = (v: Verdict): { v: Verdict; text: string } | undefined => outcomes.find((x) => x.v === v);
