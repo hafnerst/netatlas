@@ -153,7 +153,7 @@ a number.
 
 The export is refused while any of these holds (each is listed in the dialog, and no file is made):
 
-* the model has an error on this device, on a profile or role it uses, or on a relation of a protocol it enables (a key written as text there is not kept, and the session would look as if it had none);
+* the model has an error on this device, on a profile or role it uses, or on a relation of a protocol it enables (a key written as text there is not kept, and the session would look as if it had none), or an error whose device is not known (a misspelt key of a device, a refused relation or cable);
 * a reference the file would write does not resolve (a `router_id` loopback, a route's exit interface, an aggregate's member);
 * a feature does not state its state: `policy.enabled` or `services.nat.enabled` is not written. Not stated is neither enabled nor disabled, and the file never makes it one;
 * the ACL / firewall feature has no `default_action` (none is ever assumed), unless it is off (`enabled: false`): then it filters nothing and needs none;

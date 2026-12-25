@@ -463,6 +463,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 - Device export: conflicting relation values are no longer exported; eBGP and
   iBGP relations are; a refused relation key blocks the export.
+- Device export: an error whose device is not known blocks the export instead of
+  leaving a part out unsaid; a secret in a relation's text parameter is left out.
 - A correct port forward no longer warns about its host's address; password rules
   and public SSH keys are no longer taken for secrets; `privilege 15` is
   suggested for administrators only.

@@ -68,3 +68,24 @@ test('the export dialog groups what is left out; the finding leads to "+ filter 
     }
   }
 });
+
+test('the link of a finding compares its path as text: a quote in a key neither throws nor selects another field', { skip }, async () => {
+  const page = await openPage(url, { width: 1280, height: 850 });
+  try {
+    await page.settle(150);
+    const go = async (key) => {
+      const text = `netatlas: 1\ndevices:\n  - id: fw1\n    type: firewall\n    policy: {enabled: true, default_action: deny, "${key}": 1}\n    interfaces: [{id: e0, ip: 10.0.0.1/24}]\n`;
+      return page.call((t) => {
+        const loaded = netatlas.loadText(t, 'q.yaml', 'file').ok;
+        const n = netatlas.mdoc.errors.findIndex((e) => e.path.startsWith('devices.fw1.policy.'));
+        if (document.activeElement) document.activeElement.blur();
+        let threw = '';
+        try { netatlas.gotoIssue(n); } catch (e) { threw = e.message; }
+        return { loaded, found: n >= 0, threw, fields: document.querySelectorAll('#side-body input').length > 0, focus: document.activeElement.getAttribute('data-p') };
+      }, text);
+    };
+    for (const key of ["z'", "a'],#side-body input:not([zz="]) assert.deepEqual(await go(key), { loaded: true, found: true, threw: '', fields: true, focus: null }, key);
+  } finally {
+    await page.close();
+  }
+});
