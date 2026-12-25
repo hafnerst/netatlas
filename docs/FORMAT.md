@@ -3087,6 +3087,9 @@ devices:
   2,000 characters and 40 lines).
 
 
+In `management.allowed_networks` and `snmp.allowed_networks`, a network with host bits
+set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each network once.
+
 **The catalog.** Every setting, as the catalog in the code defines it (a test keeps this table equal to it). "configuration only": the simulation does not use it.
 
 | id | scope | applies to | value | meaning | example | simulated |
