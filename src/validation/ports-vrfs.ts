@@ -3,6 +3,8 @@ import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { capabilities } from '../model/capabilities';
 import { ipConfigured } from '../model/ipv6';
+import { literalSecretIn } from '../model/secret-ref';
+import { textProblems } from '../model/settings-catalog';
 import { mlagAttrProblem } from '../analysis/mlag';
 import { protocolBase } from '../model/protocols';
 import { Device, Interface, Model, TUNNEL_MODES, TunnelMode, deviceInterfaces } from '../model/types';
@@ -82,6 +84,13 @@ export function readVrfs(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Device)
     r.keys(vm, SCHEMA.vrf, at);
     const name = r.reqStr(vm, 'name', at, 100);
     if (name === undefined) return;
+    // (the export writes the name, and a generator pastes it: no line break, nothing invisible, no secret; never quoted)
+    const bad = textProblems(name, 100).find((p) => p.severity === 'error');
+    const why = bad ? bad.message : /["'`\\\u00ad\u200b-\u200d\u2060-\u2064]/.test(name) ? 'may hold no quotes, backslashes or invisible characters' : literalSecretIn(name, 'prose').length ? 'looks like it holds a secret: give it a plain name' : '';
+    if (why) {
+      c.error(get(vm, 'name') as YNode, at + '.name', `the VRF's name ${why}`);
+      return;
+    }
     if (out.some((v) => v.name === name)) {
       c.error(get(vm, 'name') as YNode, at + '.name', `the VRF "${name}" is listed twice`);
       return;

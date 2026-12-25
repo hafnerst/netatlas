@@ -892,6 +892,7 @@ export class ModelDoc {
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'communication_matrix') return 'cmRow';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'nat_rules') return 'natRow';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'port_pairs') return 'portPair';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'vrfs') return 'vrf';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'opaque_transit') return 'opaqueTransit';
     // an interconnect's technology or protocol, an endpoint
     if (path.length === 3 && path[0] === 'interconnects' && (path[2] === 'technology' || path[2] === 'protocol')) return 'icTechnology';
@@ -1226,6 +1227,58 @@ export class ModelDoc {
       const ib = this.get(ip);
       if (ib && ib.kind === 'map' && ib.entries.size === 0) this.removeAt(ip);
     });
+  }
+
+  /** One parameter of a protocol at an interface (OSPF's area): the protocol's block comes with the first and goes with the last. */
+  setIfaceParam(ifPath: Path, id: string, key: string, text: string): void {
+    this.change('Edit ' + key, () => {
+      const at = ifPath.concat('protocols', id);
+      if (text === '') {
+        this.removeAt(at.concat(key));
+        for (const p of [at, ifPath.concat('protocols')]) {
+          const n = this.get(p);
+          if (n && n.kind === 'map' && n.entries.size === 0) this.removeAt(p);
+        }
+        return;
+      }
+      setKey(this.ensureMap(ifPath.concat('protocols'), this.orderFor(ifPath)), id, this.get(at) || mapNode([], true), this.serviceOrder(ifPath.concat('protocols')));
+      this.setAt(at.concat(key), strNode(text), this.orderFor(at));
+    });
+  }
+
+  /**
+   * A value of one of a device's VRFs (`vrfs[]`, named by the interfaces and routes in it): its row comes with the first
+   * value and goes with the last. `list`: comma-separated text, written as a list.
+   */
+  setVrfValue(devIndex: number, name: string, key: string, text: string): void {
+    const lp: Path = ['devices', devIndex, 'vrfs'];
+    this.change(`Edit ${key} of VRF ${name}`, () => {
+      const at = (): number => this.rowsAt(lp).findIndex((r) => r.some(([k, v]) => k === 'name' && v === name));
+      if (at() < 0) {
+        if (text === '') return;
+        this.ensureSeq(lp, false, KEY_ORDER.device).items.push(mapNode([['name', strNode(name)]], true));
+      }
+      const row = lp.concat(at());
+      const items = text.split(',').map((x) => x.trim()).filter((x) => x);
+      if (!items.length) this.removeAt(row.concat(key));
+      else if (key === 'import' || key === 'export') this.setAt(row.concat(key), seqNode(items.map((x) => strNode(x)), true), this.orderFor(row));
+      else this.setAt(row.concat(key), key === 'vni' && /^[0-9]{1,9}$/.test(text) ? numNode(Number(text)) : strNode(text), this.orderFor(row));
+      const n = this.get(row);
+      if (n && n.kind === 'map' && Array.from(n.entries.keys()).every((k) => k === 'name')) this.dropVrf(lp, row);
+    });
+  }
+
+  /** Remove what is written about a VRF (its interfaces stay in it). */
+  removeVrf(devIndex: number, name: string): void {
+    const lp: Path = ['devices', devIndex, 'vrfs'];
+    const at = this.rowsAt(lp).findIndex((r) => r.some(([k, v]) => k === 'name' && v === name));
+    if (at >= 0) this.change(`Remove the values of VRF ${name}`, () => this.dropVrf(lp, lp.concat(at)));
+  }
+
+  private dropVrf(lp: Path, row: Path): void {
+    this.removeAt(row);
+    const l = this.get(lp);
+    if (l && l.kind === 'seq' && !l.items.length) this.removeAt(lp);
   }
 
   private label(path: Path): string {

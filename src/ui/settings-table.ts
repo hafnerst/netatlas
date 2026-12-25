@@ -19,11 +19,13 @@ export interface CardFolds {
   more: string[];
   /** the rows whose Options are open: "<setting> <index>" */
   rows: string[];
+  /** the VRFs whose Options are open */
+  vrfs: string[];
   /** a row being added, by setting: what its columns hold so far (nothing written) */
   drafts: Map<string, Map<string, string>>;
 }
 
-export const newFolds = (): CardFolds => ({ more: [], rows: [], drafts: new Map() });
+export const newFolds = (): CardFolds => ({ more: [], rows: [], vrfs: [], drafts: new Map() });
 
 export interface SettingsTableHost {
   doc: Document;

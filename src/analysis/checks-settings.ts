@@ -23,7 +23,7 @@
  *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
  *   unmanaged-vlan-mix, unmanaged-behind-port-auth, unmanaged-behind-port-security
  *                           what an unmanaged switch undoes of the ports around it (every model);
- *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH group 2 / 5 (services.vpn.ipsec).
+ *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH or PFS group 2 / 5 (services.vpn.ipsec).
  */
 import { capabilities } from '../model/capabilities';
 import { portL2, vlanRangesText } from '../model/derive';
