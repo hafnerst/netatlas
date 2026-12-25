@@ -332,7 +332,7 @@ interface Stated {
   source: ImpliedSource;
   /** AAA: the protocol the setting says */
   protocol?: string;
-  /** syslog: where the entry says it sends; NTP: it asks by NTS */
+  /** syslog: where the entry sends (UDP 514 when it doesn't say); NTP: it asks by NTS */
   target?: NamedServer['target'];
   nts?: true;
   vrf?: string;

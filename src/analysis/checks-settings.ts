@@ -34,7 +34,7 @@ import { portsHold } from '../model/ruleset';
 import { vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
-import { ClientService, SERVER_SETTING, aaaProtocol, collectorAt, namedServers, offersNts, runsService, syslogText, targetFits } from './service-clients';
+import { ClientService, SERVER_SETTING, aaaProtocol, collectorAt, namedServers, offersNts, runsService, syslogRowFix, syslogText, targetFits } from './service-clients';
 import { virtualGateways } from './identity';
 import { authRefusal, routingProtocol } from './routing';
 import { relationDevices } from '../model/types';
@@ -218,7 +218,7 @@ export const SETTINGS_CHECKS: CheckDef[] = [
           const runs = n.holders.filter((h) => runsService(model, h, n.service));
           if (!runs.length) say(`${n.host} is ${names(n.holders)}’s, which run${n.holders.length === 1 ? 's' : ''} no ${WHAT[n.service]}`);
           else if (n.service === 'aaa' && n.protocol !== undefined && runs.every((h) => aaaProtocol(model, h) !== n.protocol)) say(`it asks ${n.host} (${names(runs)}) by ${PROTO[n.protocol] || n.protocol}, but that server speaks ${PROTO[aaaProtocol(model, runs[0])]}`);
-          else if (n.service === 'syslog' && runs.every((h) => !targetFits(model, n, h))) say(`it sends to ${n.host} (${names(runs)}) by ${syslogText(n.target)}, but that collector listens on ${syslogText(collectorAt(model, runs[0]))}`);
+          else if (n.service === 'syslog' && runs.every((h) => !targetFits(model, n, h))) say(`it sends to ${n.host} (${names(runs)}) by ${syslogText(n.target)}, but that collector listens on ${syslogText(collectorAt(model, runs[0]))}: write ${syslogRowFix(model, n, runs[0])} in the server’s row, or change the collector`);
           else if (n.nts && runs.every((h) => !offersNts(model, h))) say(`it asks ${n.host} (${names(runs)}) by NTS, which that server doesn’t offer (services.ntp.nts)`);
         }
       }

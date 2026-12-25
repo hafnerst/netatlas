@@ -20,7 +20,7 @@ import { subinterfaceParent } from '../model/derive';
 import { dnsNameKey } from '../model/dns';
 import { IpAddr, addrKey, parseAddress } from '../model/ip';
 import { compareNames } from '../model/order';
-import { SettingDef, SettingsDevice, SettingsModel, SettingRow, catalogSetting, hostKey, hostRows, lookupFor, settingsClass, syslogTarget, toggleState } from '../model/settings-catalog';
+import { SettingDef, SettingsDevice, SettingsModel, SettingRow, SYSLOG_PORTS, catalogSetting, hostKey, hostRows, lookupFor, settingsClass, syslogTarget, toggleState } from '../model/settings-catalog';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { compareAddr, formatAddr, inPrefix } from './ipmath';
 import { NTS_PORT, syslogListener } from './listeners';
@@ -52,7 +52,7 @@ export interface NamedServer {
   holders: string[];
   /** AAA: the protocol of the entry */
   protocol?: string;
-  /** syslog: where it sends, when the entry says so */
+  /** syslog: where it sends (always set for one): what the entry says, else UDP 514 */
   target?: { transport: 'udp' | 'tcp' | 'tls'; port: number };
   /** NTP: it asks by NTS (the key exchange over TCP 4460 first) */
   nts?: true;
@@ -127,8 +127,7 @@ export function namedServers(model: Model, client: string): NamedServer[] {
       const address = parseAddress(host) ? host : holders.length === 1 ? firstAddress(model.index.devices.get(holders[0]) as Device, host) : undefined;
       if (address !== undefined) n.address = address;
       if (row && row.get('protocol') !== undefined) n.protocol = String(row.get('protocol'));
-      const target = row && service === 'syslog' ? syslogTarget(row) : null;
-      if (target) n.target = target;
+      if (service === 'syslog') n.target = syslogTarget(row || host);
       if (row && service === 'ntp' && row.get('nts') === true) n.nts = true;
       out.push(n);
     }
@@ -164,13 +163,8 @@ function servicePorts(model: Model, n: NamedServer): Array<{ proto: string; port
     const spoken = n.protocol !== undefined ? [n.protocol] : n.holders.length ? n.holders.map((h) => aaaProtocol(model, h)) : ['radius'];
     return spoken.map((p) => (p === 'tacacs' ? { proto: 'tcp', port: 49 } : { proto: 'udp', port: 1812 }));
   }
-  if (n.target) return [{ proto: n.target.transport === 'udp' ? 'udp' : 'tcp', port: n.target.port }];
-  const out: Array<{ proto: string; port: number }> = [];
-  for (const h of n.holders) {
-    const at = collectorAt(model, h);
-    if (at) out.push({ proto: at.proto, port: at.port });
-  }
-  return out.length ? out : [{ proto: 'udp', port: 514 }];
+  const to = n.target || syslogTarget(n.host);
+  return [{ proto: to.transport === 'udp' ? 'udp' : 'tcp', port: to.port }];
 }
 
 /** What a device's syslog collector listens on (null: it runs none). */
@@ -183,10 +177,21 @@ export function collectorAt(model: Model, dev: string): ReturnType<typeof syslog
 /** "TLS 6514": a syslog transport and port in words. */
 export const syslogText = (t: { transport: string; port: number } | null | undefined): string => (t ? `${t.transport.toUpperCase()} ${t.port}` : 'UDP 514');
 
-/** Does a syslog entry send to where the collector listens? One that states neither transport nor port does: it means "as the collector listens". */
-export function targetFits(model: Model, n: Pick<NamedServer, 'target'>, collector: string): boolean {
+/** Does a syslog entry send to where the collector listens? One that states neither transport nor port sends to UDP 514, as the export says. */
+export function targetFits(model: Model, n: Pick<NamedServer, 'target' | 'host'>, collector: string): boolean {
   const at = collectorAt(model, collector);
-  return !n.target || !at || (n.target.transport === at.transport && n.target.port === at.port);
+  const to = n.target || syslogTarget(n.host);
+  return !at || (to.transport === at.transport && to.port === at.port);
+}
+
+/** What a syslog entry has to state to reach a collector: "transport: tls", "transport: tcp, port: 1514" ('': it reaches it). */
+export function syslogRowFix(model: Model, n: Pick<NamedServer, 'target' | 'host'>, collector: string): string {
+  const at = collectorAt(model, collector);
+  if (!at || targetFits(model, n, collector)) return '';
+  const same = (n.target || syslogTarget(n.host)).transport === at.transport;
+  const parts = same ? [] : [`transport: ${at.transport}`];
+  if (same || at.port !== SYSLOG_PORTS[at.transport]) parts.push(`port: ${at.port}`);
+  return parts.join(', ');
 }
 
 /** Does a device offer NTS with its NTP service? */
@@ -304,7 +309,7 @@ export function serviceClients(model: Model, server: string, service: 'aaa' | 's
   const s = d && d.appServices ? d.appServices.get(service) : undefined;
   if (!s) return [];
   const v = service === 'aaa' ? s.values.clients : s.values.senders;
-  // (a syslog entry that states another transport or port than the collector's reaches no listener: no client, even where the collector lists it)
+  // (a syslog entry that sends to another transport or port than the collector's reaches no listener: no client, even where the collector lists it)
   const entries = (c: string): NamedServer[] => namedServers(model, c).filter((n) => n.service === service && serverOf(n, owner) === server);
   const misses = (c: string): boolean => { const l = service === 'syslog' ? entries(c) : []; return l.length > 0 && l.every((n) => !targetFits(model, n, server)); };
   const out: ServiceClient[] = [];

@@ -2319,11 +2319,13 @@ routing tells which one the client reaches (the simulation). An
 client; the check `server-setting-mismatch` reports that, and a setting that
 names a device without the service.
 
-**Where a syslog message goes.** A plain host in `logging.syslog_servers`, or a
-row with neither `transport` nor `port`, sends to where the collector listens. A
-row with either sends there: UDP when no transport is written, port 514 (with
-TLS 6514) when no port is. A collector of the model that listens elsewhere gets
-nothing: it makes no client, and `server-setting-mismatch` reports it.
+**Where a syslog message goes.** An entry of `logging.syslog_servers` sends by UDP
+when it writes no `transport`, to port 514 (with TLS 6514) when it writes no
+`port`: a plain host means UDP 514, here as in the device export. A collector of
+the model that listens elsewhere gets nothing, also when it lists the device in
+its `senders`: it makes no client, and `server-setting-mismatch` says what to
+write in the row. A sender that only the collector lists sends to where the
+collector listens.
 
 **NTS.** An `ntp_servers` row with `nts: true` makes two automatic connections:
 the key exchange (`nts-ke`, TCP 4460), then NTP (UDP 123). The client asks for
@@ -5293,7 +5295,7 @@ VLANs is routed, not "access in VLAN 1").
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
 | `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
 | `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
-| `server-setting-mismatch` | warning | a server that a device's settings name is a device of the model that runs no such service, an AAA server that speaks the other protocol, a syslog collector that listens on another transport or port than the row says, or an NTP server without the NTS the row asks for | settings: `aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`; the named device's `services` |
+| `server-setting-mismatch` | warning | a server that a device's settings name is a device of the model that runs no such service, an AAA server that speaks the other protocol, a syslog collector that listens on another transport or port than the entry sends to (a plain host: UDP 514), or an NTP server without the NTS the row asks for | settings: `aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`; the named device's `services` |
 | `relation-not-in-settings` | warning | a syslog, NTP, AAA, SNMP trap, DNS, DHCP relay or CAPWAP relation to a server that its client's settings don't name, though they name others; not when the server lists the client, or the settings say nothing | relations; `settings`: `logging`, `aaa.servers`, `snmp.trap_receivers`; `dns_servers`, `dhcp_relay`; `services`: `ntp`, `wireless` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |

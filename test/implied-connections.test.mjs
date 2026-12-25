@@ -15,7 +15,7 @@ devices:
   - id: r1
     type: router
     settings:
-      logging: {syslog_servers: [${o.syslog || '10.0.0.9'}], ntp_servers: [10.0.0.9]}
+      logging: {syslog_servers: [${o.syslog || '{host: 10.0.0.9, transport: tcp, port: 6514}'}], ntp_servers: [10.0.0.9]}
       aaa: {servers: [{host: 10.0.0.9, protocol: tacacs, key: "vault:x"}]}
       snmp: {enabled: ${o.snmp ?? true}, version: v3, trap_receivers: [10.0.0.8]}
     interfaces: [{id: e0, ip: 10.0.0.1/24}, {id: e1, ip: 10.1.0.1/24, dhcp_relay: [10.0.0.9]}]
@@ -71,7 +71,7 @@ test('every source gives its connection: client, server, port as the server list
 
 test('SNMP off: no traps; a value from a profile names the profile', () => {
   assert.ok(!I.impliedConnections(model(NET({ snmp: false }))).connections.some((c) => c.kind === 'snmp-trap'));
-  const m = model(NET({ syslog: '10.0.0.200' }).replace('devices:', 'config_profiles:\n  - {id: base, label: Base, settings: {logging: {syslog_servers: [10.0.0.9]}}}\ndevices:').replace('syslog_servers: [10.0.0.200], ', '').replace('id: r1\n', 'id: r1\n    profiles: [base]\n'));
+  const m = model(NET({ syslog: '10.0.0.200' }).replace('devices:', 'config_profiles:\n  - {id: base, label: Base, settings: {logging: {syslog_servers: [{host: 10.0.0.9, transport: tcp, port: 6514}]}}}\ndevices:').replace('syslog_servers: [10.0.0.200], ', '').replace('id: r1\n', 'id: r1\n    profiles: [base]\n'));
   const s = I.impliedConnections(m).connections.find((c) => c.kind === 'syslog').sources[0];
   assert.equal(s.profile, 'base');
   assert.match(s.text, /profile base/);
