@@ -170,7 +170,7 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         const dev = sd(d);
         const look = lookupFor(sm(model), dev);
         const ports = d.interfaces.filter((i) => portHoldsSettings(d, i.id)).map((i) => effectiveSettings(sm(model), dev, i.id));
-        const open = applicable(settingsClass(d)).filter((s) => s.secureOff && (s.scope === 'interface' ? ports.length > 0 && ports.some((p) => !p.has(s.id)) : look(s.id) === undefined));
+        const open = applicable(settingsClass(d)).filter((s) => s.secureOff && !s.optional && (s.scope === 'interface' ? ports.length > 0 && ports.some((p) => !p.has(s.id)) : look(s.id) === undefined));
         if (open.length) emit({ message: `${d.id} does not state ${open.map((s) => s.label).join(', ')}: the device’s own default decides, and it can be on. Write them off, or list a hardening profile`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings' } });
       }
     },
@@ -314,8 +314,8 @@ export const SETTINGS_CHECKS: CheckDef[] = [
   {
     id: 'routing-auth-mismatch',
     severity: 'warning',
-    title: 'The two ends of a routing relation or the members of a VRRP group authenticate differently',
-    reads: 'relations (OSPF, IS-IS, BGP): attrs auth, auth-key, auth-key-id, ttl-security; interfaces: vrrp auth, auth-key',
+    title: 'The two ends of a routing relation or the members of a VRRP, HSRP or GLBP group authenticate differently',
+    reads: 'relations (OSPF, IS-IS, BGP): attrs auth, auth-key, auth-key-id, ttl-security; interfaces: vrrp, hsrp, glbp auth, auth-key',
     run(model: Model, emit) {
       for (const r of model.relations) {
         const p = routingProtocol(model, r);
@@ -325,18 +325,17 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         const why = authRefusal(r, p, devs[0], devs[1]);
         if (why) emit({ message: `relation ${r.id}: ${why}`, refs: [`relation:${r.id}`], at: { ref: `relation:${r.id}`, field: 'attrs' } });
       }
-      // a VRRP group whose members disagree: each side becomes master
+      // a group whose members disagree: each side elects its own
       const groups = new Map<string, Array<{ device: string; auth: string }>>();
       for (const g of virtualGateways(model)) {
-        if (g.service !== 'vrrp') continue;
-        const k = `${g.group}|${g.text}`;
+        const k = `${g.service.toUpperCase()}|${g.group}|${g.text}`;
         const l = groups.get(k) || [];
         l.push({ device: g.device, auth: g.auth || 'none' });
         groups.set(k, l);
       }
       for (const [k, l] of groups) {
         const kinds = Array.from(new Set(l.map((x) => x.auth)));
-        if (kinds.length > 1) emit({ message: `VRRP group ${k.split('|')[0]} (${k.split('|')[1]}): ${l.map((x) => `${x.device} ${x.auth.split('|')[0]}`).join(', ')} — members that authenticate differently each become master`, refs: l.map((x) => `device:${x.device}`), at: { ref: `device:${l[0].device}`, field: 'interfaces' } });
+        if (kinds.length > 1) emit({ message: `${k.split('|')[0]} group ${k.split('|')[1]} (${k.split('|')[2]}): ${l.map((x) => `${x.device} ${x.auth.split('|')[0]}`).join(', ')} — members that authenticate differently each become ${/^(HSRP|GLBP)/.test(k) ? 'active' : 'master'}`, refs: l.map((x) => `device:${x.device}`), at: { ref: `device:${l[0].device}`, field: 'interfaces' } });
       }
     },
   },

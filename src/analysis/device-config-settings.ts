@@ -6,12 +6,14 @@
  * x-<vendor> `passthrough` (as written, never validated) and `not_stated`: per category, the settings nobody wrote
  * (never filled with a default). With `origins`, every value carries where it comes from as a comment.
  */
-import { CATEGORIES, EffectiveValue, Lookup, SettingRow, SettingValue, SettingsClass, SettingsDevice, SettingsModel, VendorBlocks, catalogSetting, coverage, effectiveSettings, gateOf, lookupFor, effectiveUsers, originText, roleOf, ruledOut, settingsClass } from '../model/settings-catalog';
+import { CATEGORIES, EffectiveValue, Lookup, SettingDef, SettingRow, SettingValue, SettingsClass, SettingsDevice, SettingsModel, VendorBlocks, catalogSetting, coverage, effectiveSettings, gateOf, lookupFor, effectiveUsers, originText, roleOf, ruledOut, settingsClass } from '../model/settings-catalog';
 import type { Device, Interface, Model } from '../model/types';
 import { deviceInterfaces } from '../model/types';
-import type { DcObj, DcValue } from './device-config';
+import type { DcFinding, DcObj, DcValue } from './device-config';
+import { unsafeText } from './device-config-relations';
 import { mergedNtpServers } from './service-clients';
-import { isSecretRef, literalSecretIn } from '../model/secret-ref';
+import { isSecretRef, literalSecretIn, publicSshKeyProblem } from '../model/secret-ref';
+import { exportedSources } from '../model/service-sources';
 
 const o = (entries: Array<[string, DcValue]>, notes?: Map<string, string>): DcObj => (notes && notes.size ? { entries, notes } : { entries });
 
@@ -70,11 +72,14 @@ export interface SettingsBlock {
   entries: Array<[string, DcValue]>;
   /** per interface id: the entries its interface object gains (settings, passthrough) */
   interfaces: Map<string, Array<[string, DcValue]>>;
+  /** the VLANs its ports' access control puts clients into (fail and critical), where it is not off */
+  vlans: number[];
+  notRepresented: DcFinding[];
 }
 
 /** The settings sections of one device (none for a device the catalog doesn't apply to). */
 export function deviceSettingsBlock(model: Model, dev: Device, origins = false): SettingsBlock {
-  const out: SettingsBlock = { entries: [], interfaces: new Map() };
+  const out: SettingsBlock = { entries: [], interfaces: new Map(), vlans: [], notRepresented: [] };
   const cls = settingsClass(dev);
   const sm = model as unknown as SettingsModel;
   const sd: SettingsDevice = { ...(dev as unknown as SettingsDevice), interfaces: deviceInterfaces(dev) as unknown as SettingsDevice['interfaces'] };
@@ -85,6 +90,10 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
     const ntp = mergedNtpServers(model, dev.id);
     const at = eff.get('logging.ntp_servers');
     if (ntp && at) eff.set('logging.ntp_servers', { ...at, value: ntp });
+    // each service's effective source, once one is stated for itself (model/service-sources.ts)
+    const src = exportedSources(lookupFor(sm, sd), deviceInterfaces(dev));
+    const srcAt = eff.get('management.sources');
+    if (src && srcAt) eff.set('management.sources', { ...srcAt, value: src });
     const s = byCategory(eff, origins, lookupFor(sm, sd), cls);
     if (s) out.entries.push(['settings', s]);
     const users = effectiveUsers(sm, sd).sort((a, b) => (a.user.name < b.user.name ? -1 : a.user.name > b.user.name ? 1 : 0));
@@ -93,7 +102,16 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
         'users',
         users.map((u) => {
           const e: Array<[string, DcValue]> = [['name', u.user.name], ['role', u.user.role], ['auth', u.user.auth]];
-          if (u.user.secret && isSecretRef(u.user.secret)) e.push(['secret', u.user.secret]);
+          if (u.user.secret && isSecretRef(u.user.secret)) {
+            e.push(['secret', u.user.secret]);
+            if (u.user.secretForm) e.push(['secret_form', u.user.secretForm]);
+          }
+          // (checked again here: only a public key or a reference is ever written)
+          const keys = (u.user.sshKeys || []).filter((k) => isSecretRef(k) || publicSshKeyProblem(k) === null);
+          if (keys.length) e.push(['ssh_keys', keys]);
+          const why = u.user.fullName ? unsafeText(u.user.fullName) : '';
+          if (why) out.notRepresented.push({ what: `users.${u.user.name}.full_name`, why });
+          else if (u.user.fullName) e.push(['full_name', u.user.fullName]);
           return o(e, origins ? new Map([['name', originText(u.origin)]]) : undefined);
         }),
       ]);
@@ -121,7 +139,13 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
   for (const i of deviceInterfaces(dev) as Interface[]) {
     const e: Array<[string, DcValue]> = [];
     if (cls) {
-      const s = byCategory(effectiveSettings(sm, sd, i.id), origins, lookupFor(sm, sd, i.id), cls);
+      const eff = effectiveSettings(sm, sd, i.id);
+      const look = lookupFor(sm, sd, i.id);
+      const s = byCategory(eff, origins, look, cls);
+      for (const id of ['l2.port_auth_fail_vlan', 'l2.port_auth_critical_vlan']) {
+        const v = eff.get(id);
+        if (v && typeof v.value === 'number' && !ruledOut(catalogSetting(id) as SettingDef, look, cls)) out.vlans.push(v.value);
+      }
       if (s) e.push(['settings', s]);
     }
     const pp = (i.profiles || []).map((id) => model.portProfiles.find((p) => p.id === id)).map((p) => p && p.vendor);

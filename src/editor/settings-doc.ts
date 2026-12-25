@@ -7,7 +7,7 @@
  */
 import type { ModelDoc } from './document';
 import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingRow, SettingValue, SettingsDevice, SettingsModel, catalogSetting, checkValue, effectiveSettings, holdsLiteralSecret, hostKey, hostRows, sameValue } from '../model/settings-catalog';
-import { isSecretRef, literalSecretIn } from '../model/secret-ref';
+import { isSecretRef, literalSecretIn, publicSshKeyProblem } from '../model/secret-ref';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { YMap, YNode, boolNode, cloneNode, mapNode, numNode, seqNode, strNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
@@ -403,6 +403,9 @@ export function applyProfile(doc: ModelDoc, kind: 'config' | 'port', id: string,
 const userNode = (u: LocalUser): YMap => {
   const e: Array<[string, YNode]> = [['name', strNode(u.name)], ['role', strNode(u.role)], ['auth', strNode(u.auth)]];
   if (u.secret) e.push(['secret', strNode(u.secret)]);
+  if (u.secret && u.secretForm) e.push(['secret_form', strNode(u.secretForm)]);
+  if (u.sshKeys && u.sshKeys.length) e.push(['ssh_keys', seqNode(u.sshKeys.map(strNode), true)]);
+  if (u.fullName) e.push(['full_name', strNode(u.fullName)]);
   return mapNode(e, true);
 };
 
@@ -412,6 +415,8 @@ export function setUser(doc: ModelDoc, t: { device: string } | { profile: 'confi
   if (!owner) return false;
   // a password or key typed as text is refused: only a reference is written (decision 7)
   if (user && user.secret !== undefined && !isSecretRef(user.secret)) return false;
+  // (an SSH key is a complete public key or a reference: never a private one)
+  if (user && (user.sshKeys || []).some((k) => !isSecretRef(k) && publicSshKeyProblem(k) !== null)) return false;
   doc.change(
     user ? `Set user ${user.name}` : `Delete user ${name}`,
     () => {

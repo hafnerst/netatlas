@@ -20,6 +20,7 @@ import { subinterfaceParent } from '../model/derive';
 import { dnsNameKey } from '../model/dns';
 import { IpAddr, addrKey, parseAddress } from '../model/ip';
 import { compareNames } from '../model/order';
+import { ServiceSource, statedSource } from '../model/service-sources';
 import { SettingDef, SettingsDevice, SettingsModel, SettingRow, SYSLOG_PORTS, catalogSetting, hostKey, hostRows, lookupFor, settingsClass, syslogTarget, toggleState } from '../model/settings-catalog';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { compareAddr, formatAddr, inPrefix } from './ipmath';
@@ -29,7 +30,7 @@ import { connectedIn, lookup } from './routing';
 export type ClientService = 'aaa' | 'syslog' | 'ntp';
 
 /** Which device an address that several devices have is, seen from a client (null: can't be told). */
-export type OwnerOf = (client: string, address: string) => string | null;
+export type OwnerOf = (client: string, address: string, vrf?: string) => string | null;
 
 const nobody: OwnerOf = () => null;
 
@@ -56,6 +57,8 @@ export interface NamedServer {
   target?: { transport: 'udp' | 'tcp' | 'tls'; port: number };
   /** NTP: it asks by NTS (the key exchange over TCP 4460 first) */
   nts?: true;
+  /** the interface and VRF stated for the service or this server (model/service-sources.ts); none stated: absent */
+  source?: ServiceSource;
 }
 
 interface HostIndex {
@@ -114,6 +117,7 @@ export function namedServers(model: Model, client: string): NamedServer[] {
   ix.settings.set(client, out);
   if (!d || !settingsClass(d) || (!d.settings && !d.profiles)) return out;
   const look = lookupFor(model as unknown as SettingsModel, { ...(d as unknown as SettingsDevice), interfaces: deviceInterfaces(d) as unknown as SettingsDevice['interfaces'] });
+  const ports = deviceInterfaces(d);
   for (const service of ['aaa', 'syslog', 'ntp'] as ClientService[]) {
     const s = SERVER_SETTING[service];
     const v = look(s.setting);
@@ -129,10 +133,21 @@ export function namedServers(model: Model, client: string): NamedServer[] {
       if (row && row.get('protocol') !== undefined) n.protocol = String(row.get('protocol'));
       if (service === 'syslog') n.target = syslogTarget(row || host);
       if (row && service === 'ntp' && row.get('nts') === true) n.nts = true;
+      const source = statedSource(look, ports, service, service === 'aaa' && row ? row : undefined);
+      if (source) n.source = source;
       out.push(n);
     }
   }
   return out;
+}
+
+/** The source a device's settings state for its NTP client (`management.sources`), whichever place names the server; undefined: none. */
+export function ntpSource(model: Model, client: string): ServiceSource | undefined {
+  const d = model.index.devices.get(client);
+  if (!d || !settingsClass(d) || (!d.settings && !d.profiles)) return undefined;
+  const ports = deviceInterfaces(d);
+  const look = lookupFor(model as unknown as SettingsModel, { ...(d as unknown as SettingsDevice), interfaces: ports as unknown as SettingsDevice['interfaces'] });
+  return statedSource(look, ports, 'ntp') || undefined;
 }
 
 /** Does a device run a service (AAA, syslog, NTP) of its own? */
@@ -152,7 +167,7 @@ export function aaaProtocol(model: Model, dev: string): string {
 export function serverOf(n: NamedServer, owner: OwnerOf = nobody): string | null {
   if (n.holders.length === 1) return n.holders[0];
   if (!n.holders.length || n.address === undefined) return null;
-  const o = owner(n.client, n.address);
+  const o = owner(n.client, n.address, n.source && n.source.vrf);
   return o !== null && n.holders.indexOf(o) >= 0 ? o : null;
 }
 
@@ -268,28 +283,35 @@ export function managementRefusal(model: Model, dev: string, out: string, dst: I
 }
 
 /**
- * The two ends of what such a device asks a server its settings name: the address they name, and the management
- * interface it asks from — one on the server's network, else the one its route leaves by, else the first by name with an
- * address of the family (none: undefined). Null: another device, or a server its settings don't name. As configured: the
+ * The two ends of what a device asks a server its settings name, when the way out is not left to its routes: the source
+ * stated for the service or the server (model/service-sources.ts), or a Security gateway's and an IDS/IPS's management
+ * interfaces. The address is the one the settings name; the interface is the stated one, else of the stated VRF's or the
+ * management interfaces one on the server's network, else the one the route leaves by, else the first by name with an
+ * address of the family (none: undefined). Null: neither holds, or a server the settings don't name. As configured: the
  * choice doesn't move when an interface fails.
  */
 export function managementEnds(model: Model, client: string, service: ClientService, server: string, asked?: string): { address: string; iface?: string } | null {
   const d = model.index.devices.get(client);
-  if (!d || !managementOnly(d)) return null;
+  if (!d) return null;
   const same = (x: string): boolean => {
     const p = parseAddress(x);
     const q = asked !== undefined ? parseAddress(asked) : null;
     return !!p && !!q && compareAddr(p, q) === 0;
   };
   const n = namedServers(model, client).find((x) => x.service === service && x.address !== undefined && x.holders.indexOf(server) >= 0 && (asked === undefined || same(x.address)));
-  const a = n ? parseAddress(n.address as string) : null;
-  if (!n || !a) return null;
-  const own = connectedIn(model, client).filter((c) => c.addr.version === a.version && isManagement(model, d, c.iface)).sort((x, y) => compareNames(x.iface, y.iface));
+  // (an upstream only the NTP service names is asked from the source stated for NTP too)
+  const stated = !n && service === 'ntp' && asked !== undefined ? ntpSource(model, client) : undefined;
+  const address = n ? (n.address as string) : stated ? asked : undefined;
+  const a = address !== undefined ? parseAddress(address) : null;
+  const from = n ? n.source : stated;
+  if (address === undefined || !a || (!from && !managementOnly(d))) return null;
+  const may = (c: { iface: string; vrf: string }): boolean => (!from ? isManagement(model, d, c.iface) : from.interface !== undefined ? c.iface === from.interface : c.vrf === from.vrf);
+  const own = connectedIn(model, client).filter((c) => c.addr.version === a.version && may(c)).sort((x, y) => compareNames(x.iface, y.iface));
   const by = own.find((c) => inPrefix(c.net, a)) || own.find((c) => {
     const r = lookup(model, client, c.vrf, a);
     return r.kind === 'forward' && r.hops.some((h) => h.iface === c.iface);
   }) || own[0];
-  return by ? { address: n.address as string, iface: by.iface } : { address: n.address as string };
+  return by ? { address, iface: by.iface } : { address };
 }
 
 export interface ServiceClient {
