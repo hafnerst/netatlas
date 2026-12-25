@@ -126,7 +126,7 @@ devices:
       system conntrack modules: "ftp"
       system login user netadmin authentication otp key: "vault:net/vyos/netadmin#otp"
     interfaces:
-      - {id: eth0, description: WAN, ip: [203.0.113.2/29, 203.0.113.3/29], mtu: 1500, admin_state: up, profiles: [wan-port]}
+      - {id: eth0, description: WAN, ip: [203.0.113.2/29, 203.0.113.3/29], mtu: 1500, tcp_mss: pmtu, admin_state: up, profiles: [wan-port]}
       - {id: eth1, description: LAN trunk, admin_state: up, profiles: [lan-port]}
       - {id: eth2, description: spare, admin_state: down}
     logical_interfaces:
@@ -134,7 +134,7 @@ devices:
       - {id: eth1.10, type: virtual, vlan: 10, ip: 10.10.10.1/24, description: Users}
       - {id: eth1.20, type: virtual, vlan: 20, ip: 10.10.20.1/24, description: Servers}
       - {id: eth1.99, type: virtual, vlan: 99, ip: 10.10.99.1/24, description: Management}
-      - {id: vti1, type: tunnel, source: 203.0.113.2, destination: 192.0.2.2, ip: 10.254.1.1/30, mtu: 1400}
+      - {id: vti1, type: tunnel, source: 203.0.113.2, destination: 192.0.2.2, ip: 10.254.1.1/30, mtu: 1400, tcp_mss: 1360}
     routes:
       - {prefix: 0.0.0.0/0, via: 203.0.113.1, name: provider}
       - {prefix: 10.30.0.0/16, interface: vti1, name: partner A}
@@ -156,6 +156,7 @@ devices:
             range: 10.10.10.100-10.10.10.199
             gateway: 10.10.10.1
             dns: [10.10.20.53]
+            ntp: [10.10.10.1]
             lease: 8h
             exclude: [10.10.10.150]
             reservations: [{mac: "02:00:00:00:10:21", ip: 10.10.10.21}]
@@ -175,6 +176,12 @@ devices:
               encryption: aes-256-gcm
               integrity: sha-384
               dh_group: 20
+              pfs: 20
+              dpd_interval: 30
+              dpd_action: restart
+              initiate: start
+              local_id: 203.0.113.2
+              remote_id: 192.0.2.2
               ike_lifetime: 28800
               ipsec_lifetime: 3600
             - name: partner-b
@@ -188,6 +195,14 @@ devices:
               encryption: aes-256-cbc
               integrity: sha-256
               dh_group: 19
+              pfs: 19
+              dpd_interval: 30
+              dpd_action: restart
+              initiate: start
+              local_id: hq-fw1.corp.example
+              remote_id: vpn.partner-b.example
+              ca: vault:pki/partner-ca
+              revocation: crl
               ike_lifetime: 28800
               ipsec_lifetime: 3600
     policy:
@@ -267,6 +282,21 @@ devices:
         description: Partner API
         filter-group: from-vpn
         source: ticket 102
+      - id: cm-10
+        s-host: partner-b
+        s-ip: 10.40.0.0/16
+        s-port: ANY
+        d-host: WEB01
+        d-ip: 10.10.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: "ipsec:partner-b"
+        egress: SERVERS
+        description: Partner B
+        filter-group: from-wan
+        source: ticket 103
       - id: cm-5
         s-host: ANY
         s-ip: ANY
@@ -339,12 +369,19 @@ devices:
         filter-group: to-self
         source: policy
     nat_rules:
+      - id: nat-5
+        nat-type: NO_NAT
+        s-host: 10.10.20.0/24
+        d-host: 10.40.0.0/16
+        p-type: ANY
+        network-interface: eth1.20
+        Comment: No NAT into the policy-based tunnel
       - id: nat-1
         nat-type: SNAT
         s-host: users
         d-host: ANY
         translation-ip: 203.0.113.2
-        p-type: "TCP,UDP"
+        p-type: ANY
         network-interface: eth1.10
         Comment: Users behind the WAN address
       - id: nat-2
@@ -371,6 +408,7 @@ devices:
     routes:
       - {prefix: 10.10.0.0/16, interface: wg0}
     services:
+      nat: {enabled: true}
       vpn:
         operation: site_to_site
         technology: wireguard
@@ -387,6 +425,15 @@ devices:
               allowed_ips: [10.10.0.0/16, 10.254.2.0/30]
               keepalive: 25
     policy: {enabled: true, default_action: deny, stateful: true}
+    nat_rules:
+      - id: nat-7
+        nat-type: SNAT
+        s-host: br-lan
+        d-host: ANY
+        translation-ip: eth0
+        p-type: ANY
+        network-interface: eth1
+        Comment: Branch behind the WAN address
   - id: core1
     label: Core switch
     type: switch

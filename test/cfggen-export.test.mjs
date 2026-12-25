@@ -1,6 +1,6 @@
 // TASK-CFGGEN-A, "an honest device export": the three scenario models of the config-generator reviews
-// (test/examples/cfggen/: Aruba CX, IOS-XE and VyOS), the five defects the reviews found, and the gaps left for
-// the later PRs (todo tests).
+// (test/examples/cfggen/: Aruba CX, IOS-XE and VyOS, plus an Arista EVPN fabric), the five defects the reviews
+// found, and what the later PRs (B, C, D, E) added.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -80,7 +80,10 @@ test('the LAG says it is LACP, with its mode and rate; STP cost is on the port',
 test('a first-hop redundancy relation’s preempt is on the group’s interface, and only where it is written', () => {
   const c = plainOf(IOSXE, 'rtr1');
   assert.equal(itf(c, 'GigabitEthernet0/0/1.10').protocols.hsrp.preempt, true);
-  assert.equal(itf(c, 'GigabitEthernet0/0/1.20').protocols.hsrp.preempt, undefined);
+  // without the second group's relation (added with PR D) nothing is filled in for it
+  const text = readFileSync(join(root, 'test', 'examples', 'cfggen', 'iosxe-edge.yaml'), 'utf8').replace(/^ *- \{id: hsrp20,.*\n/m, '');
+  assert.ok(!text.includes('id: hsrp20'));
+  assert.equal(itf(plainOf(loadText(text), 'rtr1'), 'GigabitEthernet0/0/1.20').protocols.hsrp.preempt, undefined);
 });
 
 test('BGP sessions name the neighbour’s address and AS, one entry per session', () => {
@@ -105,8 +108,9 @@ test('the routing policy is exported, no longer listed as left out', () => {
 });
 
 test('a NAT row that names a network or a host carries its prefix', () => {
-  assert.deepEqual(plainOf(IOSXE, 'rtr1').nat_rules[0]['s-prefix'], ['10.1.10.0/24']);
-  assert.deepEqual(plainOf(VYOS, 'hq-fw1').nat_rules[0]['s-prefix'], ['10.10.10.0/24']);
+  const prefixOf = (r, id) => plainOf(r, id).nat_rules.find((x) => x.id === 'nat-1')['s-prefix'];
+  assert.deepEqual(prefixOf(IOSXE, 'rtr1'), ['10.1.10.0/24']);
+  assert.deepEqual(prefixOf(VYOS, 'hq-fw1'), ['10.10.10.0/24']);
   for (const [r, id] of [[IOSXE, 'rtr1'], [VYOS, 'hq-fw1']]) {
     for (const row of plainOf(r, id).nat_rules) {
       for (const [host, prefix] of [['s-host', 's-prefix'], ['d-host', 'd-prefix']]) {
@@ -444,15 +448,131 @@ test('HSRP authentication is on the group’s interface, on both routers', () =>
   assert.equal(n, 4);
 });
 
-// ------------------------------------------------------------ left for the later PRs (TASK-CFGGEN.md), pinned
+// ------------------------------------------------------------ PR D: routing, VPN, NAT, Layer 2
 
-const LATER = {
-  D: [
-    'BGP: several neighbours per interface, max-prefix; OSPF passive and area of a network without a neighbour',
-    'IPsec identity, CA, revocation, DPD, PFS, separate IKE and ESP proposals, initiator, tunnel mode, "came through IPsec"',
-    'NAT exemption, masquerade, any protocol; IPsec and WireGuard on one device',
-    'MSTP region and instances; out-of-band management port on a Layer 2 switch; voice VLAN, STP port priority, MSS clamp, VRF RD and RT',
-  ],
-  E: ['data-centre fabric: EVPN-VXLAN, MLAG, anycast gateway, BFD, QoS, sFlow (REVIEW-CFGGEN-arista.md)'],
-};
-for (const [pr, gaps] of Object.entries(LATER)) for (const gap of gaps) test(`PR ${pr}: ${gap}`, { todo: true }, () => {});
+test('BGP: maximum prefixes and next-hop-self are on the neighbour they were written for', () => {
+  const [ibgp, isp] = plainOf(IOSXE, 'rtr1').protocols.bgp.neighbors;
+  assert.deepEqual([ibgp['next-hop-self'], ibgp['max-prefix']], [true, undefined]);
+  assert.deepEqual([isp['max-prefix'], isp['next-hop-self']], [100, undefined]);
+});
+
+test('OSPF: the area and passive of a network without a neighbour, and the reference bandwidth', () => {
+  const ospf = plainOf(IOSXE, 'rtr1').protocols.ospf;
+  assert.equal(ospf.reference_bandwidth, 100000);
+  const by = Object.fromEntries(ospf.interfaces.map((i) => [i.id, i]));
+  for (const id of ['Loopback0', 'GigabitEthernet0/0/1.10', 'GigabitEthernet0/0/1.20']) assert.deepEqual([by[id].area, by[id].passive], [0, true], id);
+  assert.equal(by['GigabitEthernet0/0/2'].passive, undefined, 'it has a neighbour');
+});
+
+test('HSRP timers, preempt delay and tracking are on both groups', () => {
+  const c = plainOf(IOSXE, 'rtr1');
+  let n = 0;
+  for (const g of [10, 20]) {
+    const h = itf(c, `GigabitEthernet0/0/1.${g}`).protocols.hsrp;
+    assert.deepEqual([h.hello, h.hold, h.preempt_delay, h.preempt, h.track, h.track_decrement], [1, 3, 60, true, 'GigabitEthernet0/0/0', 30], `group ${g}`);
+    n++;
+  }
+  assert.equal(n, 2);
+});
+
+test('IPsec: identities, CA, revocation, PFS, DPD, who initiates and both lifetimes, per peer', () => {
+  const peers = (r, id) => Object.fromEntries(plainOf(r, id).services.vpn.ipsec.peers.map((p) => [p.name, p]));
+  const rtr = peers(IOSXE, 'rtr1');
+  assert.deepEqual([rtr.branch1.local_id, rtr.branch1.remote_id, rtr.branch1.ca, rtr.branch1.revocation], ['CN=hq-rtr1.example.net', 'branch1.example.net', 'vault:vpn/hq/ca', 'crl']);
+  for (const [name, group] of [['branch1', 20], ['branch2', 14]]) assert.deepEqual([rtr[name].pfs, rtr[name].dpd_interval, rtr[name].dpd_retries], [group, 10, 3], name);
+  const fw = peers(VYOS, 'hq-fw1');
+  for (const name of ['partner-a', 'partner-b']) assert.deepEqual([fw[name].initiate, fw[name].dpd_action, fw[name].dpd_interval, fw[name].ike_lifetime, fw[name].ipsec_lifetime], ['start', 'restart', 30, 28800, 3600], name);
+  assert.deepEqual([fw['partner-a'].local_id, fw['partner-a'].remote_id], ['203.0.113.2', '192.0.2.2']);
+  assert.equal(fw['partner-b'].ca, 'vault:pki/partner-ca');
+});
+
+test('“came through IPsec” is a place in a filter row’s ingress', () => {
+  const row = plainOf(VYOS, 'hq-fw1').communication_matrix.find((x) => x.id === 'cm-10');
+  assert.deepEqual([row.ingress, row.action], ['ipsec:partner-b', 'ACCEPT']);
+});
+
+test('NAT: an exemption before the source NAT, masquerade behind an interface and every protocol', () => {
+  for (const [r, id, exempt, out] of [[IOSXE, 'rtr1', 'nat-3', 'GigabitEthernet0/0/0'], [VYOS, 'hq-fw1', 'nat-5', undefined], [VYOS, 'br-fw1', undefined, 'eth0']]) {
+    const rows = plainOf(r, id).nat_rules;
+    if (exempt) {
+      const at = rows.findIndex((x) => x.id === exempt);
+      assert.equal(rows[at]['nat-type'], 'NO_NAT', id);
+      assert.ok(rows[at]['d-prefix']?.length, `${id}: the exempted destination`);
+      assert.ok(at < rows.findIndex((x) => x['nat-type'] === 'SNAT'), `${id}: before the source NAT`);
+    }
+    if (out) assert.equal(rows.find((x) => x['nat-type'] === 'SNAT')['translation-ip'], out, id);
+    assert.equal(rows.find((x) => x['nat-type'] === 'SNAT')['p-type'], 'ANY', id);
+  }
+});
+
+test('DHCP NTP servers and the MSS clamp are exported', () => {
+  assert.deepEqual(plainOf(VYOS, 'hq-fw1').services.dhcp.scopes[0].ntp, ['10.10.10.1']);
+  assert.equal(itf(plainOf(VYOS, 'hq-fw1'), 'eth0').tcp_mss, 'pmtu');
+  assert.equal(itf(plainOf(VYOS, 'hq-fw1'), 'vti1').tcp_mss, 1360);
+  assert.equal(itf(plainOf(IOSXE, 'rtr1'), 'Tunnel10').tcp_mss, 1360);
+});
+
+test('MSTP region, revision and instances; the voice VLAN of a port', () => {
+  for (const id of ['agg1', 'acc1']) {
+    const l2 = plainOf(ARUBA, id).settings.l2;
+    assert.deepEqual([l2.mst_region, l2.mst_revision, l2.mst_instances], ['PLANT', 1, [{ id: 1, vlans: '10,20' }]], id);
+  }
+  assert.equal(itf(plainOf(ARUBA, 'acc1'), '1/1/2').voice_vlan, 20);
+});
+
+const VPN2 = `netatlas: 1
+title: t
+devices:
+  - id: r1
+    type: router
+    interfaces: [{id: wan, ip: 192.0.2.1/30}]
+    logical_interfaces:
+      - {id: t0, type: tunnel, source: wan, destination: 192.0.2.2, ip: 10.254.0.1/30, tunnel_mode: ipsec}
+      - {id: wg0, type: tunnel, source: wan, destination: 192.0.2.3, ip: 10.254.1.1/30}
+    services:
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        second_technology: wireguard
+        tunnels: [t0, wg0]
+        protected: [10.1.0.0/16]
+        ipsec:
+          peers: [{name: a, tunnel: t0, ike_version: 2, auth: psk, psk: "vault:vpn/a", encryption: aes-256-gcm, integrity: sha-384, dh_group: 20, esp_encryption: aes-256-cbc, esp_integrity: sha-256}]
+        wireguard:
+          private_key: "vault:vpn/wg"
+          tunnel: wg0
+          peers: [{name: b, public_key: "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", allowed_ips: [10.9.0.0/16]}]
+`;
+
+test('IPsec and WireGuard on one device, different ciphers for the data and a written tunnel mode', () => {
+  const c = plainOf(loadText(VPN2), 'r1');
+  assert.deepEqual([c.services.vpn.technology, c.services.vpn.second_technology], ['ipsec', 'wireguard']);
+  const [a] = c.services.vpn.ipsec.peers;
+  assert.deepEqual([a.esp_encryption, a.esp_integrity], ['aes-256-cbc', 'sha-256']);
+  assert.equal(c.services.vpn.wireguard.tunnel, 'wg0');
+  assert.equal(itf(c, 't0').tunnel_mode, 'ipsec');
+});
+
+const L2SW = `netatlas: 1
+title: t
+devices:
+  - id: sw1
+    type: switch
+    management: [mgmt]
+    interfaces:
+      - {id: mgmt, ip: 10.0.99.5/24, vrf: oob}
+      - {id: p1, vlans: [10, 20], native: 10, voice_vlan: 30}
+      - {id: p2}
+      - {id: p3}
+    logical_interfaces: [{id: lag1, type: virtual, members: [p2, p3], lacp: static, vlans: 10}]
+    vrfs: [{name: oob, rd: "65000:1", import: ["65000:1"], export: ["65000:1"]}]
+`;
+
+test('an out-of-band port on a Layer 2 switch, a static aggregate and written VRF targets', () => {
+  const c = plainOf(loadText(L2SW), 'sw1');
+  assert.equal(itf(c, 'mgmt').out_of_band, true);
+  assert.equal(itf(c, 'p1').out_of_band, undefined);
+  assert.deepEqual(itf(c, 'lag1').lacp, { mode: 'static' });
+  assert.ok(c.vlans.includes(30), 'the voice VLAN is among the VLANs');
+  assert.deepEqual(c.vrf_settings, [{ name: 'oob', rd: '65000:1', import: ['65000:1'], export: ['65000:1'] }]);
+});
