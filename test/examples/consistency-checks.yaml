@@ -303,6 +303,15 @@ devices:
       ospf: {}                                                # firewall-routing: a firewall that runs OSPF
     settings:
       management: {allowed_networks: [10.0.99.0/24], vrf: mgmt}
+      logging:
+        ntp_servers:
+          - 192.0.2.10                                        # ntp-auth-incomplete: no key, on a device with NTP keys
+          - {host: 192.0.2.11, key: 1, nts: true}             # ntp-nts-with-key: both on one server
+        ntp_keys:
+          - {id: 1, algorithm: md5, key: "vault:net/ntp"}     # ntp-key-weak: MD5
+        syslog_servers:
+          - {host: 192.0.2.20, transport: tls}                # syslog-tls-incomplete: TLS without a CA
+          - 192.0.2.21
     services:
       vpn:
         operation: remote_access
