@@ -33,6 +33,7 @@ config_profiles:
         lockout_attempts: 5
         lockout_time: 900
         password_history: 5
+        password_min_changed: 4
       aaa:
         enabled: true
         servers:
@@ -105,7 +106,7 @@ port_profiles:
         root_guard: true
         port_auth: dot1x-mab
         port_auth_clients: 2
-        port_auth_reauth: 3600
+        port_auth_reauth: 28800
         port_auth_critical_vlan: 10
         port_security: true
         port_security_max_macs: 2
@@ -276,6 +277,7 @@ devices:
         description: SSH from OOB
         filter-group: MGMT-CP
         source: T-4
+    x-aruba-cx: {cli-session max-per-user: "5"}
   - id: acc1
     hostname: acc1
     type: switch

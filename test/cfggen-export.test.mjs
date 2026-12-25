@@ -372,7 +372,7 @@ test('passthrough takes a list of scalars per key; an empty or nested list is an
 
 test('password history, maximum age, changed characters and lockout window are exported', () => {
   const aruba = plainOf(ARUBA, 'agg1').settings.users;
-  assert.equal(aruba.password_history, 5);
+  assert.deepEqual([aruba.password_history, aruba.password_min_changed], [5, 4]);
   const iosxe = plainOf(IOSXE, 'rtr1').settings.users;
   assert.deepEqual([iosxe.password_max_age, iosxe.password_min_changed, iosxe.lockout_window], [90, 8, 60]);
 });
@@ -428,7 +428,7 @@ test('with a different source for one service the export states the source of ea
 
 test('802.1X clients, reauthentication and the critical VLAN are on the port, and the VLAN is among the VLANs', () => {
   const l2 = itf(plainOf(ARUBA, 'acc1'), '1/1/1').settings.l2;
-  assert.deepEqual([l2.port_auth_clients, l2.port_auth_reauth, l2.port_auth_critical_vlan], [2, 3600, 10]);
+  assert.deepEqual([l2.port_auth_clients, l2.port_auth_reauth, l2.port_auth_critical_vlan], [2, 28800, 10]);
   assert.ok(plainOf(ARUBA, 'acc1').vlans.map((v) => v.id ?? v).includes(10));
 });
 

@@ -14,6 +14,22 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Identity and access:** a user's password says what its reference holds
+  (plain text or a hash form), SSH keys are a list of public keys or
+  references, and a user can have a full name. New settings for password
+  history, age and changed characters, the lockout window, SSH password login
+  and port, AAA authorization, fail-through, console order and change of
+  authorization, a server's timeout and source, SNMPv3 access and views, trap
+  receivers with a version and user, 802.1X clients, reauthentication and
+  fail and critical VLANs, and a different source per service (which NTP,
+  syslog and AAA follow, statically and in the simulation). HSRP and GLBP
+  groups take authentication. The device export carries all of it, and old
+  files load and export unchanged.
+- Roles and users has one row per user; AAA servers, trap receivers and
+  SNMPv3 users have their details in the row's Options.
+- Checks `ssh-password-no-lockout`, `snmpv3-write-unencrypted`,
+  `user-secret-plain`, `ssh-key-private` and `fhrp-auth-partial`: access that
+  is less protected than it looks.
 - **Time and logging:** NTP servers can carry a key, "prefer", "fast start"
   and NTS; NTP keys have a number and an algorithm; syslog servers can carry
   a transport (UDP, TCP, TLS), port, trusted CA, certificate name and
@@ -490,6 +506,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+- SNMPv2c communities and SNMPv3 users were not shown on the Configuration
+  card, although a file could state them.
 - Device export: conflicting relation values are no longer exported; eBGP and
   iBGP relations are; a refused relation key blocks the export.
 - Device export: an error whose device is not known blocks the export instead of
