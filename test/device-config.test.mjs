@@ -112,9 +112,11 @@ test('absent is not empty is not disabled: an enabled protocol with nothing writ
   assert.equal('protocols' in plain(cfg(bare, 'r2')), false, 'no protocol written: no protocols key');
 });
 
-test('exclusions: label, description, attrs, mac, labels of interfaces never appear', () => {
-  const text = W.deviceConfigYaml(cfg(NET, 'r1').config);
-  for (const s of ['Core router', 'the core', 'SN123', 'serial', '00:11:22:33:44:55', 'uplink', 'description', 'attrs']) assert.ok(text.indexOf(s) < 0, `"${s}" is in the file`);
+test('exclusions: labels, the device’s description, the values of attrs and a mac never appear; what is left out is named', () => {
+  const r = cfg(NET, 'r1');
+  const text = W.deviceConfigYaml(r.config);
+  assert.deepEqual(r.notRepresented.map((x) => x.what), ['attrs', 'description', 'interfaces.Gi0/0.mac']);
+  for (const s of ['Core router', 'the core', 'SN123', '00:11:22:33:44:55', 'uplink']) assert.ok(text.indexOf(s) < 0, `"${s}" is in the file`);
 });
 
 test('the YAML is the writer’s, parses back to the same data, and the same model gives the same bytes in any order', () => {
@@ -187,7 +189,7 @@ test('the rulesets features block: state is never defaulted, rows keep their ord
   assert.deepEqual(out.communication_matrix.map((r) => r.id), ['cm-2', 'cm-1'], 'authored order, never sorted');
   assert.equal(out.communication_matrix[0].action, 'ACCEPT', 'the contract spelling');
   assert.equal('p-option-type' in out.communication_matrix[0], false, 'an empty cell is left out, never ANY');
-  assert.deepEqual(out.policy, { enabled: true, default_action: 'deny' });
+  assert.deepEqual(out.policy, { enabled: true, default_action: 'deny', default_action_scope: 'transit' });
   const block = (patch) => RF.rulesetFeatures({ ...base, ...patch }).blockers.map((b) => b.what);
   assert.ok(block({ policy: { ...base.policy, enabled: undefined } }).includes('policy.enabled'));
   assert.ok(block({ policy: { ...base.policy, defaultAction: undefined } }).includes('policy.default_action'));

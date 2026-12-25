@@ -58,6 +58,8 @@ export interface SvcParam {
   placeholder?: string;
   /** written and checked, without an effect in the simulation: its label says so */
   unsimulated?: true;
+  /** only the simulation reads it (a clock's initial error): no device has such a setting, so the device configuration export leaves it out and says so */
+  simulationOnly?: true;
   /** shown in the collapsed Advanced section of its card (an infrequently changed setting, a modelling default) */
   advanced?: boolean;
   /** one of several parameters is enough: what the service needs, in words, said once at this one */
@@ -335,9 +337,9 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
       { key: 'sync_interval', label: 'Sync interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '0.5, 1 or 2 s (default 1 s).', placeholder: '1s' },
       { key: 'delay_req_interval', label: 'Delay request interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '1, 2, 4 … 32 s (default 1 s, logMinDelayReqInterval 0).', placeholder: '1s' },
       { key: 'announce_receipt_timeout', label: 'Announce receipt timeout', type: 'int', min: 2, max: 10, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Announce intervals without an Announce before a master is lost (default 3).', placeholder: '3' },
-      { key: 'clock_offset', label: 'Initial clock offset', type: 'text', advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its clock against true time at the start, e.g. +250us, -3ms (empty: a modelling default).', placeholder: 'from the device (±500 µs)' },
-      { key: 'drift', label: 'Clock drift', type: 'text', advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its oscillator’s frequency error, e.g. 20ppm, -5ppm (empty: a modelling default).', placeholder: 'from the device (±20 ppm)' },
-      { key: 'timestamping', label: 'Timestamping', type: 'enum', advanced: true, options: [{ id: 'hardware', label: 'Hardware (8 ns, on the wire)' }, { id: 'software', label: 'Software (1 µs, before queueing)' }], help: 'Where its timestamps are taken (a modelling assumption; empty: software).' },
+      { key: 'clock_offset', label: 'Initial clock offset', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its clock against true time at the start, e.g. +250us, -3ms (empty: a modelling default).', placeholder: 'from the device (±500 µs)' },
+      { key: 'drift', label: 'Clock drift', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its oscillator’s frequency error, e.g. 20ppm, -5ppm (empty: a modelling default).', placeholder: 'from the device (±20 ppm)' },
+      { key: 'timestamping', label: 'Timestamping', type: 'enum', simulationOnly: true, advanced: true, options: [{ id: 'hardware', label: 'Hardware (8 ns, on the wire)' }, { id: 'software', label: 'Software (1 µs, before queueing)' }], help: 'Where its timestamps are taken (a modelling assumption; empty: software).' },
     ],
   },
   {

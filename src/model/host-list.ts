@@ -6,8 +6,8 @@
  *  - A host is `{name, ip, aliases?, description?}`: `ip` is one IPv4 or IPv6 address (a host, /32 or /128) or a prefix.
  *    `aliases` are other names of the same host, kept on purpose. Names and aliases together are unique ignoring case.
  *    A rule's host cell names a host by the exact spelling of its name or of an alias.
- *  - The marks of a host cell (s-host, d-host) and the address cell beside it (s-ip, d-ip; a NAT row's nat-ip where
- *    its type pairs it, `pairedAddressColumn`):
+ *  - The marks of a host cell (s-host, d-host) and the address cell beside it (s-ip, d-ip; in a NAT row a SNAT's nat-ip
+ *    and a DNAT's translation-ip, `pairedAddressColumn`):
  *      listed        the exact spelling is in the list (`alias`: it is an alias of the mark's host): a "listed" badge; the
  *                    address is checked against it;
  *      address       listed, but the address cell holds another address: a warning with the fix (the list's address);
@@ -65,16 +65,23 @@ export function addressKey(text: string): string {
   return p ? `${p.version}:${p.bytes.join('.')}/${p.prefix}` : '';
 }
 
-/** Which address cell a host cell pairs with: nat-ip is the source's address of a SNAT rule and the published one of a DNAT rule. */
+/**
+ * Which address cell a host cell pairs with. In a NAT row it is the inside host's own address, as the device export and
+ * the vendors read it: a SNAT rule's source is nat-ip, a DNAT rule's server is translation-ip (its nat-ip is the outside
+ * address it is published at, never the server's). The other host cell of a NAT row has no address of its own (null).
+ */
 export function pairedAddressColumn(kind: RulesetKind, row: RulesetRow, hostCol: 's-host' | 'd-host'): string | null {
   if (kind === 'communication_matrix') return hostCol === 's-host' ? 's-ip' : 'd-ip';
   const t = cellText(row['nat-type']).toUpperCase();
   if (t === 'SNAT' && hostCol === 's-host') return 'nat-ip';
-  if (t === 'DNAT' && hostCol === 'd-host') return 'nat-ip';
+  if (t === 'DNAT' && hostCol === 'd-host') return 'translation-ip';
   return null;
 }
 
-/** The host's address as a NAT row's nat-ip (one IPv4 address: a /32 or a bare one), or '' when it is none. */
+/** The address cells of a NAT row: one bare IPv4 address, no prefix. */
+const isNatColumn = (col: string): boolean => col === 'nat-ip' || col === 'translation-ip';
+
+/** The host's address as a NAT row's address cell (one IPv4 address: a /32 or a bare one), or '' when it is none. */
 function natAddress(ip: string): string {
   const t = ip.trim();
   const a = t.endsWith('/32') ? t.slice(0, -3) : t;
@@ -94,7 +101,7 @@ function cellAddress(col: string, raw: string | undefined): CellAddress {
   const text = cellText(raw);
   if (asciiLower(text) === 'any') return { state: 'any', key: '', text };
   let key = '';
-  if (col === 'nat-ip') {
+  if (isNatColumn(col)) {
     const p = parseIpv4Cell(text);
     if ('addr' in p) key = addressKey(p.addr);
   } else {
@@ -114,9 +121,9 @@ export function hostListAddress(text: string): string {
   return p && p.prefix === (p.version === 4 ? 32 : 128) ? t.slice(0, t.indexOf('/')) : t;
 }
 
-/** The value an address cell gets for a host's address ('' when the cell can't hold it: a prefix or IPv6 in nat-ip). */
+/** The value an address cell gets for a host's address ('' when the cell can't hold it: a prefix or IPv6 in a NAT row). */
 export function addressCellValue(col: string, ip: string): string {
-  return col === 'nat-ip' ? natAddress(ip) : hostAddressCell(ip);
+  return isNatColumn(col) ? natAddress(ip) : hostAddressCell(ip);
 }
 
 /** The host cell an address cell belongs to (the reverse of `pairedAddressColumn`), or null. */
@@ -268,7 +275,7 @@ function buildUsage(ix: HostIndex, lists: readonly HostRowList[]): HostUsage {
   // (the same address text stands in many rows: read each once)
   const read = new Map<string, CellAddress>();
   const addressOf = (col: string, raw: string | undefined): CellAddress => {
-    const k = (col === 'nat-ip' ? 'n' : 'c') + (raw || '');
+    const k = (isNatColumn(col) ? 'n' : 'c') + (raw || '');
     return read.get(k) || read.set(k, cellAddress(col, raw)).get(k)!;
   };
   let serial = 0;
