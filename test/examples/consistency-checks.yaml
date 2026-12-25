@@ -415,8 +415,21 @@ devices:
               dh_group: 19
               pfs: 19
     nat_rules:
-      - {id: nat-71, nat-type: NO_NAT, s-host: 10.71.1.0/24, d-host: ANY, p-type: ANY, network-interface: lan}  # nat-exempt-wide, nat-exempt-unfiltered
-      - {id: nat-72, nat-type: SNAT, s-host: vpn-fw-web, d-host: ANY, nat-ip: 10.71.1.10, translation-ip: 198.51.100.3, p-type: "TCP,UDP", network-interface: lan}
+      -  # nat-exempt-wide, nat-exempt-unfiltered
+        id: nat-71
+        nat-type: NO_NAT
+        s-host: 10.71.1.0/24
+        d-host: ANY
+        p-type: ANY
+        network-interface: lan
+      - id: nat-72
+        nat-type: SNAT
+        s-host: vpn-fw-web
+        d-host: ANY
+        nat-ip: 10.71.1.10
+        translation-ip: 198.51.100.3
+        p-type: "TCP,UDP"
+        network-interface: lan
     policy:
       enabled: true
       default_action: deny
@@ -424,9 +437,53 @@ devices:
         - {name: transit, kind: forward}
         - {name: self, kind: input, default_action: deny}
     communication_matrix:
-      - {id: cm-71, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: 10.71.1.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: "ipsec:partner-a", egress: lan, description: partner A, filter-group: transit, source: review}  # ipsec-row-wide
-      - {id: cm-72, s-host: ANY, s-ip: 10.72.0.0/16, s-port: ANY, d-host: ANY, d-ip: 10.71.1.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: wan, egress: lan, description: partner B, filter-group: transit, source: review}  # ipsec-row-clear-text
-      - {id: cm-73, s-host: ANY, s-ip: 10.71.1.0/24, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: lan, egress: wan, description: web, filter-group: transit, source: review}
+      -  # ipsec-row-wide
+        id: cm-71
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: 10.71.1.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: "ipsec:partner-a"
+        egress: lan
+        description: partner A
+        filter-group: transit
+        source: review
+      -  # ipsec-row-clear-text
+        id: cm-72
+        s-host: ANY
+        s-ip: 10.72.0.0/16
+        s-port: ANY
+        d-host: ANY
+        d-ip: 10.71.1.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: wan
+        egress: lan
+        description: partner B
+        filter-group: transit
+        source: review
+      - id: cm-73
+        s-host: ANY
+        s-ip: 10.71.1.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan
+        egress: wan
+        description: web
+        filter-group: transit
+        source: review
   # a fabric: mlag-peer-link (no cable), anycast-gateway-alone (10.73.2.1), anycast-mac-differs (10.73.1.1),
   # evpn-session-no-auth (evpn-lf), vni-shared (10073), vrf-targets-shared (GUEST imports TENANT's)
   - id: lf1
