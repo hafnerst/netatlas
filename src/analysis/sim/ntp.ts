@@ -39,7 +39,7 @@
 import { compareAddr, formatAddr } from '../ipmath';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { addressHolders } from '../names';
-import { ntpUpstreams, usesNts } from '../service-clients';
+import { ntpSource, ntpUpstreams, usesNts } from '../service-clients';
 import { Relation } from '../../model/types';
 import { upstreamOf } from '../relation-profile';
 import { durationText } from './params';
@@ -129,7 +129,7 @@ export class NtpSim {
     const a = parseAddress(addr);
     const hs = addressHolders(this.P.m, addr);
     if (!a || !hs.length) return null;
-    return hs.length === 1 ? hs[0] : this.P.e.ownerSeenFrom(client, '', a as IpAddr);
+    return hs.length === 1 ? hs[0] : this.P.e.ownerSeenFrom(client, (ntpSource(this.P.m, client) || {}).vrf || '', a as IpAddr);
   }
 
   /** A device's stratum as it knows it now: its own, one more than its source's last response said, else 16 (unsynchronized); 16 while it is off. */

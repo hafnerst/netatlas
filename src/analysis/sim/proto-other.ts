@@ -242,12 +242,15 @@ export function installFhrp(P: ProtocolSim): void {
     if (m.owner) master(m, `${why}: it owns ${formatAddr(m.vip)} (priority 255)`);
     else backup(m, why);
   };
+  /** A message whose authentication (mode and key reference, fhrpAuth) is not the member's own is discarded: RFC 2338 §7.1, HSRP and GLBP alike. */
+  const badAuth = (m: FhrpMember, d: { from?: string; auth?: string }): boolean => {
+    if ((d.auth || '') === (m.auth || '')) return false;
+    const [type, noun] = hsrpLike(m.protocol) ? ['Hello', 'Hello'] : ['Advertisement', 'advertisement'];
+    P.e.note('drop', m.protocol, m.dev, d.from || '', type, m.state, `${m.dev} discards ${d.from}'s ${label(m)} ${noun}: authentication mismatch (${(d.auth || 'none').split('|')[0]} there, ${(m.auth || 'none').split('|')[0]}${d.auth && m.auth && d.auth.split('|')[0] === m.auth.split('|')[0] ? ', another key' : ''} here)`);
+    return true;
+  };
   const vrIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string; auth?: string }, ttl: number): void => {
-    // RFC 2338 §7.1: an advertisement whose authentication fails is discarded (by mode and key reference: fhrpAuth)
-    if ((d.auth || '') !== (m.auth || '')) {
-      P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards ${d.from}'s ${label(m)} advertisement: authentication mismatch (${(d.auth || 'none').split('|')[0]} there, ${(m.auth || 'none').split('|')[0]}${d.auth && m.auth && d.auth.split('|')[0] === m.auth.split('|')[0] ? ', another key' : ''} here)`);
-      return;
-    }
+    if (badAuth(m, d)) return;
     if (ttl !== 255) {
       P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards a ${label(m)} advertisement with TTL ${ttl} (RFC 9568 §7.1: only TTL 255)`);
       return;
@@ -319,7 +322,8 @@ export function installFhrp(P: ProtocolSim): void {
     set(m, 'Listen', why);
     hsTick(m);
   };
-  const hsIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string; state?: string; op?: string }): void => {
+  const hsIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string; state?: string; op?: string; auth?: string }): void => {
+    if (badAuth(m, d)) return;
     const theirs = { at: P.e.now, prio: d.prio || 0, ip: d.ip || '0.0.0.0', dev: d.from || '' };
     const better = outranks(theirs.prio, theirs.ip, m.prio, ownIp(m));
     if (d.op === 'Resign') {

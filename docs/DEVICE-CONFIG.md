@@ -62,7 +62,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
 | `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
-| `users`, `roles` | The local users (a secret only as the reference written in the model) and the roles they use, with their permissions and vendor hints. |
+| `users`, `roles` | The local users (a secret only as the reference written in the model, with its form when stated; public SSH keys as they are) and the roles they use, with their permissions and vendor hints. |
 | `passthrough` | The `x-<vendor>` blocks as written, each marked "not validated". |
 | `not_stated` | Per category, the settings the model does not state. |
 | `not_represented` | What the file does not carry: `what` (a path) and `why`. |
@@ -264,6 +264,52 @@ are written by the same rules as everything else in this file.
   or an NTP key is written only as the reference the model holds
   (`vault:net/netadmin`), never as a value. A literal in a secret field is an
   error in the model, is not kept, and so cannot reach the file.
+* **Forms of a secret.** A user's `secret_form` and `management.enable_secret_form`
+  say what the reference resolves to: `plain`, a finished hash (`sha512`,
+  `scrypt`, `pbkdf2`), or `encrypted`, the text the device's own configuration
+  shows. Without it the form is not stated: the generator asks, it does not guess.
+  `users.password_hash` is how the device stores a plain password; a finished hash
+  the device can't take is refused. Every other reference (AAA, SNMP, NTP,
+  routing and FHRP keys, communities) resolves to the plain key.
+* **Users.** With `auth: password`, `secret` is the password and `ssh_keys` are
+  further ways in. With `auth: ssh-key` the user has no password: the keys are
+  `ssh_keys`, and in an older model `secret`, a reference to one key. An entry of
+  `ssh_keys` is a public key as `authorized_keys` writes it (type, key data,
+  comment), so its type and fingerprint can be read from it, or a reference to one.
+* **Login order.** `aaa.authentication_order` holds for every way in, and
+  `aaa.console_order` replaces it on the console. `authorization` (`login`: the
+  user's rights; `commands`: each command) uses the methods of the same order, on
+  the console too. `fail_through: false`: the next method is asked only when one
+  does not answer. A platform's server groups are the servers of one protocol, in
+  the listed order.
+* **Accounting** covers logins and commands and, on a device with port access
+  control and a RADIUS server, the sessions of those ports. A RADIUS server's
+  accounting port is its `port` plus one (1813). With `dynamic_authorization`, the
+  RADIUS servers of the list may send changes, authenticated by the same key.
+* **Lockout.** `lockout_attempts` failed logins within `lockout_window` lock the
+  account for `lockout_time`. `management.allowed_networks` may still log in while
+  a platform blocks logins as a whole. A generator says so where its platform locks
+  the device or the sender instead of the account. The model has no longest
+  password: the platform's own maximum applies.
+* **SNMP.** A v3 user's `access` and `view` make its group; the group's name is the
+  generator's. Without `view` the user sees everything. Without `access` its right
+  is not stated: never write read-write. A trap receiver without `version` gets
+  `v3` when it has a `user`, else the one version `snmp.version` names; without
+  `user`, the only v3 user (several: the generator asks). A v2c receiver gets the
+  first read-only community. Every trap type of the platform is sent.
+* **SSH.** `ssh_password_login: false` accepts keys only. Without `ssh_port`: 22.
+  `tcp_keepalives: true` has no interval in the model: the generator uses 60 s.
+* **Port access control.** The VLANs of `port_auth_fail_vlan` (the sign-in was
+  refused) and `port_auth_critical_vlan` (no RADIUS server answers) are in `vlans`.
+  Where a platform needs a role for them, its name is the generator's.
+* **Different source per service.** Every service of the device uses
+  `management.interface` and `management.vrf` (syslog: `logging.source_interface`
+  and its VRF), unless the model states one for the service. Then
+  `management.sources` holds the result for each of `ssh`, `https`, `snmp`, `ntp`,
+  `syslog` and `aaa` that is on: use these rows as they are. A row without `vrf` is
+  in no VRF, one without `interface` leaves the interface to the routing table. An
+  AAA server's own `interface` or `vrf` wins over the `aaa` row, and an interface
+  without a `vrf` beside it is in its own VRF.
 * **Roles** the device's users use are listed once, by id, with their
   permissions in the vocabulary's order and their vendor hints; roles nobody uses
   are not. The users come from the device's profiles and the device itself; a
@@ -299,7 +345,7 @@ are written by the same rules as everything else in this file.
   `severity` wins over `syslog_severity`. `ca` is a reference to the CA
   certificate; the last part of the reference is the name of the trust anchor.
   `peer_name` is the name the certificate must have; without it, the host. Without `syslog_facility` every message keeps its own.
-* **Where time and log messages leave from.** From `management.interface`, in
+* **Where time and log messages leave from.** Without `management.sources`, from `management.interface`, in
   `management.vrf`, when they are stated; for syslog `logging.source_interface`
   wins. Nothing stated: the routing table decides.
 * **PTP.** `transport` and `delay_mechanism` are written only when the model

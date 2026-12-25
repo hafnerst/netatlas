@@ -21,7 +21,8 @@
  */
 import { compareNames } from '../model/order';
 import { normalizeProtocol } from '../model/protocols';
-import { settingOf } from '../model/settings-catalog';
+import { publicSshKeyProblem } from '../model/secret-ref';
+import { SECRET_FORMS, settingOf } from '../model/settings-catalog';
 import type { Model } from '../model/types';
 import { SECRET_SHOWN, holdsSecret, isSecretKey, movedKeys, shownText } from './diff-parts';
 
@@ -333,6 +334,10 @@ function declaredSecrets(t: CMap, out: Set<string>): void {
 function secretUnder(at: string, key: string, v: CNode, c: Cx): boolean {
   // (written nested, `settings: {users: {password_min_length: 14}}`: the id is the category and the name)
   const id = /(?:^|\.)settings\.([^.]+\.[^.]+)$/.exec(at);
+  // (what a password's reference holds, never the password; a text that is none of the forms may be one)
+  if (key === 'secret_form' && /(^|\.)users\[\]\.secret_form$/.test(at)) return !(typeof v === 'string' && (SECRET_FORMS as readonly string[]).indexOf(v) >= 0);
+  // (a public key is shown; anything else written there may be a private key or a password)
+  if (/(^|\.)users\[\]\.ssh_keys$/.test(at)) return typeof v === 'string' && publicSshKeyProblem(v) !== null;
   if (c.secretKeys.has(key) || (id && c.secretKeys.has(id[1]))) return true;
   // (a table's column says itself whether it holds a secret: `ca` does, an NTP server's `key` is the number of one)
   const cell = /(?:^|\.)settings\.([^.]+\.[^.]+)\.([^.]+)$/.exec(at);
