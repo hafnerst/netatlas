@@ -37,6 +37,7 @@ import { SERVICES, SvcDef, SvcParam, SvcValues } from '../model/service-registry
 import { ParamDef, ServiceDef, paramsAt } from '../model/services';
 import { autoIpv6 } from '../model/ipv6';
 import type { Device, Interface, Model, Route, ServiceConfig, VpnService } from '../model/types';
+import { deviceInterfaces } from '../model/types';
 import { VpnParam, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnPeerName, vpnPeerParams, vpnTunnelAddress } from '../model/vpn-params';
 import { isSecretRef } from '../model/secret-ref';
 
@@ -140,6 +141,8 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
       notRep.push({ what: at('protocols.' + s.id), why: 'a protocol of the model’s own definition has no registry here' });
       continue;
     }
+    // (a routing protocol's settings at an interface are written with its bindings: protocols.<id>.interfaces)
+    if (def.sessions && s.id === 'ospf') continue;
     const v = serviceValues(s, paramsAt(def, 'interface'));
     const preempt = fhrpPreempt(model, i, s.id, notRep);
     if (preempt !== undefined) v.entries.push(['preempt', preempt]);
@@ -182,7 +185,7 @@ function serviceValues(s: ServiceConfig, defs: ParamDef[]): DcObj {
   const e: Array<[string, DcValue | undefined]> = [];
   for (const p of defs) {
     const v = s.values.get(p.key);
-    if (v !== undefined) e.push([p.key, isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
+    if (v !== undefined) e.push([p.key, p.flag ? v === 'true' : isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
   }
   return obj(e);
 }
@@ -192,9 +195,9 @@ const isIntParam = (p: ParamDef): boolean => p.type === 'int' || p.type === 'are
 
 /** The bindings of a protocol on this device: the relations of the protocol that name one of its interfaces, with the endpoint settings they write. */
 function bindings(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[]): DcValue[] {
-  const params = paramsAt(def, 'endpoint');
+  const params = paramsAt(def, 'endpoint').filter((p) => p.key !== 'peer-address');
   // per interface and parameter, every value the relations write: one is exported, several are a conflict
-  const byIface = new Map<string, Map<string, Set<string | number>>>();
+  const byIface = new Map<string, Map<string, Set<string | number | boolean>>>();
   for (const r of relationsOf(model, dev.id, def.id)) {
     for (const ep of r.endpoints) {
       if (ep.device !== dev.id) continue;
@@ -202,19 +205,32 @@ function bindings(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[
         notRep.push({ what: `protocols.${def.id}.relation.${r.id}`, why: 'the relation names the device, not one of its interfaces: no binding to write' });
         continue;
       }
-      const cur = byIface.get(ep.iface) || new Map<string, Set<string | number>>();
+      const cur = byIface.get(ep.iface) || new Map<string, Set<string | number | boolean>>();
       for (const p of params) {
         const v = endpointValue(r, p, dev.id);
-        if (v !== undefined) cur.set(p.key, (cur.get(p.key) || new Set<string | number>()).add(v));
+        if (v !== undefined) cur.set(p.key, (cur.get(p.key) || new Set<string | number | boolean>()).add(v));
       }
       byIface.set(ep.iface, cur);
     }
   }
+  // what the interfaces write themselves: an area without a neighbour, passive (validation refuses another area than the relation's)
+  const own = new Map<string, ServiceConfig>();
+  if (def.id === 'ospf') {
+    for (const i of deviceInterfaces(dev)) {
+      const s = i.services.find((x) => x.id === def.id);
+      if (!s) continue;
+      own.set(i.id, s);
+      if (!byIface.has(i.id)) byIface.set(i.id, new Map());
+    }
+  }
   const out: DcValue[] = [];
   for (const id of Array.from(byIface.keys()).sort(compareNames)) {
-    const vals = byIface.get(id) as Map<string, Set<string | number>>;
+    const vals = byIface.get(id) as Map<string, Set<string | number | boolean>>;
     const e: Array<[string, DcValue | undefined]> = [['id', id]];
+    const mine = own.get(id);
+    if (mine) e.push(...serviceValues(mine, paramsAt(def, 'interface')).entries);
     for (const p of params) {
+      if (e.some((x) => x[0] === p.key)) continue;
       const v = Array.from(vals.get(p.key) || []);
       if (v.length === 1) e.push([p.key, v[0]]);
       else if (v.length) notRep.push({ what: `protocols.${def.id}.interfaces.${id}.${p.key}`, why: `the relations write different values (${v.map(String).sort(compareNames).join(', ')}); none is exported here${def.id === 'bgp' ? ', each session’s is in neighbors' : ''}` });

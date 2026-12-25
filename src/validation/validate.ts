@@ -6,6 +6,7 @@ import { CLASS_ROLES, CLASS_TEXT, IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_T
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
 import { DEVICE_TYPE_IDS, deviceTypeInText, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint, withArticle } from '../model/device-types';
+import { checkRoutingSettings } from './routing-settings';
 import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3, unmanagedOption } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
@@ -1362,6 +1363,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkNetServices(c, model, svcNodes);
   // the network policies' interfaces, zones and objects
   checkNetPolicies(c, model, policyNodes);
+  // the routing parameters that name an interface, an area or a peer's address
+  checkRoutingSettings(c, model, top);
   // the services' references, the Wi-Fi networks against the uplinks, the wireless connections, the controllers
   checkServices(c, model, svcBlocks, linkNodes);
   checkApplications(c, model, svcBlocks.map((b) => b.apps).filter((x): x is AppNodes => !!x));
@@ -1966,7 +1969,7 @@ function readServices(
         const allowed = own.map((p) => p.key).concat(scope === 'device' && def.routerId !== 'none' ? [ROUTER_ID_KEY] : [], policyKeys);
         const where: { [k: string]: string } = {};
         for (const p of def.params) {
-          if (p.scope === scope) continue;
+          if (p.scope === scope || where[p.key] !== undefined) continue;
           where[p.key] = p.scope === 'interface' ? `${p.label} is set per interface, in the interface's protocols:` : p.scope === 'endpoint' ? `${p.label} is set on ${def.label} relations, in their attrs (per device: ${p.key}: {${device}: …})` : `${p.label} is set on the device, in its protocols:`;
         }
         if (scope === 'interface' || def.routerId === 'none') where[ROUTER_ID_KEY] = `${def.label} uses no router ID`;

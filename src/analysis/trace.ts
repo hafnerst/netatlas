@@ -43,7 +43,7 @@ import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
 import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
-import { VirtualGateway, virtualGateways } from './identity';
+import { VirtualGateway, trackedPriority, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { inspectionBlock, inspectionList } from './inspection';
@@ -992,45 +992,48 @@ export function nextHopAnswer(model: Model, device: string, iface: string, gatew
  * election's order (priority, the address owner, then the primary address); only members that are up.
  */
 export function vipActives(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null = null): VirtualGateway[] {
-  const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
-  const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
-  const primary = (g: VirtualGateway): IpAddr | undefined => (a.version === 4 ? own(g)[0] : undefined);
-  const live = virtualGateways(model)
-    .filter((g) => compareAddr(g.address, a) === 0 && g.device !== except && up(ctx, g.device, g.iface))
-    .sort((x, y) => {
-      const px = primary(x);
-      const py = primary(y);
-      return prio(y) - prio(x) || (px && py ? compareAddr(py, px) : 0) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface);
-    });
-  const seen = new Set<string>();
-  const out: VirtualGateway[] = [];
-  for (const g of live) {
-    const k = g.auth || '';
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(g);
-  }
-  return out;
+  const live = vipMembers(model, a, ctx, false).filter((g) => g.device !== except && up(ctx, g.device, g.iface));
+  const sides = new Map<string, VirtualGateway[]>();
+  for (const g of live) sides.set(g.auth || '', (sides.get(g.auth || '') || []).concat([g]));
+  const now = vipMembers(model, a, ctx, true);
+  return Array.from(sides.values())
+    .map((side) => vipWinner(side, now))
+    .sort((x, y) => now.indexOf(x) - now.indexOf(y));
 }
 
-export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
+/** A virtual address's members in the election's order: priority (the address owner 255), then the primary address; `tracked`: with the priorities that tracked interfaces leave them now. */
+function vipMembers(model: Model, a: IpAddr, ctx: RoutingCtx, tracked: boolean): VirtualGateway[] {
   const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
-  const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
+  const prio = (g: VirtualGateway): number => {
+    if ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0)) return 255;
+    const p = g.priority !== undefined ? g.priority : 100;
+    return tracked && g.track !== undefined && !up(ctx, g.device, g.track) ? trackedPriority(g.service, p, g.trackDecrement as number) : p;
+  };
   const primary = (g: VirtualGateway): IpAddr | undefined => (a.version === 4 ? own(g)[0] : undefined);
   const byAddr = (x: VirtualGateway, y: VirtualGateway): number => {
     const px = primary(x);
     const py = primary(y);
     return px && py ? compareAddr(py, px) : 0;
   };
-  const members = virtualGateways(model)
+  return virtualGateways(model)
     .filter((g) => compareAddr(g.address, a) === 0)
     .sort((x, y) => prio(y) - prio(x) || byAddr(x, y) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+}
+
+/** Who holds it among members in the order of their own priorities: the first, unless its tracked interface is down and one that preempts outranks it now (`now`: the order of today's priorities). */
+function vipWinner(side: VirtualGateway[], now: VirtualGateway[]): VirtualGateway {
+  const first = side[0];
+  return side.filter((g) => g === first || (!!g.preempt && now.indexOf(g) < now.indexOf(first))).sort((x, y) => now.indexOf(x) - now.indexOf(y))[0];
+}
+
+export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
+  const members = vipMembers(model, a, ctx, false);
   if (!members.length) return null;
   const svc = (model.services.get(members[0].service) || { label: members[0].service }).label;
   const what = `${svc}${members[0].group !== undefined ? ' group ' + members[0].group : ''}`;
   const live = members.filter((g) => g.device !== except && up(ctx, g.device, g.iface));
   if (!live.length) return null;
-  const h = live[0];
+  const h = vipWinner(live.filter((g) => (g.auth || '') === (live[0].auth || '')), vipMembers(model, a, ctx, true));
   // members with another authentication discard its advertisements and elect their own (vipActives): said
   const split = vipActives(model, a, ctx, except).filter((g) => g.device !== h.device || g.iface !== h.iface);
   const c = connectedOf(model, h.device).find((x) => x.iface === h.iface);
@@ -1038,10 +1041,11 @@ export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: stri
     .filter((r) => r.category === 'redundancy' && r.endpoints.some((e) => members.some((g) => g.device === e.device && (e.iface === undefined || e.iface === g.iface))))
     .sort((x, y) => cmpStr(x.id, y.id))[0];
   const first = members[0];
+  const why = h !== live[0] ? `${live[0].device}'s tracked interface ${live[0].track} is down` : `${first.device} is down`;
   const note =
     h === first
       ? `${formatAddr(a)} is the virtual address of ${what}; the active member is ${h.device}`
-      : `${formatAddr(a)} is the virtual address of ${what}; ${first.device} is down, ${h.device} has taken over`;
+      : `${formatAddr(a)} is the virtual address of ${what}; ${why}, ${h.device} has taken over`;
   const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note: split.length ? `${note}; ${split.map((g) => g.device).join(', ')} ${split.length === 1 ? 'is' : 'are'} active too (authentication mismatch: each side discards the other's advertisements)` : note };
   if (rel) out.relation = rel.id;
   return out;

@@ -5,7 +5,7 @@
  * leaves out, so that `not_represented` is complete. Only what the model says is written: a value that two objects
  * state differently is left out and reported, never picked by the order of the file. No gap's text holds a value.
  */
-import { relParam, bgpNeighbour } from './routing';
+import { relParam, bgpNeighbour, bgpPeerWritten } from './routing';
 import { deviceNetworks } from '../model/derive';
 import { compareNames } from '../model/order';
 import { protocolBase } from '../model/protocols';
@@ -44,9 +44,10 @@ export function unsafeText(t: string): string {
 }
 
 /** A relation's parameter for one device as a tree value: whole numbers as numbers; undefined when it is not written or no valid value (a secret written as text is none). */
-export function endpointValue(r: Relation, p: ParamDef, dev: string): string | number | undefined {
+export function endpointValue(r: Relation, p: ParamDef, dev: string): string | number | boolean | undefined {
   const v = relParam(r, p.key, dev);
   if (v === undefined || paramProblem(p, v) || (p.type === 'secret' && !isSecretRef(v)) || textProblems(v, TEXT_MAX).some((x) => x.severity === 'error') || (p.type === 'text' && literalSecretIn(v, 'prose').length)) return undefined;
+  if (p.flag) return v === 'true';
   return (p.type === 'int' || p.type === 'area') && isInt(v) ? Number(v) : v;
 }
 
@@ -54,7 +55,7 @@ export function endpointValue(r: Relation, p: ParamDef, dev: string): string | n
 
 /** The device's BGP neighbours, one per session and address family the relations describe, by VRF and address. */
 export function bgpNeighbours(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[]): DcValue[] {
-  const params = paramsAt(def, 'endpoint').filter((p) => p.key !== 'peer-as');
+  const params = paramsAt(def, 'endpoint').filter((p) => p.key !== 'peer-as' && p.key !== 'peer-address');
   const found = new Map<string, Array<Map<string, DcValue>>>();
   for (const r of relationsOf(model, dev.id, 'bgp')) {
     const what = `protocols.bgp.neighbors.${r.id}`;
@@ -285,6 +286,10 @@ export function modelGaps(model: Model, dev: Device): DcFinding[] {
       if (seen.has(key) || (key === 'preempt' && FHRP.indexOf(base) >= 0) || (lacp && lacpValue(r, key, lacp[1], dev.id) !== undefined)) continue;
       seen.add(key);
       const p = params.find((x) => x.key === key);
+      if (base === 'bgp' && key === 'peer-address') {
+        if (!devs.some((to) => to !== dev.id && bgpPeerWritten(model, r, dev.id, to)) && relParam(r, key, dev.id) !== undefined) out.push({ what: `${what}.${key}`, why: 'it is no address of the neighbour there: the address is derived' });
+        continue;
+      }
       if (!p) out.push({ what: literalSecretIn(k, 'config').length || key.length > 60 ? what + '.attrs' : `${what}.${key}`, why: 'an attribute the protocol has no parameter for: it is free-form and not written' });
       else if (endpointValue(r, p, dev.id) === undefined && relParam(r, key, dev.id) !== undefined) out.push({ what: `${what}.${key}`, why: p.type === 'secret' ? 'it is no secret reference: a secret is never written' : 'it is no valid value of this parameter' });
     }

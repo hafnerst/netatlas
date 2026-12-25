@@ -65,7 +65,7 @@ import { effectiveLinkBps } from '../model/cable-parts';
 import { deviceRoutingRole } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { normalizeProtocol, protocolBase } from '../model/protocols';
-import { bgpAsn, eigrpAsn, hasService, routerIdFor } from '../model/services';
+import { bgpAsn, eigrpAsn, hasService, ifaceServiceOf, routerIdFor, serviceOf } from '../model/services';
 import { Device, Interface, Model, Relation, Route, deviceInterfaces, relationDevices, routeKey } from '../model/types';
 import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { vethNetwork, isContainer } from '../model/virtual';
@@ -728,6 +728,18 @@ function ospfHelloParams(r: Relation, dev: string): { area: string; hello: numbe
  * not point-to-point, the two ends' prefix lengths on their common network
  * must be the same; '' when they are (or it does not apply).
  */
+function ospfPassiveRefusal(model: Model, a: Adjacency): string {
+  for (const [dev, iface] of [[a.from, a.iface], [a.to, a.peerIface]] as const) if (ospfPassive(model, dev, iface)) return ospfPassiveText(dev, iface as string);
+  return '';
+}
+
+/** Is an interface passive for OSPF (`protocols.ospf.passive`): its network is announced, no Hello is sent or taken there. The path trace and the simulation ask here. */
+export function ospfPassive(model: Model, device: string, iface: string | undefined): boolean {
+  const s = iface !== undefined ? ifaceServiceOf(model.index.interfaces.get(device + ':' + iface), 'ospf') : undefined;
+  return !!s && s.values.get('passive') === 'true';
+}
+export const ospfPassiveText = (device: string, iface: string): string => `OSPF is passive on ${device}:${iface}: no Hello is sent or taken there`;
+
 function ospfMaskRefusal(model: Model, r: Relation, a: Adjacency): string {
   if (a.via.version !== 4 || !a.iface) return '';
   if (ospfNetworkType(model, r, a.from) === 'point-to-point' || ospfNetworkType(model, r, a.to) === 'point-to-point') return '';
@@ -911,6 +923,10 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   };
   const aIfs = ifacesOf(from);
   const bIfs = ifacesOf(to);
+  // BGP: the address each end peers with, when the relation writes one (bgpPeerWritten)
+  const toAddr = protocol === 'bgp' ? bgpPeerWritten(model, r, from, to) : null;
+  const fromAddr = protocol === 'bgp' ? bgpPeerWritten(model, r, to, from) : null;
+  const meant = (want: IpAddr | null, c: Connected): boolean => !want || compareAddr(want, c.addr) === 0;
   const overNets: IpPrefix[] = [];
   for (const o of r.over) {
     const n = model.index.networks.get(o);
@@ -945,9 +961,9 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   const cands: Cand[] = [];
   let down = false;
   for (const a of connectedOf(model, from)) {
-    if (aIfs && aIfs.indexOf(a.iface) < 0) continue;
+    if ((aIfs && aIfs.indexOf(a.iface) < 0) || !meant(fromAddr, a)) continue;
     for (const b of connectedOf(model, to)) {
-      if (bIfs && bIfs.indexOf(b.iface) < 0) continue;
+      if ((bIfs && bIfs.indexOf(b.iface) < 0) || !meant(toAddr, b)) continue;
       if (!inPrefix(a.net, b.addr) || !inPrefix(b.net, a.addr)) continue;
       if (!isUp(ctx, from, a.iface) || !isUp(ctx, to, b.iface)) {
         down = true;
@@ -963,7 +979,7 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   }
   // BGP may peer between addresses that are not on a shared network (loopbacks): the session's next hop resolves through the table
   if (protocol === 'bgp') {
-    const peer = bgpPeerAddress(model, to, bIfs, ctx);
+    const peer = toAddr ? connectedOf(model, to).find((c) => isUp(ctx, to, c.iface) && (!bIfs || bIfs.indexOf(c.iface) >= 0) && meant(toAddr, c)) : bgpPeerAddress(model, to, bIfs, ctx);
     if (peer) {
       const fromVrf = aIfs && aIfs.length ? ifaceVrf(model, from, aIfs[0]) : '';
       return { relation: r.id, protocol, from, to, fromVrf, toVrf: peer.vrf, via: peer.addr, peerIface: peer.iface, cost: own !== null ? own : 1, distance, ...extra(undefined) };
@@ -1050,6 +1066,19 @@ function bgpPeerAddress(model: Model, device: string, ifaces: string[] | null, c
   return loop || null;
 }
 
+/**
+ * The address of `to` that `from` peers with, as the relation writes it (`peer-address`), or null: not written, or no
+ * address of the other end there (a warning of the validation says so; the derived address then counts). The path trace,
+ * the simulation's sessions and the device export ask here.
+ */
+export function bgpPeerWritten(model: Model, r: Relation, from: string, to: string): IpAddr | null {
+  const v = relParam(r, 'peer-address', from);
+  const a = v !== undefined ? parseAddress(v.trim()) : null;
+  if (!a) return null;
+  const eps = r.endpoints.filter((e) => e.device === to);
+  return connectedOf(model, to).some((c) => compareAddr(c.addr, a) === 0 && eps.some((e) => e.iface === undefined || e.iface === c.iface)) ? a : null;
+}
+
 /** One end's BGP session as a configuration has it: the neighbour's address, the VRF it is asked in, and what else the address could be. */
 export interface BgpNeighbour {
   address: string;
@@ -1072,7 +1101,7 @@ export function bgpNeighbour(model: Model, r: Relation, from: string, to: string
   };
   const mine = connectedOf(model, from).filter(own(from));
   const direct = hop.iface !== undefined;
-  const others = connectedOf(model, to)
+  const others = bgpPeerWritten(model, r, from, to) ? [] : connectedOf(model, to)
     .filter(own(to))
     .filter((b) => (direct ? mine.some((a) => inPrefix(a.net, b.addr) && inPrefix(b.net, a.addr)) : b.iface === hop.peerIface))
     .filter((b) => compareAddr(b.addr, hop.via) !== 0)
@@ -1105,17 +1134,23 @@ export function ifaceBps(model: Model, device: string, iface: string | undefined
 
 /** OSPF's reference bandwidth (100 Mbit/s, the default of Cisco IOS and Junos): an interface's cost is it ÷ the bandwidth, at least 1. */
 export const OSPF_REFERENCE_BPS = 1e8;
+/** A router's own reference bandwidth in bit/s (`protocols.ospf.reference_bandwidth`, Mbit/s), else the default. */
+function ospfReference(model: Model, device: string): number {
+  const s = serviceOf(model.index.devices.get(device), 'ospf');
+  const v = s ? s.values.get('reference_bandwidth') : undefined;
+  return v !== undefined ? Number(v) * 1e6 : OSPF_REFERENCE_BPS;
+}
 /** IS-IS's default metric of an interface (ISO 10589; Cisco, Junos). */
 export const ISIS_DEFAULT_METRIC = 10;
 
 /**
  * The default cost of an interface for a protocol, when nothing is
- * written: OSPF the reference bandwidth ÷ its bandwidth (at least 1),
+ * written: OSPF the reference bandwidth (the router's own, else 100 Mbit/s) ÷ its bandwidth (1 to 65535),
  * IS-IS 10, RIP a hop (1), BGP 1 (its tie-break, not a protocol metric);
  * EIGRP's own composite metric is computed from eigrpHop instead.
  */
 export function defaultCost(model: Model, protocol: string, device: string, iface: string | undefined): number {
-  if (protocol === 'ospf') return Math.max(1, Math.floor(OSPF_REFERENCE_BPS / (ifaceBps(model, device, iface) || DEFAULT_IFACE_BPS)));
+  if (protocol === 'ospf') return Math.min(65535, Math.max(1, Math.floor(ospfReference(model, device) / (ifaceBps(model, device, iface) || DEFAULT_IFACE_BPS))));
   if (protocol === 'isis') return ISIS_DEFAULT_METRIC;
   return 1;
 }
@@ -1371,7 +1406,7 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
           continue;
         }
         const a = adjacencyHop(model, r, protocol, from, to, protoCtx(ctx, protocol));
-        const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfMaskRefusal(model, r, a);
+        const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfPassiveRefusal(model, a) || ospfMaskRefusal(model, r, a);
         if (typeof a === 'string') missing.push({ relation: r.id, protocol, from, to, detail: a });
         else if (mask) missing.push({ relation: r.id, protocol, from, to, detail: mask });
         else adjacencies.push(a);

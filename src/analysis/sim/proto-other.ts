@@ -24,9 +24,8 @@ import type { NtpSim } from './ntp';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
 import { Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
-import { relParam } from '../routing';
 import { routerId } from './proto-routing';
-import { VIRTUAL_KEYS, fhrpAuth } from '../identity';
+import { VIRTUAL_KEYS, fhrpAuth, fhrpPreempts, fhrpRelation, fhrpTrack, trackedPriority } from '../identity';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const addr = (s: string): IpAddr => parseAddress(s) as IpAddr;
@@ -52,7 +51,11 @@ interface FhrpMember {
   group: number;
   vip: IpAddr;
   vmac: string;
-  prio: number;
+  /** (with `track`: read when it is used, lower while the tracked interface is down) */
+  readonly prio: number;
+  /** its own hello and hold time in ms, when written on its interface */
+  hello?: number;
+  hold?: number;
   preempt: boolean;
   /** VRRP: the virtual address is one of the interface's own (priority 255, RFC 9568 §6.1) */
   owner: boolean;
@@ -121,6 +124,7 @@ function initState(protocol: string): string {
  */
 export function installFhrp(P: ProtocolSim): void {
   const members: FhrpMember[] = [];
+  const trackUp = (dev: string, iface: string): boolean => (P.e.deviceOn(dev) && P.sd(dev).l3.has(iface) ? P.e.isL3Up(dev, iface) : P.e.portUp(dev, iface));
   for (const d of P.m.devices.slice().sort((a, b) => cmp(a.id, b.id))) {
     for (const i of deviceInterfaces(d)) {
       for (const sv of i.services) {
@@ -136,14 +140,15 @@ export function installFhrp(P: ProtocolSim): void {
           if (!vip || members.some((x) => x.dev === d.id && x.l3 === l3 && x.protocol === sv.id && x.group === g && x.vip.version === vip.version)) continue;
           const owner = (sv.id === 'vrrp' || sv.id === 'carp') && l3.addrs.some((a) => compareAddr(a.addr, vip) === 0);
           const prio = owner ? 255 : Number(sv.values.get('priority') || '100');
-          // its group's relation: the one naming this interface, else one naming the device as a whole (never another
-          // interface's group's — its attributes, preempt, are that group's)
-          const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && relationDevices(r).indexOf(d.id) >= 0);
-          const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
-          const pre = rel ? relParam(rel, 'preempt', d.id) : undefined;
-          const mem: FhrpMember = { key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre !== undefined ? pre !== 'false' : sv.id === 'vrrp'), state: initState(sv.id), gen: 0, heardAt: -1, rel };
+          // its group's relation, whose attributes (preempt) are that group's
+          const rel = fhrpRelation(P.m, d.id, i.id, sv.id);
+          const mem: FhrpMember = { key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || fhrpPreempts(rel, d.id, sv.id), state: initState(sv.id), gen: 0, heardAt: -1, rel };
           const au = fhrpAuth(sv.values);
           if (au !== undefined) mem.auth = au;
+          // its own timers, and the interface it tracks: its priority is lower while that is down (the static election's rule)
+          for (const k of ['hello', 'hold'] as const) if (sv.values.has(k)) mem[k] = Number(sv.values.get(k)) * 1000;
+          const tr = fhrpTrack(sv.values);
+          if (tr && !owner) Object.defineProperty(mem, 'prio', { enumerable: true, get: () => (trackUp(d.id, tr.iface) ? prio : trackedPriority(sv.id, prio, tr.decrement)) });
           members.push(mem);
         }
       }
@@ -154,9 +159,9 @@ export function installFhrp(P: ProtocolSim): void {
   const timers = (m: FhrpMember): { adv: number; down: number } => {
     const p = simProfile(m.protocol);
     const hold = p ? p.timers.find((t) => t.key === 'dead') : undefined;
-    const a = p ? P.timer(null, p, 'hello', m.dev).ms : 1000;
+    const a = m.hello !== undefined ? m.hello : p ? P.timer(null, p, 'hello', m.dev).ms : 1000;
     // VRRP / CARP: 3 × advertisement + skew ((256 − priority) / 256 × the interval); HSRP / GLBP: the hold time
-    const down = hsrpLike(m.protocol) ? (hold ? hold.seconds : 10) * 1000 : 3 * a + Math.round(((256 - m.prio) / 256) * a);
+    const down = hsrpLike(m.protocol) ? (m.hold !== undefined ? m.hold : (hold ? hold.seconds : 10) * 1000) : 3 * a + Math.round(((256 - m.prio) / 256) * a);
     return { adv: a, down };
   };
   /** its source and primary address: IPv4 the interface's first, IPv6 its link-local one (RFC 9568 §1.6, §5.1.2.1) */

@@ -9,7 +9,7 @@ import { IpAddr, parseAddress } from '../../model/ip';
 import { normalizeProtocol } from '../../model/protocols';
 import { bgpAsn, eigrpAsn, routerIdFor } from '../../model/services';
 import { compareAddr, formatAddr } from '../ipmath';
-import { IsisIdentity, areaKey, authRefusal, isisNet, isisRefusal, lookup, ospfTypesAgree, relParam } from '../routing';
+import { IsisIdentity, areaKey, authRefusal, isisNet, isisRefusal, lookup, ospfPassive, ospfPassiveText, ospfTypesAgree, relParam } from '../routing';
 import { fmtSec, hashIndex } from './engine';
 import { durationText } from './params';
 import { ADV_RXMT, Behaviour, bfdMultihop, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
@@ -348,7 +348,7 @@ function ospfHellos(P: ProtocolSim, s: Sess): void {
     () => true,
     () => P.timer(s, s.profile, 'hello').ms,
     () => {
-      if (!P.e.isL3Up(s.dev, s.local.l3.id) || !P.e.deviceOn(s.dev)) return;
+      if (!P.e.isL3Up(s.dev, s.local.l3.id) || !P.e.deviceOn(s.dev) || ospfPassive(P.m, s.dev, s.local.l3.id)) return;
       const f = ospfIf(P, s);
       if (f.state === 'Down') ospfIfUp(P, s);
       const rid = routerId(P, s.dev, 'ospf');
@@ -383,6 +383,8 @@ function ospfMask(s: Sess): number | undefined {
  * is not in the Hello (see ospfTypesAgree).
  */
 function ospfMismatch(P: ProtocolSim, s: Sess, d: { hello?: number; dead?: number; area?: string; mask?: number }): string {
+  // (a passive interface takes no Hello: routing.ts ospfPassive, the path trace's rule)
+  if (ospfPassive(P.m, s.dev, s.local.l3.id)) return ospfPassiveText(s.dev, s.local.l3.id);
   // (the authentication of both ends, by the shared rule: RFC 2328 Appendix D, the packet is dropped)
   const au = authRefusal(s.rel, 'ospf', s.dev, s.peer);
   if (au) return au;

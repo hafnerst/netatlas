@@ -19,7 +19,7 @@ import { IpAddr, parseAddress } from '../../model/ip';
 import { SimProfile } from '../../model/sim-profiles';
 import { Model, Relation, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr, inPrefix } from '../ipmath';
-import { DvTables, isisCircuit, parseDuration, relParam, routingProtocol } from '../routing';
+import { DvTables, bgpPeerWritten, isisCircuit, parseDuration, relParam, routingProtocol } from '../routing';
 import { RipSim } from './rip';
 import { Engine, Frame, IcmpKind, Protocols, fmtSec, hashIndex } from './engine';
 import { L3Iface, SimDevice, SimAddr, portKey } from '../net';
@@ -281,6 +281,11 @@ export class ProtocolSim implements Protocols {
     };
     const la = pick(sa, a);
     const lb = pick(sb, b);
+    // BGP: the address each end peers with, when the relation writes one (routing.ts bgpPeerWritten, the path trace's rule)
+    const bgp = this.e.base(r) === 'bgp';
+    const wantA = bgp ? bgpPeerWritten(this.m, r, b, a) : null;
+    const wantB = bgp ? bgpPeerWritten(this.m, r, a, b) : null;
+    const meant = (want: IpAddr | null, x: IpAddr): boolean => !want || compareAddr(want, x) === 0;
     const overNets = r.over.map((o) => this.m.index.networks.get(o)).filter((n) => !!n && n.cidr).map((n) => (n as { cidr: string }).cidr);
     // a network both are in (one in the relation's `over` first)
     let best: { a: Side; b: Side; score: number } | null = null;
@@ -288,6 +293,7 @@ export class ProtocolSim implements Protocols {
       for (const xa of x.addrs) {
         for (const y of lb) {
           for (const ya of y.addrs) {
+            if (!meant(wantA, xa.addr) || !meant(wantB, ya.addr)) continue;
             if (xa.addr.version !== ya.addr.version || x.kind === 'loopback' || y.kind === 'loopback') continue;
             if (!sameNet(xa, ya)) continue;
             const score = (overNets.some((c) => netText(xa) === c) ? 1000 : 0) + (xa.addr.version === 4 ? 100 : 0) + xa.net.prefix;
@@ -298,14 +304,14 @@ export class ProtocolSim implements Protocols {
     }
     if (best) return { a: best.a, b: best.b, shared: true };
     // not on a common network: loopbacks (BGP between loopbacks …), else the endpoints' own or first addresses
-    const firstOf = (list: L3Iface[], version?: 4 | 6): Side | null => {
+    const firstOf = (list: L3Iface[], version: 4 | 6 | undefined, want: IpAddr | null): Side | null => {
       const order = list.slice().sort((x, y) => Number(y.kind === 'loopback') - Number(x.kind === 'loopback') || cmp(x.id, y.id));
-      for (const l of order) for (const ad of l.addrs) if (!version || ad.addr.version === version) return { dev: l.device, l3: l, addr: ad.addr };
+      for (const l of order) for (const ad of l.addrs) if ((!version || ad.addr.version === version) && meant(want, ad.addr)) return { dev: l.device, l3: l, addr: ad.addr };
       return null;
     };
     // a tunnel endpoint: its own addresses (the tunnel's inside), else its source's
-    const fa = firstOf(la, 4) || firstOf(la);
-    const fb = fa ? firstOf(lb, ipOf(fa).version) : null;
+    const fa = firstOf(la, 4, wantA) || firstOf(la, undefined, wantA);
+    const fb = fa ? firstOf(lb, ipOf(fa).version, wantB) : null;
     if (fa && fb) return { a: fa, b: fb, shared: false };
     return null;
   }
