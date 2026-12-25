@@ -52,10 +52,12 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `type` | The device type; `mode` only when written. |
 | `router_id` | As written (a loopback id or an IPv4 address). |
 | `vrfs` | The VRF names the device's interfaces and routes use; what else the model says about them is in `vrf_settings`. |
-| `vrf_settings` | `[{name, rd, import, export}]`, only on a device that writes `vrfs`. Without a written `rd` it is `<router id>:<n>`, `n` the VRF's place in `vrfs` from 1. A route target is never made up from the place, because two devices whose lists differ would join two tenants: a missing one is in the row's `not_stated`. |
+| `vrf_settings` | `[{name, vni, rd, import, export}]`, only on a device that writes `vrfs`. Without a written `rd` it is `<router id>:<n>`, `n` the VRF's place in `vrfs` from 1. A route target is never made up from the place, because two devices whose lists differ would join two tenants: a missing one is in the row's `not_stated`. With a `vni`, the distinguisher is `<router id>:<vni>` and the target `<asn>:<vni>` (see `vnis`). A value that another VRF of the device writes is never worked out. |
 | `vlans` | The VLAN ids its interfaces carry, ascending, runs as `30-39`, and the VLAN unused ports are parked in (`unused_ports_vlan`). |
 | `vlan_names` | `[{id, name}]`: a VLAN's name is the label of the network with that VLAN (its id when it has no label). When several networks have the VLAN, those the device has an address in decide; labels that still differ are reported and no name is written. |
 | `interfaces` | One list: `type: physical`, then `loopback`, `virtual`, `tunnel`. See below. |
+| `vnis` | `[{vlan, vni, rd, route_target}]`, only on a device with a VTEP: the VLANs it carries whose network has a `vni`. `rd` is `<router id>:<vni>`; `route_target` as written, else `<asn>:<vni>` when every VTEP of that VNI is in the same AS. What does not follow (different autonomous systems, a VNI above 65535 after an address or a 4-byte AS number) is in the row's `not_stated`. |
+| `mlag` | `{domain_id, peer, peer_link, peer_interface, peer_address, reload_delay, interfaces}`, see [MLAG](#mlag). |
 | `routes` | The static routes: `prefix`, `via`, `interface`, `blackhole`, `distance`, `metric`, `vrf`, `name`, as written. |
 | `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
 | `dns_servers` | The resolvers written on the device. |
@@ -102,6 +104,23 @@ takes them from there. The link's own `speed` is the cable's and is never
 exported as a port speed. A port that is on no link, or whose link end writes
 neither, has neither key.
 
+**VXLAN.** `vtep_source` on the VTEP's interface is its source loopback; the UDP port
+is 4789. `anycast: true` marks a gateway address that every device of the fabric has:
+it is configured as the target's virtual address, with the MAC of
+`settings.l3.anycast_mac`, never as an address of the one device.
+
+### MLAG
+
+From the device's `mlag` (or `vpc`) relation. `domain_id`, `reload_delay` (seconds)
+are as written. The rest is worked out: `peer_link` is the aggregate (or the one port)
+of the relation's `over` cables, else the only aggregate that goes to the peer alone;
+`peer_interface` is the VLAN interface that shares a network with the peer and whose
+VLAN is on the peer link and on no other port of either; `peer_address` is the peer's
+address there, unless the relation writes one; `interfaces` are the aggregates whose
+far end is cabled to both devices and which have the same id on both, so that the id's
+number can be the MLAG id. What does not follow is in `not_represented` with the
+reason. The peer VLAN gets no spanning tree and is allowed on the peer link only.
+
 ### Protocol bindings
 
 The model keeps "OSPF area 0 on Gi0/0" on the **relation** (`attrs`, per
@@ -113,7 +132,8 @@ one interface are reported and **neither** is written, whatever their order. A
 relation that names the device and no interface has no binding to write
 (reported). OSPF's list also has the interfaces that write their own `area` or
 `passive` without a relation. A generator that makes OSPF passive by default
-enables it on the interfaces that have a relation. An alias counts as its protocol (`ebgp` and `ibgp` as `bgp`). Timers
+enables it on the interfaces that have a relation. `bfd: true` on an entry: a `bfd`
+relation watches the adjacency, and the device runs BFD. An alias counts as its protocol (`ebgp` and `ibgp` as `bgp`). Timers
 such as `hello`, `dead`, `hold` and `keepalive` are in seconds.
 
 ### BGP neighbours
@@ -127,6 +147,8 @@ not `interfaces`, to configure sessions: one interface can have several.
 | `remote_as` | `peer-as` as this device writes it; else the neighbour's own AS (in an `ibgp` relation, the device's own). |
 | `source_interface` | The interface of this device the relation names. |
 | `vrf` | That interface's VRF. |
+| `address_families` | `[evpn]`: an `evpn` relation joins the same ends. |
+| `bfd` | `true`: a `bfd` relation joins the same ends, and the device runs BFD. |
 | `hold`, `keepalive`, `max-prefix`, `next-hop-self`, `auth`, `auth-key`, `ttl-security` … | This end's values, spelled as in the relation. |
 
 A session without an address for the neighbour is not written but reported, and so

@@ -1,12 +1,14 @@
-/** Reads an interface's configuration-only keys (`voice_vlan`, `lacp`, `tcp_mss`, `tunnel_mode`) and a device's VRFs (`vrfs`). */
+/** Reads an interface's configuration-only keys (`voice_vlan`, `lacp`, `tcp_mss`, `tunnel_mode`, `vtep_source`, `anycast`) and a device's VRFs (`vrfs`). */
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { capabilities } from '../model/capabilities';
 import { ipConfigured } from '../model/ipv6';
+import { mlagAttrProblem } from '../analysis/mlag';
 import { protocolBase } from '../model/protocols';
 import { Device, Interface, Model, TUNNEL_MODES, TunnelMode, deviceInterfaces } from '../model/types';
-import { vlanIds } from '../model/derive';
+import { isVlanInterface, vlanIds } from '../model/derive';
 import { vpnTunnelMode } from '../model/vpn-params';
+import { VNI_MAX, vtepOf } from '../model/fabric';
 import { VRF_LIMITS, VrfConfig, deviceVrfs, isRouteTarget } from '../model/vrfs';
 import { Ctx, Reader, get, isNull, suggest } from './reader';
 import { entryOf, ifaceEntryOf, under } from './nodes';
@@ -35,6 +37,16 @@ export function readPortKeys(r: Reader, c: Ctx, im: YMap, path: string, i: Inter
     else if (t !== undefined && i.members.length === 0) c.error(node('lacp'), path + '.lacp', `"lacp" applies to an aggregate: "${i.id}" has no member ports`);
     else if (t !== undefined && i.simulation && (i.simulation.has('lacp-mode') || i.simulation.has('lacp-rate'))) c.error(node('lacp'), path + '.lacp', `"${i.id}" is static here and has an LACP mode or rate in its simulation block: delete one of them`);
     else if (t !== undefined) i.lacpStatic = true;
+  }
+  if (has('vtep_source')) {
+    const t = r.str(node('vtep_source'), path + '.vtep_source', 100);
+    if (i.type !== 'virtual') c.error(node('vtep_source'), path + '.vtep_source', `"vtep_source" makes a virtual interface the device's VTEP; "${i.id}" is a ${i.type} interface — delete it`);
+    else if (i.members.length || i.vlan !== undefined || i.vlans.length || ipConfigured(i)) c.error(node('vtep_source'), path + '.vtep_source', `"${i.id}" is the device's VTEP: it has no members, no VLAN and no address of its own; its address is the one of its source loopback`);
+    else if (t !== undefined) i.vtepSource = t;
+  }
+  if (has('anycast')) {
+    const b = r.bool(node('anycast'), path + '.anycast');
+    if (b === true) i.anycast = true;
   }
   if (has('tunnel_mode')) {
     const t = r.str(node('tunnel_mode'), path + '.tunnel_mode', 20);
@@ -75,6 +87,12 @@ export function readVrfs(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Device)
       return;
     }
     const v: VrfConfig = { name, line: vm.line };
+    if (!isNull(get(vm, 'vni'))) {
+      const vni = r.int(get(vm, 'vni') as YNode, at + '.vni', 1, VNI_MAX, 'VNI');
+      const other = vni === undefined ? undefined : out.find((x) => x.vni === vni);
+      if (other) c.error(get(vm, 'vni') as YNode, at + '.vni', `the VRF "${other.name}" has the VNI ${vni} too: each VRF of a device needs its own`);
+      else if (vni !== undefined) v.vni = vni;
+    }
     if (!isNull(get(vm, 'rd'))) {
       const rd = target(get(vm, 'rd') as YNode, at + '.rd', 'route distinguisher');
       if (rd !== undefined) {
@@ -98,7 +116,26 @@ export function readVrfs(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Device)
   if (out.length) dev.vrfs = out;
 }
 
-/** What needs the whole model: a static aggregate with an LACP relation, a tunnel mode against the VPN, a tunnel's `tunnel_mode` never contradicting it. */
+/** A network's VNI and its route target. */
+export function readVni(r: Reader, c: Ctx, m: YMap, path: string, vlan: number | undefined): { vni?: number; routeTarget?: string } {
+  const out: { vni?: number; routeTarget?: string } = {};
+  const n = get(m, 'vni');
+  if (!isNull(n)) {
+    const vni = r.int(n as YNode, path + '.vni', 1, VNI_MAX, 'VNI');
+    if (isNull(get(m, 'vlan'))) c.error(n as YNode, path + '.vni', 'a VNI carries a VLAN between the VTEPs: write the network\'s "vlan" too, or delete the VNI');
+    else if (vni !== undefined && vlan !== undefined) out.vni = vni;
+  }
+  const t = get(m, 'route_target');
+  if (!isNull(t)) {
+    const v = r.str(t as YNode, path + '.route_target', 40);
+    if (v !== undefined && !isRouteTarget(v)) c.error(t as YNode, path + '.route_target', `"${v}" is no route target: write <asn>:<number> or <IPv4 address>:<number>, e.g. "65001:10110"`);
+    else if (isNull(n)) c.warn(t as YNode, path + '.route_target', 'without "vni" the network is in no VXLAN: its route target is not used');
+    else if (v !== undefined) out.routeTarget = v;
+  }
+  return out;
+}
+
+/** What needs the whole model: a VTEP's loopback, an anycast gateway's VLAN, one VNI used twice, a static aggregate with an LACP relation, a tunnel mode against the VPN, a tunnel's `tunnel_mode` never contradicting it. */
 export function checkPortKeys(c: Ctx, model: Model, top: YMap): void {
   for (const d of model.devices) {
     const dm = entryOf(top, 'devices', d.id);
@@ -109,8 +146,30 @@ export function checkPortKeys(c: Ctx, model: Model, top: YMap): void {
         const r = model.relations.find((x) => protocolBase(model.protocols, x.protocol) === 'lacp' && x.endpoints.some((e) => e.device === d.id && e.iface !== undefined && (e.iface === i.id || i.members.indexOf(e.iface) >= 0)));
         if (r) c.error(at('lacp'), path + '.lacp', `"${i.id}" is static here, but the LACP relation "${r.id}" names it: delete one of them`);
       }
+      if (i.vtepSource !== undefined) {
+        const lo = deviceInterfaces(d).find((x) => x.id === i.vtepSource);
+        const first = vtepOf(d);
+        if (!lo) c.error(at('vtep_source'), path + '.vtep_source', `"${d.id}" has no interface "${i.vtepSource}"${suggest(i.vtepSource, d.logical.filter((x) => x.type === 'loopback').map((x) => x.id))}`);
+        else if (lo.type !== 'loopback') c.error(at('vtep_source'), path + '.vtep_source', `"${i.vtepSource}" is no loopback: a VTEP's tunnels start from one, which stays up whichever cable fails`);
+        else if (!lo.addresses.length) c.warn(at('vtep_source'), path + '.vtep_source', `the loopback "${lo.id}" has no address: the VTEP has none either`);
+        if (first && first !== i) c.error(at('vtep_source'), path + '.vtep_source', `"${first.id}" is the VTEP of "${d.id}" already: a device has one`);
+      }
+      if (i.anycast && !(isVlanInterface(model, i) && i.addresses.length)) c.error(at('anycast'), path + '.anycast', `"anycast" says that every device of the fabric has this gateway address: it needs a VLAN interface with an address, and "${i.id}" is none — delete it`);
       const by = i.type === 'tunnel' ? vpnTunnelMode(d, i.id) : '';
       if (i.tunnelMode !== undefined && by !== '' && by !== i.tunnelMode) c.error(at('tunnel_mode'), path + '.tunnel_mode', `by the device's VPN "${i.id}" is ${by === 'ipsec' ? 'an IPsec tunnel' : 'the WireGuard interface'}, not ${i.tunnelMode}: delete "tunnel_mode", or take the tunnel out of the VPN`);
     }
+  }
+  for (const r of model.relations) {
+    if (protocolBase(model.protocols, r.protocol) !== 'mlag') continue;
+    for (const [k, v] of r.attrs) {
+      const key = k.split('.')[0];
+      const why = mlagAttrProblem(key, v);
+      if (why) c.warn(under(entryOf(top, 'relations', r.id) || top, ['attrs', key]), `relations.${r.id}.attrs.${key}`, `${why}: it is not exported`);
+    }
+  }
+  // a Layer 2 VNI (a network's) and a Layer 3 VNI (a VRF's) are never the same
+  for (const d of model.devices) for (const v of d.vrfs || []) {
+    const n = v.vni === undefined ? undefined : model.networks.find((x) => x.vni === v.vni);
+    if (n) c.error(under(entryOf(entryOf(top, 'devices', d.id), 'vrfs', v.name, 'name') || top, ['vni']), `devices.${d.id}.vrfs.${v.name}.vni`, `the network "${n.id}" has the VNI ${v.vni} too: a VRF is routed with a VNI of its own`);
   }
 }

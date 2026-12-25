@@ -131,6 +131,10 @@ nested network, unallocated), and suggests only unallocated addresses.
   network with members from both. Two listings of one network share an
   address space only where a member of one is on the switched segment of
   the other.
+* **A VXLAN fabric is configuration only.** VNIs, the VTEP's source, EVPN on a
+  BGP session, MLAG's domain and an anycast gateway go into the device
+  configuration. The simulation carries a VLAN over cables, not over VNIs, and
+  each device of an anycast gateway answers with its own MAC address.
 * **Route targets join nothing.** A VRF's `rd`, `import` and `export` go into
   the device configuration only: a VRF that imports another one's target
   stays apart from it here, and is joined to it on the real device.
@@ -236,7 +240,7 @@ rather than every VLAN.
   inventory (CPU, RAM) is only compared. An overlay container network is one
   network.
 
-**Not supported.** Q-in-Q, VLAN translation, private VLANs, voice VLANs,
+**Not supported.** Q-in-Q, VLAN translation, private VLANs, voice VLANs, QoS queues, sFlow,
 dynamic VLAN assignment (802.1X, VTP, MVRP), per-VLAN port costs and MSTP
 regions; radio-frequency models (channels, coverage, interference, rates,
 roaming) and a controller's own forwarding; Kubernetes (a node is a

@@ -197,6 +197,10 @@ export interface Interface {
   destination?: TunnelEnd;
   /** tunnel: how it carries packets, when written (`tunnel_mode:`) */
   tunnelMode?: TunnelMode;
+  /** a VXLAN tunnel endpoint (VTEP): the loopback its tunnels start from (`vtep_source:`) */
+  vtepSource?: string;
+  /** a gateway address that every device of the fabric has (`anycast: true`) */
+  anycast?: true;
   /** a switch port's voice VLAN (`voice_vlan:`): the phone behind it tags it; configuration only */
   voiceVlan?: number;
   /** the largest TCP segment of the connections it routes (`tcp_mss:`), or by the path MTU; configuration only */
@@ -1037,6 +1041,10 @@ export interface Network {
   cidr?: string;
   /** the VLAN this IP network lives in, if any */
   vlan?: number;
+  /** the VXLAN network identifier of that VLAN (`vni:`); configuration only */
+  vni?: number;
+  /** the EVPN route target of that VNI, when it does not follow from it (`route_target:`) */
+  routeTarget?: string;
   /** the VLAN's simulation attributes (its `simulation:` block; only with a VLAN), by registry key */
   simulation?: Map<string, number | string>;
   description?: string;

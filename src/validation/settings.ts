@@ -42,6 +42,7 @@ import {
   settingsClass,
   settingsDeviceText,
   textProblems,
+  dscpValues,
   parseVlanRange,
 } from '../model/settings-catalog';
 import { SECRET_REF_HINT, customSettingHoldsSecret, isPublicSshKey, isSecretName, isSecretRef, literalSecretIn, publicSshKeyData, publicSshKeyProblem, secretFindingText } from '../model/secret-ref';
@@ -614,6 +615,23 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
   if (v3 && Array.isArray(v3.value)) for (const row of v3.value as Array<Map<string, unknown>>) if (row instanceof Map && !row.has('priv')) c.warn(at, path + '.settings', `${dev.id}: the SNMPv3 user ${String(row.get('name'))} has no privacy (priv): its traffic is not encrypted`);
   const comm = eff.get('snmp.communities');
   if (comm && Array.isArray(comm.value) && (comm.value as Array<Map<string, unknown>>).some((r) => r instanceof Map && r.get('access') === 'read-write')) c.warn(at, path + '.settings', `${dev.id} has a read-write SNMPv2c community: anyone who learns it can change the configuration`);
+  // QoS: a marking is in one class; the shares of the weighted queues fit the link
+  const marked = new Map<number, number>();
+  const shares = new Map<number, number>();
+  rowsOf('qos.classes').forEach((row, k) => {
+    const queue = row.get('queue') as number;
+    for (const v of dscpValues(String(row.get('dscp'))) || []) {
+      const other = marked.get(v);
+      if (other !== undefined) c.error(at, path + '.settings', `qos.classes: DSCP ${v} is in row ${other} and in row ${k + 1}: a marking goes into one queue`);
+      else marked.set(v, k + 1);
+    }
+    const share = row.get('share') as number | undefined;
+    if (share === undefined) return;
+    if (row.get('schedule') === 'strict') c.warn(at, path + '.settings', `qos.classes: row ${k + 1} is served strictly before the others: its share of ${share} % is not used`);
+    else shares.set(queue, Math.max(shares.get(queue) || 0, share));
+  });
+  const total = Array.from(shares.values()).reduce((a, b) => a + b, 0);
+  if (total > 100) c.error(at, path + '.settings', `qos.classes: the shares of the queues are ${total} % together: at most 100 %`);
   // MSTP: a VLAN is in one instance, and the VLANs of an instance share one tree, so one priority
   const inst = new Map<number, number>();
   const vprio = eff.get('l2.stp_vlan_priority');

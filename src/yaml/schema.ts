@@ -73,7 +73,7 @@ export const SCHEMA = {
   dhcpService: ['scopes'],
   /** a DHCP scope: an entry of `services.dhcp.scopes` */
   /** one VRF of a device's `vrfs` */
-  vrf: ['name', 'rd', 'import', 'export'],
+  vrf: ['name', 'vni', 'rd', 'import', 'export'],
   dhcpScope: ['network', 'range', 'gateway', 'dns', 'ntp', 'lease', 'exclude', 'reservations', 'domain', 'simulation'],
   dhcpReservation: ['mac', 'ip'],
   dnsService: ['listen', 'zones', 'reverse_zones', 'forwarders'],
@@ -92,7 +92,7 @@ export const SCHEMA = {
   /** a System's opaque transit group: an entry of its `opaque_transit` */
   opaqueTransit: ['ports'],
   /** a loopback, virtual or tunnel interface: an entry of a device's `logical_interfaces` */
-  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'vtep_source', 'anycast', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** a router interface's IPv6 router advertisements (`ipv6_ra:`) */
   ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
   /** an interface's `multicast:` block, a group it joins written as a mapping, a stream it sends */
@@ -129,7 +129,7 @@ export const SCHEMA = {
   cablePart: ['connector', 'segment', 'adapter', 'converter', 'label', 'length', 'speed', 'description', 'attrs'],
   /** one end of a link written as a mapping */
   linkEnd: ['device', 'interface', 'speed', 'duplex'],
-  network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
+  network: ['id', 'label', 'cidr', 'vlan', 'vni', 'route_target', 'simulation', 'description', 'doc', 'attrs'],
   relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
   /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts): data, a signal or power (`class`) */
   interconnect: ['id', 'label', 'class', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'parts', 'description', 'doc', 'attrs'],
