@@ -42,7 +42,7 @@ test('an anycast gateway: on one leaf only, and with different MAC addresses', (
   assert.deepEqual(at(gw(), gw('')), []);
   assert.deepEqual(at(gw(), gw(), MAC, '00:1c:73:00:00:02'), ['anycast-mac-differs']);
   assert.deepEqual(at(gw(), gw(), MAC, ''), ['anycast-mac-differs']);
-  assert.deepEqual(at(gw(), gw(), MAC, '001c.7300.0001'), []);
+  assert.deepEqual(at(gw(), gw(), MAC, MAC.toUpperCase()), []);
   assert.deepEqual(at(gw(), gw(), '', ''), []);
 });
 
@@ -70,4 +70,17 @@ test('vrf-targets-shared: a VRF that imports another one’s target', () => {
   const at = (importB) => ids({ a: { ifaces: gw(''), vrfs: '[{name: A, import: ["65000:1"], export: ["65000:1"]}]' }, b: { ifaces: gw('', '10.2.0.1/24').replace('vrf: A', 'vrf: B'), vrfs: `[{name: B, import: [${importB}], export: ["65000:2"]}]` } });
   assert.deepEqual(at('"65000:2"'), []);
   assert.deepEqual(at('"65000:2", "65000:1"'), ['vrf-targets-shared']);
+  // the other one's target follows from its VNI
+  const derived = (imports) => ids({ a: { ifaces: gw(''), vrfs: '[{name: A, vni: 500}]' }, b: { ifaces: gw('', '10.2.0.1/24').replace('vrf: A', 'vrf: B'), vrfs: `[{name: B, vni: 600, import: [${imports}]}]` } });
+  assert.deepEqual(derived('"65000:600"'), []);
+  assert.deepEqual(derived('"65000:600", "65000:500"'), ['vrf-targets-shared']);
+});
+
+test('a VRF name with a line break, an invisible character, a quote or a secret is refused and not quoted', () => {
+  for (const [name, why] of [['a\nno aaa Zq9canaryX7', /control character/], ['a\u202eZq9canaryX7', /invisible/], ['a\u200bZq9canaryX7', /invisible/], ['a" ; Zq9canaryX7', /quotes/], ['password=Zq9canaryX7', /secret/]]) {
+    const r = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n${leaf('l1', 1, { vrfs: `[{name: ${JSON.stringify(name)}}]` })}`);
+    assert.equal(r.errors.length, 1);
+    assert.match(r.errors[0].message, why);
+    assert.ok(!r.errors[0].message.includes('Zq9canaryX7'));
+  }
 });

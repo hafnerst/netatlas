@@ -12,6 +12,7 @@
 import { Lookup, SettingsDevice, SettingsModel, lookupFor } from '../model/settings-catalog';
 import { canonicalMac } from './mac';
 import { addressKey } from '../model/host-list';
+import { vniTarget, vrfVniDevices } from '../model/fabric';
 import { Device, Interface, Model, Relation, deviceInterfaces, relationDevices } from '../model/types';
 import type { CheckDef } from './checks';
 import { baseProtocol } from './checks-more';
@@ -154,10 +155,16 @@ export const FABRIC_CHECKS: CheckDef[] = [
     id: 'vrf-targets-shared',
     severity: 'info',
     title: 'A VRF imports the routes of another VRF',
-    reads: 'devices: vrfs (name, import, export)',
+    reads: 'devices: vrfs (name, vni, import, export); the AS numbers a target is derived from',
     run(model, emit) {
+      // (an export that is not written follows from the VNI, as the device export derives it)
+      const exported = (d: Device, v: NonNullable<Device['vrfs']>[number]): string[] => {
+        if (v.export) return v.export;
+        const t = v.vni === undefined ? undefined : vniTarget(d, v.vni, vrfVniDevices(model, v.vni));
+        return t === undefined ? [] : [t];
+      };
       const from = new Map<string, Set<string>>();
-      for (const d of model.devices) for (const v of d.vrfs || []) for (const t of v.export || []) (from.get(t) || from.set(t, new Set()).get(t)!).add(v.name);
+      for (const d of model.devices) for (const v of d.vrfs || []) for (const t of exported(d, v)) (from.get(t) || from.set(t, new Set()).get(t)!).add(v.name);
       for (const d of model.devices)
         for (const v of d.vrfs || []) {
           const others = new Set<string>();
