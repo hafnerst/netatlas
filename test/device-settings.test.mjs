@@ -46,8 +46,8 @@ test('the catalog: about 60 settings with unique ids of the grammar, each with c
   for (const id of ['auditor', 'read-only']) assert.ok(!role(id).some((p) => p === 'secrets.read' || p.endsWith('.write') || p.endsWith('.manage') || p === 'interfaces.shutdown'), id);
   assert.ok(role('auditor').includes('logs.read'));
   assert.ok(role('operator').includes('exec.operational') && !role('operator').includes('config.write') && !role('operator').includes('secrets.read'));
-  // every secret-holding value is of type secret (it-security)
-  const secretCols = K.SETTINGS.flatMap((s) => (s.type.kind === 'table' ? s.type.columns.filter((c) => /key$|community|secret|password$/.test(c.id)).map((c) => [s.id, c.type]) : /_key$|secret$|communit/.test(s.id) ? [[s.id, s.type.kind]] : []));
+  // every secret-holding value is of type secret (it-security); an NTP server's `key` is the number of an entry of ntp_keys
+  const secretCols = K.SETTINGS.flatMap((s) => (s.type.kind === 'table' ? s.type.columns.filter((c) => /key$|community|secret|password$/.test(c.id) && !(s.id === 'logging.ntp_servers' && c.id === 'key' && c.type === 'number' && c.max === 65535)).map((c) => [s.id, c.type]) : /_key$|secret$|communit/.test(s.id) ? [[s.id, s.type.kind]] : []));
   assert.ok(secretCols.length >= 5);
   for (const [id, t] of secretCols) assert.equal(t, 'secret', id);
 });

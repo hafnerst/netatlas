@@ -83,7 +83,8 @@ import { suggestDhcpGateway, suggestManagementInterface, suggestManagementVrf } 
 import { vpnFill } from '../analysis/vpn-fill';
 import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
 import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
-import { effectiveSettings, portHoldsSettings, settingOf, settingsClass, valueText } from '../model/settings-catalog';
+import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS, ptpMode } from '../model/ptp';
+import { SYSLOG_PORTS, effectiveSettings, portHoldsSettings, settingOf, settingsClass, valueText } from '../model/settings-catalog';
 /** how many of the model's links an empty link field offers at most */
 const DOC_SUGGESTIONS = 8;
 
@@ -2279,6 +2280,22 @@ export class Editor {
     if (field.indexOf('settings.') === 0) this.cfgStates.forEach((c) => (c.search = ''));
   }
 
+  /** Open the Configuration card of a device at its NTP servers (at the NTP switch while NTP is off) and focus it. */
+  private showNtpServers(index: number): void {
+    const id = this.doc.text(['devices', index, 'id']) || '';
+    const state: CardState = this.cfgStates.get(id) || { search: '' };
+    state.search = '';
+    state.open = (state.open || []).filter((x) => x !== 'monitoring').concat('monitoring');
+    this.cfgStates.set(id, state);
+    this.open.add('grp|config');
+    this.host.selected(this.sel);
+    const row = this.d.querySelector('#side-body [data-group="config"] [data-cfg-id="logging.ntp_servers"], #side-body [data-group="config"] [data-cfg-id="logging.ntp"]');
+    const ctl = row ? (row.querySelector('input, .cfg-tadd, .cfg-switch') as HTMLElement | null) : null;
+    if (!ctl) return;
+    ctl.focus({ preventScroll: true });
+    if (typeof ctl.scrollIntoView === 'function') ctl.scrollIntoView({ block: 'nearest' });
+  }
+
   /** What the server fields of a device need to say where each server is, and to add a missing one. */
   private serverLinksHost(model: Model, device: string): ServerLinksHost {
     return {
@@ -2325,6 +2342,10 @@ export class Editor {
         const at = effectiveSettings(model, d).get('management.interface');
         const v = suggestManagementVrf(d, at ? String(at.value) : undefined);
         return v !== undefined ? { value: v } : undefined;
+      },
+      issues: (id) => {
+        const base = port ? this.doc.portPathOf(d.id, port) : ['devices', this.doc.deviceIndexOf(d.id)];
+        return base ? this.doc.issuesAt((base as Path).concat('settings', ...id.split('.'))).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [];
       },
       servers: port ? undefined : (id, value) => serverLinks(this.serverLinksHost(model, d.id), id, serverEntries(value)),
       profiles: {
@@ -4704,9 +4725,9 @@ export class Editor {
     return f;
   }
 
-  private intField(p: Path, label: string, order: string, help?: string): HTMLElement {
+  private intField(p: Path, label: string, order: string, help?: string, placeholder?: string): HTMLElement {
     const val = this.doc.text(p) || '';
-    return this.field(label, this.input(p, 'int', val, { 'data-o': order, inputmode: 'numeric' }), p, help);
+    return this.field(label, this.input(p, 'int', val, { 'data-o': order, inputmode: 'numeric', ...(placeholder ? { placeholder } : {}) }), p, help);
   }
 
   private selectEl(p: Path, t: string, order: string, options: string[], current: string, emptyLabel: string, extra: { [k: string]: string } = {}): HTMLSelectElement {
@@ -5100,7 +5121,24 @@ export class Editor {
     const order = def.id;
     const card = this.e('div');
     if (note) card.appendChild(supportNote(this.d, def.support, def.label));
-    for (const prm of def.params.filter((x) => !x.advanced)) card.appendChild(this.svcParamField(p, prm, order, devIndex));
+    // a managed network device has one list of NTP servers, in its Configuration: the service's own shows only while it is written
+    const oneList = def.id === 'ntp' && !!settingsClass({ type: doc.text(['devices', devIndex, 'type']) || '' });
+    for (const prm of def.params.filter((x) => !x.advanced)) {
+      if (oneList && prm.key === 'upstreams') {
+        if (doc.get(p.concat('upstreams')) === undefined) {
+          card.appendChild(this.derivedField('Upstream servers', 'ntp-one-list', [this.e('button', { type: 'button', class: 'ref', 'data-act': 'ntp-servers', 'data-index': String(devIndex) }, ['NTP servers'])], 'Set in its Configuration, under Monitoring.'));
+          continue;
+        }
+        // (never required here: the one list is the Configuration's)
+        const f = this.svcParamField(p, { ...prm, required: false }, order, devIndex);
+        const why = doc.ntpMoveProblem(devIndex);
+        f.appendChild(this.e('div', { class: 'helpers' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'ntp-move', 'data-index': String(devIndex), title: why || 'Adds them to NTP servers in its Configuration and removes them here (one step)', ...(why ? { disabled: '' } : {}) }, ['Move to NTP servers'])]));
+        if (why) f.appendChild(this.e('p', { class: 'muted small' }, [why]));
+        card.appendChild(f);
+        continue;
+      }
+      card.appendChild(this.svcParamField(p, prm, order, devIndex));
+    }
     const derived = this.derivedClients(def.id, devIndex);
     if (derived) card.appendChild(derived);
     // what is seldom changed (modelling defaults, timers): collapsed until opened, open while one of them has an error
@@ -5178,12 +5216,14 @@ export class Editor {
     switch (prm.type) {
       case 'int':
       case 'port':
-        return this.intField(p, label, order, prm.help);
+        return this.intField(p, label, order, prm.help, order === 'syslog' && prm.key === 'port' && doc.text(base.concat('transport')) === 'tls' ? String(SYSLOG_PORTS.tls) : prm.placeholder);
       case 'enum':
-        return this.field(label, this.labelledSelect(p, order, (prm.options || []).map((o) => [o.id, o.label]), 'Select'), p, prm.help);
+        return this.field(label, this.labelledSelect(p, order, (prm.options || []).filter((o) => order !== 'ptp' || this.ptpAllows(base, prm.key, o.id)).map((o) => [o.id, o.label]), order === 'ptp' ? this.ptpEmpty(base, prm.key) : 'Select'), p, prm.help);
       case 'bool':
         return this.field(label, this.selectEl(p, 'yesno', order, ['true', 'false'], doc.text(p) || '', 'not set'), p, prm.help);
       case 'addresses':
+      case 'hosts':
+      case 'prefixes':
         return this.listField(p, label, order, prm.placeholder || 'an address', prm.help);
       case 'devices':
         return this.chipsField(p, label, this.ids('device').filter((x) => x !== doc.text(['devices', devIndex, 'id'])), prm.help, 'Add a device');
@@ -5196,6 +5236,22 @@ export class Editor {
       default:
         return this.textField(p, label, order, 'text', prm.suggestions ? (prm.suggestions as string[]) : undefined, prm.help, prm.placeholder);
     }
+  }
+
+  /** Can a PTP clock of its profile have this transport or delay mechanism? (what is written stays shown, with its error) */
+  private ptpAllows(base: Path, key: string, value: string): boolean {
+    const pr = PTP_PROFILES.find((x) => x.id === this.doc.text(base.concat('profile')));
+    const list: readonly string[] | null = !pr ? null : key === 'transport' ? pr.transports : key === 'delay_mechanism' ? pr.delays : null;
+    return !list || list.indexOf(value) >= 0 || this.doc.text(base.concat(key)) === value;
+  }
+
+  /** An empty choice of a PTP clock: what holds then, by its profile. */
+  private ptpEmpty(base: Path, key: string): string {
+    if (key === 'clock_step') return 'the device’s own';
+    if (key !== 'transport' && key !== 'delay_mechanism') return 'Select';
+    const m = ptpMode({ profile: this.doc.text(base.concat('profile')) });
+    const o = key === 'transport' ? PTP_TRANSPORTS.find((x) => x.id === m.transport) : PTP_DELAYS.find((x) => x.id === m.delay);
+    return `the profile’s: ${(o as { label: string }).label.replace(' (not simulated)', '')}`;
   }
 
   /** The written scalar values of a map, for the parameters whose need depends on the others. */
@@ -7814,6 +7870,16 @@ export class Editor {
         const box = btn as unknown as HTMLInputElement;
         doc.setGuestTagging(p, box.checked);
         this.host.changed(box.checked ? 'Guest tagging on: the guests tag their VLANs.' : 'Guest tagging off: give the port group its VLANs.');
+        return true;
+      }
+      case 'ntp-move': {
+        const n = doc.moveNtpUpstreams(index);
+        if (n < 0) this.host.toast(doc.ntpMoveProblem(index) || 'Nothing to move.');
+        else this.host.changed(n ? `${plural(n, 'server')} moved to NTP servers (Configuration, Monitoring).` : 'They were in NTP servers already: removed here.');
+        return true;
+      }
+      case 'ntp-servers': {
+        this.showNtpServers(index);
         return true;
       }
       case 'remove-service': {

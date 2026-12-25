@@ -45,7 +45,7 @@ export interface AutoHost {
 
 /** The service + Add server switches on for a kind; a DHCP server has no plan of its own. */
 const ADDED: { readonly [k in ImpliedKind]?: AddedService } = { syslog: 'syslog', ntp: 'ntp', aaa: 'aaa', 'snmp-trap': 'monitoring', dns: 'dns' };
-const KIND_WORD: { readonly [k in ImpliedKind]: string } = { syslog: 'syslog', ntp: 'NTP', aaa: 'AAA', snmp: 'SNMP', capwap: 'CAPWAP', 'snmp-trap': 'SNMP trap', dns: 'DNS', dhcp: 'DHCP relay' };
+const KIND_WORD: { readonly [k in ImpliedKind]: string } = { syslog: 'syslog', ntp: 'NTP', nts: 'NTS', aaa: 'AAA', snmp: 'SNMP', capwap: 'CAPWAP', 'snmp-trap': 'SNMP trap', dns: 'DNS', dhcp: 'DHCP relay' };
 /** the Relations tab lists this many; the rest is in the diagram and the devices' lists */
 const LIST_MAX = 200;
 

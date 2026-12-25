@@ -20,9 +20,10 @@ import { subinterfaceParent } from '../model/derive';
 import { dnsNameKey } from '../model/dns';
 import { IpAddr, addrKey, parseAddress } from '../model/ip';
 import { compareNames } from '../model/order';
-import { SettingDef, SettingsDevice, SettingsModel, catalogSetting, lookupFor, settingsClass, toggleState } from '../model/settings-catalog';
+import { SettingDef, SettingsDevice, SettingsModel, SettingRow, catalogSetting, hostKey, hostRows, lookupFor, settingsClass, syslogTarget, toggleState } from '../model/settings-catalog';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { compareAddr, formatAddr, inPrefix } from './ipmath';
+import { NTS_PORT, syslogListener } from './listeners';
 import { connectedIn, lookup } from './routing';
 
 export type ClientService = 'aaa' | 'syslog' | 'ntp';
@@ -51,6 +52,10 @@ export interface NamedServer {
   holders: string[];
   /** AAA: the protocol of the entry */
   protocol?: string;
+  /** syslog: where it sends, when the entry says so */
+  target?: { transport: 'udp' | 'tcp' | 'tls'; port: number };
+  /** NTP: it asks by NTS (the key exchange over TCP 4460 first) */
+  nts?: true;
 }
 
 interface HostIndex {
@@ -122,6 +127,9 @@ export function namedServers(model: Model, client: string): NamedServer[] {
       const address = parseAddress(host) ? host : holders.length === 1 ? firstAddress(model.index.devices.get(holders[0]) as Device, host) : undefined;
       if (address !== undefined) n.address = address;
       if (row && row.get('protocol') !== undefined) n.protocol = String(row.get('protocol'));
+      const target = row && service === 'syslog' ? syslogTarget(row) : null;
+      if (target) n.target = target;
+      if (row && service === 'ntp' && row.get('nts') === true) n.nts = true;
       out.push(n);
     }
   }
@@ -151,18 +159,73 @@ export function serverOf(n: NamedServer, owner: OwnerOf = nobody): string | null
 
 /** The transport and port a service's client asks a server at (the default ones where no device of the model serves it). */
 function servicePorts(model: Model, n: NamedServer): Array<{ proto: string; port: number }> {
-  if (n.service === 'ntp') return [{ proto: 'udp', port: 123 }];
+  if (n.service === 'ntp') return [{ proto: 'udp', port: 123 }].concat(n.nts ? [{ proto: 'tcp', port: NTS_PORT }] : []);
   if (n.service === 'aaa') {
     const spoken = n.protocol !== undefined ? [n.protocol] : n.holders.length ? n.holders.map((h) => aaaProtocol(model, h)) : ['radius'];
     return spoken.map((p) => (p === 'tacacs' ? { proto: 'tcp', port: 49 } : { proto: 'udp', port: 1812 }));
   }
+  if (n.target) return [{ proto: n.target.transport === 'udp' ? 'udp' : 'tcp', port: n.target.port }];
   const out: Array<{ proto: string; port: number }> = [];
   for (const h of n.holders) {
-    const d = model.index.devices.get(h);
-    const s = d && d.appServices ? d.appServices.get('syslog') : undefined;
-    if (s) out.push({ proto: s.values.transport === 'tcp' ? 'tcp' : 'udp', port: typeof s.values.port === 'number' ? s.values.port : 514 });
+    const at = collectorAt(model, h);
+    if (at) out.push({ proto: at.proto, port: at.port });
   }
   return out.length ? out : [{ proto: 'udp', port: 514 }];
+}
+
+/** What a device's syslog collector listens on (null: it runs none). */
+export function collectorAt(model: Model, dev: string): ReturnType<typeof syslogListener> | null {
+  const d = model.index.devices.get(dev);
+  const s = d && d.appServices ? d.appServices.get('syslog') : undefined;
+  return s ? syslogListener(s.values) : null;
+}
+
+/** "TLS 6514": a syslog transport and port in words. */
+export const syslogText = (t: { transport: string; port: number } | null | undefined): string => (t ? `${t.transport.toUpperCase()} ${t.port}` : 'UDP 514');
+
+/** Does a syslog entry send to where the collector listens? One that states neither transport nor port does: it means "as the collector listens". */
+export function targetFits(model: Model, n: Pick<NamedServer, 'target'>, collector: string): boolean {
+  const at = collectorAt(model, collector);
+  return !n.target || !at || (n.target.transport === at.transport && n.target.port === at.port);
+}
+
+/** Does a device offer NTS with its NTP service? */
+export function offersNts(model: Model, dev: string): boolean {
+  const d = model.index.devices.get(dev);
+  const s = d && d.appServices ? d.appServices.get('ntp') : undefined;
+  return !!s && s.values.nts === true;
+}
+
+/** Does a client ask an NTP upstream (an address) by NTS: a server its settings name with `nts`, at that address or as that one device? */
+export function usesNts(model: Model, client: string, upstream: string): boolean {
+  const a = parseAddress(upstream);
+  const hs = a ? hostDevices(model, upstream) : [];
+  return namedServers(model, client).some((n) => {
+    if (n.service !== 'ntp' || !n.nts) return false;
+    const x = n.address !== undefined ? parseAddress(n.address) : null;
+    return (!!a && !!x && compareAddr(a, x) === 0) || (hs.length === 1 && n.holders.length === 1 && n.holders[0] === hs[0]);
+  });
+}
+
+/**
+ * The one list of time servers a managed network device's export states (docs/DEVICE-CONFIG.md): when its settings name
+ * servers (and NTP is not off) and its NTP service has upstreams too, the settings' entries, then the upstreams that
+ * are not among them. Null: at most one list is written, or the settings' one has no effect; nothing to merge.
+ */
+export function mergedNtpServers(model: Model, dev: string): Array<string | SettingRow> | null {
+  const d = model.index.devices.get(dev);
+  const s = d && d.appServices ? d.appServices.get('ntp') : undefined;
+  const ups = s && Array.isArray(s.values.upstreams) ? (s.values.upstreams as unknown[]).map(String) : [];
+  const named = namedServers(model, dev).filter((n) => n.service === 'ntp');
+  if (!d || !ups.length || !named.length) return null;
+  const look = lookupFor(model as unknown as SettingsModel, { ...(d as unknown as SettingsDevice), interfaces: deviceInterfaces(d) as unknown as SettingsDevice['interfaces'] });
+  const out = (look(SERVER_SETTING.ntp.setting) as Array<string | SettingRow>).slice();
+  const have = new Set(hostRows(out).map((r) => hostKey(String(r.get('host')))));
+  for (const u of ups) if (!have.has(hostKey(u))) {
+    have.add(hostKey(u));
+    out.push(u);
+  }
+  return out;
 }
 
 const SERVICE_WORD: { readonly [k in ClientService]: string } = { aaa: 'AAA', syslog: 'syslog', ntp: 'NTP' };
@@ -241,12 +304,15 @@ export function serviceClients(model: Model, server: string, service: 'aaa' | 's
   const s = d && d.appServices ? d.appServices.get(service) : undefined;
   if (!s) return [];
   const v = service === 'aaa' ? s.values.clients : s.values.senders;
+  // (a syslog entry that states another transport or port than the collector's reaches no listener: no client, even where the collector lists it)
+  const entries = (c: string): NamedServer[] => namedServers(model, c).filter((n) => n.service === service && serverOf(n, owner) === server);
+  const misses = (c: string): boolean => { const l = service === 'syslog' ? entries(c) : []; return l.length > 0 && l.every((n) => !targetFits(model, n, server)); };
   const out: ServiceClient[] = [];
-  for (const id of Array.isArray(v) ? (v as unknown[]).map(String) : []) if (id !== server && model.index.devices.has(id) && !out.some((x) => x.client === id)) out.push({ client: id, listed: true, settings: false });
+  for (const id of Array.isArray(v) ? (v as unknown[]).map(String) : []) if (id !== server && model.index.devices.has(id) && !out.some((x) => x.client === id) && !misses(id)) out.push({ client: id, listed: true, settings: false });
   const more: ServiceClient[] = [];
   for (const c of model.devices) {
     if (c.id === server) continue;
-    const names = namedServers(model, c.id).some((n) => n.service === service && serverOf(n, owner) === server && (service !== 'aaa' || n.protocol === undefined || n.protocol === aaaProtocol(model, server)));
+    const names = entries(c.id).some((n) => (service === 'aaa' ? n.protocol === undefined || n.protocol === aaaProtocol(model, server) : targetFits(model, n, server)));
     if (!names) continue;
     const l = out.find((x) => x.client === c.id);
     if (l) l.settings = true;
@@ -262,7 +328,13 @@ export function serviceClients(model: Model, server: string, service: 'aaa' | 's
 export function ntpUpstreams(model: Model, client: string): string[] {
   const d = model.index.devices.get(client);
   const s = d && d.appServices ? d.appServices.get('ntp') : undefined;
-  const out = s && Array.isArray(s.values.upstreams) ? (s.values.upstreams as unknown[]).map(String) : [];
+  const out: string[] = [];
+  for (const u of s && Array.isArray(s.values.upstreams) ? (s.values.upstreams as unknown[]).map(String) : []) {
+    // (a name stands for the address of the one device that has it; any other is outside the model and stays a name)
+    const hs = parseAddress(u) ? [] : hostDevices(model, u);
+    const a = (hs.length === 1 ? firstAddress(model.index.devices.get(hs[0]) as Device, u) : undefined) || u;
+    if (out.indexOf(a) < 0) out.push(a);
+  }
   for (const n of namedServers(model, client)) {
     if (n.service !== 'ntp' || n.address === undefined || out.indexOf(n.address) >= 0) continue;
     const servers = n.holders.filter((h) => h !== client);

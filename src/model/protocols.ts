@@ -50,6 +50,7 @@ const BUILTINS: Builtin[] = [
   // services
   ['dns', 'DNS', 'service', '#6741d9'],
   ['ntp', 'NTP', 'service', '#5f3dc4'],
+  ['nts-ke', 'NTS key exchange', 'service', '#5f3dc4', ['nts']],
   ['syslog', 'Syslog', 'service', '#7950f2'],
   ['snmp', 'SNMP', 'service', '#845ef7'],
   ['radius', 'RADIUS', 'service', '#9775fa', ['tacacs', 'tacacs+']],

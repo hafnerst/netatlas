@@ -740,8 +740,9 @@ It establishes a source path or chain, never synchronization or accuracy;
 a snapshot adds the synchronization the simulation observed.
 
 **Not supported.** One-step clocks, peer delay, gPTP / IEEE 802.1AS,
-telecom or power profiles, IPv6 or Layer 2 PTP transport, management
-messages, TSN, holdover quality; NTP and PTP never discipline each other.
+telecom or power profiles, IPv6 or Layer 2 PTP transport (a clock can be
+configured and exported with them, but it is then no clock of the simulation
+and a timing check calls it unsupported), management messages, TSN, holdover quality; NTP and PTP never discipline each other.
 
 ## Applications and services
 
@@ -1194,7 +1195,7 @@ helpers and the command palette.
   multi-chassis aggregate is accepted when an `mlag`/`vpc` relation includes
   its peers. A VRF mismatch is reported only where both interfaces name a
   VRF.
-* **Device settings are mostly configuration only.** Of the 91 settings
+* **Device settings are mostly configuration only.** Of the 103 settings
   the simulation uses 15 (FORMAT.md's *Device settings* table says which):
   directed broadcasts, proxy ARP, ICMP redirects and unreachables,
   gratuitous ARP sent and accepted, the spanning-tree mode, bridge priority

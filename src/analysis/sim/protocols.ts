@@ -340,7 +340,7 @@ export class ProtocolSim implements Protocols {
    * (then the send is refused where it would leave).
    */
   private managementSides(profile: SimProfile, r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
-    const service: ClientService | undefined = profile.id === 'radius' ? 'aaa' : profile.id === 'syslog' || profile.id === 'ntp' ? profile.id : undefined;
+    const service: ClientService | undefined = profile.id === 'radius' ? 'aaa' : profile.id === 'nts-ke' ? 'ntp' : profile.id === 'syslog' || profile.id === 'ntp' ? profile.id : undefined;
     const ends = service ? managementEnds(this.m, a, service, b, upstreamOf(r)) : null;
     const to = ends ? parseAddress(ends.address) : null;
     if (!ends || !to || !this.sd(a) || !this.sd(b)) return null;

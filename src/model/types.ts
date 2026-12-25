@@ -1,5 +1,5 @@
 /** Validated, typed network model produced from the YAML input. */
-import type { CustomRole, CustomSettingDef, LocalUser, SettingValues, SettingsProfile } from './settings-catalog';
+import type { CustomRole, CustomSettingDef, LocalUser, SettingValues, SettingsProfile, VendorBlocks } from './settings-catalog';
 import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
@@ -218,7 +218,7 @@ export interface Interface {
   /** its own interface-scope setting values (`settings:`), by catalog id */
   settings?: SettingValues;
   /** x-<vendor> passthrough blocks, as written */
-  vendor?: Map<string, Map<string, string>>;
+  vendor?: VendorBlocks;
 }
 
 /** A port without a network stack (`stack: opaque`): USB, serial, a bus or backplane port. Nothing but its id and descriptions. */
@@ -391,7 +391,7 @@ export interface Device {
   /** its local users (`users:`), each with a role and a secret reference only */
   users?: LocalUser[];
   /** x-<vendor> passthrough blocks (`x-cisco-ios:` …), as written, never validated */
-  vendor?: Map<string, Map<string, string>>;
+  vendor?: VendorBlocks;
   /** its NAT rules as written (`nat_rules:`), in order */
   natRules?: RulesetRow[];
   /**
