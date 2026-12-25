@@ -22,6 +22,7 @@
  */
 import { Capabilities, DeviceLike, capabilities } from './capabilities';
 import { DEVICE_TYPE_IDS, EQUIPMENT_TYPE_IDS, deviceTypeLabel } from './device-types';
+import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS } from './ptp';
 import type { Support } from './support';
 
 /** What a parameter holds, as written. */
@@ -34,6 +35,10 @@ export type SvcParamType =
   | 'enum'
   | 'bool'
   | 'addresses'
+  /** addresses or DNS names */
+  | 'hosts'
+  /** networks (CIDR) */
+  | 'prefixes'
   | 'devices'
   | 'interface'
   | 'interfaces'
@@ -153,7 +158,10 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     needs: systemHost,
     params: [
       { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, either: 'a stratum or an upstream server', help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },
-      { key: 'upstreams', label: 'Upstream servers', type: 'addresses', required: (v) => v.stratum === undefined, saidAt: 'stratum', help: 'The NTP servers it asks (addresses).' },
+      { key: 'upstreams', label: 'Upstream servers', type: 'hosts', required: (v) => v.stratum === undefined, saidAt: 'stratum', help: 'The NTP servers it asks (addresses or names).' },
+      { key: 'allowed_networks', label: 'Allowed clients', type: 'prefixes', unsimulated: true, placeholder: '10.0.0.0/8', help: 'The networks that may ask it for the time (not stated if empty).' },
+      { key: 'listen', label: 'Listen addresses', type: 'addresses', unsimulated: true, advanced: true, help: 'Its own addresses it answers on (all of them if empty).' },
+      { key: 'nts', label: 'Offers NTS', type: 'bool', advanced: true, help: 'Whether clients can authenticate it by NTS (a TLS key exchange on TCP 4460).' },
     ],
   },
   {
@@ -174,12 +182,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Syslog collector',
     badge: 'LOG',
     help: 'Collects log messages from its senders.',
-    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty).', not: 'message contents, severities and facilities.' },
+    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty; TLS as its TCP connection).', not: 'message contents, severities and facilities; TLS itself (certificates, encryption).' },
     types: [...SERVERS, 'system'],
     needs: systemHost,
     params: [
-      { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'The port it listens on (514 if empty).', placeholder: '514' },
-      { key: 'transport', label: 'Transport', type: 'enum', options: [{ id: 'udp', label: 'UDP' }, { id: 'tcp', label: 'TCP' }], help: 'UDP if empty.' },
+      { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'The port it listens on (if empty: 514, with TLS 6514).', placeholder: '514' },
+      { key: 'transport', label: 'Transport', type: 'enum', options: [{ id: 'udp', label: 'UDP' }, { id: 'tcp', label: 'TCP' }, { id: 'tls', label: 'TLS' }], help: 'UDP if empty.' },
       { key: 'senders', label: 'Senders', type: 'devices', help: 'Devices that log to it, besides its relations and those whose settings name it.' },
     ],
   },
@@ -324,7 +332,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
     params: [
       { key: 'clock', label: 'Clock function', type: 'enum', required: true, options: [{ id: 'ordinary', label: 'Ordinary clock (one port)' }, { id: 'boundary', label: 'Boundary clock (several ports)' }, { id: 'transparent', label: 'Transparent clock (end-to-end)' }], help: 'Ordinary: one port. Boundary: synchronized on one port, a source on others. Transparent: corrects.' },
-      { key: 'profile', label: 'Profile', type: 'enum', required: true, options: [{ id: 'default_e2e_udp4', label: 'IEEE 1588-2008 Default (E2E), UDP/IPv4, two-step' }], help: 'The one supported: delay request-response over UDP/IPv4 multicast (224.0.1.129).' },
+      { key: 'profile', label: 'Profile', type: 'enum', required: true, options: PTP_PROFILES.map((p) => ({ id: p.id, label: p.label })), help: 'Its defaults and message exchange. Only the first is simulated, over UDP/IPv4.' },
       { key: 'domain', label: 'Domain', type: 'int', min: 0, max: 127, required: (v) => v.clock !== 'transparent', when: (v) => v.clock !== 'transparent', help: 'Its PTP domain (0–127): only clocks of one domain and connected by the network sync.', placeholder: '0' },
       { key: 'interfaces', label: 'Interfaces', type: 'interfaces', required: true, help: 'Its PTP ports: an ordinary clock’s one, a boundary clock’s several, a transparent clock’s ports.' },
       { key: 'role', label: 'Role', type: 'enum', required: (v) => v.clock === 'ordinary', when: (v) => v.clock === 'ordinary', options: [{ id: 'source_capable', label: 'May become the grandmaster' }, { id: 'receiver_only', label: 'Receiver only (slave-only)' }], help: 'Whether it may become the time source, by the best master clock algorithm.' },
@@ -337,6 +345,9 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
       { key: 'sync_interval', label: 'Sync interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '0.5, 1 or 2 s (default 1 s).', placeholder: '1s' },
       { key: 'delay_req_interval', label: 'Delay request interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '1, 2, 4 … 32 s (default 1 s, logMinDelayReqInterval 0).', placeholder: '1s' },
       { key: 'announce_receipt_timeout', label: 'Announce receipt timeout', type: 'int', min: 2, max: 10, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Announce intervals without an Announce before a master is lost (default 3).', placeholder: '3' },
+      { key: 'transport', label: 'Transport', type: 'enum', advanced: true, options: PTP_TRANSPORTS.map((t) => ({ id: t.id, label: t.label })), help: 'What carries its messages (the profile’s if empty). Only UDP/IPv4 is simulated.' },
+      { key: 'delay_mechanism', label: 'Delay mechanism', type: 'enum', advanced: true, options: PTP_DELAYS.map((t) => ({ id: t.id, label: t.label })), help: 'How it measures the path (the profile’s if empty). Only end-to-end is simulated.' },
+      { key: 'clock_step', label: 'Clock step', type: 'enum', unsimulated: true, advanced: true, options: [{ id: 'one-step', label: 'One-step' }, { id: 'two-step', label: 'Two-step' }], help: 'Whether the time is in Sync itself or in a Follow_Up (the device’s own if empty).' },
       { key: 'clock_offset', label: 'Initial clock offset', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its clock against true time at the start, e.g. +250us, -3ms (empty: a modelling default).', placeholder: 'from the device (±500 µs)' },
       { key: 'drift', label: 'Clock drift', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its oscillator’s frequency error, e.g. 20ppm, -5ppm (empty: a modelling default).', placeholder: 'from the device (±20 ppm)' },
       { key: 'timestamping', label: 'Timestamping', type: 'enum', simulationOnly: true, advanced: true, options: [{ id: 'hardware', label: 'Hardware (8 ns, on the wire)' }, { id: 'software', label: 'Software (1 µs, before queueing)' }], help: 'Where its timestamps are taken (a modelling assumption; empty: software).' },

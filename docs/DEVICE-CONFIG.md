@@ -275,6 +275,36 @@ are written by the same rules as everything else in this file.
 * **Pass-through** (`x-<vendor>`) is merged from the profiles and the object in
   order (a later key replaces an earlier one), the vendors sorted, and each block
   is marked "not validated": NetAtlas does not know the vendor's syntax.
+  A key's value is one scalar, or a list for a command that repeats: write the
+  key once per entry, in order.
+* **One list of time servers.** A router, switch or firewall can name time
+  servers in `settings.logging.ntp_servers` and in `services.ntp.upstreams`. Only
+  one of them written: it stays where it is. Both written, and NTP not off:
+  `ntp_servers` holds its own entries, then the upstreams that are not among them,
+  and `services.ntp` has no `upstreams`. With `ntp: false` both stay as written:
+  the setting has no effect.
+* **A server entry is text or a mapping.** An entry of `ntp_servers` or
+  `syslog_servers` that says no more than its host is plain text; otherwise it is
+  a mapping with `host` and what the model states.
+* **Time.** A server's `key` is the `id` of an entry of `ntp_keys`; the trusted
+  keys are those the servers name. `ntp_key`, an older key, has no number and no
+  algorithm: it authenticates the servers without a `key`, and the generator
+  chooses both or asks. `fast_start` is `iburst`. `nts` is NTS with the
+  server's host as its certificate name. `services.ntp.allowed_networks` are the
+  clients that may ask this device; an access list on NTP also has to admit its
+  own servers. `services.ntp.listen` are the addresses it answers on.
+* **Logging.** A syslog entry without `transport` uses UDP, without `port` 514,
+  or 6514 with TLS; so a plain host is UDP 514, also where the model's collector
+  listens elsewhere (the check `server-setting-mismatch` warns then). An entry's
+  `severity` wins over `syslog_severity`. `ca` is a reference to the CA
+  certificate; the last part of the reference is the name of the trust anchor.
+  `peer_name` is the name the certificate must have; without it, the host. Without `syslog_facility` every message keeps its own.
+* **Where time and log messages leave from.** From `management.interface`, in
+  `management.vrf`, when they are stated; for syslog `logging.source_interface`
+  wins. Nothing stated: the routing table decides.
+* **PTP.** `transport` and `delay_mechanism` are written only when the model
+  states them; otherwise the `profile` decides (`default_e2e_udp4`: UDP/IPv4,
+  end to end). Without `clock_step` the device's own way stays.
 * **Deterministic.** Categories and the settings within a category are in the
   catalog's order, users by name, roles by id, vendors sorted. The same model
   gives the same bytes.

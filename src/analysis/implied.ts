@@ -5,6 +5,7 @@
  *
  *   syslog      a device to the collector its settings name, or that lists it as a sender
  *   ntp         a client to each server its upstreams or settings name
+ *   nts         the key exchange (TCP 4460) before it, for a server the settings name with `nts`
  *   aaa         a device to the RADIUS or TACACS+ server its settings name, or that lists it as a client
  *   snmp        a monitoring server to each target it polls
  *   capwap      an access point to its Wireless controller
@@ -34,10 +35,11 @@ import { virtualGateways } from './identity';
 import { formatAddr } from './ipmath';
 import { addressHolders } from './names';
 import { SERVICE_PROTO_ATTR, UPSTREAM_ATTR } from './relation-profile';
-import { SERVER_SETTING, aaaProtocol, hostDevices, namedServers, ntpUpstreams, runsService, serverOf, serviceClients } from './service-clients';
+import { NTS_PORT, syslogListener } from './listeners';
+import { NamedServer, SERVER_SETTING, aaaProtocol, collectorAt, hostDevices, namedServers, ntpUpstreams, offersNts, runsService, serverOf, serviceClients, syslogText, targetFits, usesNts } from './service-clients';
 import { ifaceVrf } from './routing';
 
-export type ImpliedKind = 'syslog' | 'ntp' | 'aaa' | 'snmp' | 'capwap' | 'snmp-trap' | 'dns' | 'dhcp';
+export type ImpliedKind = 'syslog' | 'ntp' | 'nts' | 'aaa' | 'snmp' | 'capwap' | 'snmp-trap' | 'dns' | 'dhcp';
 
 /** Where a connection comes from: a setting, a service or a field of a device. */
 export interface ImpliedSource {
@@ -110,6 +112,7 @@ export type Owner = (client: string, address: string, vrf?: string) => string | 
 const KIND: { readonly [k in ImpliedKind]: { label: string; many: string; server: string } } = {
   syslog: { label: 'syslog', many: 'senders', server: 'syslog collector' },
   ntp: { label: 'NTP', many: 'clients', server: 'NTP server' },
+  nts: { label: 'NTS', many: 'clients', server: 'NTS server' },
   aaa: { label: 'RADIUS', many: 'clients', server: 'AAA server' },
   snmp: { label: 'SNMP', many: 'agents', server: 'SNMP agent' },
   capwap: { label: 'CAPWAP', many: 'access points', server: 'Wireless controller' },
@@ -120,7 +123,7 @@ const KIND: { readonly [k in ImpliedKind]: { label: string; many: string; server
 
 /** The protocols (canonical names) whose relation covers a connection of a kind. */
 const COVERS: { readonly [k in ImpliedKind]: readonly string[] } = {
-  syslog: ['syslog'], ntp: ['ntp'], aaa: ['radius'], snmp: ['snmp'], capwap: ['capwap'], 'snmp-trap': ['snmp-trap', 'snmptrap'], dns: ['dns'], dhcp: ['dhcp'],
+  syslog: ['syslog'], ntp: ['ntp'], nts: ['nts-ke'], aaa: ['radius'], snmp: ['snmp'], capwap: ['capwap'], 'snmp-trap': ['snmp-trap', 'snmptrap'], dns: ['dns'], dhcp: ['dhcp'],
 };
 
 /** The kind a relation's protocol is of, or null. */
@@ -273,10 +276,14 @@ function build(model: Model, owner: Owner): Built {
       const hs = addressHolders(model, u);
       const o = hs.length === 1 ? hs[0] : hs.length > 1 ? owner(d.id, u) : null;
       if (!o) return;
+      // (a server without the NTS its client asks for gives no keys: nothing is exchanged)
+      const nts = usesNts(model, d.id, u);
+      if (nts && !offersNts(model, o)) return;
       const sources: ImpliedSource[] = [];
       if (namedServers(model, d.id).some((n) => n.service === 'ntp' && serverOf(n, owner) === o)) sources.push(settingSource(model, d.id, SERVER_SETTING.ntp.setting));
       if (own.indexOf(u) >= 0) sources.push(fieldSource(d.id, 'NTP › Upstream servers', 'services.ntp.upstreams'));
       add({ kind: 'ntp', client: d.id, server: o, transport: 'udp', ports: [123], sources, run: 'relation', id: `ntp-of-${d.id}-${k + 1}`, text: `NTP: ${d.id} asks ${o} at ${u}`, upstream: u });
+      if (nts) add({ kind: 'nts', client: d.id, server: o, transport: 'tcp', ports: [NTS_PORT], sources, run: 'relation', id: `nts-of-${d.id}-${k + 1}`, text: `NTS: ${d.id} gets its keys from ${o} at ${u}`, upstream: u });
     });
     if (svc) {
       // (TACACS+ is TCP 49, RADIUS UDP 1812: what the server listens on, listeners.ts)
@@ -285,8 +292,7 @@ function build(model: Model, owner: Owner): Built {
       const log = svc.get('syslog');
       if (log) {
         // (the collector's own port and transport, as it listens: listeners.ts; UDP 514 is the profile's)
-        const transport = log.values.transport === 'tcp' ? 'tcp' : 'udp';
-        const port = typeof log.values.port === 'number' ? log.values.port : 514;
+        const { proto: transport, port } = syslogListener(log.values);
         const proto = `${transport.toUpperCase()} ${port}`;
         for (const x of serviceClients(model, d.id, 'syslog', owner)) add({ kind: 'syslog', client: x.client, server: d.id, transport, ports: [port], sources: bothSides(d.id, 'Syslog collector › Senders', 'services.syslog.senders', x, SERVER_SETTING.syslog.setting), run: 'relation', id: `syslog-${x.client}-${d.id}`, text: `Syslog: ${x.client} logs to ${d.id}`, proto: proto === 'UDP 514' ? undefined : proto });
       }
@@ -326,6 +332,9 @@ interface Stated {
   source: ImpliedSource;
   /** AAA: the protocol the setting says */
   protocol?: string;
+  /** syslog: where the entry sends (UDP 514 when it doesn't say); NTP: it asks by NTS */
+  target?: NamedServer['target'];
+  nts?: true;
   vrf?: string;
 }
 
@@ -337,6 +346,8 @@ export function statedServers(model: Model, dev: string): Stated[] {
   for (const n of namedServers(model, dev)) {
     const s: Stated = { kind: n.service, host: n.host, source: settingSource(model, dev, SERVER_SETTING[n.service].setting) };
     if (n.protocol !== undefined) s.protocol = n.protocol;
+    if (n.target) s.target = n.target;
+    if (n.nts) s.nts = true;
     out.push(s);
   }
   for (const h of trapReceivers(model, d)) out.push({ kind: 'snmp-trap', host: h, source: settingSource(model, dev, TRAPS.setting) });
@@ -388,6 +399,8 @@ function unresolvedWhy(model: Model, client: string, s: Stated, owner: Owner, vi
   const runs = s.kind === 'syslog' || s.kind === 'ntp' || s.kind === 'aaa' ? runsService(model, o, s.kind) : s.kind === 'dns' ? !!d.netServices && !!d.netServices.dns : s.kind === 'dhcp' ? !!d.netServices && !!d.netServices.dhcp : true;
   if (!runs) return say('no-service', `${o} runs no ${KIND[s.kind].server}`);
   if (s.kind === 'aaa' && s.protocol !== undefined && s.protocol !== aaaProtocol(model, o)) return say('other-protocol', `${o} speaks ${aaaProtocol(model, o) === 'tacacs' ? 'TACACS+' : 'RADIUS'}, not ${s.protocol === 'tacacs' ? 'TACACS+' : 'RADIUS'}`);
+  if (s.kind === 'syslog' && !targetFits(model, s, o)) return say('other-protocol', `${o} listens on ${syslogText(collectorAt(model, o))}, not ${syslogText(s.target)}`);
+  if (s.nts && !offersNts(model, o)) return say('other-protocol', `${o} offers no NTS`);
   return null;
 }
 

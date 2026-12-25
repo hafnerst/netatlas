@@ -51,7 +51,7 @@
  * clock or schedule: the local clocks are numbers the clocks compute with.
  */
 import { IpAddr, parseAddress } from '../../model/ip';
-import { GmAttrs, PTP_DEFAULTS, PTP_GENERAL_PORT, PTP_EVENT_PORT, PTP_GROUP, PTP_LOCK, PTP_TIMESTAMPING, PtpClockKind, PtpDataset, Recommended, clockIdentity, compareDatasets, parseClockOffset, parseDrift, portIdentity, stateDecision } from '../../model/ptp';
+import { GmAttrs, PTP_DEFAULTS, PTP_GENERAL_PORT, PTP_EVENT_PORT, PTP_GROUP, PTP_LOCK, PTP_TIMESTAMPING, PtpClockKind, PtpDataset, Recommended, clockIdentity, compareDatasets, parseClockOffset, parseDrift, portIdentity, ptpMode, ptpModeText, stateDecision } from '../../model/ptp';
 import { Frame, hashIndex } from './engine';
 import { Multicast } from './multicast';
 import { L3Iface } from '../net';
@@ -171,6 +171,12 @@ export class PtpSim {
       const v = s.values;
       const kind = v.clock as PtpClockKind | undefined;
       if (!kind) continue;
+      // (another profile, transport or delay mechanism is configuration only: no clock is made up for it)
+      const mode = ptpMode(v);
+      if (!mode.simulated) {
+        P.e.note('note', 'ptp', d.id, '', 'not simulated', '', `${d.id}: its PTP clock (${ptpModeText(mode)}) is not simulated: only the default end-to-end profile over UDP/IPv4 is`, 0);
+        continue;
+      }
       const ifs = Array.isArray(v.interfaces) ? (v.interfaces as string[]) : [];
       const mac = (() => {
         for (const i of ifs) {

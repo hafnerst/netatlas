@@ -14,6 +14,25 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Time and logging:** NTP servers can carry a key, "prefer", "fast start"
+  and NTS; NTP keys have a number and an algorithm; syslog servers can carry
+  a transport (UDP, TCP, TLS), port, trusted CA, certificate name and
+  severity; the syslog facility can be set. An NTP server can say which
+  networks may ask it (one written with host bits set gets a warning and is
+  exported as its network), where it listens and that it offers NTS. PTP has more
+  profiles, a transport, a delay mechanism and a clock step (configuration
+  only: the simulation runs the default end-to-end profile). Passthrough
+  takes a list per key. The device export carries all of it.
+- `management.allowed_networks` and `snmp.allowed_networks`: a network written
+  with host bits set (`10.0.99.5/24`) gets a warning that names the network, and
+  the device export writes the network, each one once.
+- NTP servers, NTP keys, syslog servers, AAA servers and SNMP users are
+  edited as rows on the Configuration card; what is rarely needed is behind a
+  row's Options or the group's More…. *Move to NTP servers* brings a network
+  device's NTP upstreams into its one list.
+- Checks `ntp-key-weak`, `ntp-auth-incomplete`, `ntp-nts-with-key` and
+  `syslog-tls-incomplete`: time and logs that are less protected than they
+  look.
 - Device export: BGP neighbours, route policy, LACP, spanning tree, VLAN names,
   interface descriptions, preemption and the prefixes behind NAT names;
   `not_represented` lists what the file leaves out.
@@ -324,6 +343,16 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- A plain syslog host means UDP 514 everywhere, as the device export says. A
+  collector of the model that listens only on another port, on TCP or on TLS
+  gets no connection from it, and `server-setting-mismatch` says what to write
+  in the server's row. Before, the plain host followed the collector.
+- The device export states one NTP list for a managed network device: where
+  both the NTP servers and the NTP service's upstreams are written, they are
+  merged into the NTP servers.
+- A TCP service is refused in the simulation on a port its server's written
+  `listening` leaves out, as the static analysis already decided, and it
+  accepts the new connection of a client that was powered off.
 - Device export: durations have a unit; PTP's simulation-only values are left
   out; the default action says it covers transit traffic.
 - Export device configuration: what the file leaves out is grouped by part, and

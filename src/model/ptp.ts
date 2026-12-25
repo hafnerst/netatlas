@@ -21,6 +21,54 @@
 
 export type PtpClockKind = 'ordinary' | 'boundary' | 'transparent';
 
+export type PtpTransport = 'udp4' | 'udp6' | 'ethernet';
+export type PtpDelay = 'e2e' | 'p2p';
+export const PTP_TRANSPORTS: ReadonlyArray<{ id: PtpTransport; label: string }> = [
+  { id: 'udp4', label: 'UDP/IPv4' },
+  { id: 'udp6', label: 'UDP/IPv6 (not simulated)' },
+  { id: 'ethernet', label: 'Ethernet (not simulated)' },
+];
+export const PTP_DELAYS: ReadonlyArray<{ id: PtpDelay; label: string }> = [
+  { id: 'e2e', label: 'End-to-end' },
+  { id: 'p2p', label: 'Peer-to-peer (not simulated)' },
+];
+
+/**
+ * The profiles a clock can be configured for: the transports and delay mechanisms each allows, its own first. Only the
+ * default end-to-end profile over UDP/IPv4 is simulated and checked (`ptpMode`); the others are configuration.
+ */
+export const PTP_PROFILES: ReadonlyArray<{ id: string; label: string; transports: readonly PtpTransport[]; delays: readonly PtpDelay[] }> = [
+  { id: 'default_e2e_udp4', label: 'IEEE 1588-2008 Default (E2E), UDP/IPv4', transports: ['udp4', 'udp6', 'ethernet'], delays: ['e2e'] },
+  { id: 'default_p2p', label: 'IEEE 1588-2008 Default (P2P) (not simulated)', transports: ['udp4', 'udp6', 'ethernet'], delays: ['p2p'] },
+  { id: 'aes67', label: 'AES67 media (not simulated)', transports: ['udp4', 'udp6'], delays: ['e2e', 'p2p'] },
+  { id: 'smpte_2059_2', label: 'SMPTE ST 2059-2 (not simulated)', transports: ['udp4', 'udp6'], delays: ['e2e', 'p2p'] },
+  { id: 'g8275_1', label: 'ITU-T G.8275.1 telecom (not simulated)', transports: ['ethernet'], delays: ['e2e'] },
+  { id: 'g8275_2', label: 'ITU-T G.8275.2 telecom (not simulated)', transports: ['udp4', 'udp6'], delays: ['e2e'] },
+];
+
+export interface PtpMode {
+  profile: string;
+  transport: PtpTransport;
+  delay: PtpDelay;
+  /** the simulation runs it and the timing check knows it */
+  simulated: boolean;
+}
+
+/** How a clock's service exchanges time: its profile, and the transport and delay mechanism written or the profile's own. */
+export function ptpMode(v: { [key: string]: unknown }): PtpMode {
+  const p = PTP_PROFILES.find((x) => x.id === v.profile) || PTP_PROFILES[0];
+  const transport = (typeof v.transport === 'string' ? v.transport : p.transports[0]) as PtpTransport;
+  const delay = (typeof v.delay_mechanism === 'string' ? v.delay_mechanism : p.delays[0]) as PtpDelay;
+  return { profile: p.id, transport, delay, simulated: p.id === PTP_PROFILES[0].id && transport === 'udp4' && delay === 'e2e' };
+}
+
+/** A clock's mode in words, for "not simulated" texts. */
+export function ptpModeText(m: PtpMode): string {
+  const plain = (l: string): string => l.replace(' (not simulated)', '');
+  const of = <T extends { id: string; label: string }>(list: readonly T[], id: string): string => plain((list.find((x) => x.id === id) as T).label);
+  return `${m.profile}, ${of(PTP_TRANSPORTS, m.transport)}, ${of(PTP_DELAYS, m.delay).toLowerCase()}`;
+}
+
 export const PTP_GROUP = '224.0.1.129';
 export const PTP_EVENT_PORT = 319;
 export const PTP_GENERAL_PORT = 320;
@@ -31,6 +79,12 @@ export const PTP_RANGES = {
   announce: [1 * S, 2 * S, 4 * S, 8 * S, 16 * S],
   sync: [0.5 * S, 1 * S, 2 * S],
   delayReq: [1 * S, 2 * S, 4 * S, 8 * S, 16 * S, 32 * S],
+} as const;
+/** what the other profiles' intervals may be (ms): powers of two of a second, from 1/8 s */
+export const PTP_RANGES_ANY = {
+  announce: [0.125 * S, 0.25 * S, 0.5 * S, 1 * S, 2 * S, 4 * S, 8 * S, 16 * S],
+  sync: [0.125 * S, 0.25 * S, 0.5 * S, 1 * S, 2 * S],
+  delayReq: [0.125 * S, 0.25 * S, 0.5 * S, 1 * S, 2 * S, 4 * S, 8 * S, 16 * S, 32 * S],
 } as const;
 
 export const PTP_DEFAULTS = {

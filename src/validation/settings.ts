@@ -28,6 +28,8 @@ import {
   SettingsClass,
   SettingsProfile,
   VENDOR_KEY,
+  hostRows,
+  VendorBlocks,
   checkValue,
   effectiveSettings,
   effectiveUsers,
@@ -40,10 +42,12 @@ import {
 } from '../model/settings-catalog';
 import { SECRET_REF_HINT, customSettingHoldsSecret, isPublicSshKey, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from '../model/secret-ref';
 import { YMap, YNode } from '../yaml/parse';
+import { SvcDef, SvcParam, serviceDef } from '../model/service-registry';
 import { paramsAt } from '../model/services';
+import { namedServers } from '../analysis/service-clients';
 import { protocolBase } from '../model/protocols';
 import { SCHEMA } from '../yaml/schema';
-import { Ctx, ID_RE, Reader, get, isNull, suggest } from './reader';
+import { Ctx, ID_RE, Reader, allowedNetworks, get, isNull, suggest } from './reader';
 
 /** A YAML node as plain data: scalars, arrays, and Maps for mappings (never objects: keys are model text). */
 export function plain(n: YNode | undefined): unknown {
@@ -64,25 +68,21 @@ export function withVendorKeys(m: YMap, allowed: string[]): string[] {
   return extra.length ? allowed.concat(extra) : allowed;
 }
 
-/** The x-<vendor> blocks of a mapping: each a mapping of keys to scalars, as written (never validated, capped). */
-function readVendor(r: Reader, c: Ctx, m: YMap, path: string): Map<string, Map<string, string>> | undefined {
-  let out: Map<string, Map<string, string>> | undefined;
+/** The x-<vendor> blocks of a mapping: each a mapping of keys to a scalar or a list of scalars, as written (never validated, capped). */
+function readVendor(r: Reader, c: Ctx, m: YMap, path: string): VendorBlocks | undefined {
+  let out: VendorBlocks | undefined;
   let count = 0;
   m.entries.forEach((e, k) => {
     if (!VENDOR_KEY.test(k)) return;
     const vm = r.map(e.value, `${path}.${k}`);
     if (!vm) return;
-    const block = new Map<string, string>();
+    const block = new Map<string, string | string[]>();
     let size = 0;
     vm.entries.forEach((ve, vk) => {
       const vpath = `${path}.${k}.${vk}`;
-      if (ve.value.kind !== 'scalar') {
-        c.error(ve.value, vpath, 'a passthrough value is one scalar (text, a number, true or false)', { key: vk, line: ve.keyLine });
-        return;
-      }
-      const v = ve.value.value === null ? '' : String(ve.value.value);
-      if (v.length > SETTINGS_LIMITS.passthroughValue) {
-        c.error(ve.value, vpath, `is ${v.length} characters long: at most ${SETTINGS_LIMITS.passthroughValue}`);
+      const items = ve.value.kind === 'seq' ? ve.value.items : [ve.value];
+      if (!items.length || items.some((x) => x.kind !== 'scalar')) {
+        c.error(ve.value, vpath, items.length ? 'a passthrough value is a scalar (text, a number, true or false) or a list of them' : 'the list is empty: write its values, or delete the key', { key: vk, line: ve.keyLine });
         return;
       }
       const badKey = textProblems(vk, SETTINGS_LIMITS.line).find((p) => p.severity === 'error');
@@ -90,24 +90,38 @@ function readVendor(r: Reader, c: Ctx, m: YMap, path: string): Map<string, Map<s
         c.error(vm, vpath, `the key ${badKey.message}`, { key: vk, line: ve.keyLine });
         return;
       }
-      const bad = textProblems(v, SETTINGS_LIMITS.passthroughValue, true).find((p) => p.severity === 'error');
-      if (bad) {
-        c.error(ve.value, vpath, bad.message);
+      // (one refused item refuses the key: half a list would be another configuration)
+      const values: string[] = [];
+      for (const it of items) {
+        const raw = it.kind === 'scalar' ? it.value : null;
+        const v = raw === null ? '' : String(raw);
+        if (v.length > SETTINGS_LIMITS.passthroughValue) {
+          c.error(it, vpath, `is ${v.length} characters long: at most ${SETTINGS_LIMITS.passthroughValue}`);
+          return;
+        }
+        const bad = textProblems(v, SETTINGS_LIMITS.passthroughValue, true).find((p) => p.severity === 'error');
+        if (bad) {
+          c.error(it, vpath, bad.message);
+          return;
+        }
+        // never passed on: a secret written as text (the key is the command's head: "snmp-server community": "x RO")
+        const found = literalSecretIn(vk + ' ' + v, 'config');
+        const secretKey = isSecretName(vk) && v !== '' && !isSecretRef(v.trim()) && !isPublicSshKey(v.trim()) && typeof raw === 'string';
+        if (found.length || secretKey) {
+          c.error(it, vpath, found.length ? `${secretFindingText(found[0], v.indexOf('\n') >= 0)}; the passthrough value is not kept or exported` : `"${vk}" names a secret: write a reference (${SECRET_REF_HINT}), never the secret itself; the value is not kept or exported`);
+          return;
+        }
+        size += v.length;
+        values.push(v);
+      }
+      size += vk.length;
+      const before = count;
+      count += values.length;
+      if (count > SETTINGS_LIMITS.passthrough) {
+        if (before <= SETTINGS_LIMITS.passthrough) c.error(ve.value, vpath, `too many passthrough entries: at most ${SETTINGS_LIMITS.passthrough}`);
         return;
       }
-      // never passed on: a secret written as text (the key is the command's head: "snmp-server community": "x RO")
-      const found = literalSecretIn(vk + ' ' + v, 'config');
-      const secretKey = isSecretName(vk) && v !== '' && !isSecretRef(v.trim()) && !isPublicSshKey(v.trim()) && typeof ve.value.value === 'string';
-      if (found.length || secretKey) {
-        c.error(ve.value, vpath, found.length ? `${secretFindingText(found[0], v.indexOf('\n') >= 0)}; the passthrough value is not kept or exported` : `"${vk}" names a secret: write a reference (${SECRET_REF_HINT}), never the secret itself; the value is not kept or exported`);
-        return;
-      }
-      size += vk.length + v.length;
-      if (++count > SETTINGS_LIMITS.passthrough) {
-        if (count === SETTINGS_LIMITS.passthrough + 1) c.error(ve.value, vpath, `too many passthrough entries: at most ${SETTINGS_LIMITS.passthrough}`);
-        return;
-      }
-      block.set(vk, v);
+      block.set(vk, ve.value.kind === 'seq' ? values : values[0]);
     });
     if (size > SETTINGS_LIMITS.passthroughBlock) {
       c.error(vm, `${path}.${k}`, `is ${size} characters: at most ${SETTINGS_LIMITS.passthroughBlock} per vendor block`);
@@ -187,7 +201,9 @@ function readValues(r: Reader, c: Ctx, n: YNode | undefined, path: string, place
       }
       const res = checkValue(def, v);
       for (const p of res.problems) (p.severity === 'error' ? c.error : c.warn).call(c, e.value, spath, `${id} ${p.message}`);
-      if (res.value !== undefined && !res.problems.some((p) => p.severity === 'error')) out.set(id, res.value as SettingValue);
+      if (res.value === undefined || res.problems.some((p) => p.severity === 'error')) return;
+      const nets = def.type.kind === 'list' && def.type.item === 'cidr';
+      out.set(id, nets ? allowedNetworks(res.value as string[], (message, k) => c.warn(e.value, spath, `${id} entry ${k + 1}: ${message}`)) : (res.value as SettingValue));
     });
   });
   return out.size ? out : undefined;
@@ -521,6 +537,19 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
     return v && Array.isArray(v.value) ? v.value.length : 0;
   };
   for (const [id, what] of [['logging.syslog_servers', 'syslog server'], ['logging.ntp_servers', 'NTP server']] as const) if (count(id) === 1) c.warn(at, path + '.settings', `${dev.id} has one ${what} (${id}): the hardening guides ask for two, so one failure doesn't lose ${id === 'logging.ntp_servers' ? 'the time' : 'the logs'}`);
+  // a server's key names one of the device's NTP keys; the one that is not there would leave the server unauthenticated
+  const timeServers = eff.get('logging.ntp_servers');
+  const ntpKeys = eff.get('logging.ntp_keys');
+  const ids = new Set(hostRows(ntpKeys && ntpKeys.value).map((k) => k.get('id')));
+  for (const row of hostRows(timeServers && timeServers.value)) if (row.has('key') && !ids.has(row.get('key'))) c.error(at, path + '.settings', `logging.ntp_servers: ${String(row.get('host'))} names the key ${String(row.get('key'))}, but ${dev.id} has no NTP key with that number (logging.ntp_keys)`);
+  // an NTP service takes its time from somewhere: its stratum, its upstreams, or the servers the settings name
+  const ntp = dev.appServices ? dev.appServices.get('ntp') : undefined;
+  const block = get(n, 'services');
+  const nm = block && block.kind === 'map' ? get(block, 'ntp') : undefined;
+  if (ntp && nm && (nm.kind !== 'map' || (isNull(get(nm, 'stratum')) && isNull(get(nm, 'upstreams')))) && !namedServers(model, dev.id).some((x) => x.service === 'ntp')) {
+    const def = serviceDef('ntp') as SvcDef;
+    c.error(nm, `${path}.services.ntp.upstreams`, `${def.label} needs ${(def.params.find((p) => p.key === 'upstreams') as SvcParam).either || 'a stratum or an upstream server'} (or NTP servers in its settings: logging.ntp_servers)`, { key: 'upstreams' });
+  }
   const order = eff.get('aaa.authentication_order');
   const servers = count('aaa.servers');
   if (order && Array.isArray(order.value) && servers) {

@@ -28,9 +28,10 @@
 
 import { DeviceLike, capabilities } from './capabilities';
 import { deviceTypeInText } from './device-types';
-import { parseAddress, parsePrefix } from './ip';
+import { dnsNameKey } from './dns';
+import { addrKey, parseAddress, parsePrefix } from './ip';
 import { cellText } from './ruleset';
-import { SECRET_REF_HINT, isSecretRef, literalSecretIn, secretFindingText } from './secret-ref';
+import { SECRET_REF_HINT, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from './secret-ref';
 
 // ------------------------------------------------------------ the vocabulary
 
@@ -117,8 +118,16 @@ export interface TableColumn {
   text?: TextKind;
   min?: number;
   max?: number;
+  /** a number without a fraction */
+  integer?: boolean;
   /** a row must write it */
   required?: boolean;
+  /** what it means (the row's Options, the docs) */
+  help?: string;
+  /** a rare column: behind the row's Options in the form */
+  advanced?: boolean;
+  /** an enum's values that are read and exported but not offered for a new row (a weak algorithm) */
+  discouraged?: readonly string[];
 }
 
 export type SettingType =
@@ -129,7 +138,11 @@ export type SettingType =
   | { kind: 'banner' }
   | { kind: 'list'; item: ListItem; values?: readonly string[]; max: number }
   | { kind: 'secret' }
-  | { kind: 'table'; columns: readonly TableColumn[]; max: number }
+  /**
+   * rows of named columns. `plain`: a row may be written as the bare text of that column (`[10.0.99.10]`), and one that
+   * holds nothing else is that text (`hostRows` reads both); `unique`: no two rows with the same value of that column
+   */
+  | { kind: 'table'; columns: readonly TableColumn[]; max: number; plain?: string; unique?: string }
   | { kind: 'vlanmap'; min: number; max: number; step?: number };
 
 export interface SettingDef {
@@ -164,6 +177,14 @@ export interface SettingDef {
    * meaning (a mere side detail, such as a profile's "DHCP snooping: trusted" off, implies nothing).
    */
   implied?: string;
+  /** a rare setting: under the More… fold of its Configuration group */
+  advanced?: true;
+  /** an extra nobody has to state: coverage does not count it, and the export's `not_stated` does not list it */
+  optional?: true;
+  /** an older key: the form shows it only while it is written */
+  whileWritten?: true;
+  /** the setting that took an older key's place: once it is stated, the older one is not missing */
+  replacedBy?: string;
   /** a detail: shown, and in effect, only while this holds (its feature is on, or an enum holds one of the values) */
   requires?: Requirement;
 }
@@ -215,6 +236,11 @@ const ROUTING: readonly SettingsClass[] = ['l3switch', 'router'];
 const SW: readonly SettingsClass[] = ['l2switch', 'l3switch'];
 const B = { kind: 'bool' } as const;
 const SEVERITIES = ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'informational', 'debugging'] as const;
+/** The transports of a syslog message and the port each uses when none is written (RFC 5426, RFC 6587's practice, RFC 5425). */
+export const SYSLOG_PORTS: { readonly [transport: string]: number } = { udp: 514, tcp: 514, tls: 6514 };
+/** The algorithms of an NTP key, the strongest first (RFC 8573: AES-CMAC in place of MD5). */
+export const NTP_KEY_ALGORITHMS = ['aes-128-cmac', 'sha-512', 'sha-384', 'sha-256', 'sha-1', 'md5'] as const;
+const FACILITIES = ['kern', 'user', 'daemon', 'auth', 'syslog', 'local0', 'local1', 'local2', 'local3', 'local4', 'local5', 'local6', 'local7'] as const;
 const S = (id: string, category: CategoryId, label: string, scope: SettingScope, applies: readonly SettingsClass[], type: SettingType, meaning: string, example: string, more: Partial<SettingDef> = {}): SettingDef => ({
   id,
   category,
@@ -276,16 +302,41 @@ export const SETTINGS: readonly SettingDef[] = [
   S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins and commands are reported to the AAA servers', 'true', { requires: on('aaa.enabled') }),
   // Time & logging
   S('logging.ntp', 'logging', 'NTP', 'device', ALL, B, 'Whether its clock follows NTP servers (not stated with servers listed: on)', 'true', { implied: 'logging.ntp_servers' }),
-  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The time servers its clock follows (the simulation asks those that are NTP servers of the model)', '[10.0.99.10, 10.0.99.11]', { requires: on('logging.ntp') }),
-  S('logging.ntp_key', 'logging', 'NTP authentication key', 'device', ALL, { kind: 'secret' }, 'The key NTP packets are authenticated with, as a reference', 'vault:net/ntp', { requires: on('logging.ntp') }),
+  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, {
+    kind: 'table', max: 8, plain: 'host', unique: 'host', columns: [
+      { id: 'host', type: 'text', text: 'host', required: true },
+      { id: 'key', type: 'number', min: 1, max: 65535, integer: true, advanced: true, help: 'The id of the NTP key that authenticates it.' },
+      { id: 'prefer', type: 'bool', advanced: true, help: 'Taken before the others while it answers.' },
+      { id: 'fast_start', type: 'bool', advanced: true, help: 'Asked several times at the start, for a quick first time.' },
+      { id: 'nts', type: 'bool', advanced: true, help: 'Authenticated by NTS: a TLS key exchange on TCP 4460 first.' },
+    ],
+  }, 'The time servers its clock follows, each a host or a row (the simulation asks those that are NTP servers of the model)', '[10.0.99.10, {host: time.example.net, nts: true}]', { requires: on('logging.ntp') }),
+  S('logging.ntp_keys', 'logging', 'NTP keys', 'device', ALL, {
+    kind: 'table', max: 16, unique: 'id', columns: [
+      { id: 'id', type: 'number', min: 1, max: 65535, integer: true, required: true },
+      { id: 'algorithm', type: 'enum', values: NTP_KEY_ALGORITHMS, required: true, discouraged: ['md5'] },
+      { id: 'key', type: 'secret', required: true },
+    ],
+  }, 'The keys NTP packets are authenticated with, each with its number and algorithm; a server names one by its number', '[{id: 1, algorithm: sha-256, key: "vault:net/ntp"}]', { requires: on('logging.ntp'), optional: true }),
+  S('logging.ntp_key', 'logging', 'NTP authentication key', 'device', ALL, { kind: 'secret' }, 'One key without a number or an algorithm, as a reference, for every server that names no key (use ntp_keys)', 'vault:net/ntp', { requires: on('logging.ntp'), whileWritten: true, replacedBy: 'logging.ntp_keys' }),
   S('logging.syslog', 'logging', 'Syslog', 'device', ALL, B, 'Whether it sends its log messages to syslog servers (not stated with servers listed: on)', 'true', { implied: 'logging.syslog_servers' }),
-  S('logging.syslog_servers', 'logging', 'Syslog servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The servers its log messages are sent to', '[10.0.99.20]', { requires: on('logging.syslog') }),
+  S('logging.syslog_servers', 'logging', 'Syslog servers', 'device', ALL, {
+    kind: 'table', max: 8, plain: 'host', unique: 'host', columns: [
+      { id: 'host', type: 'text', text: 'host', required: true },
+      { id: 'transport', type: 'enum', values: ['udp', 'tcp', 'tls'], advanced: true, help: 'How its messages travel (UDP if empty); TLS encrypts them.' },
+      { id: 'port', type: 'number', min: 1, max: 65535, integer: true, advanced: true, help: 'The server’s port (514; with TLS 6514).' },
+      { id: 'ca', type: 'secret', advanced: true, help: 'TLS: the CA its certificate is checked with, as a reference.' },
+      { id: 'peer_name', type: 'text', text: 'domain', advanced: true, help: 'TLS: the name its certificate must have (the host if empty).' },
+      { id: 'severity', type: 'enum', values: SEVERITIES, advanced: true, help: 'The least severe message sent to it (Syslog severity if empty).' },
+    ],
+  }, 'The servers its log messages are sent to, each a host or a row', '[10.0.99.20, {host: 10.0.99.21, transport: tls, ca: "vault:pki/log-ca"}]', { requires: on('logging.syslog') }),
   S('logging.source_interface', 'logging', 'Log source interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its log messages are sent from (one of its interfaces)', 'Loopback0', { requires: on('logging.syslog') }),
   S('logging.config_changes', 'logging', 'Log configuration changes', 'device', ALL, B, 'Whether every configuration change is logged (who, what, when)', 'true'),
   S('logging.login_events', 'logging', 'Log logins', 'device', ALL, B, 'Whether successful and failed logins are logged', 'true'),
   S('logging.syslog_severity', 'logging', 'Syslog severity', 'device', ALL, { kind: 'enum', values: SEVERITIES }, 'The least severe message it sends to the syslog servers', 'informational', { requires: on('logging.syslog') }),
+  S('logging.syslog_facility', 'logging', 'Syslog facility', 'device', ALL, { kind: 'enum', values: FACILITIES }, 'The facility its syslog messages carry (not stated: each message keeps its own)', 'local6', { requires: on('logging.syslog'), advanced: true, optional: true }),
   S('logging.buffer_size', 'logging', 'Log buffer', 'device', ALL, { kind: 'number', min: 4096, max: 2147483647, unit: 'bytes', integer: true }, 'The size of its local log buffer (bytes)', '65536'),
-  S('logging.timestamps', 'logging', 'Log timestamps', 'device', ALL, { kind: 'enum', values: ['none', 'uptime', 'datetime', 'datetime-ms'] }, 'How its log messages are stamped', 'datetime-ms'),
+  S('logging.timestamps', 'logging', 'Log timestamps', 'device', ALL, { kind: 'enum', values: ['none', 'uptime', 'datetime', 'datetime-ms', 'datetime-ms-tz'] }, 'How its log messages are stamped (tz: with the time zone)', 'datetime-ms'),
   // SNMP
   S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true'),
   S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3', { requires: on('snmp.enabled') }),
@@ -434,7 +485,29 @@ export const AUTH_METHODS = ['password', 'ssh-key', 'aaa'] as const;
 // ------------------------------------------------------------ values
 
 /** A setting's value: scalars, a list, a table's rows (each a Map of its columns), a VLAN map (range → value). */
-export type SettingValue = boolean | number | string | string[] | Array<Map<string, string | number | boolean>> | Map<string, number>;
+export type SettingValue = boolean | number | string | string[] | SettingRow[] | Array<string | SettingRow> | Map<string, number>;
+/** A table's row: its columns. */
+export type SettingRow = Map<string, string | number | boolean>;
+
+/** The rows of a table whose rows may be plain text (`plain`: NTP and syslog servers): every entry as a row with its `host`. */
+export function hostRows(v: unknown): SettingRow[] {
+  if (!Array.isArray(v)) return [];
+  return (v as unknown[]).map((x) => (x instanceof Map ? (x as SettingRow) : new Map([['host', String(x)]]) as SettingRow));
+}
+
+/** What makes two written hosts one server: the address however it is spelled, else the DNS name. */
+export function hostKey(host: string): string {
+  const a = parseAddress(host.trim());
+  return a ? addrKey(a) : dnsNameKey(host.trim());
+}
+
+/** Where a syslog entry (a plain host or a row) sends: its transport and port, the ones not written by their defaults, so UDP 514 when it states neither. */
+export function syslogTarget(entry: string | ReadonlyMap<string, unknown>): { transport: 'udp' | 'tcp' | 'tls'; port: number } {
+  const row: ReadonlyMap<string, unknown> = typeof entry === 'string' ? new Map() : entry;
+  const t = row.get('transport');
+  const transport = t === 'tcp' || t === 'tls' ? t : 'udp';
+  return { transport, port: typeof row.get('port') === 'number' ? (row.get('port') as number) : SYSLOG_PORTS[transport] };
+}
 
 /** A device class for the settings: what the catalog's `applies` names (null: no catalog settings apply). */
 export function settingsClass(dev: DeviceLike): SettingsClass | null {
@@ -494,6 +567,8 @@ export function textProblems(t: string, max: number, banner = false): Array<{ se
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._/:-]{0,63}$/;
 const DOMAIN = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+/** Is a text a DNS name (labels of letters, digits and hyphens; a digits-and-dots text that is no address is none)? */
+export const isHostName = (t: string): boolean => DOMAIN.test(t) && !/^[0-9.]+$/.test(t);
 const TZ = /^(?:UTC(?:[+-](?:0\d|1[0-4]):[0-5]\d)?|[A-Z][A-Za-z_+-]{1,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2})$/;
 const VLAN_RANGE = /^([0-9]{1,4})(?:-([0-9]{1,4}))?$/;
 
@@ -611,24 +686,37 @@ export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?:
     case 'table': {
       if (!Array.isArray(v)) return bad(`${show(v)} is not a list of rows`);
       if (v.length > t.max) return bad(`has ${v.length} rows: at most ${t.max}`);
-      const rows: Array<Map<string, string | number | boolean>> = [];
+      const rows: Array<string | SettingRow> = [];
+      const seen = new Set<string>();
+      const what = t.plain ? 'entry' : 'row';
       for (let i = 0; i < v.length; i++) {
-        const row = v[i];
-        if (!(row instanceof Map)) return bad(`row ${i + 1} is not a mapping`, i + 1);
+        // (a plain entry is a row of that one column)
+        const text = t.plain && (typeof v[i] === 'string' || typeof v[i] === 'number') ? String(v[i]) : undefined;
+        const row = text !== undefined ? new Map<string, unknown>([[t.plain as string, text]]) : v[i];
+        if (!(row instanceof Map)) return bad(t.plain ? `entry ${i + 1}: ${show(v[i])} is neither text nor a mapping` : `row ${i + 1} is not a mapping`, i + 1);
         const out = new Map<string, string | number | boolean>();
-        for (const k of row.keys()) if (!t.columns.some((c) => c.id === k)) return bad(`row ${i + 1}: unknown key "${clip(String(k))}" (${t.columns.map((c) => c.id).join(', ')})`, i + 1);
+        for (const k of row.keys()) if (!t.columns.some((c) => c.id === k)) return bad(`${what} ${i + 1}: unknown key "${clip(String(k))}" (${t.columns.map((c) => c.id).join(', ')})`, i + 1);
         for (const c of t.columns) {
           if (!row.has(c.id)) {
-            if (c.required) return bad(`row ${i + 1}: ${c.id} is missing`, i + 1);
+            if (c.required) return bad(`${what} ${i + 1}: ${c.id} is missing`, i + 1);
             continue;
           }
           const r = scalar(c.type, row.get(c.id), c);
-          if (r.problem) return bad(`row ${i + 1}: ${c.id}: ${r.problem}`, i + 1);
+          // (a key pasted where its number belongs is not quoted)
+          if (r.problem && c.type === 'number' && isSecretName(c.id)) r.problem = `it must be a whole number from ${c.min} to ${c.max} (the number of a key, never the key itself)`;
+          // (a secret pasted where the number of a key belongs is not quoted)
+          if (r.problem && c.type === 'number' && isSecretName(c.id)) return bad(`${what} ${i + 1}: ${c.id}: write the key’s number, ${c.min} to ${c.max}, never the key itself`, i + 1);
+          if (r.problem) return bad(text !== undefined ? `entry ${i + 1}: ${r.problem}` : `${what} ${i + 1}: ${c.id}: ${r.problem}`, i + 1);
           out.set(c.id, r.value as string | number | boolean);
         }
-        rows.push(out);
+        if (t.unique) {
+          const k = String(out.get(t.unique));
+          if (seen.has(k)) return bad(`${what} ${i + 1}: "${clip(k)}" is listed twice`, i + 1);
+          seen.add(k);
+        }
+        rows.push(t.plain && out.size === 1 ? (out.get(t.plain) as string) : out);
       }
-      return { value: rows, problems: [] };
+      return { value: rows as SettingValue, problems: [] };
     }
     case 'vlanmap': {
       if (!(v instanceof Map)) return bad(`${show(v)} is not a mapping of VLANs to values`);
@@ -665,7 +753,7 @@ export function valueText(v: SettingValue): string {
   if (typeof v === 'boolean') return v ? 'on' : 'off';
   if (typeof v === 'number' || typeof v === 'string') return String(v);
   if (v instanceof Map) return Array.from(v, ([k, x]) => `${k}: ${x}`).join(', ');
-  if (v.length && v[0] instanceof Map) return (v as Array<Map<string, string | number | boolean>>).map((r) => Array.from(r, ([k, x]) => `${k}=${x}`).join(' ')).join('; ');
+  if ((v as unknown[]).some((x) => x instanceof Map)) return (v as Array<string | SettingRow>).map((r) => (r instanceof Map ? Array.from(r, ([k, x]) => `${k}=${x}`).join(' ') : r)).join('; ');
   return (v as string[]).join(', ');
 }
 
@@ -673,7 +761,7 @@ export function valueText(v: SettingValue): string {
 export function sameValue(a: SettingValue, b: SettingValue): boolean {
   return valueKey(a) === valueKey(b);
 }
-const valueKey = (v: SettingValue): string => JSON.stringify(v instanceof Map ? Array.from(v) : Array.isArray(v) && v.length && v[0] instanceof Map ? (v as Array<Map<string, unknown>>).map((r) => Array.from(r)) : v);
+const valueKey = (v: SettingValue): string => JSON.stringify(v instanceof Map ? Array.from(v) : Array.isArray(v) ? (v as unknown[]).map((r) => (r instanceof Map ? Array.from(r) : r)) : v);
 
 // ------------------------------------------------------------ custom settings
 
@@ -711,8 +799,11 @@ export interface SettingsProfile {
   /** a device profile's local users */
   users?: LocalUser[];
   /** x-<vendor> passthrough, as written (never validated) */
-  vendor?: Map<string, Map<string, string>>;
+  vendor?: VendorBlocks;
 }
+
+/** x-<vendor> blocks: per vendor its keys, each with one value or a list of values (a command that repeats). */
+export type VendorBlocks = Map<string, Map<string, string | string[]>>;
 
 export interface LocalUser {
   name: string;
@@ -956,7 +1047,7 @@ export function coverage(model: SettingsModel, dev: SettingsDevice): Array<{ cat
   // a detail whose feature is written off (everywhere it would apply) is not applicable: neither missing nor stated
   // a feature its detail implies is stated by it
   const impliedOn = (s: SettingDef, l: Lookup): boolean => toggleState(s, l).implied;
-  const na = (s: SettingDef): boolean => (s.scope === 'interface' ? noPort || (portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls))) : ruledOut(s, devLook, cls));
+  const na = (s: SettingDef): boolean => !!s.optional || (!!s.replacedBy && !own.has(s.id) && own.has(s.replacedBy)) || (s.scope === 'interface' ? noPort || (portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls))) : ruledOut(s, devLook, cls));
   const out: Array<{ category: CategoryId; stated: number; of: number; state: 'stated' | 'partly' | 'none'; missing: string[] }> = [];
   for (const c of CATEGORIES) {
     const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface' && !na(s));
@@ -984,7 +1075,7 @@ export function settingsTableMarkdown(): string {
       case 'list':
         return `list of ${t.item === 'enum' ? (t.values || []).join(' / ') : t.item}`;
       case 'table':
-        return `rows: ${t.columns.map((c) => c.id + (c.type === 'secret' ? ' (secret)' : '')).join(', ')}`;
+        return `${t.plain ? `${t.plain}s, or ` : ''}rows: ${t.columns.map((c) => c.id + (c.type === 'secret' ? ' (secret)' : '')).join(', ')}`;
       case 'vlanmap':
         return 'VLAN range: number';
       case 'secret':

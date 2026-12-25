@@ -2269,9 +2269,9 @@ The parameters of the services without a section of their own:
 
 | Service | Parameters (required in **bold**) | What the simulation does |
 |---|---|---|
-| `ntp` | **`stratum`** (1–15) or **`upstreams`** (addresses): one of them | asks its upstreams (NTP client request / server response, every 64 s); listens on UDP 123. With a stratum it serves time as a reference (taken as given); with upstreams it is *unsynchronized* (stratum 16) until a usable upstream answered, then *synchronized* to it at one stratum more, and unsynchronized again after 8 unanswered polls. No offset or accuracy is computed; NTP and PTP never discipline each other |
+| `ntp` | **`stratum`** (1–15) or **`upstreams`** (addresses or names): one of them, unless the [settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) of a managed network device name its servers; `allowed_networks` (the networks that may ask it; one with host bits set, `10.0.0.5/24`, is a warning and counts and exports as its network) and `listen` (its own addresses it answers on), both not simulated; `nts` (`true`: it also offers NTS) | asks its upstreams (NTP client request / server response, every 64 s); listens on UDP 123. With a stratum it serves time as a reference (taken as given); with upstreams it is *unsynchronized* (stratum 16) until a usable upstream answered, then *synchronized* to it at one stratum more, and unsynchronized again after 8 unanswered polls. With `nts` it also listens on TCP 4460. No offset or accuracy is computed; NTP and PTP never discipline each other |
 | `aaa` | **`protocol`** (`radius`, `tacacs`), **`secret`** (a placeholder), `clients` (devices) | each client's authentication request and the answer; listens on UDP 1812 (TACACS+: TCP 49) |
-| `syslog` | `port` (514), `transport` (`udp`, `tcp`), `senders` (devices) | its senders' messages (one way), besides its syslog relations |
+| `syslog` | `port` (514, with TLS 6514), `transport` (`udp`, `tcp`, `tls`), `senders` (devices) | its senders' messages (one way), besides its syslog relations; TLS as its TCP connection, without certificates or encryption |
 | `monitoring` | **`targets`** (devices), `icmp_interval`, `snmp_interval` | polls each target by SNMP (and the ICMP probes of the monitoring attributes) |
 | `proxy` | **`mode`** (`forward`, `reverse`), **`listener`** (port), `upstream` (address; **required for a reverse proxy**), `upstream_port` | ends the client's connection at its listener and opens its own to the upstream; the answer goes back on the first connection |
 | `load_balancing` | `virtual_address`, `port`, `backends` (devices), `algorithm`, `snat` | its backends (else its service relations' servers) are its pool: health checks, the algorithm, persistence. `virtual_address` and `snat` are not simulated: clients connect to an address of its interfaces, and backends always see the load balancer's own |
@@ -2318,6 +2318,19 @@ routing tells which one the client reaches (the simulation). An
 `aaa.servers` entry with the other `protocol` than the server's makes no
 client; the check `server-setting-mismatch` reports that, and a setting that
 names a device without the service.
+
+**Where a syslog message goes.** An entry of `logging.syslog_servers` sends by UDP
+when it writes no `transport`, to port 514 (with TLS 6514) when it writes no
+`port`: a plain host means UDP 514, here as in the device export. A collector of
+the model that listens elsewhere gets nothing, also when it lists the device in
+its `senders`: it makes no client, and `server-setting-mismatch` says what to
+write in the row. A sender that only the collector lists sends to where the
+collector listens.
+
+**NTS.** An `ntp_servers` row with `nts: true` makes two automatic connections:
+the key exchange (`nts-ke`, TCP 4460), then NTP (UDP 123). The client asks for
+no time before its key exchange was answered. A server of the model without
+`services.ntp.nts` gives it none.
 
 A Security gateway and an IDS/IPS ask a server their settings name **by a
 management interface only** (`management`): from its address, to the address
@@ -2440,8 +2453,9 @@ messages, no will).
 
 ### PTP (`services.ptp`)
 
-A PTP clock: PTPv2 of IEEE 1588-2008, its **Default delay request-response
-profile over UDP/IPv4** (the one supported, `profile: default_e2e_udp4`):
+A PTP clock: PTPv2 of IEEE 1588-2008. The simulation and the timing analysis
+know its **Default delay request-response profile over UDP/IPv4**
+(`profile: default_e2e_udp4`):
 event messages to UDP 319 and general messages to UDP 320 of 224.0.1.129
 (TTL 1), two-step clocks, end-to-end delay measurement. Nothing is inferred
 from a device's type or kind, and no device type is added: a clock is
@@ -2455,11 +2469,17 @@ written where it runs.
 | Key | Meaning |
 |---|---|
 | **`clock`** | `ordinary` (one port), `boundary` (several ports: a slave port toward the grandmaster, master ports elsewhere), `transparent` (an end-to-end transparent clock: a switch that corrects the residence time of what it forwards; never a time source) |
-| **`profile`** | `default_e2e_udp4` |
+| **`profile`** | `default_e2e_udp4`; as configuration only: `default_p2p`, `aes67`, `smpte_2059_2`, `g8275_1` (over Ethernet), `g8275_2` |
 | **`domain`** | 0–127; only clocks of one domain take part in one election (not for a transparent clock, which corrects every domain) |
 | **`interfaces`** | its PTP ports: an ordinary clock's one IPv4 interface, a boundary clock's IPv4 interfaces on a device that routes (at least two), a transparent clock's switch ports (no addresses, at least two, on a device that bridges) |
 | **`role`** | an ordinary clock's: `source_capable` (it may become the grandmaster) or `receiver_only` (slave only: clock class 255) |
-| advanced | `priority1`, `clock_class`, `clock_accuracy`, `variance`, `priority2` (its data set: 128, 248, 254, 65535, 128); `announce_interval` (1–16 s, 2 s), `sync_interval` (0.5–2 s, 1 s), `delay_req_interval` (1–32 s, 1 s), `announce_receipt_timeout` (3); `clock_offset` (`+250us`, `-3ms`) and `drift` (`20ppm`): its modelled local clock (empty: from the device); `timestamping`: `hardware` (8 ns, on the wire) or `software` (1 µs, before queueing; the default) |
+| advanced | `priority1`, `clock_class`, `clock_accuracy`, `variance`, `priority2` (its data set: 128, 248, 254, 65535, 128); `announce_interval` (1–16 s, 2 s), `sync_interval` (0.5–2 s, 1 s), `delay_req_interval` (1–32 s, 1 s), `announce_receipt_timeout` (3); `clock_offset` (`+250us`, `-3ms`) and `drift` (`20ppm`): its modelled local clock (empty: from the device); `timestamping`: `hardware` (8 ns, on the wire) or `software` (1 µs, before queueing; the default); `transport` (`udp4`, `udp6`, `ethernet`) and `delay_mechanism` (`e2e`, `p2p`), empty: the profile's; `clock_step` (`one-step`, `two-step`), not simulated |
+
+A clock with another profile, transport or delay mechanism is **configuration
+only**: it is checked and exported, but it is no clock of the simulation, and a
+timing check answers *unsupported*, never a success. The intervals of the other
+profiles start at 0.125 s. A transport or delay mechanism that the profile
+doesn't have is an error.
 
 In the simulation (`analysis/sim/ptp.ts`) the ports join 224.0.1.129 by
 IGMP; the clocks send Announces and elect the grandmaster with the best
@@ -3013,6 +3033,12 @@ devices:
   `aaa.servers`, `dhcp_snooping_vlans`, `arp_inspection_vlans`,
   `port_security_max_macs`), so a list alone means what it always meant;
   `ntp: false` beside a list turns it off and keeps the list.
+* **Servers: a host or a row.** Each entry of `ntp_servers` and `syslog_servers`
+  is a plain host, or a row that says more: `{host: time.example.net, nts: true}`.
+  A plain host is kept and written back as one. An NTP server's `key` is the
+  number of an entry of `ntp_keys`; one that is not there is an error. `ntp_key`,
+  of earlier versions, still loads and is exported as before: one key without a
+  number or an algorithm, for the servers that name none.
 * **Which value wins**, weakest first: the device profiles in the order listed,
   the device's own value, the port profiles in order, the port's own value. A
   port setting written on a device, or in a device profile, is the default of
@@ -3051,13 +3077,18 @@ devices:
   built-in role has a hint only where the vendor's own level means its
   permissions: `privilege 15` is every right, so only `admin` has it.
 * **`x-<vendor>`** blocks (on a device, a port or a profile) pass through to the
-  device configuration export as written. NetAtlas does not validate them, and
+  device configuration export as written: each key with one scalar, or a list of
+  scalars for a command that repeats (`"logging host": [10.0.0.1, 10.0.0.2]`).
+  NetAtlas does not validate them, and
   limits their size.
 * **Limits** (errors): 64 profiles, 32 profiles per object, 200 settings per
   object, 100 custom settings, 64 users, 64 roles; text values have character
   rules (no control, bidi or line-separator characters; a banner has at most
   2,000 characters and 40 lines).
 
+
+In `management.allowed_networks` and `snmp.allowed_networks`, a network with host bits
+set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each network once.
 
 **The catalog.** Every setting, as the catalog in the code defines it (a test keeps this table equal to it). "configuration only": the simulation does not use it.
 
@@ -3100,16 +3131,18 @@ devices:
 | `aaa.authentication_order` | device | every class | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
 | `aaa.accounting` | device | every class | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
 | `logging.ntp` | device | every class | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
-| `logging.ntp_servers` | device | every class | list of host | The time servers its clock follows (the simulation asks those that are NTP servers of the model) | `[10.0.99.10, 10.0.99.11]` | configuration only |
-| `logging.ntp_key` | device | every class | secret reference | The key NTP packets are authenticated with, as a reference | `vault:net/ntp` | configuration only |
+| `logging.ntp_servers` | device | every class | hosts, or rows: host, key, prefer, fast_start, nts | The time servers its clock follows, each a host or a row (the simulation asks those that are NTP servers of the model) | `[10.0.99.10, {host: time.example.net, nts: true}]` | configuration only |
+| `logging.ntp_keys` | device | every class | rows: id, algorithm, key (secret) | The keys NTP packets are authenticated with, each with its number and algorithm; a server names one by its number | `[{id: 1, algorithm: sha-256, key: "vault:net/ntp"}]` | configuration only |
+| `logging.ntp_key` | device | every class | secret reference | One key without a number or an algorithm, as a reference, for every server that names no key (use ntp_keys) | `vault:net/ntp` | configuration only |
 | `logging.syslog` | device | every class | bool | Whether it sends its log messages to syslog servers (not stated with servers listed: on) | `true` | configuration only |
-| `logging.syslog_servers` | device | every class | list of host | The servers its log messages are sent to | `[10.0.99.20]` | configuration only |
+| `logging.syslog_servers` | device | every class | hosts, or rows: host, transport, port, ca (secret), peer_name, severity | The servers its log messages are sent to, each a host or a row | `[10.0.99.20, {host: 10.0.99.21, transport: tls, ca: "vault:pki/log-ca"}]` | configuration only |
 | `logging.source_interface` | device | every class | text (name) | The interface its log messages are sent from (one of its interfaces) | `Loopback0` | configuration only |
 | `logging.config_changes` | device | every class | bool | Whether every configuration change is logged (who, what, when) | `true` | configuration only |
 | `logging.login_events` | device | every class | bool | Whether successful and failed logins are logged | `true` | configuration only |
 | `logging.syslog_severity` | device | every class | emergency / alert / critical / error / warning / notice / informational / debugging | The least severe message it sends to the syslog servers | `informational` | configuration only |
+| `logging.syslog_facility` | device | every class | kern / user / daemon / auth / syslog / local0 / local1 / local2 / local3 / local4 / local5 / local6 / local7 | The facility its syslog messages carry (not stated: each message keeps its own) | `local6` | configuration only |
 | `logging.buffer_size` | device | every class | 4096–2147483647 bytes | The size of its local log buffer (bytes) | `65536` | configuration only |
-| `logging.timestamps` | device | every class | none / uptime / datetime / datetime-ms | How its log messages are stamped | `datetime-ms` | configuration only |
+| `logging.timestamps` | device | every class | none / uptime / datetime / datetime-ms / datetime-ms-tz | How its log messages are stamped (tz: with the time zone) | `datetime-ms` | configuration only |
 | `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | configuration only |
 | `snmp.version` | device | every class | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
 | `snmp.communities` | device | every class | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
@@ -3900,7 +3933,7 @@ Built-in protocol ids: `gre`, `ipsec`, `ipip`, `wireguard`, `openvpn`, `l2tp`,
 `dmvpn`, `gtp`, `rsvp-te`, `sr-te`, `pseudowire`, `ssl-vpn`, `vxlan`, `geneve`,
 `evpn`, `l3vpn`, `vpls`, `sd-wan`, `otv`, `bgp`, `ospf`, `isis`, `eigrp`, `rip`,
 `ldp`, `pim`, `bfd`, `lacp`, `mlag`, `vrrp`, `hsrp`, `glbp`, `carp`,
-`ha-sync`, `dns`, `ntp`, `syslog`, `snmp`, `radius`, `dhcp`, `https`,
+`ha-sync`, `dns`, `ntp`, `nts-ke`, `syslog`, `snmp`, `radius`, `dhcp`, `https`,
 `netflow`, `stp`, `lldp`, `cdp` and `igmp`. There are also aliases such as
 `ebgp`, `ibgp`, `mp-bgp`, `ospfv3`, `is-is`, `wg`, `ikev2`, `mpls-te`, `pw`,
 `lag`, `port-channel`, `vpc`, `tacacs+`, `ipfix`, `sflow`, `rstp`, `mstp` and
@@ -5265,10 +5298,14 @@ VLANs is routed, not "access in VLAN 1").
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
 | `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
 | `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
-| `server-setting-mismatch` | warning | a server that a device's settings name is a device of the model that runs no such service, or an AAA server that speaks the other protocol | settings: `aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`; the named device's `services` |
+| `server-setting-mismatch` | warning | a server that a device's settings name is a device of the model that runs no such service, an AAA server that speaks the other protocol, a syslog collector that listens on another transport or port than the entry sends to (a plain host: UDP 514), or an NTP server without the NTS the row asks for | settings: `aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`; the named device's `services` |
 | `relation-not-in-settings` | warning | a syslog, NTP, AAA, SNMP trap, DNS, DHCP relay or CAPWAP relation to a server that its client's settings don't name, though they name others; not when the server lists the client, or the settings say nothing | relations; `settings`: `logging`, `aaa.servers`, `snmp.trap_receivers`; `dns_servers`, `dhcp_relay`; `services`: `ntp`, `wireless` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
+| `ntp-key-weak` | warning | an NTP key with the algorithm `md5` (RFC 8573); it is still read and exported, but not offered for a new key. `sha-1` is not reported: many devices offer nothing stronger | `settings.logging.ntp_keys` |
+| `ntp-auth-incomplete` | warning | on a device with NTP keys and no `ntp_key`: an NTP server with neither `key` nor `nts` | `settings.logging` (`ntp_servers`, `ntp_keys`, `ntp_key`); `services.ntp`: `upstreams` |
+| `ntp-nts-with-key` | warning | an NTP server with both `nts: true` and `key` | `settings.logging.ntp_servers` |
+| `syslog-tls-incomplete` | warning | a syslog server with `transport: tls` and no `ca`; or one with `ca` or `peer_name` and another transport | `settings.logging.syslog_servers` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |

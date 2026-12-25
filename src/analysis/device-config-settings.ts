@@ -6,10 +6,11 @@
  * x-<vendor> `passthrough` (as written, never validated) and `not_stated`: per category, the settings nobody wrote
  * (never filled with a default). With `origins`, every value carries where it comes from as a comment.
  */
-import { CATEGORIES, EffectiveValue, Lookup, SettingValue, SettingsClass, SettingsDevice, SettingsModel, catalogSetting, coverage, effectiveSettings, gateOf, lookupFor, effectiveUsers, originText, roleOf, ruledOut, settingsClass } from '../model/settings-catalog';
+import { CATEGORIES, EffectiveValue, Lookup, SettingRow, SettingValue, SettingsClass, SettingsDevice, SettingsModel, VendorBlocks, catalogSetting, coverage, effectiveSettings, gateOf, lookupFor, effectiveUsers, originText, roleOf, ruledOut, settingsClass } from '../model/settings-catalog';
 import type { Device, Interface, Model } from '../model/types';
 import { deviceInterfaces } from '../model/types';
 import type { DcObj, DcValue } from './device-config';
+import { mergedNtpServers } from './service-clients';
 import { isSecretRef, literalSecretIn } from '../model/secret-ref';
 
 const o = (entries: Array<[string, DcValue]>, notes?: Map<string, string>): DcObj => (notes && notes.size ? { entries, notes } : { entries });
@@ -18,8 +19,7 @@ const o = (entries: Array<[string, DcValue]>, notes?: Map<string, string>): DcOb
 export function settingDc(v: SettingValue): DcValue {
   if (typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string') return v;
   if (v instanceof Map) return o(Array.from(v, ([k, x]) => [k, x] as [string, DcValue]));
-  if (v.length && v[0] instanceof Map) return (v as Array<Map<string, string | number | boolean>>).map((r) => o(Array.from(r, ([k, x]) => [k, x] as [string, DcValue])));
-  return (v as string[]).slice();
+  return (v as Array<string | SettingRow>).map((r) => (r instanceof Map ? o(Array.from(r, ([k, x]) => [k, x] as [string, DcValue])) : r));
 }
 
 /** Effective values grouped by category, in catalog order (`settings:` of the device or of an interface). */
@@ -45,14 +45,14 @@ function byCategory(eff: Map<string, EffectiveValue>, origins: boolean, look: Lo
 }
 
 /** x-<vendor> blocks merged: the profiles' in order, then the object's own; a later key replaces an earlier one. */
-function passthrough(blocks: Array<Map<string, Map<string, string>> | undefined>): DcObj | undefined {
-  const out = new Map<string, Map<string, string>>();
+function passthrough(blocks: Array<VendorBlocks | undefined>): DcObj | undefined {
+  const out: VendorBlocks = new Map();
   for (const b of blocks) {
     if (!b) continue;
     for (const [vendor, kv] of b) {
-      const m = out.get(vendor) || new Map<string, string>();
+      const m = out.get(vendor) || new Map<string, string | string[]>();
       // validation keeps no secret written as text; checked again here, so the export never writes one
-      for (const [k, v] of kv) if (!literalSecretIn(k + ' ' + v, 'config').length) m.set(k, v);
+      for (const [k, v] of kv) if ((typeof v === 'string' ? [v] : v).every((x) => !literalSecretIn(k + ' ' + x, 'config').length)) m.set(k, typeof v === 'string' ? v : v.slice());
       out.set(vendor, m);
     }
   }
@@ -60,7 +60,7 @@ function passthrough(blocks: Array<Map<string, Map<string, string>> | undefined>
   if (!out.size) return undefined;
   const vendors = Array.from(out.keys()).sort();
   return o(
-    vendors.map((v) => [v, o(Array.from(out.get(v) as Map<string, string>, ([k, x]) => [k, x] as [string, DcValue]))] as [string, DcValue]),
+    vendors.map((v) => [v, o(Array.from(out.get(v) as Map<string, string | string[]>, ([k, x]) => [k, x] as [string, DcValue]))] as [string, DcValue]),
     new Map(vendors.map((v) => [v, 'not validated: written as the model has it'] as [string, string])),
   );
 }
@@ -80,7 +80,12 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
   const sd: SettingsDevice = { ...(dev as unknown as SettingsDevice), interfaces: deviceInterfaces(dev) as unknown as SettingsDevice['interfaces'] };
   const profiles = (dev.profiles || []).map((id) => model.configProfiles.find((p) => p.id === id)).filter((p) => !!p);
   if (cls) {
-    const s = byCategory(effectiveSettings(sm, sd), origins, lookupFor(sm, sd), cls);
+    const eff = effectiveSettings(sm, sd);
+    // one list of time servers: the NTP service's upstreams join the settings' (service-clients.ts; the service leaves them out)
+    const ntp = mergedNtpServers(model, dev.id);
+    const at = eff.get('logging.ntp_servers');
+    if (ntp && at) eff.set('logging.ntp_servers', { ...at, value: ntp });
+    const s = byCategory(eff, origins, lookupFor(sm, sd), cls);
     if (s) out.entries.push(['settings', s]);
     const users = effectiveUsers(sm, sd).sort((a, b) => (a.user.name < b.user.name ? -1 : a.user.name > b.user.name ? 1 : 0));
     if (users.length) {

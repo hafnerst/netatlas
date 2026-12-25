@@ -20,6 +20,7 @@ import { isMulticastIp, multicastMac, virtualMac } from '../mac';
 import { L3Iface, carries, otherEnd, portKey, linkPort } from '../net';
 import { durationText, ifaceRef, relRef } from './params';
 import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
+import type { NtpSim } from './ntp';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
 import { Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
@@ -1162,6 +1163,8 @@ const service: TcpBehaviour = {
         return;
       }
       if (tcp && !s.x.open) return;
+      // (an NTP client that asks by NTS has no keys yet: no request)
+      if (p.id === 'ntp' && ntpSim(P).waitsForKeys(s.dev, s.peer, s.rel)) return;
       svcSend(P, s, p.request as string, p.messages[0].does);
       if (p.id === 'radius' && !tcp) radiusRetransmit(P, s);
     });
@@ -1217,11 +1220,15 @@ const service: TcpBehaviour = {
           else answer();
         } else if (msg.type === p.response) {
           s.x.answered = P.e.now;
+          if (p.id === 'nts-ke') for (const x of ntpSim(P).keyed(s.dev, s.peer, s.rel)) svcSend(P, x, x.profile.request as string, x.profile.messages[0].does);
           if (!s.up) P.setState(s, p.states[p.states.length - 1], true, 'answered');
         } else if (msg.type === p.request && !p.response && !s.up) P.setState(s, p.states[0], true, 'received');
     }
   },
 };
+
+/** NTP's state (ntp.ts): it knows which clients wait for the keys of an NTS key exchange. */
+const ntpSim = (P: ProtocolSim): NtpSim => P.shared.get('ntp') as NtpSim;
 
 /** net-snmp's default retries after the first request (snmpcmd -r) */
 const SNMP_RETRIES = 5;
