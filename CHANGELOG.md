@@ -14,6 +14,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- Device export: BGP neighbours, route policy, LACP, spanning tree, VLAN names,
+  interface descriptions, preemption and the prefixes behind NAT names;
+  `not_represented` lists what the file leaves out.
+- Check `firewall-device-unfiltered`: a firewall or router that filters transit
+  traffic but not traffic to itself.
 - **Compare with model…** (File menu, palette) compares the open model with
   a NetAtlas file and lists the differences in a tool window:
   - **Model differences:** objects added, removed or changed, matched by
@@ -319,6 +324,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- Device export: durations have a unit; PTP's simulation-only values are left
+  out; the default action says it covers transit traffic.
+- Export device configuration: what the file leaves out is grouped by part, and
+  entries with the same reason share a line. A problem about missing filter
+  groups leads to the button that adds one.
 - The attribute `service-proto` gives a relation of a custom protocol its
   port in the simulation.
 - The release size budget is 7 MiB (was 6.5 MiB).
@@ -451,6 +461,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+- Device export: conflicting relation values are no longer exported; eBGP and
+  iBGP relations are; a refused relation key blocks the export.
+- A correct port forward no longer warns about its host's address; password rules
+  and public SSH keys are no longer taken for secrets; `privilege 15` is
+  suggested for administrators only.
 - *Assign VLANs to ports…* no longer offers opaque ports.
 - A policy that is switched off no longer needs a default action (it blocked
   the device export).
