@@ -222,10 +222,10 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       await tick();
     };
     const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
-    const inOther = (): boolean => !!q('#side-body [data-group="other"] details[data-group="placement"]');
+    const inOther = (): boolean => !!q('#side-body [data-group="ifaces"] details[data-group="placement"]');
     const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
     check(
-      'a device form has the group field in Identity and a folded "Port placement" section in "Simulation & other": "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      'a device form has the group field in Identity and a folded "Port placement" section at the top of its interfaces: "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
       !!section() && !section()!.open && inOther() && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
       sum0,
     );

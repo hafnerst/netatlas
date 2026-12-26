@@ -247,7 +247,10 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       const shown = q ? g.defs.filter((s) => haystack(s).indexOf(q) >= 0) : g.defs;
       hits += shown.length;
       if (q && !shown.length) continue;
-      list.appendChild(groupBox(g, shown, !!q));
+      const box = groupBox(g, shown, !!q);
+      // (a group whose settings all belong to a feature stated elsewhere, a port's trusted marking while the device's QoS is
+      // not on, has nothing to show here: it appears with the feature, and a search still finds its settings)
+      if (q || box.querySelector('.cfg-group-body > :not([data-cfg-note])')) list.appendChild(box);
     }
     if (q && !hits) list.appendChild(el(d, 'p', { class: 'help' }, ['No setting matches the search.']));
   };
@@ -281,8 +284,11 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       const vrfs = host.vrfs && g.id === 'routing' ? vrfList({ doc: d, readOnly: host.readOnly, open: folds.vrfs, key: keyOf, step }, host.vrfs) : null;
       if (vrfs) body.insertBefore(vrfs, body.querySelector(':scope > .cfg-more'));
       if (ports.length) {
-        body.appendChild(el(d, 'h5', { class: 'cfg-sub' }, [capabilities(host.dev).settingsPorts === 'management' ? 'Default of every management interface' : 'Default of every port']));
+        const head = el(d, 'h5', { class: 'cfg-sub' }, [capabilities(host.dev).settingsPorts === 'management' ? 'Default of every management interface' : 'Default of every port']);
+        body.appendChild(head);
         appendRows(body, ports, `${g.id} ports`);
+        // (no heading over nothing: the rows may all hang under a feature above)
+        if (!head.nextSibling) head.remove();
       }
     }
     box.appendChild(body);

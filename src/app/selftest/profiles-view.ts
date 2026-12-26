@@ -101,11 +101,11 @@ export async function bulkProfile(ctx: SelfTestContext): Promise<void> {
   const base = app.exportText();
   app.select('device:edge1');
   await tick(20);
-  check('Edit several ports opens for edge1', app.openBulkPorts('edge1') === true && !!q('#ports-panel'), '');
+  check('Edit several ports opens for edge1', app.openBulkPorts('edge1') === true && !!q('#modal[open] #ports-dialog'), '');
   await tick(20);
-  const prof = q('#ports-panel [data-ports-action="profile"]') as HTMLElement | null;
+  const prof = q('#ports-dialog [data-ports-action="profile"]') as HTMLElement | null;
   check('the actions include "Port profile"', !!prof, '');
-  (q('#ports-panel [data-port="Gi0/3"]') as HTMLElement).click();
+  (q('#ports-dialog [data-port="Gi0/3"]') as HTMLElement).click();
   prof!.click();
   const sel = q('#ports-profile') as HTMLSelectElement;
   sel.value = 'wan-port';
@@ -119,9 +119,9 @@ export async function bulkProfile(ctx: SelfTestContext): Promise<void> {
   app.undo();
   await tick(30);
   check('one Undo restores the YAML byte for byte', app.exportText() === base, '');
-  (q('#ports-back') as HTMLElement).click();
+  (q('#modal [data-value="cancel"]') as HTMLElement).click();
   await tick(10);
-  check('Back closes the panel', !q('#ports-panel'), '');
+  check('Close closes the dialog', !q('#modal[open]'), '');
 }
 
 // The coverage sheet: devices × categories with "stated / of" and a word, the missing settings on a click, and the filter groups

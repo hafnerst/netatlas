@@ -90,7 +90,7 @@ export interface DeviceForm {
   /** its DNS names and the resolvers it asks, and the category that holds them */
   dns: { names: Shown; resolvers: Shown; at: 'netservices' | 'routing' | 'ifaces' };
   /** the parts inside the interfaces' category */
-  ports: { logical: Shown; portPairs: Shown; management: Shown; assignVlans: boolean };
+  ports: { logical: Shown; portPairs: Shown; management: Shown; assignVlans: boolean; /** Edit several ports… is offered */ several: boolean };
   /** has it a network port at all (one that is not opaque; a guest's NIC and any logical interface count)? */
   networkPort: boolean;
   leftovers: Leftover[];
@@ -131,6 +131,9 @@ export function policyTitle(d: DeviceLike): string {
 /** The main function's category and title, by its service id. */
 const MAIN_TITLE: { readonly [id: string]: string } = { wireless: 'Wi-Fi networks', load_balancing: 'Load balancing', inspection: 'Inspection', vpn: 'VPN', separation: 'Domain separation' };
 
+/** What Port placement holds: it stands at the top of the interfaces' category. */
+const PLACEMENT_KEYS = ['port_sides', 'logical_side', 'tier'];
+
 /** The form of a device (see the module comment). */
 export function deviceForm(f: FormFacts): DeviceForm {
   const d = f.like;
@@ -168,6 +171,7 @@ export function deviceForm(f: FormFacts): DeviceForm {
     management: (c.managementInterfaces ? 'yes' : 'no') as Shown,
     // (an IDS/IPS switches no VLAN: its port cards show a VLAN only while one is written)
     assignVlans: !unmanaged && !c.externalTransit && !c.inspection && f.networkPorts > 0,
+    several: !unmanaged && (f.networkPorts > 1 || (f.networkPorts > 0 && !c.externalTransit && !c.inspection)),
   };
 
   // ---- the categories
@@ -180,7 +184,7 @@ export function deviceForm(f: FormFacts): DeviceForm {
   if (c.canBeGuest) add('guest', c.canBeGuest === 'vm' ? 'Virtual machine' : 'Container', 'yes');
   for (const id of builtIn) if (MAIN_TITLE[id]) add(id as PartKey, MAIN_TITLE[id], 'yes', { main: true, builtIn: true });
   if (c.firewallPolicy) add('policy', policyTitle(d), policy, { main: true });
-  add('ifaces', interfacesTitle(d), orWritten(!undecided, f.networkPorts + f.opaquePorts + f.logical > 0));
+  add('ifaces', interfacesTitle(d), orWritten(!undecided, f.networkPorts + f.opaquePorts + f.logical > 0 || PLACEMENT_KEYS.some(written)));
   if (c.externalTransit) add('transit', 'Transit', 'yes');
   // (two opaque ports make a group; an external network is one hop already)
   if (c.opaqueTransit) add('opaque-transit', c.externalTransit ? 'Opaque transit' : 'Transit', orWritten(f.opaquePorts > 1 && !c.externalTransit && !undecided, written('opaque_transit')));
@@ -189,7 +193,7 @@ export function deviceForm(f: FormFacts): DeviceForm {
   if (!c.firewallPolicy) add('policy', policyTitle(d), policy);
   add('nat', 'NAT rules', natRulesApply(d) ? 'yes' : 'no');
   add('config', 'Configuration', c.settingsClass ? 'yes' : 'no');
-  add('other', 'Simulation & other', orWritten(!undecided, ['simulation', 'attrs', 'port_sides', 'logical_side', 'tier'].some(written)));
+  add('other', 'Simulation & attributes', orWritten(!undecided, ['simulation', 'attrs'].some(written)));
   const leftovers = leftoversOf(f, c);
   add('unused', 'Not used by this device', leftovers.length ? 'yes' : 'no');
   return { parts, routes, protocols: c.routingProtocols, services: { on, off }, dns: { names, resolvers, at }, ports, networkPort, leftovers };
