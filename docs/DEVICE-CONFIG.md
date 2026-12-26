@@ -58,12 +58,13 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `vlan_names` | `[{id, name}]`: a VLAN's name is the label of the network with that VLAN (its id when it has no label). When several networks have the VLAN, those the device has an address in decide; labels that still differ are reported and no name is written. |
 | `interfaces` | One list: `type: physical`, then `loopback`, `virtual`, `tunnel`. See below. |
 | `vnis` | `[{vlan, vni, rd, route_target}]`, only on a device with a VTEP: the VLANs it carries whose network has a `vni`. `rd` is `<router id>:<vni>`; `route_target` as written, else `<asn>:<vni>` when every VTEP of that VNI is in the same AS. What does not follow (different autonomous systems, a VNI above 65535 after an address or a 4-byte AS number) is in the row's `not_stated`. |
+| `signal_ports` | `[{id, signal_role, data, description}]`: the ports that carry a timing or navigation signal, see [Time and position](#time-and-position). |
 | `mlag` | `{domain_id, peer, peer_link, peer_interface, peer_address, reload_delay, interfaces}`, see [MLAG](#mlag). |
 | `routes` | The static routes: `prefix`, `via`, `interface`, `blackhole`, `distance`, `metric`, `vrf`, `name`, as written. |
 | `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
 | `dns_servers` | The resolvers written on the device. |
 | `protocols` | The routing protocols the device enables, with the parameters written on the device, the **bindings**, the BGP **neighbours** and the route **policy** (below). |
-| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`: for an IPsec peer also `pfs`, and with a certificate `ca`, `remote_id` and `revocation`. With `second_technology` it has both blocks. |
+| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns`, `gnss` ([Time and position](#time-and-position)) and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`: for an IPsec peer also `pfs`, and with a certificate `ca`, `remote_id` and `revocation`. With `second_technology` it has both blocks. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
 | `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
 | `users`, `roles` | The local users (a secret only as the reference written in the model, with its form when stated; public SSH keys as they are) and the roles they use, with their permissions and vendor hints. |
@@ -161,9 +162,36 @@ whose rules keep their order. The first match wins, and a route that no rule mat
 is denied. Without `advertise` the protocol announces every connected network. A
 rule's `peer` is the neighbour's device id; `peer_addresses` has its addresses.
 
+### Time and position
+
+* **A clock's reference.** `services.ptp` and `services.ntp` have `reference`, the
+  list as written: its order is the order of preference. An entry is `{kind, via}`;
+  `via` names an entry of `signal_ports`, or any other port without a network stack
+  that the model names there. Without `via`, `gnss` is the device's own receiver.
+  `oscillator` and `holdover` (a duration) are written only when stated: a missing
+  holdover does not mean that the clock has none.
+* **`signal_ports`** are the ports with a `signal_role` (`gnss_rf`, `pps`, `freq`,
+  `tod`, `irig_b`, `nav`). `data` is `receive` for an input and `send` for an output,
+  only where the port's cable says so.
+* **`services.gnss`** holds what a GNSS receiver is set to: `constellations`, `bands`,
+  `mode`, and either `survey_in` (a duration) or the fixed `position` (`lat` and `lon`
+  in degrees, `height_m` in metres). The receiver's week `rollover` and an antenna's
+  `antenna` block describe hardware: they are in `not_represented`.
+* **`services.gnss.secure`** is the military signal, as stated: `mode`, `signal`,
+  `key`, `key_expires`, `anti_jam`, `anti_spoof`. Every field but `mode` is optional,
+  and one that is missing is not "off". **`key` is only ever the reference the model
+  holds**; without one, the block's `not_stated` has `secure.key`. The file says
+  neither that the key was loaded or is valid, nor that the receiver resists
+  anything: loading a key follows its owner's own procedure, not a generated
+  configuration. A key written as text, there or in a field beside it, is an error
+  in the model and blocks the export.
+* **Position data over IP** (a relation of `nmea`) is not written: the relation is in
+  `not_represented`. NMEA has no authentication and no encryption, so what may reach
+  its port (10110 unless the relation says otherwise) is up to the rows of the rulesets.
+
 ### Texts
 
-A `description` of an interface, a name in `vlan_names` and a rule's texts
+A `description` of an interface or of a signal port, a name in `vlan_names` and a rule's texts
 (`description`, `source`, `Comment`, a free host name) are text of the model. They
 are left out, and reported without the text, when they hold a line break, a control or
 a text-direction character, or look like they hold a secret. **Every text in this file
@@ -172,7 +200,8 @@ configuration line as it is. That goes for rule descriptions, banners and names 
 
 ### Durations
 
-A duration of a service is text with its unit, `2s` or `500ms` (PTP's
+A duration of a service is text with its unit, `2s` or `500ms` (`holdover`,
+`survey_in`, PTP's
 `announce_interval`, `sync_interval` and `delay_req_interval`, monitoring's
 `icmp_interval` and `snmp_interval`). A key that names its unit (`lease_seconds`) is
 a number.
@@ -299,8 +328,8 @@ are written by the same rules as everything else in this file.
   their management interfaces do: a port setting of the device or of a profile
   (LLDP, CDP) is written on those, and never on an inspected or a domain port.
   Without a management interface the category is not in `not_stated` either.
-* **Secrets are never written.** A user's `secret`, an SNMP community, an AAA key
-  or an NTP key is written only as the reference the model holds
+* **Secrets are never written.** A user's `secret`, an SNMP community, an AAA key,
+  an NTP key or a GNSS receiver's military key is written only as the reference the model holds
   (`vault:net/netadmin`), never as a value. A literal in a secret field is an
   error in the model, is not kept, and so cannot reach the file.
 * **Forms of a secret.** A user's `secret_form` and `management.enable_secret_form`

@@ -110,6 +110,18 @@ export function referenceLabel(id: string): string {
   return r ? r.label : id;
 }
 
+/**
+ * May a text written under `services.gnss.secure.<key>` be shown: is it one of the words, dates or flags that key takes?
+ * Anything else may be the key itself, pasted into the wrong field. The key and its reference are never shown.
+ */
+export function secureValueShown(key: string, text: string): boolean {
+  const words: { [k: string]: ReadonlyArray<Choice> | undefined } = { mode: SECURE_MODES, signal: SECURE_SIGNALS, anti_jam: ANTI_JAM };
+  if (key === 'key_expires') return isDate(text);
+  if (key === 'anti_spoof') return text === 'true' || text === 'false';
+  const list = Object.prototype.hasOwnProperty.call(words, key) ? words[key] : undefined;
+  return !!list && list.some((c) => c.id === text);
+}
+
 type Parts = Pick<Device, 'type' | 'kind' | 'gnss' | 'opaquePorts'>;
 
 /** A device that is a GNSS antenna. */

@@ -13,7 +13,7 @@ function list(doc: Document, id: string, items: DcFinding[]): HTMLElement {
 
 /** The parts of a device's configuration, in the order the dialog lists them: a title and the first segments of a path (`what`) that belong to it. */
 const AREAS: Array<{ title: string; keys: string[] }> = [
-  { title: 'Interfaces and VLANs', keys: ['interfaces', 'vlan_names', 'vlans', 'port_pairs', 'management'] },
+  { title: 'Interfaces and VLANs', keys: ['interfaces', 'signal_ports', 'vlan_names', 'vlans', 'port_pairs', 'management'] },
   { title: 'Routing', keys: ['protocols', 'routes'] },
   { title: 'Filter rules and NAT', keys: ['policy', 'communication_matrix', 'nat', 'nat_rules'] },
   { title: 'Services', keys: ['services', 'dns_names'] },
