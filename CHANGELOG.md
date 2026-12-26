@@ -394,6 +394,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- **The rule forms of 0.1.12 are removed**: a device's `policy.default` and
+  `policy.rules`, a firewall's `simulation.allow` and the NAT service's
+  `rules` are errors that name what to write instead (`default_action`,
+  `communication_matrix`, `nat_rules`); `services.nat.inside` / `outside` and
+  `services.wireless_controller.aps` warn and are ignored. FORMAT.md lists
+  every removed key. A firewall's `simulation.default_action` is
+  `deny_action`; NAT translates TCP and UDP only.
+
 - **Edit several ports…** is one tool (it replaces Assign VLANs to ports…):
   every port is shown at once, and **On** / **Off** under a port enables or
   disables it with one click. **Port placement** stands at the top of a
@@ -621,41 +629,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   opening again on Edit hosts.
 - A second Esc in the ruleset editor could close it with a panel open, or
   skip "Discard the draft?".
-
-### Upgrading from 0.1.12
-
-- **Removed keys that only warn**: `services.nat.inside`,
-  `services.nat.outside` and `services.wireless_controller.aps` load with a
-  warning and are ignored; delete them (the Inspector offers it). A model
-  whose written inside / outside contradicted its NAT rows' addresses now
-  translates as the rows say.
-
-- **The rule forms of 0.1.12 are refused** (there is no conversion): a
-  device's `policy.default` and `policy.rules`, a firewall's
-  `simulation.allow` and the NAT service's `rules` are errors that name
-  what to write instead. Rewrite them by hand (FORMAT.md, *Rulesets* and
-  its table of removed keys):
-  - `default: permit | deny` → `default_action: allow | deny`, and
-    `enabled: true`;
-  - each rule → a `communication_matrix` row: `source` / `destination` as
-    `s-ip` / `d-ip` CIDRs (one row per address or network), `proto` as
-    `p-type`, `sport` / `dport` as `s-port` / `d-port`, `in` / `out` or
-    zones as `ingress` / `egress`, `permit` / `deny` as `ACCEPT` / `DENY`,
-    each row in a filter group;
-  - an allow list → a policy (enabled, default deny) with a row per
-    service;
-  - a NAT rule → `nat_rules` rows: PAT as a SNAT row whose `s-host` names
-    the inside network, per protocol (TCP, UDP) and inside interface; a
-    port forward as a DNAT row.
-- A firewall that relied on the relations through it: **Propose rows from
-  relations…** in its ACL / firewall policy card proposes the rows.
-- Source NAT rules translated every protocol; a NAT row translates TCP or
-  UDP (ICMP is no longer translated).
-- Write `deny_action` instead of a firewall's `simulation.default_action`
-  (the file reports the old name with the new one).
-- The examples private-house, dmz-services, enterprise-campus and
-  enterprise-wan are rewritten with rows; dmz-services gains the networks
-  its PAT names.
 
 ## [0.1.12] - 2026-12-21
 
