@@ -11,7 +11,7 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'doc_base', 'as_of', 'show_attrs', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'as_of', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],

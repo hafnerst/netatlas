@@ -34,7 +34,8 @@
  * ntp relation without the service) has the same state. Not modelled:
  * clock filtering, selection and discipline (no offset, jitter or accuracy
  * is computed), leap seconds, authentication, NTP's own symmetric modes.
- * NTP and PTP never discipline each other.
+ * NTP takes its time from the PTP clock of the same device only where its
+ * `reference` says so (`analysis/reference.ts`, `sim/gnss.ts`).
  */
 import { compareAddr, formatAddr } from '../ipmath';
 import { IpAddr, parseAddress } from '../../model/ip';

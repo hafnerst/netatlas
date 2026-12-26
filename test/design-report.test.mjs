@@ -48,7 +48,10 @@ test('every public example: every section is present, with content or a line say
     assert.match(html, /<dt>Written by<\/dt><dd>NetAtlas 9\.9\.9<\/dd>/);
     assert.match(html, /<dt>Model format<\/dt><dd>netatlas: 1<\/dd>/);
     assert.match(html, /<dt>Model fingerprint<\/dt><dd><code>[0-9a-f]{16}<\/code><\/dd>/);
-    assert.doesNotMatch(html, /\b20\d\d-\d\d-\d\d\b|GMT|UTC/, `${name}: no time`);
+    // no time of writing: a date may only be one the model itself writes (an expiry date, `as_of`)
+    const stated = new Set(example(name).match(/\b20\d\d-\d\d-\d\d\b/g) || []);
+    for (const d of html.match(/\b20\d\d-\d\d-\d\d\b/g) || []) assert.ok(stated.has(d), `${name}: no time (${d})`);
+    assert.doesNotMatch(html, /GMT|UTC/, `${name}: no time`);
   }
 });
 
