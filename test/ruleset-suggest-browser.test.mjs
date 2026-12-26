@@ -61,14 +61,40 @@ test('a name cell lists its names on one click; filter-group offers filter group
     await click(page, await m.cell(row, 'egress'));
     assert.equal(await page.eval(`document.activeElement.getAttribute('aria-label')`), `egress of ${row}`);
     assert.ok((await options(page)).includes('ANY'));
-    // a host cell: the whole list on Enter, before anything is typed
+    // one click opens a host or address cell too, with the whole list and nothing active, so Enter keeps the text
     await page.key('Escape', 'Escape', 27);
     await page.key('Escape', 'Escape', 27);
-    await click(page, await m.cell(row, 's-host'));
-    assert.equal((await options(page)).length, 0, 'a host cell is selected by one click, not edited');
+    for (const id of ['s-host', 'd-host', 's-ip', 'd-ip']) {
+      await click(page, await m.cell(row, id));
+      assert.equal(await page.eval(`document.activeElement.getAttribute('aria-label')`), `${id} of ${row}`);
+      assert.ok((await options(page)).length > 1, `${id}: the list is there at once`);
+      assert.equal(await page.eval(`document.querySelectorAll('#modal [role="listbox"] [aria-selected="true"]').length`), 0);
+    }
+    // text typed in one cell, then one click on another: the edit is kept and the other cell opens
+    await page.eval(`document.activeElement.select(), true`);
+    await page.cmd('Input.insertText', { text: '10.9.9.9/32' });
+    const ids = await m.ids();
+    await click(page, await m.cell(ids[1], 's-host'));
+    assert.equal(await m.text(row, 'd-ip'), '10.9.9.9/32');
+    assert.equal(await page.eval(`document.activeElement.getAttribute('aria-label')`), `s-host of ${ids[1]}`, 'the click landed');
+    // Delete empties the open field, Enter writes it
+    const host = await m.text(ids[1], 's-host');
+    assert.ok(host);
+    await page.key('Delete', 'Delete', 46);
     await page.key('Enter', 'Enter', 13);
     await page.settle(80);
-    assert.ok((await options(page)).length > 1, 'the list is there at once');
+    assert.equal(await m.text(ids[1], 's-host'), '');
+    // the row's keys work from an open cell
+    const count = (await m.ids()).length;
+    await click(page, await m.cell(row, 's-host'));
+    await page.key('F10', 'F10', 121, 8);
+    await waitFor(page, `document.querySelector('#modal .rs-cellmenu')`, 'the row menu from an open cell');
+    assert.equal(await page.eval(`document.querySelectorAll('#modal .rs-editor').length`), 0);
+    await page.key('Escape', 'Escape', 27);
+    await click(page, await m.cell(row, 's-host'));
+    await page.key('d', 'KeyD', 68, 2);
+    await page.settle(80);
+    assert.equal((await m.ids()).length, count + 1, 'Ctrl+D duplicates');
   } finally {
     await page.close();
   }

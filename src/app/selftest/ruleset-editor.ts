@@ -121,6 +121,24 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   key(active(), 'z', { ctrlKey: true });
   check('…and again back to the start: the draft is empty', footer() === 'No changes yet', footer());
 
+  // ---- one click opens a host or address cell with its list; the row's keys work from the open cell
+  key(active(), 'Home', { ctrlKey: true });
+  const cellAt = (row: string, col: string): HTMLElement => q(`#modal .rs-row[data-id="${row}"] .rs-cell[data-c="${all('#modal .rs-hcell[data-h]').findIndex((h) => h.getAttribute('data-h') === col)}"]`) as HTMLElement;
+  const opened: string[] = [];
+  for (const col of ['s-host', 's-ip', 'd-host', 'd-ip']) {
+    cellAt('cm-3', col).click();
+    if (active().getAttribute('aria-label') === `${col} of cm-3` && all('#modal .rs-editor .rs-sug').length > 0) opened.push(col);
+    key(active(), 'Escape');
+    key(active(), 'Escape');
+  }
+  check('one click opens the source and destination host and address cells, each with its list', opened.join() === 's-host,s-ip,d-host,d-ip' && footer() === 'No changes yet', opened.join());
+  cellAt('cm-3', 's-host').click();
+  key(active(), 'F10', { shiftKey: true });
+  await tick(5);
+  check('Shift+F10 in an open cell ends the edit and opens that row’s menu', !q('#modal .rs-editor') && !!q('#modal .rs-cellmenu') && !!q('#modal .rs-row.rs-cur[data-id="cm-3"]'), '');
+  key(active(), 'Escape');
+  await tick(5);
+
   // ---- enum: a select
   key(active(), 'Home');
   for (let i = 0; i < 11; i++) key(active(), 'ArrowRight');

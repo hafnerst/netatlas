@@ -7,7 +7,8 @@
  *
  * Keys (the focused cell owns them; the shared editor owns its own): arrows, Home/End (Ctrl: first/last cell), PageUp/PageDown
  * move; Enter or F2 edits (a printable key starts an edit with that character); Tab and Shift+Tab move to the next and previous
- * cell; Esc in the editor cancels the edit; Space toggles the row's selection, Shift+Arrow extends it, Ctrl+A selects every
+ * cell; one click opens a cell that has a list (Esc closes the list, a second Esc the edit); Esc in the editor cancels the edit;
+ * Alt+↑/↓, Ctrl+D, Insert, Ctrl+Delete and Shift+F10 also work from the open cell; Space toggles the row's selection, Shift+Arrow extends it, Ctrl+A selects every
  * row shown; Delete empties the cell; Alt+↑ and Alt+↓ move the selected rows; Ctrl+D duplicates, Insert inserts a row, Ctrl+Delete
  * deletes (the editor asks which rows); Shift+F10 or the menu key opens the row's menu (as a right-click does). Copy and paste
  * are the clipboard's: the host gets the text. Tab stays Excel's on purpose: F6 (the editor's) leaves the grid.
@@ -155,6 +156,7 @@ export class RulesetGrid {
     this.root.addEventListener('mousedown', (e) => {
       const b = (e.target as Element).closest ? ((e.target as Element).closest('.rs-act') as HTMLElement | null) : null;
       if (b) e.preventDefault(); // the strip never takes the focus from the grid
+      else this.pressWhileEditing(e as MouseEvent);
     });
     this.root.addEventListener('dblclick', (e) => {
       const c = this.cellOf(e.target);
@@ -607,7 +609,11 @@ export class RulesetGrid {
       return;
     }
     const c = this.cellOf(e.target);
-    if (!c) return;
+    if (c) this.pressCell(c, e);
+  }
+
+  /** A press on a row's number (col -1: it selects) or on a cell (it becomes the active one, and may open). */
+  private pressCell(c: { row: number; col: number }, e: MouseEvent): void {
     if (c.col < 0) {
       this.activate(c.row, this.active.col);
       const id = this.host.rowAt(c.row).id;
@@ -618,12 +624,36 @@ export class RulesetGrid {
       return;
     }
     this.activate(c.row, c.col);
-    // A second press starts the edit from `click`'s detail: the first click does not replace the cells any more, so the
-    // browser's own dblclick works too, but a script or an older browser may send only the clicks. A closed list, and a cell
-    // that picks one of the device's names (an interface, a zone, a filter group), opens at once.
+    // A closed list, and a cell with suggestions (hosts, addresses, interfaces, zones, filter groups), opens at once with its
+    // whole list. Any other cell starts its edit from a second press, by `click`'s detail: the first click does not replace
+    // the cells, so the browser's own dblclick works too, but a script or an older browser may send only the clicks.
     const row = this.host.rowAt(c.row);
     const col = this.host.columns()[c.col];
-    if (col && col.kind !== 'id' && (e.detail >= 2 || this.listOf(row, col) !== null || (picksName(col) && !this.host.readOnly()))) this.startEdit();
+    if (col && col.kind !== 'id' && (e.detail >= 2 || this.listOf(row, col) !== null || (this.suggestionKind(row, col) !== null && !this.host.readOnly()))) this.startEdit();
+  }
+
+  /**
+   * A press on a cell or a row number while an edit has changed its cell: writing it redraws the rows before the click
+   * could arrive, so the edit is written and the press acted on here.
+   */
+  private pressWhileEditing(e: MouseEvent): void {
+    const ed = this.editor;
+    if (!ed || ed.done || e.button !== 0) return;
+    const c = this.cellOf(e.target);
+    if (!c || (e.target as Element).closest('.rs-fix, .rs-mk')) return;
+    const now = this.textOf(ed.id, ed.col.id);
+    if (now === null || ed.field.value.trim() === now) return; // no redraw: the click arrives by itself
+    const id = this.host.rowAt(c.row).id;
+    e.preventDefault();
+    this.commit(false);
+    const at = this.host.viewIndexOf(id);
+    if (at >= 0) this.pressCell({ row: at, col: c.col }, e);
+  }
+
+  /** What a free-text cell suggests: hosts with their addresses, names alone, or nothing. */
+  private suggestionKind(row: GridRow, col: GridColumn): 'hosts' | 'names' | null {
+    if (this.host.hostSuggest && this.host.hostSuggest(row, col, '') !== null) return 'hosts';
+    return col.kind === 'host' || picksName(col) ? 'names' : null;
   }
 
   /** The closed list a cell offers now (null: free text, or the cell takes no value). */
@@ -799,11 +829,12 @@ export class RulesetGrid {
         typed = true;
       });
       const filter = (f: string): string => (typed ? f : '');
-      if (this.host.hostSuggest && this.host.hostSuggest(row, col, '') !== null) {
+      const kind = this.suggestionKind(row, col);
+      if (kind === 'hosts') {
         // a host with its address: a pick fills this cell and the one beside it. Nothing is active until an arrow key says so,
         // so Enter and Tab still take what was typed
         suggest = new Suggest(inp, wrap, (f) => this.host.hostSuggest!(row, col, filter(f)) || [], `Hosts and addresses for ${col.id}`, (_v, it) => this.commit(true, 0, 0, it));
-      } else if (col.kind === 'host' || picksName(col)) {
+      } else if (kind === 'names') {
         suggest = new Suggest(inp, wrap, (f) => this.host.suggest(col, filter(f)), `Suggestions for ${col.id}`, () => this.commit(true));
       }
     }
@@ -811,6 +842,11 @@ export class RulesetGrid {
     this.sizer.appendChild(wrap);
     this.editor = { wrap, field, suggest, done: false, id: row.id, col };
     field.addEventListener('keydown', (e) => this.editorKey(e as KeyboardEvent));
+    // the second press of a double-click lands in the field that the first one opened: the whole text stays selected, so
+    // what is typed replaces it (a later double-click selects a word, as in any field)
+    field.addEventListener('mousedown', (e) => {
+      if ((e as MouseEvent).detail >= 2) e.preventDefault();
+    }, { once: true });
     field.addEventListener('blur', () => {
       // a press on the suggestion list does not blur (see Suggest); anything else ends the edit with what was typed
       if (this.editor && this.editor.field === field && !this.editor.done) this.commit(false);
@@ -838,6 +874,7 @@ export class RulesetGrid {
   private editorKey(e: KeyboardEvent): void {
     const ed = this.editor;
     if (!ed) return;
+    if (this.rowKey(e)) return;
     if (ed.suggest && ed.suggest.key(e)) {
       e.preventDefault();
       e.stopPropagation();
@@ -858,6 +895,42 @@ export class RulesetGrid {
       e.stopPropagation();
       this.commit(true, 0, e.shiftKey ? -1 : 1);
     }
+  }
+
+  /**
+   * The row's keys from an open cell (one click opens most cells, so they must not need a closed one): the edit ends with
+   * what was typed, then the key acts on that row. Ctrl+Delete deletes a word once the text was changed.
+   */
+  private rowKey(e: KeyboardEvent): boolean {
+    const ed = this.editor!;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const plain = !ctrl && !e.altKey && !e.shiftKey;
+    let command: GridCommand | 'menu';
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) command = 'menu';
+    else if (e.altKey && !ctrl && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) command = e.key === 'ArrowUp' ? 'up' : 'down';
+    else if (ctrl && !e.altKey && e.key.toLowerCase() === 'd') command = 'duplicate';
+    else if (ctrl && e.key === 'Delete' && ed.field.value === this.textOf(ed.id, ed.col.id)) command = 'delete';
+    else if (plain && e.key === 'Insert') command = 'insert';
+    else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const col = this.active.col;
+    this.commit(false);
+    const at = this.host.viewIndexOf(ed.id);
+    if (at < 0) return true; // the edit took the row out of the view (a search or a filter)
+    this.activate(at, col);
+    if (command !== 'menu') this.host.command(command);
+    else {
+      const c = this.activeCell();
+      const r = c ? c.getBoundingClientRect() : this.root.getBoundingClientRect();
+      this.openRowMenu(r.left + 8, r.bottom - 4);
+    }
+    return true;
+  }
+
+  private textOf(id: string, col: string): string | null {
+    const at = this.host.viewIndexOf(id);
+    return at < 0 ? null : cellOf(this.host.rowAt(at), col);
   }
 
   /** End the edit with what was typed; `then` moves the active cell by (rows, columns) afterwards. */

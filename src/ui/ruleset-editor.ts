@@ -1390,7 +1390,7 @@ class RulesetEditor {
     const t = el(d, 'table', { class: 'rs-legend' }, [el(d, 'thead', {}, [el(d, 'tr', {}, ['Field', 'What it means', 'Values', 'Empty', 'Example'].map((x) => el(d, 'th', { scope: 'col' }, [x])))])]);
     const tb = el(d, 'tbody');
     const ex = LEGEND_EXAMPLES[this.h.spec.kind];
-    body.appendChild(el(d, 'p', { class: 'rs-keys' }, ['Keys: Tab and Shift+Tab move from cell to cell, as in Excel. F6 and Shift+F6 move between the toolbar, the table, an open panel and the footer. Enter or F2 edits a cell, Esc cancels. F8 goes to the next problem. Shift+F10 or the menu key opens the row’s menu (Insert, Duplicate, Delete).']));
+    body.appendChild(el(d, 'p', { class: 'rs-keys' }, ['Keys: Tab and Shift+Tab move from cell to cell, as in Excel. F6 and Shift+F6 move between the toolbar, the table, an open panel and the footer. A click opens a cell that has a list; Enter or F2 edits any cell, Esc cancels. F8 goes to the next problem. Shift+F10 or the menu key opens the row’s menu (Insert, Duplicate, Delete).']));
     for (const c of this.h.spec.columns) tb.appendChild(el(d, 'tr', {}, [el(d, 'th', { scope: 'row', class: c.mono ? 'mono' : '' }, [c.id]), el(d, 'td', {}, [c.legend.meaning]), el(d, 'td', {}, [c.legend.values]), el(d, 'td', {}, [c.legend.empty]), el(d, 'td', { class: 'mono' }, [ex[c.id] || (c.id === 'id' ? this.h.spec.idPrefix + '1' : '')])]));
     t.appendChild(tb);
     body.appendChild(t);
