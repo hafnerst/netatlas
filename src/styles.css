@@ -3285,7 +3285,10 @@ button.port-tile:focus-visible, button.pt-state:focus-visible { outline: 2px sol
 .ports-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; }
 .ports-foot .ports-count { font-weight: 600; }
 .ports-values[hidden] { display: none; }
-.ports-dialog .range-preview { margin: 0; max-height: 150px; overflow: auto; font-size: 12.5px; overflow-wrap: anywhere; }
+.ports-result { flex: none; display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.ports-result p { margin: 0; }
+.ports-dialog .modal-btns { margin-top: 6px; }
+.ports-dialog .range-preview { margin: 0; max-height: min(150px, 17vh); overflow: auto; font-size: 12.5px; overflow-wrap: anywhere; }
 .ports-dialog #ports-done { min-height: 1.4em; }
 .ports-dialog #ports-undo { margin-right: auto; }
 .port-pick-mark { fill: none; stroke: var(--sel); stroke-width: 2.5; pointer-events: none; }

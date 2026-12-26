@@ -1934,8 +1934,8 @@ interfaces:
   of the port at the other end of the cable (*VLANs of the connected
   port*). **Edit several ports…** on a device gives the ports chosen among
   its physical ports and aggregates the same access VLAN, the same trunk
-  VLANs and native VLAN, one VLAN more or less on trunks, or none, in one
-  undo step. Each change is one undo step.
+  VLANs and native VLAN, or adds or removes VLANs and keeps the others, in
+  one undo step. Each change is one undo step.
 
 #### Aggregates: member ports
 

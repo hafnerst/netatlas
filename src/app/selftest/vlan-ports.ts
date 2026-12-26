@@ -225,7 +225,7 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
     choose('trunk');
     await tick();
     const nativeOpts = (): string => Array.from((q('#ports-native') as HTMLSelectElement).options).map((o) => o.value).join();
-    check('Trunk VLANs shows the model’s VLANs as checkboxes, a field for more, and a native VLAN that offers only "None" until VLANs are chosen', q('#ports-trunk-list')!.querySelectorAll('input[type="checkbox"]').length >= 4 && !!q('#ports-vlans') && nativeOpts() === '' && applyBtn().disabled && !q('#ports-preview .field-err') && /Choose the VLANs of the trunk/.test(prevText()), nativeOpts());
+    check('Set VLAN list shows the model’s VLANs as checkboxes, a field for more, and a native VLAN that offers only "None" until VLANs are chosen', q('#ports-trunk-list')!.querySelectorAll('input[type="checkbox"]').length >= 4 && !!q('#ports-vlans') && nativeOpts() === '' && applyBtn().disabled && !q('#ports-preview .field-err') && /Choose the VLANs of the trunk/.test(prevText()), nativeOpts());
     const box = (v: string): HTMLInputElement => q(`#ports-trunk-list input[data-vlan="${v}"]`) as HTMLInputElement;
     box('10').click();
     await tick();
@@ -279,9 +279,10 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
     await tick();
     check('Undo in the dialog takes it back', app.exportText() === yamlBefore);
     click('#ports-dialog [data-pick="trunks"]');
-    choose('clear');
+    choose('remove');
+    set('ports-vlans', '1 - 4094');
     await tick();
-    check('Remove VLANs: the preview says the two trunks have no VLAN then', /trunk 10, 20, 99 \(native 99\) → no VLAN \(Gi1\/0\/48\)/.test(prevText()) && !applyBtn().disabled, prevText());
+    check('Remove VLANs, all of them: the preview says the two trunks have no VLAN then', /trunk 10, 20, 99 \(native 99\) → no VLAN \(Gi1\/0\/48\)/.test(prevText()) && !applyBtn().disabled, prevText());
     applyBtn().click();
     await tick();
     const ex3 = app.exportText();

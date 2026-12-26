@@ -65,10 +65,10 @@ test('the security devices’ Edit forms', { skip, timeout: 180000 }, async () =
     assert.deepEqual(await order(), ['inspection', 'ifaces', 'config', 'other'], 'the main function first; no empty category');
     assert.deepEqual(await cat('inspection'), { sum: 'no block list: passes everything', warn: true, chip: 'Built in' });
     assert.match((await cat('ifaces')).sum, /managed by mg$/);
-    // it switches no VLAN: Edit several ports has their state only
+    // it switches no VLAN: Edit several ports has their On / Off only
     await page.eval(`document.querySelector('#side-body [data-command="edit.bulk-ports"]').click(), true`);
     await page.settle(80);
-    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#ports-dialog [data-ports-action]'), (x) => x.getAttribute('data-ports-action'))`), ['state'], 'no VLAN action');
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#ports-dialog [data-ports-action]'), (x) => x.getAttribute('data-ports-action'))`), [], 'no VLAN action');
     await page.eval(`document.querySelector('#modal [data-value="cancel"]').click(), true`);
     await page.settle(80);
     assert.ok((await labels('[data-group="inspection"]')).includes('Block'), 'inline: Block');

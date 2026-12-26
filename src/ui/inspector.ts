@@ -2449,7 +2449,6 @@ export class Editor {
         ],
       };
     };
-    const m = model();
     const ref = this.selectedRef() || '';
     const pre = `iface:${device}:`;
     const form = doc.deviceForm(devIndex);
@@ -2458,11 +2457,12 @@ export class Editor {
       device: this.devName(devIndex),
       tiles,
       carriesVlans: form.ports.assignVlans,
-      vlans: vlanChoices(m).map((v) => {
-        const n = m.networks.find((x) => x.vlan === v.id);
-        return { id: v.id, name: n ? n.label || n.id : '' };
-      }),
-      profiles: now().interfaces.some((i) => holds(i.id)) ? m.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [],
+      vlans: () => {
+        const names = new Map<number, string>();
+        for (const n of model().networks) if (n.vlan !== undefined && !names.has(n.vlan)) names.set(n.vlan, n.label || n.id);
+        return vlanChoices(model()).map((v) => ({ id: v.id, name: names.get(v.id) || '' }));
+      },
+      profiles: now().interfaces.some((i) => holds(i.id)) ? model().portProfiles.map((x) => ({ id: x.id, label: x.label })) : [],
       preview,
       apply: (ports, op) => {
         let said = '';
