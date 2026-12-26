@@ -304,7 +304,8 @@ devices:
     protocols:
       ospf: {}                                                # firewall-routing: a firewall that runs OSPF
     settings:
-      management: {allowed_networks: [10.0.99.0/24], vrf: mgmt}
+      # management-admitted-nowhere: HTTPS is on, and mgmt-in denies by default with no row for TCP 443
+      management: {allowed_networks: [10.0.99.0/24], vrf: mgmt, https: true}
       logging:
         ntp_servers:
           - 192.0.2.10                                        # ntp-auth-incomplete: no key, on a device with NTP keys
@@ -316,6 +317,7 @@ devices:
           - 192.0.2.21
       snmp:
         version: v3
+        allowed_networks: [10.0.99.0/24]
         v3_users:                                             # snmpv3-write-unencrypted: may write, no privacy
           - {name: nms, auth: sha-256, auth_key: "vault:net/snmp", access: read-write}
     services:
@@ -357,6 +359,21 @@ devices:
         ingress: ANY
         egress: ANY
         description: ssh to the firewall
+        filter-group: mgmt-in
+        source: hardening review
+      - id: cm-4                                              # management-acl-outside: SNMP from outside snmp.allowed_networks
+        s-host: ANY
+        s-ip: 10.0.98.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "161"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: snmp to the firewall
         filter-group: mgmt-in
         source: hardening review
   # fhrp-auth-partial: the VRRP group is authenticated, the HSRP group beside it is not
