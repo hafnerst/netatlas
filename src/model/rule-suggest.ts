@@ -4,7 +4,7 @@
  * possible answer; the person sees the value in the row and can change it (an empty cell is still never ANY). Pure.
  */
 import type { FilterGroup } from './net-policy';
-import { ACTIONS, NAT_TYPES, RulesetRow, cellText, isEmptyCell, parseEnum } from './ruleset';
+import { ACTIONS, NAT_TYPES, RulesetKind, RulesetRow, cellText, isEmptyCell, parseEnum } from './ruleset';
 
 /** The kinds whose bindings are no way through the device a row's places could take. */
 const NO_PLACES = ['control-plane', 'input', 'output', 'global', 'vlan', 'port'];
@@ -45,4 +45,44 @@ export function natHostDefaults(row: RulesetRow): { [column: string]: string } {
   const t = parseEnum(NAT_TYPES, row['nat-type'] || '');
   const col = t === 'SNAT' || t === 'NO_NAT' ? 'd-host' : t === 'DNAT' ? 's-host' : '';
   return col && isEmptyCell(row[col]) ? { [col]: 'ANY' } : {};
+}
+
+/** The names of a device a cell may hold, per list: what the reference checks accept (model/ruleset.ts refProblems). */
+export interface CellNames {
+  devices: readonly string[];
+  networks: ReadonlyArray<{ id: string; cidr?: string }>;
+  interfaces: readonly string[];
+  zones: readonly string[];
+  groups: readonly string[];
+  /** `ipsec:<peer>`, for `ingress` only */
+  ipsec: readonly string[];
+}
+
+/**
+ * What a name cell offers: a filter group cell the device's filter groups (never a zone: zones and interfaces go into
+ * ingress and egress), a NAT row's interface its interfaces only, a place cell ANY, interfaces and zones (ingress: the
+ * IPsec peers too), a host cell ANY, the model's devices and networks, then interfaces and zones.
+ */
+export function cellSuggestions(col: { id: string; kind: string }, names: CellNames): Array<{ value: string; detail?: string }> {
+  const of = (list: readonly string[], detail: string): Array<{ value: string; detail: string }> => list.map((value) => ({ value, detail }));
+  if (col.kind === 'group') return of(names.groups, 'Filter group');
+  if (col.kind === 'iface') return of(names.interfaces, 'Interface');
+  const out: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
+  if (col.kind === 'host') {
+    out.push(...of(names.devices, 'Device'));
+    for (const n of names.networks) out.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
+  }
+  out.push(...of(names.interfaces, 'Interface'), ...of(names.zones, 'Zone'));
+  if (col.id === 'ingress') out.push(...of(names.ipsec, 'Came through this IPsec peer'));
+  return out;
+}
+
+/**
+ * The cells a suggestion chosen in cell `col` writes. In a NAT row, a chosen host (s-host, d-host) fills the address
+ * beside it (nat-ip, translation-ip) only when that cell is empty: a written address stays, and the host's mark says when
+ * the two disagree. Every other choice writes what it names.
+ */
+export function pickedCells(kind: RulesetKind, row: RulesetRow, col: string, cells: ReadonlyArray<{ col: string; value: string }>): ReadonlyArray<{ col: string; value: string }> {
+  if (kind !== 'nat_rules' || (col !== 's-host' && col !== 'd-host')) return cells;
+  return cells.filter((c) => c.col === col || isEmptyCell(row[c.col]));
 }

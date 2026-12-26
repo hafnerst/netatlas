@@ -233,11 +233,11 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 | `p-option-code` | ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0 | ANY or 0–255 | warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise |
 | `dir` | Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering | UNI, BI, MC, BC | warns |
 | `action` | What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule | ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY | warns |
-| `ingress` | Where the traffic enters this device | an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel) | warns |
-| `egress` | Where the traffic leaves this device. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
+| `ingress` | Where the traffic enters this device: an interface or a zone. A filter group goes into filter-group | an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel) | warns |
+| `egress` | Where the traffic leaves this device: an interface or a zone. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
 | `description` | Short purpose of the rule, e.g. "web access to the shop" | text | warns |
 | `priority` | Business importance of the flow. Not the evaluation order: the row order is | LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY | allowed |
-| `filter-group` | The device's rule group this row belongs to. The group's bindings say on which interface or zone, and in which direction, it applies | a group of this device | warns |
+| `filter-group` | The device's filter group (policy.filter_groups) this row belongs to, never a zone: zones go into ingress and egress. The group's bindings say on which interface or zone, and in which direction, it applies | a filter group of this device | warns |
 | `bandwith` | Expected bandwidth of the flow, for planning; not enforced | number ≥ 0, Mbit/s | allowed |
 | `max-latency` | Highest acceptable latency of the flow, for planning; not enforced | number ≥ 0, ms | allowed |
 | `source` | Where the communication is documented, e.g. a ticket, a document or a page; free text | text | warns |

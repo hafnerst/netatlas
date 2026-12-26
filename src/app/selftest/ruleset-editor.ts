@@ -87,7 +87,11 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   key(active(), 'Enter');
   const f0 = active() as HTMLInputElement;
   check('Enter opens the shared editor on the cell and gives it the focus', f0.classList.contains('rs-field') && f0.value === 'h1', f0.className);
+  // (a host cell opens with its list of hosts: as in a closed list, the first Esc closes the list and keeps the edit)
+  check('a host cell lists its choices as soon as it is edited', f0.getAttribute('aria-expanded') === 'true' && all('#modal .rs-editor .rs-sug').length > 0, String(all('#modal .rs-editor .rs-sug').length));
   f0.value = 'changed';
+  key(f0, 'Escape');
+  check('the first Esc closes the host list and keeps the edit', !q('#modal .rs-editor .rs-suggest') && active() === f0 && f0.value === 'changed', '');
   key(f0, 'Escape');
   check('Esc cancels the cell edit only: the value is as it was, the dialog is still open, the focus is back on the cell', !!dlg() && cellText('cm-1', 1) === 'h1' && active().classList.contains('rs-cell') && footer() === 'No changes yet', footer());
   key(active(), 'Enter');

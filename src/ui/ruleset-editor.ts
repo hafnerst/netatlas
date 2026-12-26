@@ -24,7 +24,7 @@ import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
 import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
 import type { FilterGroup } from '../model/net-policy';
-import { natHostDefaults, newRuleCells, placesFromGroup } from '../model/rule-suggest';
+import { natHostDefaults, newRuleCells, pickedCells, placesFromGroup } from '../model/rule-suggest';
 import { valueHelp } from '../model/ruleset-values';
 import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
@@ -577,10 +577,12 @@ class RulesetEditor {
       choices: (row, c, f) => this.choicesOf(row, c, f),
       hostSuggest: (row, c, f) => this.hostSuggest(row, c, f),
       pick: (id, col, it) => {
-        const n = this.hosts.fill(id, it.cells || []);
+        const row = this.draft.rows.find((r) => r.id === id);
+        if (!row) return;
+        const cells = pickedCells(this.h.spec.kind, asRulesetRow(id, row.cells), col, it.cells || []);
+        const n = this.hosts.fill(id, cells);
         this.update();
-        if (n) this.say((it.cells || []).map((c) => `${c.col} of ${id} set to ${c.value}`).join(', '));
-        void col;
+        if (n) this.say(cells.map((c) => `${c.col} of ${id} set to ${c.value}`).join(', '));
       },
       hostMark: (row, c) => this.markOf(row, c.id),
       hostFix: (id, col) => this.fixMark(id, col),
