@@ -463,7 +463,8 @@ first, without noticing changes made in NetAtlas since (the review shows every
 changed cell). An import deletes a
 rule that is not in the file only when you choose so; **Replace all** is a
 separate, confirmed choice. A file with an error, or a formula in a cell,
-imports nothing. A workbook with macros (`.xlsm`) is refused: save it as `.xlsx`.
+imports nothing. **Import…** reads `.csv`, `.xlsx` and `.xlsm` files; the macros of
+an `.xlsm` are ignored (never opened or run), and only its cells are read.
 
 ## Documentation and limitations
 

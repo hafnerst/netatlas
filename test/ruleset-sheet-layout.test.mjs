@@ -161,7 +161,7 @@ test('the exported sheet: band in row 1 (merged, coloured), header in row 2, dat
 });
 
 test('round trip: the new layout imports unchanged, also with the status text of a former .xlsm; the old layout (header in row 1) still imports', async () => {
-  // (an .xlsm of an earlier NetAtlas saved as .xlsx keeps that file's status text)
+  // (an .xlsm of an earlier NetAtlas, or one saved as .xlsx, keeps that file's status text)
   assert.equal(S.FORMER_STATUS_TEXTS.length, 2);
   const former = await Promise.all(S.FORMER_STATUS_TEXTS.map((s) => tamper(exported(), (x) => x.replace(`>${S.STATUS_TEXT}<`, `>${s}<`))));
   for (const bytes of [S.rulesetXlsx(EXPORT).bytes, ...former]) {

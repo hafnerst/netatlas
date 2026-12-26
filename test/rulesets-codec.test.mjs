@@ -110,6 +110,21 @@ function craftWorkbook({ sheets = [{ name: 'communication_matrix', xml: null }],
   sheets.forEach((s, i) => entries.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: s.xml || `<worksheet xmlns="${MAIN}"><sheetData/></worksheet>`, method }));
   return craftZip(entries.concat(extra));
 }
+/** An exported .xlsx as a macro-enabled workbook: the main part's type, and a VBA project that can't be inflated. */
+async function asXlsm(bytes) {
+  const dir = Z.readZipDirectory(bytes);
+  const entries = [];
+  for (const name of dir.entries.keys()) {
+    let data = dec.decode((await Z.readZipPart(dir, name)).data);
+    if (name === '[Content_Types].xml') {
+      const macro = data.replace('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', 'application/vnd.ms-excel.sheet.macroEnabled.main+xml');
+      assert.notEqual(macro, data, 'the main type changed');
+      data = macro;
+    }
+    entries.push({ name, data, method: 8 });
+  }
+  return craftZip(entries.concat([{ name: 'xl/vbaProject.bin', data: 'not even deflate', method: 8, csize: 3 }]));
+}
 const sheetXml = (rows) => `<worksheet xmlns="${MAIN}"><sheetData>${rows}</sheetData></worksheet>`;
 
 // ------------------------------------------------------------------ hashes and zip
@@ -382,21 +397,56 @@ test('the XLSX reader: shared strings, rich runs, typed numbers, dates, formulas
   assert.equal(R.isDateFormat('yyyy-mm-dd'), true);
 });
 
-test('the XLSX reader refuses or reports what it must, and never unpacks macros', async () => {
+test('an .xlsm reads like an .xlsx: its code parts are never unpacked, and only a note says they are there', async () => {
+  const MACRO_TYPE = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
+  const sheets = [{ name: 'communication_matrix', xml: sheetXml('<row r="1"><c r="A1" t="s"><v>0</v></c></row>') }];
+  const read = (o = {}, caps) => R.readXlsx(craftWorkbook({ sheets, sst: ['ok'], ...o }), ['communication_matrix'], undefined, caps);
+  const plain = await read();
+  assert.equal(plain.macros, false);
+  assert.deepEqual(plain.sheets.get('communication_matrix').rows, [[{ text: 'ok' }]]);
+  // parts that can't be inflated: not deflate at all, a size over the caps, a wrong checksum
+  const corrupt = { data: 'not even deflate', method: 8, csize: 3 };
+  const huge = { data: new Uint8Array(1000), method: 8, size: 0xfffffff0 };
+  const badCrc = { data: 'code', method: 0, crc: 1 };
+  for (const [what, part] of Object.entries({ corrupt, huge, badCrc })) {
+    // the fixture does fail when it is read, so an import that succeeds has not read it
+    const dir = Z.readZipDirectory(craftWorkbook({ sheets, sst: ['ok'], extra: [{ ...part, name: 'xl/vbaProject.bin' }] }));
+    assert.ok((await Z.readZipPart(dir, 'xl/vbaProject.bin')).error, `${what}: reading the part fails`);
+    for (const name of ['xl/vbaProject.bin', 'xl/VBAPROJECT.BIN', 'xl/vbaData.xml', 'xl/macrosheets/sheet1.xml', 'xl/dialogsheets/sheet1.xml'])
+      for (const mainType of [MACRO_TYPE, undefined]) {
+        const r = await read({ mainType, extra: [{ ...part, name }] });
+        assert.ok(!r.error, `${what} ${name}: ${r.error}`);
+        assert.equal(r.macros, true, name);
+        assert.deepEqual(r.sheets.get('communication_matrix'), plain.sheets.get('communication_matrix'), 'the same cells');
+      }
+    // binary parts that are no macros: not unpacked either, and no note
+    for (const name of ['xl/printerSettings/printerSettings1.bin', 'xl/activeX/activeX1.xml', 'xl/embeddings/oleObject1.bin']) {
+      const r = await read({ extra: [{ ...part, name }] });
+      assert.ok(!r.error, `${what} ${name}: ${r.error}`);
+      assert.equal(r.macros, false, name);
+    }
+  }
+  // the macro-enabled type without a macro part: nothing was ignored, so no note
+  assert.equal((await read({ mainType: MACRO_TYPE })).macros, false);
+  // a macro part's size does not count against the caps of what is read
+  const caps = { ...Z.ZIP_CAPS, maxTotal: 8192 };
+  const big = { name: 'xl/vbaProject.bin', data: new Uint8Array(20000), method: 8 };
+  assert.ok(!(await read({ mainType: MACRO_TYPE, extra: [big] }, caps)).error);
+  // a relationship that leads the wanted sheet to a code part does not get it unpacked, even when it holds a good sheet
+  for (const [target, name] of [['vbaProject.bin', 'xl/vbaProject.bin'], ['macrosheets/sheet1.xml', 'xl/macrosheets/sheet1.xml'], ['x/../y.bin', 'xl/y.bin'], ['activeX/a.xml', 'xl/activeX/a.xml']]) {
+    const r = await read({ mainType: MACRO_TYPE, sheetTarget: () => target, extra: [{ name, data: sheets[0].xml, method: 8 }] });
+    assert.match(r.error || 'accepted', /no readable part/, target);
+  }
+  // a macro-enabled template is no .xlsm
+  assert.match((await read({ mainType: 'application/vnd.ms-excel.template.macroEnabled.main+xml' })).error, /not an \.xlsx or \.xlsm workbook/);
+});
+
+test('the XLSX reader refuses or reports what it must', async () => {
   const cm = (xml) => [{ name: 'communication_matrix', xml: sheetXml(xml) }];
   const err = async (bytes, re, wanted = ['communication_matrix'], limits) => {
     const r = await R.readXlsx(bytes, wanted, limits);
     assert.ok(r.error && re.test(r.error), `${re}: ${r.error || 'accepted'}`);
   };
-  // macros: refused with the way out, by the main part's type or by a macro part in an .xlsx; the part is garbage that
-  // would fail to inflate, so reading it would show another message
-  const vba = { name: 'xl/vbaProject.bin', data: 'not even deflate', method: 8, csize: 3 };
-  const MACRO_TYPE = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
-  const row = '<row r="1"><c r="A1" t="s"><v>0</v></c></row>';
-  await err(craftWorkbook({ sheets: cm(row), sst: ['ok'], mainType: MACRO_TYPE, extra: [vba] }), /holds macros \(\.xlsm\).*Save it as \.xlsx/);
-  await err(craftWorkbook({ sheets: cm(row), sst: ['ok'], mainType: MACRO_TYPE }), /holds macros/);
-  await err(craftWorkbook({ mainType: 'application/vnd.ms-excel.template.macroEnabled.main+xml' }), /holds macros/);
-  for (const name of ['xl/vbaProject.bin', 'xl/VBAPROJECT.BIN', 'xl/macrosheets/sheet1.xml', 'xl/dialogsheets/sheet1.xml']) await err(craftWorkbook({ sheets: cm(''), extra: [{ ...vba, name }] }), /holds macros/);
   await err(craftWorkbook({ mainType: 'application/vnd.ms-excel.sheet.binary.macroEnabled.main' }), /binary workbook/);
   await err(craftZip([{ name: 'xl/workbook.bin', data: 'x' }]), /binary workbook/);
   await err(craftWorkbook({ mainType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml' }), /main part is something else/);
@@ -945,10 +995,25 @@ test('the exchange panel\'s pure parts: file names, formats, a marked selection,
   assert.deepEqual(Object.keys(E.FORMAT_TEXT), ['xlsx', 'csv'], 'no macro format');
   const xlsx = E.exportFile(host, 'xlsx', null);
   assert.equal(xlsx.blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  // a file named .xlsm is refused by its name, before a byte of it is read
-  const unread = { name: 'Rules.XLSM', size: 10, arrayBuffer: () => assert.fail('read'), text: () => assert.fail('read') };
-  assert.match((await E.readImportFile(unread, 'communication_matrix')).error, /holds macros \(\.xlsm\).*Save it as \.xlsx/);
-  assert.match((await E.readImportFile({ ...unread, name: 'rules.xls' }, 'communication_matrix')).error, /Choose a \.csv or \.xlsx file/);
+  // import: CSV, .xlsx and .xlsm by name; the workbook's kind by its content, so a renamed one works too
+  const unread = { name: 'rules.xls', size: 10, arrayBuffer: () => assert.fail('read'), text: () => assert.fail('read') };
+  for (const name of ['rules.xls', 'rules.xlsb', 'rules.xltm']) assert.match((await E.readImportFile({ ...unread, name }, 'communication_matrix')).error, /Choose a \.csv, \.xlsx or \.xlsm file/);
+  assert.match((await E.readImportFile({ ...unread, name: 'rules.xlsm', size: Z.ZIP_CAPS.maxFile + 1 }, 'communication_matrix')).error, /the limit is 8 MiB/);
+  const plainBytes = new Uint8Array(await xlsx.blob.arrayBuffer());
+  const macroBytes = await asXlsm(plainBytes);
+  const want = (await S.importRulesetXlsx(plainBytes, ['communication_matrix'])).tables[0];
+  assert.equal(want.rows.length, ROWS.length);
+  for (const [name, bytes, notes] of [
+    ['Rules.XLSM', macroBytes, [E.MACROS_IGNORED]],
+    ['renamed.xlsx', macroBytes, [E.MACROS_IGNORED]],
+    ['renamed.xlsm', plainBytes, []],
+    ['rules.xlsx', plainBytes, []],
+  ]) {
+    const r = await E.readImportFile(new File([bytes], name), 'communication_matrix');
+    assert.ok(!r.error, `${name}: ${r.error}`);
+    assert.deepEqual(r.table, want, name);
+    assert.deepEqual(r.notes, notes, name);
+  }
   // the plan as the editor's RulePlan: missing rows are not "removed" (an update keeps them)
   const exp = S.rulesetTable({ kind: 'communication_matrix', device: 'fw-1', rows: ROWS });
   const edited = exp.rows.slice(0, 2).map((r) => r.slice());
