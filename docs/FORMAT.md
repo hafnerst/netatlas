@@ -207,7 +207,7 @@ loads one file per row.
 | a device | `asn` | 0.1.3 | the AS number is BGP's parameter: `protocols: {bgp: {asn: …}}` |
 | a device's `type` | `separation_gateway` | 0.1.3 | `security_gateway` |
 | an interface | `dhcp` | 0.1.4 | `ipv4: dhcp` (`dhcp: false` is deleted) |
-| an interface or logical interface | `simulation` (warning, ignored) | 0.1.13 | the simulation attributes are the whole device's: its own `simulation:`; `flapping`, `stp`, `stp_cost`, `stp_port_priority` and `stp_root_guard` have no device-wide form ([Levels](#levels-where-an-attribute-is-written)) |
+| an interface or logical interface | `simulation` (warning, ignored) | 0.1.13 | the simulation attributes are the whole device's: its own `simulation:`; `stp_cost`, `stp_port_priority` and `stp_root_guard` are the port's device settings `l2.stp_cost`, `l2.stp_port_priority` and `l2.root_guard`; `flapping` and `stp` have no replacement ([Levels](#levels-where-an-attribute-is-written)) |
 | a link end (`a`, `b`) | `mode`, `untagged`, `tagged`, `networks`, `vlans` | 0.1.3 | the port's `vlans` and `native` on the device's interface |
 | a relation | `directed` | 0.1.2 | `direction: unidirectional` (or `bidirectional`, the default) |
 | a relation | `network` | 0.1.2 | the network goes into `over` |
@@ -3341,6 +3341,8 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `l2.portfast` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port forwards at once as an edge port (for hosts, never for uplinks) | `true` | yes |
 | `l2.bpdu_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port shuts down when a BPDU arrives | `true` | yes |
 | `l2.root_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port refuses a better root bridge behind it | `false` | yes |
+| `l2.stp_cost` | interface | Layer 2 switch, Layer 3 switch | 1–200000000 | The port’s path cost to the root; lower is preferred (not stated: by its speed) | `20000` | yes |
+| `l2.stp_port_priority` | interface | Layer 2 switch, Layer 3 switch | 0–240, step 16 | Decides between equal paths; lower wins, a multiple of 16 (not stated: 128) | `64` | yes |
 | `l2.loop_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether a port that stops receiving BPDUs is blocked rather than forwarding | `true` | configuration only |
 | `l2.port_auth` | interface | Layer 2 switch, Layer 3 switch | off / dot1x / mab / dot1x-mab | Port-based access control: off, 802.1X, MAC authentication bypass, or both | `dot1x-mab` | configuration only |
 | `l2.port_auth_clients` | interface | Layer 2 switch, Layer 3 switch | 1–256 | The most clients that may sign in on the port | `2` | configuration only |
@@ -4130,8 +4132,9 @@ or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP / GLBP / CARP
 `preempt` (`true` or `false`; on by default for VRRP, off for HSRP, GLBP and
 CARP, as the vendors and carp(4) default). A switch's spanning-tree bridge priority is its
 simulation attribute `bridge_priority` (default 32768; per VLAN with
-`bridge_priority_vlans` for MSTP and PVST); a port's cost follows its speed
-and its port priority is 128. A protocol the model defines
+`bridge_priority_vlans` for MSTP and PVST); a port's path cost and priority
+are its settings `l2.stp_cost` (default: by its speed) and
+`l2.stp_port_priority` (default 128). A protocol the model defines
 itself is simulated with dummy packets labelled with its name, in the
 relation's direction.
 
@@ -4546,15 +4549,23 @@ An attribute written at a level it doesn't belong to is an **error** that
 names its level; it is never moved automatically.
 
 What a single port does is configuration, not a simulation attribute: the
-[device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) `l2.portfast`, `l2.bpdu_guard` and
-`l2.root_guard` of a port (and the `security.*` settings of an interface)
-are used by the simulation, and win over the device's attribute. An
+[device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) `l2.portfast`, `l2.bpdu_guard`,
+`l2.root_guard`, `l2.stp_cost` and `l2.stp_port_priority` of a port (and the
+`security.*` settings of an interface) are used by the simulation, and win over the device's attribute. An
 interface's `simulation:`, which earlier releases accepted, is ignored with a
 warning. Its attributes are the device's now, except five without a
-device-wide meaning: `stp_root_guard` (write `l2.root_guard`), `flapping`
-(start it in the simulation or in an experiment), `stp` (the device's
-`stp_mode: "off"` turns it off for every port), `stp_cost` and
-`stp_port_priority` (each port's cost follows its speed, its priority is 128).
+device-wide meaning: `stp_root_guard`, `stp_cost` and `stp_port_priority`
+(write the port's settings `l2.root_guard`, `l2.stp_cost` and
+`l2.stp_port_priority`), `flapping` (start it in the simulation or in an
+experiment) and `stp` (the device's `stp_mode: "off"` turns it off for every
+port).
+
+**Path cost and port priority.** On an aggregate, write them on the aggregate:
+its member ports are one port of the spanning tree. A port without
+`l2.stp_cost` has the cost of its speed (20 Tbit/s ÷ speed: 20 000 at
+1 Gbit/s), one without `l2.stp_port_priority` has 128. The cost counts at the
+port that receives the root's BPDUs. The port priority is compared by the
+neighbour, so set it on the switch nearer to the root. Both hold for every VLAN.
 
 In the Edit tab all attributes of a device, and those of its services, are
 in one place of its form; a network and a relation have a collapsed

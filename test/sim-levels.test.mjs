@@ -61,9 +61,9 @@ test('every attribute has its level: per device, per interface, per VLAN, per re
   for (const k of ['boot-time', 'ecmp-max', 'spf-delay', 'ttl', 'icmp-rate', 'bcast-ping', 'tcp-syn-retries', 'mac-aging', 'mac-table-size', 'stp-mode', 'stp-hello', 'stp-forward-delay', 'stp-max-age', 'bridge-priority', 'bridge-priority-vlans', 'mrouter-aging', 'spt-switchover', 'fw-action', 'fw-tcp', 'ha-failover', 'ips-fail', 'arp-timeout', 'arp-retransmit', 'arp-retries', 'ndp-reachable', 'ping', 'icmp-errors', 'link-up-delay', 'los-detect', 'storm-bc', 'storm-mc', 'stp-edge', 'stp-bpdu-guard', 'stp-link-type', 'lacp-rate', 'lacp-mode', 'igmp-version', 'igmp-unsolicited', 'igmp-querier', 'igmp-query', 'igmp-max-resp', 'igmp-robustness', 'igmp-lmqi', 'pim-dr-priority', 'directed-broadcast', 'proxy-arp', 'icmp-redirects', 'icmp-unreachables', 'garp-send', 'garp-accept', 'mc-passthrough', 'mc-to-unicast', 'ap-beacon', 'dhcp-retries', 'dhcp-backoff', 'link-local', 'dhcp-arp-probe', 'restart-policy', 'snmp-interval', 'ap-association', 'ap-idle', 'listening', 'test-traffic', 'test-targets', 'app-timeout']) assert.equal(lv(k), 'device', k);
   // nothing is an interface's: no level of that name, and what had no device-wide meaning is gone
   assert.deepEqual([...Pm.PARAM_LEVELS], ['device', 'vlan', 'relation', 'service']);
-  for (const k of ['flapping', 'stp-port', 'stp-cost', 'stp-port-priority']) assert.throws(() => Pm.paramDef(k), /unknown simulation parameter/);
-  // root guard: only a port's setting (l2.root_guard), no attribute a device could write
-  assert.equal(Pm.deviceParamByYaml('stp_root_guard'), undefined);
+  for (const k of ['flapping', 'stp-port']) assert.throws(() => Pm.paramDef(k), /unknown simulation parameter/);
+  // root guard, path cost, port priority: only a port's settings (l2.root_guard …), no attributes a device could write
+  for (const k of ['stp_root_guard', 'stp_cost', 'stp_port_priority']) assert.equal(Pm.deviceParamByYaml(k), undefined, k);
   for (const k of ['snoop-querier', 'fast-leave']) assert.equal(lv(k), 'vlan', k);
   // IGMP / MLD snooping itself is no simulation attribute: the switch's configuration (igmp_mld_snooping)
   for (const k of ['igmp-snooping', 'unknown-mc']) assert.throws(() => Pm.paramDef(k), /unknown simulation parameter/);
@@ -134,7 +134,8 @@ test('wrong level: a VLAN attribute on a device or without a VLAN, one that does
   assert.deepEqual(gone.map((w) => w.path), ['devices.sw1.interfaces[0].simulation', 'devices.sw1.logical_interfaces[0].simulation']);
   assert.match(gone[0].message, /^"simulation" is no longer used and is ignored: delete it \(the simulation attributes are the whole device's: write them in its own "simulation:"/);
   assert.equal(old.model.index.interfaces.get('sw1:p1').simulation, undefined);
-  assert.match(errs(SW({ sw1: ', simulation: {stp_cost: 4}' })).join('|'), /unknown simulation attribute "stp_cost"/);
+  assert.match(errs(SW({ sw1: ', simulation: {stp_cost: 4}' })).join('|'), /unknown simulation attribute "stp_cost": a port’s path cost is its device setting l2\.stp_cost/);
+  assert.match(gone[0].message, /l2\.stp_cost, l2\.stp_port_priority and l2\.root_guard/, 'the old block’s warning names the settings');
   assert.match(errs(SW({ sw1: ', simulation: {fast_leave: on}' })).join('|'), /"fast_leave" \(fast leave\) is set per VLAN: in the simulation: of the network with that VLAN, not for the whole device/);
   assert.match(errs(SW({ more: 'networks:\n  - {id: n, cidr: 10.0.0.0/24, simulation: {fast_leave: on}}\n' })).join('|'), /network "n" has simulation attributes of a VLAN but no VLAN: give it its "vlan:"/);
   assert.deepEqual(errs(SW({ more: 'networks:\n  - {id: n, cidr: 10.0.0.0/24, vlan: 1, simulation: {fast_leave: on}}\n' })), []);

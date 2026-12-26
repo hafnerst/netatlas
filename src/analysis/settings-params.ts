@@ -8,7 +8,8 @@
  */
 import { SETTINGS, SettingValue, SettingsDevice, SettingsModel, effectiveSettings, originText, parseVlanRange, settingsClass } from '../model/settings-catalog';
 import { Model, deviceInterfaces } from '../model/types';
-import { STP_DEFAULTS, StpConfig } from './net';
+import { effectiveLinkBps } from '../model/cable-parts';
+import { STP_DEFAULTS, StpConfig, stpCostOfSpeed } from './net';
 
 /** A configured value and where it is written (the simulation's params.ts `Configured`). */
 export interface Configured {
@@ -74,7 +75,8 @@ export function configuredParams(model: Model): Map<string, Map<string, Configur
 
 /**
  * The spanning tree's configuration from the device settings alone (l2.stp_priority, l2.stp_mode with
- * l2.stp_vlan_priority), the defaults for the rest: what the static analysis computes the tree with, and what the
+ * l2.stp_vlan_priority, a port's l2.stp_cost, l2.stp_port_priority and l2.root_guard), a cost by the cables' speed and
+ * the defaults for the rest: what the static analysis computes the tree with, and what the
  * simulation elects when no simulation attribute says otherwise (the configured values win there too).
  */
 export function settingsStpConfig(model: Model): StpConfig {
@@ -83,6 +85,16 @@ export function settingsStpConfig(model: Model): StpConfig {
     const m = cfg.get('dev:' + dev);
     const c = m ? m.get(key) : undefined;
     return c ? c.value : undefined;
+  };
+  const ofPort = (dev: string, bp: string, key: string): string | number | undefined => cfg.get(ifaceRef(dev, bp))?.get(key)?.value;
+  // each cabled port's speed (a cable without one: 1 Gbit/s, the simulation's default); an aggregate has its members' sum
+  const speeds = new Map<string, number>();
+  for (const l of model.links) for (const e of [l.a, l.b]) if (e.iface) speeds.set(ifaceRef(e.device, e.iface), effectiveLinkBps(l) || 1e9);
+  const speedOf = (dev: string, bp: string): number => {
+    const d = model.index.devices.get(dev);
+    const i = d ? deviceInterfaces(d).find((x) => x.id === bp) : undefined;
+    const ports = i && i.members && i.members.length ? i.members : [bp];
+    return ports.reduce((n, p) => n + (speeds.get(ifaceRef(dev, p)) || 0), 0) || 1e9;
   };
   return {
     ...STP_DEFAULTS,
@@ -97,5 +109,8 @@ export function settingsStpConfig(model: Model): StpConfig {
       }
       return base;
     },
+    cost: (dev, bp) => Number(ofPort(dev, bp, 'stp-cost') || 0) || stpCostOfSpeed(speedOf(dev, bp)),
+    portPriority: (dev, bp) => Number(ofPort(dev, bp, 'stp-port-priority') ?? 128),
+    rootGuard: (dev, bp) => ofPort(dev, bp, 'stp-root-guard') === 'on',
   };
 }

@@ -19,6 +19,8 @@ import { formerNow } from '../yaml/schema';
 const REMOVED: { [yaml: string]: string } = {
   igmp_snooping: ': IGMP / MLD snooping is the switch’s own configuration — igmp_mld_snooping on each switch, enabled or disabled per VLAN',
   unknown_multicast: ': with IGMP / MLD snooping enabled a group without members goes to the multicast router ports only (never flooded); disabled, everything is flooded — choose it per VLAN in the switch’s igmp_mld_snooping',
+  stp_cost: ': a port’s path cost is its device setting l2.stp_cost',
+  stp_port_priority: ': a port’s priority is its device setting l2.stp_port_priority',
 };
 
 /** Could an attribute apply to a device like this (its type, layer, mode, purpose; the Inspector narrows it by what the device has)? */

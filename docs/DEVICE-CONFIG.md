@@ -285,6 +285,13 @@ are written by the same rules as everything else in this file.
 * **A setting of another class is not written.** A port setting from a device
   profile reaches only the ports of devices it applies to; a switch-only setting
   in Hardening never appears in a router's file.
+* **A port's spanning tree.** `l2.stp_cost` and `l2.stp_port_priority` are in the
+  interface's `settings` only when the model states them, and never in
+  `not_stated`. Without a cost the device derives it from the port's speed; without
+  a priority it is 128. The cost is on the long scale (20 000 at 1 Gbit/s): a
+  generator for a platform on the short scale switches it to the long one
+  (Cisco: `spanning-tree pathcost method long`). An aggregate's values are the
+  aggregate's, not its members'.
 * **An IDS/IPS's and a Security gateway's data ports carry no `settings`.** Only
   their management interfaces do: a port setting of the device or of a profile
   (LLDP, CDP) is written on those, and never on an inspected or a domain port.

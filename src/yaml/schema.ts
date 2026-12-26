@@ -182,7 +182,7 @@ export const FORMER: Former[] = [
   { scope: 'top', kind: 'key', old: 'risk_groups', since: '0.1.3', now: 'risk groups are gone, shared failures are modeled under "failure_domains:": delete this section' },
   { scope: 'device', kind: 'key', old: 'asn', since: '0.1.3', now: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' },
   { scope: 'interface', kind: 'key', old: 'dhcp', since: '0.1.4', now: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' },
-  { scope: 'interface', kind: 'key', old: 'simulation', since: '0.1.13', severity: 'warn', now: 'the simulation attributes are the whole device\'s: write them in its own "simulation:"; flapping, stp, stp_cost, stp_port_priority and stp_root_guard have no device-wide form' },
+  { scope: 'interface', kind: 'key', old: 'simulation', since: '0.1.13', severity: 'warn', now: 'the simulation attributes are the whole device\'s: write them in its own "simulation:"; stp_cost, stp_port_priority and stp_root_guard are the port\'s device settings l2.stp_cost, l2.stp_port_priority and l2.root_guard; flapping and stp have no replacement' },
   { scope: 'linkEnd', kind: 'key', old: 'mode', since: '0.1.3', now: PORT_VLANS + ' (one VLAN: access; several: trunk)' },
   { scope: 'linkEnd', kind: 'key', old: 'untagged', since: '0.1.3', now: 'a port\'s VLANs are configured on the port: "vlans" (an access port\'s VLAN) and "native" (a trunk\'s untagged VLAN) on the device\'s interface' },
   { scope: 'linkEnd', kind: 'key', old: 'tagged', since: '0.1.3', now: PORT_VLANS },

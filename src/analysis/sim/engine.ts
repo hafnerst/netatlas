@@ -92,7 +92,7 @@ import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
 import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } from '../trace';
 import { ASSUMED_ENCAP, EncapDef, encapDef, ipHeaderBytes, layerText, maxInnerStack, outerLength } from '../encap';
 import { BROADCAST, isGroupMac, isLinkLocalGroup, isMulticastIp, multicastMac, rng, solicitedNode, modelSeed, shortMac } from '../mac';
-import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, STP_DEFAULTS, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, stpNeighbours, unmanagedLoops, linkPort } from '../net';
+import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, STP_DEFAULTS, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, stpCostOfSpeed, stpNeighbours, unmanagedLoops, linkPort } from '../net';
 import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef } from './params';
 import { ArpRow, ArpType, Cast, DropCause, Flight, Headers, L4, MacRow, McDecision, McPort, Msg, NdState, NetEvent, PacketRecord, Pkt, Quote, SimEvent, SnoopResult, TableTimer, Track, Transition, WaitRecord } from './types';
 import { parseSpeed } from '../../model/speed';
@@ -1555,9 +1555,10 @@ export class Engine {
 
   /**
    * What the spanning tree reads of the switches and their ports: the
-   * bridge priority (per VLAN with MSTP or PVST), each port's path cost (by
-   * its speed: 20 Tbit/s ÷ speed, IEEE 802.1D-2004 Table 17-3) and its root
-   * guard (the setting l2.root_guard); the port priority is the default.
+   * bridge priority (per VLAN with MSTP or PVST), and each port's settings:
+   * its path cost (l2.stp_cost; not stated, by its speed: 20 Tbit/s ÷ speed,
+   * IEEE 802.1D-2004 Table 17-3), its priority (l2.stp_port_priority) and its
+   * root guard (l2.root_guard).
    */
   private stpConfig(): StpConfig {
     return {
@@ -1569,9 +1570,10 @@ export class Engine {
         return v !== undefined ? v : base;
       },
       cost: (dev, bp) => {
-        return Math.max(1, Math.round(20e12 / this.portSpeed(dev, bp)));
+        const own = this.params.num('stp-cost', dev, null, ifaceRef(dev, bp));
+        return own > 0 ? own : stpCostOfSpeed(this.portSpeed(dev, bp));
       },
-      portPriority: STP_DEFAULTS.portPriority,
+      portPriority: (dev, bp) => this.params.num('stp-port-priority', dev, null, ifaceRef(dev, bp)),
       enabled: STP_DEFAULTS.enabled,
       rootGuard: (dev, bp) => this.params.str('stp-root-guard', dev, ifaceRef(dev, bp)) === 'on',
     };

@@ -177,6 +177,9 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'stp-bpdu-guard', yaml: 'stp_bpdu_guard', label: 'BPDU guard', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree bpduguard)', help: 'Every port: a BPDU shuts it down (err-disabled) until the simulation restores it.', device: ['switch'] }),
   // (a setting of a port only: l2.root_guard; no device-wide attribute, since a switch needs a root port)
   P({ key: 'stp-root-guard', yaml: 'stp_root_guard', label: 'Root guard', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree guard root)', help: 'Never the root port: a better root behind it blocks it (root-inconsistent).' }),
+  // (settings of a port only too: l2.stp_cost, l2.stp_port_priority)
+  P({ key: 'stp-cost', yaml: 'stp_cost', label: 'Port path cost', layer: 0, kind: 'count', dflt: 0, min: 0, max: 200000000, zero: 'by speed (802.1D-2004: 20 000 at 1 Gbit/s)', source: 'IEEE 802.1D-2004 Table 17-3 (20 Tbit/s ÷ speed)', help: 'The root port is the one with the lowest path cost to the root.' }),
+  P({ key: 'stp-port-priority', yaml: 'stp_port_priority', label: 'Port priority', layer: 0, kind: 'count', dflt: 128, min: 0, max: 240, step: 16, source: 'IEEE 802.1D-2004 §17.13.10 (128)', help: 'Between two equal ports to the same bridge the lower priority wins. A multiple of 16.' }),
   P({
     key: 'stp-link-type',
     yaml: 'stp_link_type',
