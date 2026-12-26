@@ -81,7 +81,7 @@ import { TraceForm, TraceRun, traceSummary, traceVerdict } from './trace';
 import { portL2 } from '../model/derive';
 import { ExecScope, communicationScope, dependencyScope, domainScope, entireScope, groupScope, vlanScope } from '../analysis/exec-scope';
 import { scopeChooser } from './scope-ui';
-import { PORT_MARKS_ID, drawPortMarks } from './ports-panel';
+import { PORT_MARKS_ID, drawPortMarks } from './ports-dialog';
 import { profileUsers } from '../editor/settings-doc';
 import { starterTemplate } from '../editor/starter-doc';
 import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
@@ -299,10 +299,7 @@ export class App {
         drawPortMarks(this.viewport, this.doc, device, ports);
       },
       guarded: (run) => this.guarded(run),
-      announce: (t) => {
-        const live = this.$('ports-live');
-        if (live.textContent !== t) live.textContent = t;
-      },
+      undo: () => this.undo(),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
       proposalCtx: () => this.proposalCtx(),
@@ -4813,7 +4810,7 @@ export class App {
     return d && d.unmanaged ? `${d.id} is an unmanaged switch: it has no configuration` : '';
   }
 
-  /** Edit several ports…: the panel in the Inspector, in place of the device's Interfaces & VLANs section (ui/ports-panel.ts). */
+  /** Edit several ports…: one dialog for its ports (ui/ports-dialog.ts). */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;
     if (!s || !this.mdoc || this.editLock() || !dev || !s.model.index.devices.has(dev)) return false;
@@ -4822,11 +4819,10 @@ export class App {
       void this.exitWorkspace().then((left) => left && this.ws === 'edit' && this.openBulkPorts(dev));
       return true;
     }
-    // (a selected port of the device is taken into the panel's choice)
+    // (a selected port of the device is taken into the dialog's choice)
     if (this.editor.selectedRef() !== `device:${dev}` && (this.editor.selectedRef() || '').indexOf(`iface:${dev}:`) !== 0) this.select(`device:${dev}`);
-    this.editor.openPorts(dev);
     this.showTab('edit');
-    this.editor.focusPorts(this.$('side-body'));
+    void this.editor.editPorts(dev);
     return true;
   }
 

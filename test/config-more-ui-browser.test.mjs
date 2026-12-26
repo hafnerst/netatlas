@@ -71,15 +71,15 @@ test('Edit several ports, the Profiles targets and Coverage follow the same rule
   const page = await open();
   try {
     await select(page, 'security_gateway');
-    await page.eval(`netatlas.editor.openPorts('security_gateway'), netatlas.select('device:security_gateway', true), true`);
+    await page.eval(`netatlas.openBulkPorts('security_gateway')`);
     await page.settle(100);
-    assert.ok(await page.eval(`!!document.querySelector('#ports-panel')`), 'the panel is open');
-    await page.eval(`document.querySelectorAll('#ports-panel [data-port]').forEach((b) => b.dispatchEvent(new MouseEvent('click', { bubbles: true }))), document.querySelector('[data-ports-action="profile"]').click(), true`);
-    await page.eval(`(() => { const s = document.querySelector('#ports-panel select'); s.value = 'quiet'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    assert.ok(await page.eval(`!!document.querySelector('#modal[open] #ports-dialog')`), 'the dialog is open');
+    await page.eval(`document.querySelectorAll('#ports-dialog [data-port]').forEach((b) => b.dispatchEvent(new MouseEvent('click', { bubbles: true }))), document.querySelector('[data-ports-action="profile"]').click(), true`);
+    await page.eval(`(() => { const s = document.querySelector('#ports-profile'); s.value = 'quiet'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     const prev = await json(page, `[...document.querySelectorAll('#ports-preview [data-preview]')].map((x) => x.getAttribute('data-preview') + ' ' + x.textContent)`);
     assert.ok(prev.some((x) => /^change 1 port: quiet added.*m0/.test(x)), prev.join(' | '));
     assert.ok(prev.some((x) => /^left 2 ports left alone: only management interfaces hold settings here \(p1–2\)/.test(x)), prev.join(' | '));
-    await page.eval(`netatlas.openProfiles('profiles'), true`);
+    await page.eval(`document.querySelector('#modal [data-value="cancel"]').click(), netatlas.openProfiles('profiles'), true`);
     await page.settle(100);
     await page.eval(`document.querySelector('[data-pv-kind="port"]').click(), document.querySelector('[data-pv-profile="quiet"] [data-pv-act="apply"]').click(), true`);
     const targets = await json(page, `[...document.querySelectorAll('[data-pv-target]')].map((x) => x.getAttribute('data-pv-target'))`);
@@ -117,6 +117,26 @@ test('a firewall that becomes a VPN gateway keeps its settings: nothing to confi
     await page.settle(80);
     const kept = await json(page, `netatlas.mdoc.deviceModelPlan(${i}, 'type', 'server').kept`);
     assert.ok(kept.some((x) => /^Configuration settings/.test(x)) && kept.some((x) => /^Configuration profiles/.test(x)), kept.join(' | '));
+  } finally {
+    await page.close();
+  }
+});
+
+test('a port’s Quality of service is there with its field while the device’s is on, and not at all while it has nothing to show; a search still finds it', { skip, timeout: 120000 }, async () => {
+  const page = await open();
+  try {
+    const groups = async (settings) => {
+      await page.eval(`netatlas.loadText(${jsLiteral(`netatlas: 1\ndevices:\n  - id: sw\n    type: switch\n${settings}    interfaces: [{id: p1, vlans: 10}]\n`)}, 'qos.yaml', 'file'), netatlas.select('iface:sw:p1', true), true`);
+      await page.settle(150);
+      return json(page, `(() => { const c = [...document.querySelectorAll('#side-body .cfg-card')].find((x) => x.getAttribute('aria-label') === 'Configuration of port p1'); return [...c.querySelectorAll('.cfg-group')].map((g) => [g.getAttribute('data-cfg-group'), g.querySelectorAll('.cfg-group-body > :not([data-cfg-note])').length]); })()`);
+    };
+    const off = await groups('');
+    assert.ok(off.length >= 2, JSON.stringify(off));
+    assert.ok(off.every(([, n]) => n > 0), `no empty group: ${JSON.stringify(off)}`);
+    assert.ok(!off.some(([g]) => g === 'qos'), 'the device’s QoS is not stated: its port detail has nothing to act on');
+    const found = await json(page, `(() => { const c = [...document.querySelectorAll('#side-body .cfg-card')].find((x) => x.getAttribute('aria-label') === 'Configuration of port p1'); const i = c.querySelector('.cfg-search'); i.value = 'trusted marking'; i.dispatchEvent(new Event('input', { bubbles: true })); return [...c.querySelectorAll('[data-cfg-id]')].map((x) => x.getAttribute('data-cfg-id')); })()`);
+    assert.deepEqual(found, ['qos.trust']);
+    assert.deepEqual((await groups('    settings: {qos: {enabled: true}}\n')).find(([g]) => g === 'qos'), ['qos', 1]);
   } finally {
     await page.close();
   }
