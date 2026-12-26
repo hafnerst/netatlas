@@ -12,6 +12,58 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Satellite time and position.** A GNSS receiver (`gnss_receiver`, for
+  timing or navigation) and a GNSS antenna (a sensor of kind `gnss_antenna`)
+  can be modelled with what connects them: RF cables with splitters and
+  amplifiers, 1PPS, 10 MHz, time of day, IRIG-B and navigation ports
+  (`signal_role`), and NMEA over IP (the built-in protocol `nmea`). A PTP or
+  NTP clock names its references in order of preference (`reference`), its
+  `oscillator` and how long it keeps time without them (`holdover`). A
+  receiver states its satellite systems, bands, timing or position mode,
+  survey-in or fixed position and week rollover. The model's own date is
+  `as_of`: dates are compared with it, never with the computer's clock.
+- **A clock follows its reference to the antenna**, in Analyze and the
+  simulation alike, by one rule: when the receiver, the antenna, a cable or
+  splitter on the way, or their power fails, the clock announces holdover
+  (class 7) for its stated holdover and then degraded time (class 52), NTP
+  keeps its stratum and then has none, and the best master clock election
+  follows. Devices that take their position from a receiver lose and regain
+  it. What-ifs and Weak spots can fail an antenna cable alone.
+- **Military GNSS (MilGPS) as configuration only**: `services.gnss.secure`
+  with SAASM or M-code, the P(Y) or M signal, the key as a secret reference
+  with its expiry date, anti-jam and anti-spoofing. A jammed or spoofed
+  receiver loses its signal unless its resistance is stated; NetAtlas never
+  verifies that resistance and says so.
+- **Experiments**: GNSS signal lost, jamming, spoofing and restore on a
+  receiver or antenna, fail and restore of a non-IP interconnect, and
+  observations of a clock's reference and a device's position; the failover
+  timeline names reference losses, holdover ends, lost positions and
+  grandmaster takeovers.
+- **Ten consistency checks**: `clock-reference-unstated`,
+  `clock-reference-port`, `grandmasters-one-antenna`,
+  `antenna-split-unamplified`, `antenna-unpowered`, `gnss-mode-mismatch`,
+  `gnss-key-missing`, `gnss-key-expired`, `gnss-rollover-passed`,
+  `position-source-missing`.
+- **Forms, report and export.** GNSS receivers and antennas have their own
+  category in the Edit form, an opaque port says what it carries, and a clock
+  lists its references with ↑ ↓; the forms show what each clock, receiver and
+  consumer has now. The design report has a *Time and position sources* part.
+  The device configuration export writes `services.gnss` (the military key
+  only as its reference) and the timing ports (`signal_ports`).
+- **Example `gnss-timing-position`**: a command post with two time servers on
+  a shared civil GPS and Galileo antenna, an M-code receiver with an anti-jam
+  antenna as their second reference, and a vehicle whose receiver gives its
+  position to a mission computer and a camera. It has three saved
+  experiments: a lost civil antenna, jammed antennas and a lost vehicle
+  receiver. The manual has a topic *Time and position by satellite*.
+
+### Changed
+
+- The example `timing-ptp`: gm-a is a GNSS receiver that states its reference
+  (it claimed a GPS clock class with nothing behind it).
+
 ## [0.1.13] - 2026-12-26
 
 A feature release about **device configuration**. A router, switch,
