@@ -325,6 +325,21 @@ devices:
         description: SSH to the firewall
         filter-group: to-self
         source: policy
+      - id: cm-11
+        s-host: mgmt
+        s-ip: 10.10.99.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "161"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: MGMT
+        egress: ANY
+        description: SNMP to the firewall
+        filter-group: to-self
+        source: policy
       - id: cm-7
         s-host: ANY
         s-ip: ANY
