@@ -241,9 +241,17 @@ rather than every VLAN.
   inventory (CPU, RAM) is only compared. An overlay container network is one
   network.
 
-**Not supported.** Q-in-Q, VLAN translation, private VLANs, voice VLANs, QoS queues, sFlow,
-dynamic VLAN assignment (802.1X, VTP, MVRP), per-VLAN port costs and MSTP
-regions; radio-frequency models (channels, coverage, interference, rates,
+**Configuration only.** A port's `voice_vlan` (the simulation carries it only
+when it is one of the port's `vlans` too), the MST region, revision and
+instances (`l2.mst_instances`: with MSTP the simulation runs a tree per VLAN,
+whatever the instances say), quality of service, sFlow, port security, 802.1X,
+DHCP snooping, ARP inspection and the setting `l2.storm_control` (the
+simulation's storm control is the device's attributes
+`storm_control_broadcast` and `storm_control_multicast`).
+
+**Not supported.** Q-in-Q, VLAN translation, private VLANs, QoS queues,
+dynamic VLAN assignment (802.1X, VTP, MVRP) and per-VLAN port costs;
+radio-frequency models (channels, coverage, interference, rates,
 roaming) and a controller's own forwarding; Kubernetes (a node is a
 container host, its pods containers), nested virtualization, vMotion,
 distributed switches spanning hosts and overlay tunnels between container
@@ -267,7 +275,8 @@ what the advertisements it received told it (below).
   import and export filters; the lowest metric wins, with the protocols'
   default costs unless a `cost` is written (OSPF 100 Mbit/s ÷ the
   interface's speed, IS-IS 10, RIP 1, EIGRP's classic composite metric —
-  no wide metrics: the model names no platform). An interface whose speed
+  no wide metrics: the model names no platform; a router's
+  `reference_bandwidth` replaces OSPF's 100 Mbit/s). An interface whose speed
   is not written (a VLAN interface, a tunnel, a port without one) counts
   as 1 Gbit/s; a tunnel is not given Cisco's 100 kbit/s. OSPF's external
   routes are type 2 only (metric 20); areas, inter-area and type 1
@@ -347,7 +356,9 @@ what the advertisements it received told it (below).
   (an interface or device that goes down simply stops advertising),
   learned advertisement intervals, CARP's authentication (VRRP, HSRP and GLBP
   members that authenticate differently, compared by mode and key reference,
-  discard each other's messages and each becomes master or active); GLBP is one virtual
+  discard each other's messages and each becomes master or active), a group's
+  `preempt_delay` (configuration only) and tracking anything but one interface
+  of the device; GLBP is one virtual
   forwarder (no load sharing); HSRP version 2's hop limit in IPv6 (255)
   is assumed.
 * **EIGRP**: the init Update is reliable (sent again every 5 s until
@@ -461,11 +472,18 @@ what the advertisements it received told it (below).
   state. What each encapsulation adds is one definition for the static path
   MTU, the tunnel-MTU check and the simulation's packet lengths
   (*Encapsulation sizes*, below).
+* **VPN parameters are configuration only.** The peers, identities, keys,
+  ciphers, PFS and dead peer detection of `services.vpn` go into the checks and
+  the device configuration. The simulation's IKE and ESP follow the tunnel's
+  relation and its simulation attributes, so two gateways whose written
+  ciphers or identities don't match still bring the tunnel up here.
 * **Routing services describe their configuration.** Each protocol has a
   fixed set of parameters (a protocol of the model may declare its own);
   areas, costs and timers are per relation end; one router ID per protocol.
   A router ID or AS number is never invented. Duplicate router IDs are
-  looked for within the devices one protocol's relations join.
+  looked for within the devices one protocol's relations join. BGP's
+  `max-prefix` and `next-hop-self`, and an OSPF `area` on an interface without
+  a relation, are configuration only.
 * **Routing-protocol authentication is compared, not computed.** OSPF,
   IS-IS, BGP (with GTSM), VRRP, HSRP and GLBP authentication is a mode, a key's
   *reference* and a key ID on each end: an adjacency comes up when they are
@@ -505,12 +523,13 @@ ingress, egress, filter groups, UNI / BI, an explicit default action,
 stateful or stateless). Besides it: a Security gateway's domain separation
 (filtering bridge, filtering router, protocol break), a VPN gateway's
 tunnels and an inline IDS/IPS's inspection (its block list, for the service
-of a trace; see below). NAT: the device's NAT rows (SNAT, PAT, port
-forwarding of TCP and UDP) in the simulation, noted (source) and traced on
-(port forward) by the path tracer; a load balancer's source NAT in the
-simulation; container bridges' NAT (SNAT to the host's address, DNAT for
-published ports) in both. A translation the simulation made expires when
-idle: TCP 2 h 4 min once its handshake completed, 4 min before that and
+of a trace; see below). NAT: the device's NAT rows (SNAT, PAT, masquerade,
+exemptions and port forwarding, for TCP, UDP or every protocol) in the
+simulation, noted (source) and traced on (port forward) by the path tracer; a
+load balancer in the simulation, whose backends always see its own address
+(its `virtual_address` and `snat` are configuration only); container bridges'
+NAT (SNAT to the host's address, DNAT for published ports) in both. A
+translation the simulation made expires when idle: TCP 2 h 4 min once its handshake completed, 4 min before that and
 after a FIN or RST (RFC 5382), UDP 5 min (RFC 4787), an ICMP echo 60 s (RFC
 5508), other IP protocols 10 min; a packet in either direction refreshes
 it.
@@ -582,6 +601,18 @@ it.
   through the tunnel: a packet between its subnets is not evaluated.
 * **Planning fields are not enforced.** `priority` is not the order (the
   row order is); `bandwith` and `max-latency` are never applied.
+* **The host list decides nothing.** `hosts` names addresses for the ruleset
+  editor and its warnings; a row matches the addresses it writes, also when
+  the list has another one for its host.
+* **Rule spreadsheets.** Import reads `.csv`, `.xlsx` and `.xlsm` files of one
+  ruleset of one device, never `.xls` or `.xlsb`: at most 8 MiB and 5,000 rows
+  for a workbook, 2 MiB for a CSV file. It takes the ruleset's own columns only
+  and refuses a cell with a formula, a date or TRUE / FALSE. The macros of an
+  `.xlsm` are ignored, and an export never has any. A row is matched by its id
+  or, without one, by what it matches; where that fits several rules, you
+  choose. Another row order in the file is shown, never applied. The
+  workbook's formulas mark malformed values, but not everything the import
+  checks (an IPv6 range only by its shape).
 * **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
   row translates its `p-type` only: with TCP or UDP, ICMP and other
   protocols leave untranslated; `ANY` takes them all); an ICMP error about a translated packet goes back to the
@@ -626,7 +657,7 @@ leaves by) is dropped there as oversize, without an ICMP error — the black
 hole of an MTU mismatch, which the link-MTU check reports. An outer packet's
 fragments are reassembled before it is decapsulated. TCP options other than
 the MSS, MSS clamping on tunnel heads, jumbo-frame negotiation and PLPMTUD
-are not modelled.
+are not modelled (an interface's `tcp_mss` is configuration only).
 
 **Encapsulation sizes** (src/analysis/encap.ts, one definition): the outer
 IP header of the tunnel's family (20 or 40 bytes; the family written on the
@@ -765,6 +796,27 @@ one-way datagrams or MQTT 5.0 (QoS 0 and 1) between the model's devices;
 services (DNS, NTP, syslog, RADIUS / TACACS+, SNMP, CAPWAP, storage, proxies,
 load balancers) as their request / answer exchanges.
 
+**Automatic connections.** What settings and services imply (syslog, NTP and
+NTS, AAA, SNMP polling and traps, CAPWAP, DNS, DHCP relay) is worked out from
+the model as it is, and never written to the file.
+
+* A server is found by an exact address of one of its interfaces, by its
+  `hostname` or by one of its `dns_names`, never by its id or label. An address
+  that no device has, a virtual address, or one of several devices where the
+  routes don't tell which is meant gives no connection; the device's form says
+  why.
+* They say who asks whom, not that it works: Trace path and the simulation
+  answer that. SNMP traps are drawn only; the simulation sends none. DNS and
+  DHCP messages are sent when a host asks.
+* The Logical view draws them between boxes, not from ports, after everything
+  else is placed: they never move the layout. From 8 connections of one
+  protocol at one device on they are one line with their number.
+* A drawn relation of the same protocol between the same two devices takes
+  their place, also when its attributes differ from the settings.
+* The mark of a communication-matrix row is about relations, not about
+  permission. Only a row that lets traffic through between two single devices,
+  with one to four ports, can have one; a network, a prefix or ANY can't.
+
 **Simplifications.** An application's name (*Modbus TCP*, *OPC UA*) only
 labels it; payloads are sizes, never contents. TCP has no congestion
 control, windows or delayed acknowledgements (a request and an answer, each
@@ -898,6 +950,12 @@ and device actions) from the user.
   sent after a delay of its own (a service's response time, an ARP
   retransmission) is ordered by its conversation and counts as the
   replier's.
+* **Simulation attributes are set per device.** Its timers and modes (link-up
+  delay, LACP mode and rate, storm control, ARP timers …) hold for all its
+  ports: two aggregates of one switch can't have different LACP modes. A port
+  has only what is a setting: its admin state, MTU, PortFast, BPDU guard, root
+  guard, STP path cost and priority, and the ARP and ICMP behaviour of an
+  interface.
 * **Devices and interfaces.** A device is powered on, off or booting (its
   boot is one wait); Power off then Power on is a reboot. A failed-open
   IDS/IPS passes frames unchecked. Shut interface ends its flapping first; a
@@ -970,10 +1028,10 @@ and device actions) from the user.
   you work (also across leaving Analyze), not saved with the model; a
   packet or event of a simulation it names may be gone when it is
   followed, and is then said unavailable.
-* **Not in NetAtlas: a service-connectivity matrix and model-revision
-  comparison.** Neither a bounded matrix (applications against services,
-  each cell a path trace) nor a comparison of equivalent questions across
-  two model revisions exists.
+* **Not in NetAtlas: a service-connectivity matrix** (applications against
+  services, each cell a path trace). Two revisions of a model are compared by
+  *Compare with model…* ([below](#comparing-two-models)), which asks the same
+  fixed questions of both, not a trace of your choice.
 
 **Not supported.** Real timing jitter, vendor-specific behaviour beyond the
 parameters, CPU limits, full TCP-stack fidelity.
@@ -1210,18 +1268,30 @@ helpers and the command palette.
   its peers. A VRF mismatch is reported only where both interfaces name a
   VRF.
 * **Device settings are mostly configuration only.** Of the 134 settings
-  the simulation uses 17 (FORMAT.md's *Device settings* table says which):
+  the simulation uses the value of 17 (FORMAT.md's *Device settings* table
+  says which):
   directed broadcasts, proxy ARP, ICMP redirects and unreachables,
   gratuitous ARP sent and accepted, the spanning-tree mode, bridge priority
   (also per VLAN), PortFast, BPDU guard, root guard, a port's STP path
   cost and priority, the number of ECMP paths, a port's admin state and MTU.
-  The others (management access, AAA, users and roles, logging, NTP, SNMP, discovery, crypto, port security,
-  802.1X, storm control …) are validated, compared and exported, never
-  simulated: no login is checked, no role's permissions are enforced, no
-  log or SNMP message is sent because of them. A secret reference is never
-  resolved. Custom settings and `x-<vendor>` passthrough are exported as
-  written; passthrough is not validated. The device export is NetAtlas's
-  own YAML, not a vendor's configuration syntax.
+  The AAA, syslog and NTP servers they name (with a server's port, transport,
+  NTS and source) also make the device their client in the simulation: it
+  sends them requests and messages at a fixed interval, not for real events.
+  The others (management access, users and roles, SNMP, discovery, crypto, port
+  security, 802.1X, storm control …) are validated, compared and exported,
+  never simulated: no login is checked, no role's permissions are enforced, no
+  password rule, lockout or `allowed_networks` refuses anybody, and no SNMP
+  trap is sent. A secret reference is never resolved, and nobody checks that it
+  exists. Custom settings and `x-<vendor>` passthrough are exported as
+  written; passthrough is not validated.
+* **Secrets are recognized by their field, in free text only by their look.** A
+  setting, user, VPN or routing key takes a reference only. An AAA server's
+  shared secret and a Wi-Fi passphrase (`services`) written as text are only
+  warned about and stay in the model file (and in a link to the model); the
+  documents, the pictures and the device configuration never show them. In
+  banners, descriptions and vendor lines a secret is found by keywords and
+  known forms, so an unusual one passes. A rule's `description`, `source` and
+  `Comment` are not searched at all.
 * **Relations name only their underlay.** A network a relation carries (a
   VNI, the customer networks of an L3VPN) and endpoint roles go into the
   relation's `attrs`.
@@ -1234,18 +1304,80 @@ helpers and the command palette.
   is unique in the model only).
 * **Connecting in the diagram** creates two-endpoint links and relations;
   more endpoints, an underlay or attributes are added in the Edit tab.
-* **Device types are a fixed list** of 15 ([FORMAT.md](FORMAT.md)); a kind and
-  a role say more.
+* **Device types are a fixed list** of 27, 12 of them equipment
+  ([FORMAT.md](FORMAT.md#device-types)); a kind and a role say more.
 * **Alphabetical means natural order** (`eth2` before `eth10`), not
   locale-aware.
 
-**Not supported.** Other import or export formats (only YAML in; YAML, PNG,
-SVG, draw.io, the design report and the cable and port plan as HTML or PDF and,
-for the tables of Addressing, Single points of failure, the design checks
-and the cable and port lists, CSV out), page layouts other than the
-documents' own print styles and the PDF's A4 pages (no Letter), multi-user editing. A CSV text cell that
+**Not supported.** Other import or export formats. In: YAML, and a device's
+rulesets as CSV, XLSX or XLSM. Out: YAML, PNG, SVG, draw.io; the design report
+and the cable and port plan as HTML or PDF; a model comparison as HTML or CSV;
+a device's configuration as YAML; its rulesets as XLSX or CSV; and CSV for the
+tables of Addressing, Single points of failure, the design checks and the
+cable and port lists. Neither are page layouts other than the
+documents' own print styles and the PDF's A4 pages (no Letter), or multi-user
+editing. A CSV text cell that
 starts with `=`, `+`, `-`, `@` or a tab, or holds one of them after a `;`,
 is neutralised so a spreadsheet does not read it as a formula.
+
+## Device configuration export
+
+**Implemented.** One device's configuration as a YAML file of its own
+(`schema_version: 1`, [DEVICE-CONFIG.md](DEVICE-CONFIG.md)): what the model
+states, what follows from it, what nobody stated (`not_stated`) and what the
+file leaves out (`not_represented`).
+
+**Simplifications.**
+
+* **It is no vendor's configuration.** NetAtlas writes no commands, connects to
+  no device and reads no running configuration. A generator of yours turns the
+  file into commands, resolves the secret references, and decides or asks about
+  what is not stated.
+* **It is refused rather than incomplete** where a gap could change what the
+  device allows ([Blockers](DEVICE-CONFIG.md#blockers)): an error on the
+  device, or one that can't be placed at any, a policy that doesn't say
+  whether it is on, or an inspection's block list or a Security gateway's
+  transfer rules, for which the file has no place.
+* **Complete only as far as it says.** Wi-Fi networks, virtualization,
+  applications, OpenVPN's parameters, router advertisements and free `attrs`
+  are in `not_represented`, not in the file. Read that list and `not_stated`
+  before you use the file.
+* **Texts are data.** Interface descriptions, VLAN names and relation texts with
+  a line break, an invisible or direction character, or what looks like a
+  secret are left out. **A rule's `description`, `source` and `Comment` are
+  written as they are**, whatever they hold, and a banner that looks like it
+  holds a secret only gets a warning: never write a secret there, and let the
+  generator quote or escape every text.
+* **Worked-out values can be missing.** Route distinguishers and targets, the
+  MLAG peer link and address and a VLAN's name follow from the model; where
+  they don't follow clearly, none is written and the file says so.
+* An unmanaged switch has no configuration to export.
+
+## Comparing two models
+
+**Implemented.** *Compare with model…* and `npm run diff` compare the open
+model with a NetAtlas file: what was edited, and what that does to service
+dependencies, to each device's configuration export and to the findings.
+
+**Simplifications.**
+
+* **Static, and only these questions.** Nothing is simulated or traced beyond
+  the dependencies the model configures (applications, MQTT, DNS, DHCP, time
+  sources, syslog, AAA). A path no service uses, the failure analysis,
+  capacity and the saved requirements are not compared.
+* **By id.** An object with another id is removed and added; "probably renamed"
+  is said only when nothing else changed and no other object fits. Relations
+  or devices that were split or merged are not recognized.
+* **Two files, one direction, no merge.** Nothing is taken over into the open
+  model, and the file is read once: *Compare again* uses the content read then.
+* **What can't be compared is said.** A file that is no NetAtlas model is
+  refused. With format errors in a file the consistency checks don't run, so
+  their findings are not compared; a device whose export is blocked in both is
+  *not comparable*; a change inside something the export leaves out shows only
+  as a model difference.
+* **Secrets are only "changed".** Neither a secret nor its reference is shown.
+  In free text a secret is found by its look, so read a saved comparison
+  before you share it: it also holds addresses, names and rules.
 
 ## Diagram, layout and export
 
