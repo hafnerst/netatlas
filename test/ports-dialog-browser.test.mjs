@@ -235,6 +235,13 @@ test('each choice on access, trunk, aggregate, routed and member ports: Apply wr
     await page.key('z', 'KeyZ', 90, 2);
     assert.equal(await text(page), before, 'Ctrl+Z');
     assert.equal(await page.eval(`!!document.querySelector('#ports-trunk-list [data-vlan="30"]')`), false);
+    // a VLAN chosen for access ports that Undo takes out of the model is chosen no more
+    await press(page, '#ports-apply');
+    await action(page, 'access');
+    await pickOption(page, '#ports-vlan', '30');
+    await press(page, '#ports-undo');
+    assert.equal(await text(page), before);
+    assert.deepEqual(await page.eval(`[document.querySelector('#ports-vlan').value, document.querySelector('#ports-preview').textContent, document.querySelector('#ports-apply').disabled]`), ['', 'Choose the VLAN.', true]);
     // Ctrl+Z also works from the dialog's own buttons
     await press(page, '#ports-dialog [data-port-switch="a1"]');
     assert.equal((await ports(page)).a1, 'admin_state: down, vlans: 10');

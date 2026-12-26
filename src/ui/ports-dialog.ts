@@ -362,6 +362,8 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     const other = text('ports-vlan-other', 'vlanOther', 'VLAN ID (1–4094)', 'The VLAN ID');
     other.hidden = value.vlan !== 'other';
     const sel = e('select', { id: 'ports-vlan' }, [e('option', { value: '' }, ['Choose a VLAN…'])].concat(vlans.map((v) => e('option', { value: String(v.id) }, [vlanName(v.id)])), e('option', { value: 'other' }, ['Other…']))) as HTMLSelectElement;
+    // (the chosen VLAN can be gone from the model, after Undo: then none is chosen)
+    if (value.vlan !== 'other' && !vlans.some((v) => String(v.id) === value.vlan)) value.vlan = '';
     sel.value = value.vlan;
     sel.addEventListener('change', () => {
       value.vlan = sel.value;
