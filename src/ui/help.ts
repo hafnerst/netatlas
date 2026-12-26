@@ -629,9 +629,9 @@ const MANUAL: Section[] = [
   {
     id: 'equipment',
     title: 'Equipment, signals and power',
-    intro: 'NetAtlas is not only for computer networks: the electronic systems around them (a lab setup, a test bench, a machine, an automation cell) are modelled with the same devices, ports and interconnects. There is no free-form device: twelve equipment types cover a wide range, and a **Component** names anything else.',
+    intro: 'NetAtlas is not only for computer networks: the electronic systems around them (a lab setup, a test bench, a machine, an automation cell) are modelled with the same devices, ports and interconnects. There is no free-form device: thirteen equipment types cover a wide range, and a **Component** names anything else.',
     steps: [
-      'Choose the device’s **Type**: **Controller** (PLC, motion controller, microcontroller, FPGA, single-board computer, DAQ, safety controller, robot), **Drive** (stepper, servo, frequency inverter, piezo or valve driver), **Actuator** (motor, linear or rotation stage, goniometer, valve, pump, shutter, gripper, heater), **Sensor** (temperature, pressure, position, limit switch, flow, level, force, vibration, humidity, current, voltage, light), **Detector** (photodiode, PMT, camera, spectrometer, particle), **Instrument** (oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in, power meter, counter), **Source** (laser, light, X-ray, RF), **Power** (power supply, UPS, PDU, battery, converter), **I/O module** (digital or analog I/O, fieldbus coupler, remote I/O, ADC/DAC), **Adapter** (USB–serial, USB–GPIB, CAN, protocol converter, level shifter), **Connection box** (breakout, junction, terminal block, feedthrough, patch) or **Component**. Then its **Kind**; every type offers *Other*, which needs a name.',
+      'Choose the device’s **Type**: **Controller** (PLC, motion controller, microcontroller, FPGA, single-board computer, DAQ, safety controller, robot), **Drive** (stepper, servo, frequency inverter, piezo or valve driver), **Actuator** (motor, linear or rotation stage, goniometer, valve, pump, shutter, gripper, heater), **Sensor** (temperature, pressure, position, limit switch, flow, level, force, vibration, humidity, current, voltage, light), **Detector** (photodiode, PMT, camera, spectrometer, particle), **Instrument** (oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in, power meter, counter), **Source** (laser, light, X-ray, RF), **Power** (power supply, UPS, PDU, battery, converter), **I/O module** (digital or analog I/O, fieldbus coupler, remote I/O, ADC/DAC), **Adapter** (USB–serial, USB–GPIB, CAN, protocol converter, level shifter), **Connection box** (breakout, junction, terminal block, feedthrough, patch), **GNSS receiver** (see *Time and position by satellite*) or **Component**. Then its **Kind**; every type offers *Other*, which needs a name.',
       'Give the device its ports under **Ports**: **+ Interface** adds a network port, **+ Opaque port** one with no network stack (*Port stack* **Opaque**). A device with only opaque ports is normal here: no address, no cable, and no warning for it. Such a device shows no Management or Services. It may also have a network interface (an address, DHCP, ping; it forwards nothing) next to its opaque ports, such as a motion controller on Ethernet.',
       'Join the ports with an **interconnect** and give it a **Class**: **Data** (a bus, USB, a serial line, GPIB: the default), **Signal** (an analog or digital signal, a trigger, an encoder, step/direction, motor phases) or **Power** (a supply line). The **Technology** is text, with suggestions by class (*GPIB*, *TTL trigger*, *Step/Dir*, *24 V DC* …).',
       'On a **signal**, each end is an output, an input or both (**Data**: *send*, *receive*, *both*); a probe is a **Monitor** that only receives, such as an oscilloscope channel on a trigger line. On **power**, each end is a **Supply** or a **Load** (required); a load fed by two supplies is allowed.',
@@ -641,8 +641,27 @@ const MANUAL: Section[] = [
     notes: [
       'To model a motion setup: a motor driver or stepper driver is a **Drive**, a translation stage an **Actuator** (kind *Linear stage*), a connector box a **Connection box**, a limit switch or a position encoder a **Sensor**, a photodiode or camera a **Detector**. A value that is not a type, such as `motor_driver` or `psu`, is reported with the nearest type as a suggestion.',
       'Use **Controller** for automation equipment and an **Endpoint** for an IT-side host (the control PC, an HMI). The endpoint kinds PLC and HMI stay valid.',
-      'Signals and power are documentation with checks of their structure (an output, an input, a supply, a load). They carry no illustrative data and nothing electrical is checked: voltages, currents, impedance and polarity are text. A power failure does not appear in **What breaks** or **Weak spots**.',
+      'Signals and power are documentation with checks of their structure (an output, an input, a supply, a load). They carry no illustrative data and nothing electrical is checked: voltages, currents, impedance and polarity are text. A power failure appears in **What breaks** and **Weak spots** only where a satellite time or position hangs on it.',
       'The built-in example **lab-setup.yaml** is a motion test bench: a PC and a motion controller on Ethernet, three stepper drives, an XY stage and a rotation stage, limit switches, a photodiode on a DAQ unit, an oscilloscope probing the laser trigger, a 24 V supply through a breakout box and a USB–GPIB adapter to an old multimeter.',
+    ],
+  },
+  {
+    id: 'gnss',
+    title: 'Time and position by satellite',
+    intro: 'A GNSS receiver (GPS, Galileo …) gives a network its time, its position or both. NetAtlas follows a clock or a position consumer to the receiver, its cable, its antenna and their power, and says what is left when one of them fails.',
+    steps: [
+      'Add a device of the type **GNSS receiver**. Under **GNSS reception** choose its **Mode**: *Timing* for an antenna that never moves (with a **Survey-in** or a **Fixed position**), *Position* for a vehicle. **Satellite systems** and **Bands** say what it receives.',
+      'Add the antenna: a **Sensor** of the kind *GNSS antenna*. Under **Antenna** state its type and whether it has an amplifier, which needs power: over the RF cable, or by a power line of its own.',
+      'Give both an **+ Opaque port** and choose what it **Carries**: *GNSS antenna signal (RF)*. Join them with an **interconnect** of the class **Signal**, the antenna as the sender. A splitter is a split of the cable and an amplifier an adapter on it (*Cable parts*).',
+      'A receiver’s other outputs are opaque ports too: a pulse per second, 10 MHz, the time of day, IRIG-B, or position and navigation data. Position over IP is a relation of the protocol *nmea*; its last endpoint is the source.',
+      'In the clock’s **PTP** or **NTP** service open **Clock reference** and press **+ Add reference**: its own receiver, or the port a pulse or a time line comes in at. The first usable one is taken; the arrows change the order. **Holdover** says how long the clock stays within its specification without them.',
+      '**State** says what the clock has now, and what it announces after a loss: clock class 7 during the holdover, then 52; an NTP server keeps its stratum, then has 16.',
+      'Switch the antenna or the receiver off in **Analyze** to see which clocks and devices lose their time or position. **Weak spots** finds the one antenna, cable or supply that everything hangs on.',
+    ],
+    notes: [
+      'A **Military signal** is configuration only: its key is written as a reference, never the key itself, and no cryptography is simulated. That a receiver resists jamming or rejects spoofing is what the model states. Wherever a result rests on it, NetAtlas says *as stated*.',
+      'An expiry date is compared with **Date of the model** (**Edit model settings**), never with the clock of your computer. Without that date it is not checked.',
+      'No signal level, satellite geometry or drift is computed.',
     ],
   },
   {
@@ -947,7 +966,7 @@ function supportSection(doc: Document): HTMLElement {
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
   { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'auto-connections', 'device-settings', 'protocols', 'switches', 'checks'] },
-  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
+  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'gnss', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'saved-views', 'model-compare', 'experiments', 'trace', 'results', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
 ];

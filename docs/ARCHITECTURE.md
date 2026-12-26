@@ -71,7 +71,7 @@ that defines it; the rest read it:
 | **VPN, VRFs and fabric** | `model/vpn-params.ts`, `vrfs.ts`, `fabric.ts`, `analysis/mlag.ts` | `validation/vpn.ts`, `ports-vrfs.ts`, `routing-settings.ts` (with `nodes.ts`, which finds an entry in the YAML); `analysis/checks-vpn.ts`, `checks-fabric.ts`, `vpn-fill.ts`; `ui/vpn-card.ts`, `vrf-list.ts` |
 | **Unmanaged switches** | `model/unmanaged.ts` (what one can't have) | `validation/validate.ts`, `editor/switch-doc.ts`, `analysis/checks-unmanaged.ts` |
 | **The device export** | `analysis/device-config.ts` with `device-config-rulesets.ts`, `device-config-relations.ts`, `device-config-fabric.ts`, `device-config-settings.ts`; [DEVICE-CONFIG.md](DEVICE-CONFIG.md) | `editor/device-config-yaml.ts` (the YAML), `ui/device-config-dialog.ts`, the comparison of two models |
-| **A device's Edit form** | `model/form-parts.ts` (which categories, services and protocols, and what is *Not used by this device*), `analysis/device-summary.ts`, `field-suggest.ts` | `ui/inspector.ts` with `form-kit.ts`, `form-host.ts`, `form-network.ts`, `form-security.ts`, `form-equipment.ts`, `service-rows.ts`, `suggest.ts`, `binding-note.ts`; `ports-dialog.ts` (*Edit several ports…*); `editor/form-doc.ts` |
+| **A device's Edit form** | `model/form-parts.ts` (which categories, services and protocols, and what is *Not used by this device*), `analysis/device-summary.ts`, `field-suggest.ts` | `ui/inspector.ts` with `form-kit.ts`, `form-host.ts`, `form-network.ts`, `form-security.ts`, `form-equipment.ts`, `form-gnss.ts`, `service-rows.ts`, `suggest.ts`, `binding-note.ts`; `ports-dialog.ts` (*Edit several ports…*); `editor/form-doc.ts` |
 
 ### Automatic connections
 

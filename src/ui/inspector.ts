@@ -55,7 +55,8 @@ import { Fact, mlagOf } from '../analysis/mlag';
 import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
-import { DeviceForm, FormPart } from '../model/form-parts';
+import { CLOCK_KEYS, GNSS_FORM, referenceGroup, signalRoleField } from './form-gnss';
+import { DeviceForm, FormPart, ownCategory } from '../model/form-parts';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
 import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
@@ -1361,6 +1362,7 @@ export class Editor {
           this.textField(['title'], 'Title', 'top'),
           this.textField(['description'], 'Description', 'top', 'textarea'),
           this.textField(['doc_base'], 'Link base URL', 'top', 'text', undefined, 'Optional: the http:, https: or file: folder that relative links resolve against.', 'file:///srv/netdocs/'),
+          this.textField(['as_of'], 'Date of the model', 'top', 'text', undefined, 'Optional: what expiry dates are compared with (never the clock).', '2027-01-31'),
           this.showAttrsField(),
         ],
         'model',
@@ -2220,7 +2222,7 @@ export class Editor {
     const like = this.likeAt(['devices', devIndex]);
     const ids = n && n.kind === 'map' ? Array.from(n.entries.keys()).filter((k) => {
       const def = serviceDef(k);
-      return !!def && k !== 'separation' && !(k === 'nat' && natRulesApply(like)) && !isBuiltIn(def, like) && serviceEligibility(def, like) === null;
+      return !!def && k !== 'separation' && !ownCategory(k, like) && !isBuiltIn(def, like) && serviceEligibility(def, like) === null;
     }) : [];
     const names = ids.map((k) => (serviceDef(k) || { label: k }).label);
     return names.length ? names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') : 'none on';
@@ -3956,6 +3958,7 @@ export class Editor {
     // an opaque port: its stack (to make it a network port again), label, interconnect and description only
     if (o === 'interface' && doc.text(p.concat('stack')) === 'opaque') {
       card.appendChild(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
+      card.appendChild(signalRoleField(kit, p));
       card.appendChild(this.textField(p.concat('label'), 'Label', o));
       card.appendChild(this.sideField(devIndex, p, id || '', false));
       const model = doc.result.model;
@@ -5085,7 +5088,7 @@ export class Editor {
     // the other services of the registry it runs (a router's Wireless access among them), then Add service…
     const builtIn = builtInServices(like).map((x) => x.id);
     for (const def of SERVICES) {
-      if (OWN_UI.indexOf(def.id) >= 0 || builtIn.indexOf(def.id) >= 0 || !doc.get(sp.concat(def.id)) || serviceEligibility(def, like) !== null || (def.id === 'nat' && natRulesApply(like))) continue;
+      if (OWN_UI.indexOf(def.id) >= 0 || builtIn.indexOf(def.id) >= 0 || !doc.get(sp.concat(def.id)) || serviceEligibility(def, like) !== null || ownCategory(def.id, like)) continue;
       kids.push(this.serviceCardGeneric(sp.concat(def.id), def, devIndex));
     }
     kids.push(offRows(this.d, { rows: this.offServices(devIndex, like), what: 'services', act: 'service-on', devIndex, device: dev, isOpen: (k) => this.open.has(k) }));
@@ -5245,7 +5248,7 @@ export class Editor {
    */
   private offServices(devIndex: number, like: DeviceLike): OffRow[] {
     const sp: Path = ['devices', devIndex, 'services'];
-    const own = (id: string): boolean => id === 'separation' || (id === 'nat' && natRulesApply(like));
+    const own = (id: string): boolean => id === 'separation' || ownCategory(id, like);
     return SERVICES.filter((x) => !own(x.id) && !this.doc.get(sp.concat(x.id)) && !isBuiltIn(x, like) && serviceEligibility(x, like) === null).map((x) => ({ id: x.id, label: x.label, line: x.help }));
   }
 
@@ -5313,7 +5316,13 @@ export class Editor {
     const derived = this.derivedClients(def.id, devIndex);
     if (derived) card.appendChild(derived);
     // what is seldom changed (modelling defaults, timers): collapsed until opened, open while one of them has an error
-    const adv = def.params.filter((x) => x.advanced && (!x.when || x.when(this.valuesAt(p))));
+    // (what keeps a clock's time stands with its references)
+    const clock = (def.lists || []).some((l) => l.key === 'reference');
+    const adv = def.params.filter((x) => x.advanced && !(clock && CLOCK_KEYS.indexOf(x.key) >= 0) && (!x.when || x.when(this.valuesAt(p))));
+    if (clock) {
+      const g = referenceGroup(this.kitOf(devIndex), p, def.id, def.params.filter((x) => CLOCK_KEYS.indexOf(x.key) >= 0).map((x) => this.svcParamField(p, x, order, devIndex)));
+      if (g) card.appendChild(g);
+    }
     if (adv.length) {
       const ap = p.concat('#advanced');
       const set = adv.filter((x) => doc.get(p.concat(x.key)) !== undefined).length;
@@ -5324,6 +5333,7 @@ export class Editor {
       card.appendChild(box);
     }
     for (const l of def.lists || []) {
+      if (l.key === 'reference') continue; // (its own group, above)
       const lp = p.concat(l.key);
       const ln = doc.get(lp);
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
@@ -7533,6 +7543,9 @@ export class Editor {
       case 'int':
         doc.setInteger(p, trimmed);
         break;
+      case 'num':
+        doc.setDecimal(p, trimmed);
+        break;
       case 'pg-vlans':
         // a port group's VLANs, written as a port's (merged ranges; a native VLAN that no longer fits goes)
         doc.setPortVlans(p.slice(0, -1), trimmed);
@@ -8579,7 +8592,7 @@ const DEFAULT_ROUTE = /^(0\.0\.0\.0\/0|::\/0)$/;
 const TEST_TRAFFIC = ['test_interval', 'test_type', 'app_timeout', 'test_targets'];
 
 /** The device types' own hands on the form (ui/form-kit.ts), in turn. */
-const FORM_MODULES: readonly FormModule[] = [NETWORK_FORM, SECURITY_FORM, EQUIPMENT_FORM];
+const FORM_MODULES: readonly FormModule[] = [NETWORK_FORM, SECURITY_FORM, EQUIPMENT_FORM, GNSS_FORM];
 
 /** The form controls in `root`, itself included. */
 function controlsIn(root: HTMLElement): HTMLElement[] {

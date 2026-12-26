@@ -50,7 +50,7 @@ function el(d: Document, tag: string, attrs: { [k: string]: string } = {}, kids:
 let uid = 0;
 
 /** A secret: "set" or "not set", never its reference; Change… opens an empty field, which takes only a reference. */
-function secretField(h: VpnCardHost, p: Path, order: string, def: VpnParam): HTMLElement {
+export function secretField(h: Pick<VpnCardHost, 'd' | 'text' | 'field'>, p: Path, order: string, def: Pick<VpnParam, 'key' | 'label' | 'help' | 'placeholder'>): HTMLElement {
   const d = h.d;
   const now = h.text(p);
   const id = `vpn-sec-${++uid}`;
