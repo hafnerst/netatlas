@@ -190,13 +190,15 @@ const isConfigText = (key: string): boolean => key === 'passthrough' || key === 
 
 // ------------------------------------------------------------------ service dependencies
 
-const KIND_WORD: { [k in DepKind]: string } = { application: '', mqtt: '', dns: 'name resolution', dhcp: 'DHCP', timing: 'time source', syslog: 'syslog', aaa: 'AAA' };
+const KIND_WORD: { [k in DepKind]: string } = { application: '', mqtt: '', dns: 'name resolution', dhcp: 'DHCP', timing: 'time source', reference: 'clock reference', position: 'position', syslog: 'syslog', aaa: 'AAA' };
 
 function depLabel(d: ServiceDependency): string {
   if (d.kind === 'syslog' || d.kind === 'aaa') return `${d.consumer} → ${d.options[0].text} ${KIND_WORD[d.kind]}`;
   if (d.kind === 'dns') return `${d.consumer} ${KIND_WORD.dns}`;
   if (d.kind === 'dhcp') return `${d.consumerRef.slice('iface:'.length)} ${d.family === 6 ? 'DHCPv6' : 'DHCP'}`;
   if (d.kind === 'timing') return `${d.consumer} ${d.method === 'ptp' ? 'PTP' : 'NTP'} source`;
+  if (d.kind === 'reference') return `${d.consumer} ${d.method === 'ptp' ? 'PTP' : 'NTP'} reference`;
+  if (d.kind === 'position') return `${d.consumer} position`;
   return d.text;
 }
 
@@ -205,7 +207,7 @@ function verdictWord(kind: DepKind, v: Verdict): string {
   if (v === 'unsupported') return 'not evaluated';
   if (v === 'beyond') return 'outside the model';
   if (kind === 'timing') return v === 'satisfied' ? 'valid chain' : v === 'partial' ? 'partly valid chain' : 'no valid chain';
-  if (kind === 'dns' || kind === 'dhcp') return v === 'satisfied' ? 'available' : v === 'partial' ? 'partly available' : 'unavailable';
+  if (kind === 'dns' || kind === 'dhcp' || kind === 'reference' || kind === 'position') return v === 'satisfied' ? 'available' : v === 'partial' ? 'partly available' : 'unavailable';
   return v === 'satisfied' ? 'reachable' : v === 'partial' ? 'partly reachable' : 'unreachable';
 }
 
@@ -263,7 +265,7 @@ function diffDependencies(a: Model, b: Model): FunctionalDiff['dependencies'] {
       undrawn.push({ key, label: base.label, iface: n.iface, text: n.text, links: Array.from(new Set(links)).sort(byName) });
     }
   }
-  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'syslog', 'aaa'];
+  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'syslog', 'aaa'];
   changes.sort((p, q) => byName(p.ref, q.ref) || order.indexOf(p.kind) - order.indexOf(q.kind) || cmp(p.key, q.key));
   undrawn.sort((p, q) => byName(p.iface, q.iface) || cmp(p.key, q.key) || cmp(p.text, q.text));
   return { changes, undrawn, unchanged };
@@ -461,6 +463,7 @@ function notesOf(r: DeviceConfigResult): ConfigNotes {
 /** The secrets of a device's services, which the export only reports as set. */
 function serviceSecrets(dev: Device): Map<string, string> {
   const out = new Map<string, string>();
+  if (dev.gnss && dev.gnss.secure && dev.gnss.secure.key !== undefined) out.set('services.gnss.secure.key', dev.gnss.secure.key);
   for (const def of dev.appServices ? SERVICES : []) {
     const inst = dev.appServices ? dev.appServices.get(def.id) : undefined;
     if (!inst) continue;

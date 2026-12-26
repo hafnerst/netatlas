@@ -11,7 +11,7 @@
  */
 import { Capabilities, DeviceLike, capabilities, deviceRoutingRole, layer3Option, natRulesApply, unmanagedOption } from './capabilities';
 import type { RoutingRole } from './capabilities';
-import { hasPurpose, modesOf, purposeDef, typeDef } from './device-types';
+import { hasPurpose, isGnssAntennaKind, modesOf, purposeDef, typeDef } from './device-types';
 import { SvcDef, builtInServices, eligibleServices, serviceDef, serviceEligibility } from './service-registry';
 import { SNOOPING_KEY, hasSnooping } from './snooping';
 import { isVendorKey } from './unmanaged';
@@ -227,6 +227,7 @@ const DEVICE_KEYS: ReadonlyArray<{ key: string; label: string; fits: (c: Capabil
   { key: 'port_pairs', label: 'Port pairs', fits: (c) => c.needsPortPairs },
   { key: 'management', label: 'Management interfaces', fits: (c) => c.managementInterfaces },
   { key: 'opaque_transit', label: 'Opaque transit', fits: (c) => c.opaqueTransit },
+  { key: 'antenna', label: 'Antenna (a GNSS antenna’s)', fits: (_c, d) => isGnssAntennaKind(d.type, d.kind) },
   { key: SNOOPING_KEY, label: 'IGMP / MLD snooping', fits: (_c, d) => hasSnooping(d) },
   { key: 'dns_names', label: 'DNS names', fits: (c) => !c.vlanUnaware },
   { key: 'dns_servers', label: 'DNS servers', fits: (c) => !c.vlanUnaware },

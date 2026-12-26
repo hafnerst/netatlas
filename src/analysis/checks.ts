@@ -30,6 +30,7 @@ import { ACCESS_CHECKS } from './checks-access';
 import { VPN_CHECKS } from './checks-vpn';
 import { FABRIC_CHECKS } from './checks-fabric';
 import { TIME_CHECKS } from './checks-time';
+import { GNSS_CHECKS } from './checks-gnss';
 import { UNMANAGED_CHECKS } from './checks-unmanaged';
 import { DEFAULT_STATIC_DISTANCE, connectedOf, isOwnAddress, resolveEntry, routeRef, routeText, staticEntry, vrfKey, vrfName } from './routing';
 
@@ -416,7 +417,7 @@ const vlanChecks: CheckDef[] = [
 // ------------------------------------------------------------- registry
 
 /** Every check, in the order findings are listed. */
-export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS, SETTINGS_CHECKS, TIME_CHECKS, ACCESS_CHECKS, VPN_CHECKS, FABRIC_CHECKS, UNMANAGED_CHECKS);
+export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS, SETTINGS_CHECKS, TIME_CHECKS, GNSS_CHECKS, ACCESS_CHECKS, VPN_CHECKS, FABRIC_CHECKS, UNMANAGED_CHECKS);
 
 export function checkById(id: string): CheckDef | undefined {
   return CHECKS.find((c) => c.id === id);

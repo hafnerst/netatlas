@@ -50,8 +50,8 @@ devices:
   - id: gm-a
     tier: 1
     label: gm-a (GPS clock)
-    type: server
-    kind: appliance
+    type: gnss_receiver
+    kind: timing
     group: cell-a
     services:
       ptp:
@@ -62,8 +62,9 @@ devices:
         role: source_capable
         priority1: 100
         clock_class: 6
+        reference: [{kind: gnss}]       # its built-in receiver (its antenna is not in this model)
         timestamping: hardware
-      ntp: {stratum: 1}                 # it serves NTP from the same GPS reference
+      ntp: {stratum: 1, reference: [{kind: gnss}]}  # it serves NTP from the same receiver
     interfaces:
       - {id: eth0, ip: 10.0.10.11/24}
   - id: gm-b

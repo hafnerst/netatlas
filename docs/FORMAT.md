@@ -1438,6 +1438,7 @@ interfaces, cables, VLANs, routes and policy.
 | Adapter | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Connection box | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Component | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| GNSS receiver | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 <!-- capability-matrix:end -->
 
 *host*: an end system with an IP stack that forwards nothing; *L2/L3
@@ -2458,7 +2459,7 @@ boundary.
 |---|---|---|---|---|---|
 | DHCP server | `dhcp` | DHCP |  | Router, Switch, Firewall, Server, Virtual machine, Container | a Layer 2 switch routes nothing: make it a Layer 3 switch first; a transparent firewall forwards no IP of its own: make it routed |
 | DNS server | `dns` | DNS |  | Router, Firewall, Server, Virtual machine, Container | a transparent firewall forwards no IP of its own: make it routed |
-| NTP | `ntp` | NTP |  | Router, Switch, Firewall, Server, Virtual machine, System | only a System whose purpose is Host runs services |
+| NTP | `ntp` | NTP |  | Router, Switch, Firewall, Server, Virtual machine, System, GNSS receiver | only a System whose purpose is Host runs services |
 | AAA | `aaa` | AAA |  | Server, Virtual machine, Container |  |
 | Syslog collector | `syslog` | LOG |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
 | Monitoring | `monitoring` | MON |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
@@ -2471,9 +2472,10 @@ boundary.
 | Hypervisor | `hypervisor` | HV |  | Server |  |
 | Container engine | `container_engine` | CTR |  | Server, Virtual machine |  |
 | Storage service | `storage` | STOR |  | Storage, Server, Virtual machine |  |
-| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System that is a host or a forwarder keeps a PTP clock |
+| GNSS reception | `gnss` | GNSS |  | GNSS receiver |  |
+| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver | only a System that is a host or a forwarder keeps a PTP clock |
 | MQTT broker | `mqtt_broker` | MQTT |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
-| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System whose purpose is Host runs services |
+| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver | only a System whose purpose is Host runs services |
 | Inspection | `inspection` | IPS | IDS/IPS |  |  |
 | Domain separation | `separation` | SEP | Security gateway (its configuration required) |  |  |
 <!-- service-matrix:end -->
@@ -4204,7 +4206,7 @@ Built-in protocol ids: `gre`, `ipsec`, `ipip`, `wireguard`, `openvpn`, `l2tp`,
 `dmvpn`, `gtp`, `rsvp-te`, `sr-te`, `pseudowire`, `ssl-vpn`, `vxlan`, `geneve`,
 `evpn`, `l3vpn`, `vpls`, `sd-wan`, `otv`, `bgp`, `ospf`, `isis`, `eigrp`, `rip`,
 `ldp`, `pim`, `bfd`, `lacp`, `mlag`, `vrrp`, `hsrp`, `glbp`, `carp`,
-`ha-sync`, `dns`, `ntp`, `nts-ke`, `syslog`, `snmp`, `radius`, `dhcp`, `https`,
+`ha-sync`, `dns`, `ntp`, `nts-ke`, `nmea`, `syslog`, `snmp`, `radius`, `dhcp`, `https`,
 `netflow`, `stp`, `lldp`, `cdp` and `igmp`. There are also aliases such as
 `ebgp`, `ibgp`, `mp-bgp`, `ospfv3`, `is-is`, `wg`, `ikev2`, `mpls-te`, `pw`,
 `lag`, `port-channel`, `vpc`, `tacacs+`, `ipfix`, `sflow`, `rstp`, `mstp` and
@@ -5595,6 +5597,16 @@ VLANs is routed, not "access in VLAN 1").
 | `relation-not-in-settings` | warning | a syslog, NTP, AAA, SNMP trap, DNS, DHCP relay or CAPWAP relation to a server that its client's settings don't name, though they name others; not when the server lists the client, or the settings say nothing | relations; `settings`: `logging`, `aaa.servers`, `snmp.trap_receivers`; `dns_servers`, `dhcp_relay`; `services`: `ntp`, `wireless` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
+| `clock-reference-unstated` | warning | a PTP clock of class 6 or an NTP server of stratum 1 that states no reference, or says that it runs free: what happens when its reference is lost can't be told | `services.ptp` (`clock_class`, `reference`), `services.ntp` (`stratum`, `reference`) |
+| `clock-reference-port` | warning | a reference whose `via` port is no input for it: another `signal_role`, a port that only sends, or a port connected to nothing | `services.ptp`, `services.ntp` (`reference`); interfaces: `signal_role`; interconnects: `endpoints` |
+| `grandmasters-one-antenna` | warning | two or more grandmasters of a PTP domain that all lose their reference when one antenna fails | `services.ptp` (`domain`, `reference`); the way of each reference to its antenna |
+| `antenna-split-unamplified` | warning | an interconnect that splits an antenna's signal with no amplifier (an `adapter`, or the split itself, whose text or label names one: `amplifier`, `LNA`, `preamp`) on the way to a receiver. No signal level is computed | interconnects: `parts` |
+| `antenna-unpowered` | warning | an antenna with `lna: true`, no `powered_by: rf`, and no power line that leads to a supply | sensors: `antenna`; interconnects of class `power` |
+| `gnss-mode-mismatch` | warning | a receiver in mode `position` that is a clock's reference, or one in mode `timing` that gives a position | `services.gnss` (`mode`); the clocks and position consumers behind it |
+| `gnss-key-missing` | warning | a receiver with a `secure` block that names no `key` | `services.gnss` (`secure`) |
+| `gnss-key-expired` | warning | a `key_expires` before the model's date `as_of`. Without `as_of` nothing is said: the machine's clock is never read | `services.gnss` (`secure`); `as_of` |
+| `gnss-rollover-passed` | warning | a receiver's week `rollover` on or before the model's date `as_of` (without it: nothing is said) | `services.gnss` (`rollover`); `as_of` |
+| `position-source-missing` | warning | a device that receives navigation data (a connected port with `signal_role: nav`, or an NMEA relation) and has no source with a position | interfaces: `signal_role`; relations of `nmea`; the way to the receiver and its antenna |
 | `ntp-key-weak` | warning | an NTP key with the algorithm `md5` (RFC 8573); it is still read and exported, but not offered for a new key. `sha-1` is not reported: many devices offer nothing stronger | `settings.logging.ntp_keys` |
 | `ntp-auth-incomplete` | warning | on a device with NTP keys and no `ntp_key`: an NTP server with neither `key` nor `nts` | `settings.logging` (`ntp_servers`, `ntp_keys`, `ntp_key`); `services.ntp`: `upstreams` |
 | `ntp-nts-with-key` | warning | an NTP server with both `nts: true` and `key` | `settings.logging.ntp_servers` |

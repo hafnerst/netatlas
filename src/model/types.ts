@@ -243,8 +243,51 @@ export interface OpaquePort {
   label?: string;
   /** Physical view: the edge of its device it sits on (`side:`); none: chosen automatically */
   side?: Side;
+  /** what it carries of time and position (`signal_role`, model/gnss.ts); absent when not written */
+  signalRole?: SignalRole;
   description?: string;
   attrs: Attrs;
+  line: number;
+}
+
+/** What an opaque port carries of time and position: an antenna's signal, a pulse per second, a frequency, the time of day, IRIG-B, navigation data. */
+export type SignalRole = 'gnss_rf' | 'pps' | 'freq' | 'tod' | 'irig_b' | 'nav';
+
+/** A GNSS antenna (`antenna:` of a sensor of kind gnss_antenna). `lna`: it has an amplifier, which needs power. */
+export interface GnssAntenna {
+  type?: string;
+  gainDb?: number;
+  lna?: boolean;
+  bands?: string[];
+  /** how its amplifier is powered: over the RF cable from the receiver, or by a power line of its own (none written: that) */
+  poweredBy?: 'rf' | 'external';
+  line: number;
+}
+
+/** What a GNSS receiver receives and how (`services.gnss`). */
+export interface GnssService {
+  constellations: string[];
+  bands: string[];
+  mode?: 'timing' | 'position';
+  /** timing: how long it averages its position (ms), or the fixed position it is given */
+  surveyIn?: number;
+  position?: { lat: number; lon: number; heightM?: number };
+  /** the date its week counter rolls over, as stated (YYYY-MM-DD) */
+  rollover?: string;
+  /** its military signal: configuration only, nothing of it is simulated or verified */
+  secure?: GnssSecure;
+  line: number;
+}
+
+export interface GnssSecure {
+  mode?: string;
+  signal?: string;
+  /** a secret reference (model/secret-ref.ts), never the key itself; absent when none, or no reference, is written */
+  key?: string;
+  /** YYYY-MM-DD */
+  keyExpires?: string;
+  antiJam?: string;
+  antiSpoof?: boolean;
   line: number;
 }
 
@@ -391,6 +434,9 @@ export interface Device {
   wireless?: WirelessService;
   /** the other services of the registry it runs (model/service-registry.ts), by id: NTP, AAA, syslog, monitoring, proxy, NAT … */
   appServices?: Map<string, ServiceInstance>;
+  /** a GNSS receiver's reception (`services.gnss`) and a GNSS antenna's facts (`antenna:`); absent when not written */
+  gnss?: GnssService;
+  antenna?: GnssAntenna;
   /** its application instances (`services.applications`, model/applications.ts), in file order */
   applications?: AppInstance[];
   /** a Security gateway's built-in Domain separation (`services.separation`) */
@@ -1218,6 +1264,8 @@ export interface Model {
   description?: string;
   /** the base relative documentation links resolve against (`doc_base:`, model/doc-link.ts), as written */
   docBase?: string;
+  /** the date the model describes (`as_of:`, YYYY-MM-DD): what an expiry date is compared with; NetAtlas never reads the clock */
+  asOf?: string;
   /** the attrs keys whose values are drawn on device boxes and cable labels (`show_attrs:`), in their order, as written; absent: none */
   showAttrs?: string[];
   groups: Group[];

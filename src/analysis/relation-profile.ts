@@ -5,6 +5,7 @@
  */
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { SimProfile, customProfile, simProfile } from '../model/sim-profiles';
+import { NMEA_PROTOCOL } from '../model/gnss';
 import { Model, Relation, relationDevices } from '../model/types';
 
 /**
@@ -51,6 +52,8 @@ export function relationProfile(m: Model, r: Relation): SimProfile {
   if (p) {
     // a service relation the simulation makes up from a device's service (TACACS+, a syslog collector's own port): the transport that service listens on
     const own = p.behaviour === 'service' ? serviceProtoOf(r) || aliasProto(m, r, base) : undefined;
+    // (position data over UDP is sent by its source, the last endpoint: the consumers listen; over TCP they connect to it)
+    if (own && p.id === NMEA_PROTOCOL && own.startsWith('UDP ')) return { ...p, proto: own, fromServer: true, request: p.response, response: undefined };
     return own ? { ...p, proto: own } : p;
   }
   const def = lookupProtocol(m.protocols, r.protocol, r.category);

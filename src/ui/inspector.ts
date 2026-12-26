@@ -5402,6 +5402,10 @@ export class Editor {
         return this.chipsField(p, label, ifaces, prm.help, 'Add an interface');
       case 'interface':
         return this.field(label, this.selectEl(p, 'text', order, ifaces, doc.text(p) || '', 'Select interface'), p, prm.help);
+      case 'opaque_port': {
+        const opaque = doc.interfaceEntries(devIndex).filter((e) => !!e.id && doc.text(e.path.concat('stack')) === 'opaque').map((e) => e.id as string);
+        return this.field(label, this.selectEl(p, 'text', order, opaque, doc.text(p) || '', 'none'), p, prm.help);
+      }
       case 'portlist':
         return prm.options ? this.chipsField(p, label, prm.options.map((o) => o.id), prm.help, 'Add') : this.listField(p, label, order, prm.placeholder || 'tcp/443', prm.help);
       default:

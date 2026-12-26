@@ -12,10 +12,13 @@ description: |
   OSPF, BGP, tunnels, virtual addresses, VRFs, the protocols each
   device enables, multicast, and DHCP.
 
+as_of: 2026-01-01
+
 groups:
   - {id: core, label: Core routers, kind: site}
   - {id: access, label: Access switches, kind: site}
   - {id: unmanaged, label: Unmanaged switches, kind: site}
+  - {id: satellite, label: Time and position, kind: site}
 
 devices:
   - id: r1
@@ -550,7 +553,69 @@ devices:
   - {id: um-pc, type: endpoint, group: unmanaged, interfaces: [{id: eth0}]}
   - {id: um-cam, type: endpoint, group: unmanaged, interfaces: [{id: eth0}]}
 
+  # Time and position by satellite. gn-gm1: clock-reference-unstated (its NTP), gnss-mode-mismatch, gnss-key-missing;
+  # gn-gm2: clock-reference-port (t1 is connected to nothing), gnss-key-expired, gnss-rollover-passed (against as_of);
+  # gn-ant1: grandmasters-one-antenna; gn-ant2: antenna-unpowered, so gn-mc has no position (position-source-missing)
+  - id: gn-ant1
+    type: sensor
+    kind: gnss_antenna
+    group: satellite
+    antenna: {lna: true, powered_by: rf}
+    interfaces: [{id: rf, stack: opaque, signal_role: gnss_rf}]
+  - id: gn-ant2
+    type: sensor
+    kind: gnss_antenna
+    group: satellite
+    antenna: {lna: true}
+    interfaces: [{id: rf, stack: opaque, signal_role: gnss_rf}]
+  - id: gn-gm1
+    type: gnss_receiver
+    group: satellite
+    services:
+      gnss: {constellations: [gps], mode: position, secure: {mode: saasm}}
+      ptp:
+        clock: ordinary
+        profile: default_e2e_udp4
+        domain: 9
+        interfaces: [eth0]
+        role: source_capable
+        clock_class: 6
+        reference: [{kind: gnss, via: rf}]
+      ntp: {stratum: 1}
+    interfaces:
+      - {id: eth0, ip: 10.99.0.1/24}
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+  - id: gn-gm2
+    type: gnss_receiver
+    group: satellite
+    services:
+      gnss:
+        constellations: [gps]
+        mode: timing
+        rollover: 2024-06-30
+        secure: {mode: saasm, key: "vault:gnss/gm2", key_expires: 2025-12-31}
+      ptp:
+        clock: ordinary
+        profile: default_e2e_udp4
+        domain: 9
+        interfaces: [eth0]
+        role: source_capable
+        clock_class: 6
+        reference: [{kind: gnss, via: rf}]
+      ntp: {stratum: 2, reference: [{kind: pps, via: t1}]}
+    interfaces:
+      - {id: eth0, ip: 10.99.0.2/24}
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+      - {id: t1, stack: opaque, signal_role: pps}
+  - id: gn-nav
+    type: gnss_receiver
+    group: satellite
+    services: {gnss: {constellations: [gps], mode: position}}
+    interfaces: [{id: rf, stack: opaque, signal_role: gnss_rf}, {id: ser, stack: opaque, signal_role: nav}]
+  - {id: gn-mc, type: controller, group: satellite, interfaces: [{id: ser, stack: opaque, signal_role: nav}]}
+
 links:
+  - {id: l-gn, a: "gn-gm1:eth0", b: "gn-gm2:eth0"}
   - {id: l-um3-1, a: "um-sw:p1", b: "um3:p1"}
   - {id: l-um3-2, a: "um3:p2", b: "um-pc:eth0"}
   - {id: l-um3-3, a: "um3:p3", b: "um-cam:eth0"}
@@ -605,6 +670,28 @@ links:
   - {id: l-dhcp-pc, a: "dhcp-pc:eth0", b: "dhcp-r:e1"}
   - {id: l-hv-a, a: "sw3:q1", b: "hv-a:vmnic0"}
   - {id: l-ct-host, a: "sw3:q2", b: "ct-host:eth1"}
+
+interconnects:
+  # antenna-split-unamplified
+  - id: gn-rf
+    class: signal
+    topology: point_to_point
+    technology: {name: coax}
+    endpoints:
+      - {port: "gn-ant1:rf", data: send}
+      - {port: "gn-gm1:rf", data: receive}
+      - {port: "gn-gm2:rf", data: receive}
+    parts:
+      - {split: 1 to 2, legs: [{end: "gn-gm1:rf"}, {end: "gn-gm2:rf"}]}
+  - id: gn-rf2
+    class: signal
+    topology: point_to_point
+    technology: {name: coax}
+    endpoints: [{port: "gn-ant2:rf", data: send}, {port: "gn-nav:rf", data: receive}]
+  - id: gn-ser
+    topology: point_to_point
+    technology: {name: RS-422}
+    endpoints: [{port: "gn-nav:ser", data: send}, {port: "gn-mc:ser", data: receive}]
 
 networks:
   - {id: users, cidr: 10.10.10.0/24, vlan: 10}

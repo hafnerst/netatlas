@@ -33,7 +33,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['system', 'purpose: passive_monitor', 'ifaces,other'],
   ['system', 'purpose: pass_through', 'ifaces,other'],
   ['system', 'purpose: external_network', 'ifaces,other'],
-  ...['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box'].map((t) => [t, '', 'ifaces,routing,netservices,other'] as const),
+  ...['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box', 'gnss_receiver'].map((t) => [t, '', 'ifaces,routing,netservices,other'] as const),
   ['component', 'kind: other, kind_label: Filter wheel', 'ifaces,routing,netservices,other'],
 ];
 

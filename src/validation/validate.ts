@@ -30,6 +30,7 @@ import { isVm } from '../model/virtual';
 import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
+import { checkReferences, readAntenna, readDate, readSignalRole } from './gnss';
 import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
 import { ipConfigured } from '../model/ipv6';
@@ -83,7 +84,7 @@ const EP_KEYS = SCHEMA.endpoint;
 const PROTO_KEYS = SCHEMA.protocol;
 const ATTRS_HINT = ' (custom data belongs under "attrs:")';
 /** the keys an opaque port may have (the rest of an interface's belong to a network stack) */
-const OPAQUE_KEYS = ['id', 'label', 'stack', 'side', 'description', 'attrs'];
+const OPAQUE_KEYS = ['id', 'label', 'stack', 'signal_role', 'side', 'description', 'attrs'];
 
 // ------------------------------------------------------------ main entry
 
@@ -146,6 +147,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       docBase = undefined;
     } else docBase = docBase.trim();
   }
+  const asOf = readDate(r, c, get(top, 'as_of'), 'as_of');
   // the attrs keys drawn on device boxes and cable labels: names, in their order (a key no object has draws nothing)
   let showAttrs: string[] | undefined;
   const showNode = get(top, 'show_attrs');
@@ -413,6 +415,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const mnodes: DeviceModelNodes = { device: id, map: m, path: dpath };
     modelNodes.push({ dev, nodes: mnodes });
     readDeviceModel(r, c, m, dpath, dev, mnodes);
+    readAntenna(r, c, m, dpath, dev);
     // a switch's IGMP / MLD snooping per VLAN (its own configuration, not a simulation attribute)
     dev.snooping = readSnooping(r, c, m, dpath, dev);
     // its services by the registry (which it may run, its built-in functions, the ones without a reader of their own), then the appliance functions
@@ -507,10 +510,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
         const op: OpaquePort = { id: iid, device: id, label: r.field(im, 'label', ipath, L.maxLabel), description: r.field(im, 'description', ipath, L.maxDescription), attrs: r.attrs(get(im, 'attrs'), ipath + '.attrs'), line: im.line };
         const opSide = readSide(c, im, ipath);
         if (opSide) op.side = opSide;
+        const opRole = readSignalRole(r, c, im, ipath);
+        if (opRole) op.signalRole = opRole;
         opaquePorts.set(key, op);
         dev.opaquePorts.push(op);
         return null;
       }
+      if (where === 'interface' && !isNull(get(im, 'signal_role'))) c.error(get(im, 'signal_role') as YNode, `${ipath}.signal_role`, 'only an opaque port carries a timing or navigation signal: write stack: opaque, or delete "signal_role"');
       let type: InterfaceKind = 'physical';
       if (where === 'interface' && isGuestType(dev.type) && !dev.cloudInstance) {
         // a guest has no ports: it reaches the network through its host
@@ -1330,6 +1336,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     title,
     description,
     docBase,
+    ...(asOf !== undefined ? { asOf } : {}),
     showAttrs,
     groups,
     devices,
@@ -1375,6 +1382,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkServices(c, model, svcBlocks, linkNodes);
   checkApplications(c, model, svcBlocks.map((b) => b.apps).filter((x): x is AppNodes => !!x));
   checkPtp(c, model, svcBlocks);
+  checkReferences(c, model, svcBlocks);
   // Derived VLANs are never chosen for the user: conflicting networks are reported.
   derive(model).addresses.forEach((assocs, key) => {
     assocs.forEach((a, j) => {

@@ -884,6 +884,7 @@ export class ModelDoc {
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'dns_names') return 'dnsName';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'routes') return 'route';
     if (path.length === 3 && path[0] === 'devices' && path[2] === 'policy') return 'netPolicy';
+    if (path.length === 3 && path[0] === 'devices' && path[2] === 'antenna') return 'antenna';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'actions') return 'expAction';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'observe') return 'expObserve';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'zones') return 'policyZone';
@@ -939,6 +940,11 @@ export class ModelDoc {
         'applications/#': 'application',
         mqtt_broker: 'mqtt_broker',
         ptp: 'ptp',
+        'ptp/reference/#': 'clockReference',
+        'ntp/reference/#': 'clockReference',
+        gnss: 'gnss',
+        'gnss/position': 'gnssPosition',
+        'gnss/secure': 'gnssSecure',
         inspection: 'inspection',
         'separation/domains/#': 'sepDomain',
         'separation/directions/#': 'sepDirection',
@@ -1820,6 +1826,7 @@ export class ModelDoc {
     const v = (k: DeviceModelKey, path: Path): string | undefined => (change && change.key === k ? change.value || undefined : this.text(path) || undefined);
     return {
       type: v('type', dp.concat('type')) || '',
+      kind: this.text(dp.concat('kind')) || undefined,
       layer3: this.text(dp.concat('layer3')) === 'true' ? true : undefined,
       unmanaged: (change && change.key === 'unmanaged' ? change.value : this.text(dp.concat('unmanaged'))) === 'true' ? true : undefined,
       mode: v('mode', dp.concat('mode')),

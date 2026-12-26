@@ -24,6 +24,7 @@ export const EQUIPMENT_GLYPHS: { [name: string]: Glyph } = {
   eq_adapter: [box(2, 8, 7, 8, 1), box(15, 8, 7, 8, 1), p('M9 12h6M13 10l2 2-2 2')],
   eq_connection_box: [box(3, 5, 18, 14, 1), p('M3 12h18M7 8.5h.01M12 8.5h.01M17 8.5h.01M7 15.5h.01M12 15.5h.01M17 15.5h.01')],
   eq_component: [p('M2 12h4l2-4 3 8 3-8 2 4h6')],
+  eq_gnss_receiver: [box(3, 13, 18, 8, 1.5), p('M7 17h.01M11 17h6M12 13V9M8.5 7.5a5 5 0 0 1 7 0M6 4.5a8.5 8.5 0 0 1 12 0')],
   // controller kinds
   eq_controller_motion: [box(3, 3, 18, 18, 1.5), p('M12 7v10M7 12h10M10 9l2-2 2 2M10 15l2 2 2-2M9 10l-2 2 2 2M15 10l2 2-2 2')],
   eq_controller_microcontroller: [box(7, 3, 10, 18, 1), p('M3.5 7H7M3.5 12H7M3.5 17H7M17 7h3.5M17 12h3.5M17 17h3.5M10 6h.01')],
@@ -44,6 +45,7 @@ export const EQUIPMENT_GLYPHS: { [name: string]: Glyph } = {
   eq_sensor_pressure: [dot(12, 12, 9), p('M12 12l4-4M12 3.5V6M20.5 12H18M3.5 12H6')],
   eq_sensor_position: [dot(12, 12, 3), p('M12 3v5M12 16v5M3 12h5M16 12h5')],
   eq_sensor_limit_switch: [box(3, 13, 13, 7, 1), p('M7 13L16 5M19 17h3'), dot(17.5, 4.5, 1.8)],
+  eq_sensor_gnss_antenna: [p('M5 13a7 7 0 0 1 14 0zM12 13v8M9 21h6M8.5 4a5 5 0 0 1 7 0')],
   // detector kinds
   eq_detector_photodiode: [p('M3 12h6M15 12h6M9 6.5v11l6-5.5zM15 6.5v11M3 3l4 4M3.5 7H7V3.5')],
   eq_detector_camera: [box(2, 7, 20, 13, 2), dot(12, 13.5, 3.5), p('M8 7l1.5-3h5L16 7')],
