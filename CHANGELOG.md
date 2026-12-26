@@ -396,8 +396,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   loss-of-signal detection, the PIM DR priority and others are attributes
   of the device. The design report's Spanning tree table reads edge ports
   from the port setting and has no column for ports without spanning tree.
-- **Rule tables:** a cell's suggestion list shows as soon as the cell is
-  edited; interface, zone and filter-group cells open with one click.
+- **Rule tables:** one click opens a cell with suggestions (hosts,
+  addresses, interfaces, zones, filter groups) and shows the whole list;
+  the row keys also work from the open cell.
   Choosing a NAT host no longer overwrites a written `nat-ip` or
   `translation-ip`.
 - **Rule spreadsheets are `.xlsx` and CSV only.** A workbook with macros
