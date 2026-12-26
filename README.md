@@ -27,7 +27,7 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; give routers, switches, firewalls, VPN gateways, load balancers, security appliances and access points their configuration (management, users and roles with secret references only, logging, SNMP, security, Layer 2 and Layer 3 settings, rulesets and routing-protocol authentication), shared through device and port profiles; edit ACL, firewall and NAT rules in a table editor with a host list and spreadsheet exchange; and export one device's configuration as YAML; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Model** | Build devices (28 types, from routers and switches to PLCs and VMs, and thirteen for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters, GNSS receivers …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; give routers, switches, firewalls, VPN gateways, load balancers, security appliances and access points their configuration (management, users and roles with secret references only, logging, SNMP, security, Layer 2 and Layer 3 settings, rulesets and routing-protocol authentication), shared through device and port profiles; edit ACL, firewall and NAT rules in a table editor with a host list and spreadsheet exchange; and export one device's configuration as YAML; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, open the **Device view** of one device with everything it connects to, see the connections that settings and services imply (syslog, NTP, AAA, DNS, DHCP relay …) drawn automatically, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
 | **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. **Compare with model…** lists what differs from another model file and what that changes. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
@@ -127,10 +127,10 @@ the experiments cover the IP side only. Details are in
 ### Equipment: lab setups and test benches
 
 NetAtlas can also document the electronics of an experiment or a machine.
-Twelve equipment types cover it (no user-defined types): **Controller**,
+Thirteen equipment types cover it (no user-defined types): **Controller**,
 **Drive**, **Actuator**, **Sensor**, **Detector**, **Instrument**,
-**Source**, **Power**, **I/O module**, **Adapter**, **Connection box** and the
-generic **Component**, each with kinds (a stepper drive, a linear stage, a
+**Source**, **Power**, **I/O module**, **Adapter**, **Connection box**,
+**GNSS receiver** and the generic **Component**, each with kinds (a stepper drive, a linear stage, a
 limit switch, a photodiode, an oscilloscope, a laser, a USB–GPIB adapter …).
 Their ports are usually non-IP; the interconnects between them are data
 (GPIB, USB, CAN), signal (a TTL trigger, step/direction, motor phases) or
@@ -296,7 +296,7 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the thirteen built-in examples.
+   **Load example** for one of the fourteen built-in examples.
 4. **Explore, analyze or simulate**: switch between **Physical** and
    **Logical** in the toolbar, select objects to edit them, press `V` for
    a device's **Device view**, and use the **Analyze** and **Simulate**
@@ -318,7 +318,7 @@ part of the HTML file and works offline.
 
 ### Choose an example
 
-All thirteen are listed in [examples/README.md](examples/README.md). Three good
+All fourteen are listed in [examples/README.md](examples/README.md). Three good
 places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
