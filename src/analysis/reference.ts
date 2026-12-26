@@ -54,6 +54,8 @@ export interface ReferenceLoss {
   noSignal?: ReadonlySet<string>;
   jammed?: ReadonlySet<string>;
   spoofed?: ReadonlySet<string>;
+  /** how long each clock has been without its reference, "ptp:<device>" in ms (the simulation's state; none: the moment after; Infinity: it never had one) */
+  lostFor?: ReadonlyMap<string, number>;
 }
 
 export type SignalFault = 'no-signal' | 'jammed' | 'spoofed';
@@ -490,7 +492,8 @@ function stateOf(model: Model, dev: string, service: 'ptp' | 'ntp', loss: Refere
   }
   if (typeof v.holdover === 'number') st.holdover = v.holdover as number;
   const before = opts.wasLocked !== undefined ? opts.wasLocked : refs.some((r, i) => r.kind !== 'free_running' && inputOf(model, dev, r, i, NOTHING, opts, () => lockedClocks(model, NOTHING, opts)).usable);
-  const holds = !off && before && st.holdover !== undefined && (opts.lostFor === undefined || opts.lostFor < st.holdover);
+  const since = opts.lostFor !== undefined ? opts.lostFor : loss.lostFor ? loss.lostFor.get(`${service}:${dev}`) : undefined;
+  const holds = !off && before && st.holdover !== undefined && (since === undefined || since < st.holdover);
   st.mode = holds ? 'holdover' : 'lost';
   level(classAfterLoss(locked, holds), holds ? own : STRATUM_LOST);
   const after = service === 'ptp' ? `clock class ${classAfterLoss(locked, false)}` : `stratum ${STRATUM_LOST}, unsynchronized`;

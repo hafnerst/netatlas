@@ -34,8 +34,10 @@ import { AppRun, AppSim } from './apps';
 import { MqttSim } from './mqtt';
 import { Ipv6Sim } from './ipv6';
 import { NtpSim } from './ntp';
+import { GnssSim } from './gnss';
 import { OpaqueSim } from './opaque';
 import { PtpSim } from './ptp';
+import type { PositionState, ReferenceState, SignalFault } from '../reference';
 import { ACTION_TITLE, ActionRecord, ActionView, CANCELLED, MAX_ACTIONS, SendRun, actionView } from './actions';
 import { TestPlan, directedTarget, messageTime, needsInterface, planProblem, usesPorts } from './test-plan';
 import { IpAddr, parseAddress } from '../../model/ip';
@@ -234,6 +236,8 @@ export class Simulation {
   /** illustrative data on the non-IP interconnects and their failures (opaque.ts): never part of the IP side */
   private readonly opaque: OpaqueSim;
   private readonly ptp: PtpSim;
+  /** satellite time and position: the references of the clocks and the positions, by analysis/reference.ts (gnss.ts) */
+  private readonly gnss: GnssSim;
 
   constructor(model: Model, opts: SimOptions = {}) {
     this.model = model;
@@ -270,6 +274,8 @@ export class Simulation {
     this.ntp = new NtpSim(this.protocols);
     this.ntp.install();
     this.ptp = new PtpSim(this.protocols, this.multicast);
+    this.gnss = new GnssSim(this.protocols, this.opaque, this.ptp, this.ntp);
+    this.opaque.onChange = () => this.gnss.refresh();
     this.protocols.start();
   }
 
@@ -314,14 +320,38 @@ export class Simulation {
 
   // ------------------------------------------------------------ network events (several at once)
 
-  /** Fail a cable or relation ("link:x", "relation:x"). */
+  /** Fail a cable, relation or non-IP interconnect ("link:x", "relation:x", "interconnect:x"). */
   fail(ref: string): boolean {
+    if (ref.indexOf('interconnect:') === 0) return this.changed(this.opaque.failInterconnect(ref.slice(13)) === null);
     if (!failableRef(this.model, ref) || (ref.indexOf('link:') !== 0 && ref.indexOf('relation:') !== 0)) return false;
     return this.changed(this.engine.fail(ref));
   }
 
   restore(ref: string): boolean {
+    if (ref.indexOf('interconnect:') === 0) return this.changed(this.opaque.restoreInterconnect(ref.slice(13)));
     return this.changed(this.engine.restore(ref));
+  }
+
+  /** A GNSS receiver or antenna loses its signal, is jammed or spoofed; a text when it can't. */
+  gnssFault(dev: string, kind: SignalFault): string | null {
+    const why = this.gnss.fault(dev, kind);
+    this.changed(why === null);
+    return why;
+  }
+
+  /** The signal of a receiver or antenna is back. */
+  gnssRestore(dev: string): boolean {
+    return this.changed(this.gnss.clear(dev));
+  }
+
+  /** The state of a clock's stated reference now (null: none stated, or the device is off). */
+  referenceState(dev: string, service?: 'ptp' | 'ntp'): ReferenceState | null {
+    return this.gnss.reference(dev, service);
+  }
+
+  /** A consumer's position now (null: the device needs none from elsewhere). */
+  positionState(dev: string): PositionState | null {
+    return this.gnss.position(dev);
   }
 
   /** Start flapping a cabled port ("iface:dev:port"; its cable follows). A cable is no target: false. */
@@ -934,11 +964,12 @@ export class Simulation {
     for (const [dev, c] of Array.from(this.ptp.clocks.entries()).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
       // (a transparent clock corrects others' messages and has no time of its own to be synchronized: no timing state, as timingState says)
       if (c.kind === 'transparent') continue;
-      const t: SnapTiming = { dev, protocol: 'ptp', synchronized: c.state === 'synchronized' || c.state === 'grandmaster', text: c.state + (c.parent ? ` to the grandmaster ${c.parent.gmDev}` : '') };
+      const t: SnapTiming = { dev, protocol: 'ptp', synchronized: this.ptp.synchronized(c), text: c.state + (c.parent ? ` to the grandmaster ${c.parent.gmDev}` : '') };
       if (c.parent) t.source = c.parent.gmDev;
       timing.push(t);
     }
-    return { ...s, timing };
+    // (the static checks on this state read what the simulation lost, and since when)
+    return { ...s, ctx: { ...s.ctx, lost: this.gnss.snapshotLoss() }, timing };
   }
 
   // ------------------------------------------------------------ parameters
@@ -1162,7 +1193,7 @@ export class Simulation {
     const out: Array<{ synchronized: boolean; text: string }> = [];
     if (protocol !== 'ntp') {
       const c = this.ptp.clocks.get(dev);
-      if (c && c.kind !== 'transparent') out.push({ synchronized: c.state === 'synchronized' || c.state === 'grandmaster', text: `PTP ${c.state}` });
+      if (c && c.kind !== 'transparent') out.push({ synchronized: this.ptp.synchronized(c), text: `PTP ${c.state}${this.ptp.referenceText(dev) ? `: ${this.ptp.referenceText(dev)}` : ''}` });
     }
     if (protocol !== 'ptp') {
       // (the NTP state's own definition — never a request session's row of the same device, which is "Answered" whatever it took)

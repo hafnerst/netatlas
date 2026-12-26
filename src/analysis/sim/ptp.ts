@@ -159,6 +159,10 @@ export class PtpSim {
   private wire = new WeakMap<Msg, number>();
   /** a transparent clock's residence times, by "dev|kind|seq|source|egress port" (ns) */
   private residence = new Map<string, number>();
+  /** clocks that state a reference: its state in words, and whether it is lost for good (gnss.ts) */
+  private references = new Map<string, { text: string; lost: boolean }>();
+  /** told of every change of a clock's state (gnss.ts) */
+  onState?: () => void;
 
   constructor(
     private P: ProtocolSim,
@@ -261,6 +265,29 @@ export class PtpSim {
 
   private get e() {
     return this.P.e;
+  }
+
+  // ------------------------------------------------------------ the reference (gnss.ts)
+
+  /** The state of a clock's stated reference: the class it announces from now on; the election decides again. */
+  setReference(dev: string, clockClass: number, text: string, mode: string): void {
+    const c = this.clocks.get(dev);
+    if (!c) return;
+    this.references.set(dev, { text, lost: mode === 'lost' });
+    if (c.d0.clockClass === clockClass) return;
+    // (a new object: announced and stored data sets refer to the old one)
+    c.d0 = { ...c.d0, clockClass };
+    this.decide(c, `its clock class is ${clockClass} now`);
+  }
+
+  /** Is a clock synchronized: to its master, or a grandmaster whose stated reference is not lost. */
+  synchronized(c: PtpClock): boolean {
+    return c.state === 'synchronized' || (c.state === 'grandmaster' && !this.references.get(c.dev)?.lost);
+  }
+
+  /** What a clock's stated reference is doing ('' none stated). */
+  referenceText(dev: string): string {
+    return this.references.get(dev)?.text || '';
   }
 
   // ------------------------------------------------------------ the local clocks
@@ -671,6 +698,7 @@ export class PtpSim {
     c.state = s;
     c.since = this.e.now;
     this.e.stateVersion++;
+    if (this.onState) this.onState();
     this.e.note('state', 'ptp', c.dev, c.parent ? c.parent.senderDev : '', `PTP ${s}`, s, `${c.dev} (PTP ${c.kind} clock, domain ${c.domain}): ${stateWord(s)}: ${why}`);
   }
 
@@ -733,7 +761,9 @@ export class PtpSim {
     const parts = [`PTP ${c.kind} clock, domain ${c.domain}: ${stateWord(c.state)}`];
     if (c.parent) parts.push(`grandmaster ${c.parent.gmDev} (${c.parent.gm.identity}) via ${c.parent.senderDev}, ${c.parent.stepsRemoved} step${c.parent.stepsRemoved === 1 ? '' : 's'} removed`);
     if (c.lastOffset !== undefined) parts.push(`offset from master ${nsText(c.lastOffset)}, mean path delay ${nsText(c.meanPathDelay as number)} (estimates from its ${c.hardware ? 'hardware' : 'software'} timestamps)`);
-    if (c.gm) parts.push('the time source of its domain: its own clock, not verified against any reference');
+    const ref = this.referenceText(dev);
+    if (ref) parts.push(ref);
+    else if (c.gm) parts.push('the time source of its domain: its own clock, not verified against any reference');
     return { text: `PTP · ${word}${c.gm ? '' : ''}`, state: c.state, detail: `${dev}: ${parts.join('; ')}` };
   }
 
@@ -753,7 +783,8 @@ export class PtpSim {
     notes.push(`${dev}: ${stateWord(c.state)} since t = ${Math.round(c.since) / 1000} s. Clock identity ${c.identity}; ${c.kind} clock${c.slaveOnly ? ', receiver only (class 255)' : ''}; domain ${c.domain}; profile IEEE 1588-2008 Default delay request-response, UDP/IPv4, two-step.`);
     notes.push(`Default data set: priority1 ${c.d0.priority1}, class ${c.d0.clockClass}, accuracy 0x${c.d0.clockAccuracy.toString(16)}, variance 0x${c.d0.variance.toString(16)}, priority2 ${c.d0.priority2}.`);
     if (c.parent) notes.push(`Parent: ${c.parent.senderDev} (${c.parent.sender}); grandmaster ${c.parent.gmDev} (${c.parent.gm.identity}, priority1 ${c.parent.gm.priority1}, class ${c.parent.gm.clockClass}); steps removed ${c.parent.stepsRemoved}.`);
-    else if (c.gm) notes.push('Grandmaster: it is the best clock its ports hear; its time is its own clock’s (not verified against a reference).');
+    else if (c.gm) notes.push(`Grandmaster: it is the best clock its ports hear; its time is its own clock’s${this.referenceText(dev) ? '' : ' (not verified against a reference)'}.`);
+    if (this.referenceText(dev)) notes.push(`Reference: ${this.referenceText(dev)}.`);
     if (c.lastOffset !== undefined) notes.push(`Offset from master ${nsText(c.lastOffset)}, mean path delay ${nsText(c.meanPathDelay as number)} (${c.updates} updates; the estimates of its timestamps, path asymmetry included).`);
     const gm = c.parent ? this.clocks.get(c.parent.gmDev) : undefined;
     if (gm && gm !== c) notes.push(`Its clock against the grandmaster’s now: ${nsText(this.local(c, this.e.now * NS) - this.local(gm, this.e.now * NS))} (known to the simulation, not to ${dev}).`);

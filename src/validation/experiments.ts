@@ -11,6 +11,7 @@
  * (`problems`). Bounded: at most 200 actions and observations each, a
  * duration of at most an hour of scenario time.
  */
+import { hasGnssReceiver, isGnssAntenna } from '../model/gnss';
 import { stepTimes } from '../model/experiments';
 import { EXP_ACTIONS, EXP_MAX_DURATION, EXP_MAX_STEPS, EXP_OBSERVE, EXP_SCOPE_KEYS, FIELD_CHOICES, ExpAction, ExpActionKind, ExpObservation, ExpObserveKind, ExpScope, Experiment, StepField, TargetKind, actionDef, observeDef } from '../model/experiments';
 import { FailureDomain, Model, ifaceKey } from '../model/types';
@@ -47,7 +48,11 @@ export function targetProblem(model: Model, domains: FailureDomain[], kind: Targ
     case 'source':
       return ix.devices.has(t) || iface(t) || app(t) || /^[0-9a-f:.]+$/i.test(t) ? '' : `"${t}" is no device, interface, application or address of the model`;
     case 'failable':
-      return ix.devices.has(t) || ix.links.has(t) || ix.relations.has(t) || domains.some((d) => d.id === t) ? '' : `"${t}" is no device, cable, relation or failure domain of the model`;
+      return ix.devices.has(t) || ix.links.has(t) || ix.relations.has(t) || ix.interconnects.has(t) || domains.some((d) => d.id === t) ? '' : `"${t}" is no device, cable, relation, interconnect or failure domain of the model`;
+    case 'gnss': {
+      const d = ix.devices.get(t);
+      return d && (isGnssAntenna(d) || hasGnssReceiver(d)) ? '' : `"${t}" is no GNSS receiver or antenna of the model`;
+    }
     case 'iface':
     case 'host-iface':
       return iface(t) ? '' : `"${t}" is no device:interface of the model`;

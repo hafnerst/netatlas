@@ -93,7 +93,7 @@ export interface FailoverPath {
 }
 
 export interface FailoverTimeline {
-  /** the refs switched off (existing devices and cables, sorted) */
+  /** the refs switched off (existing devices, cables and interconnects, sorted) */
   off: string[];
   rows: FailoverRow[];
   paths: FailoverPath[];
@@ -312,7 +312,7 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
   const quietMs = opts.quietMs !== undefined ? opts.quietMs : 45000;
   const maxPairs = opts.maxPairs !== undefined ? opts.maxPairs : 24;
   const maxSteps = opts.maxSteps !== undefined ? opts.maxSteps : 400000;
-  const off = Array.from(new Set(refs.filter((r) => (r.indexOf('device:') === 0 || r.indexOf('link:') === 0) && failableRef(model, r)))).sort(cmp);
+  const off = Array.from(new Set(refs.filter((r) => (r.indexOf('device:') === 0 || r.indexOf('link:') === 0 || r.indexOf('interconnect:') === 0) && failableRef(model, r)))).sort(cmp);
   const out: FailoverTimeline = { off, rows: [], paths: [], omittedPaths: 0, endMs: 0, cut: 'settled', steps: 0, settleMs, horizonMs, tips: [] };
   if (!off.length) return out;
   const offDevs = new Set(off.filter((r) => r.indexOf('device:') === 0).map((r) => r.slice(7)));
@@ -527,6 +527,16 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
       row = { mechanism: 'LACP member out', where: m ? `${m[1]} member ${m[2]}` : `${e.device} → ${e.peer}`, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
     } else if (e.kind === 'state' && e.peer && DOWN_STATES.test(e.state)) {
       row = { mechanism: `${label(e.protocol)} ${sessionWord(e.protocol)} down`, where: `${e.device} → ${e.peer}`, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: recompute(e.device, e.t), why: e.detail };
+    } else if (e.kind === 'state' && e.protocol === 'gnss' && (e.state === 'holdover' || e.state === 'lost')) {
+      // (the clock's stated reference; the holdover is its configured bound, its end a row of its own)
+      const service = e.what.split(' ')[0];
+      const h = /\(holdover: (\d+(?:\.\d+)?) s\)$/.exec(e.detail);
+      const ended = e.state === 'lost' && once.has(`Clock reference lost|${e.device} (${service})`);
+      row = { mechanism: ended ? 'Holdover ended' : 'Clock reference lost', where: `${e.device} (${service})`, timer: h ? `holdover: ${h[1]} s` : '', boundMs: null, detectMs: e.t - t0, switchMs: null, why: e.detail };
+    } else if (e.kind === 'state' && e.protocol === 'gnss' && e.state === 'no-fix') {
+      row = { mechanism: 'Position lost', where: e.device, timer: '', boundMs: null, detectMs: e.t - t0, switchMs: null, why: e.detail };
+    } else if (e.kind === 'state' && e.protocol === 'ptp' && e.state === 'grandmaster') {
+      row = { mechanism: 'PTP grandmaster takeover', where: e.device, timer: '', boundMs: null, detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
     } else if (e.kind === 'state' && FHRP.indexOf(e.protocol) >= 0 && /^(Master|Active)$/.test(e.state)) {
       row = { mechanism: `${label(e.protocol)} takeover`, where: e.device, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
     }

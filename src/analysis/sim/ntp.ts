@@ -5,8 +5,8 @@
  * interval, its server's response); this module follows what they mean.
  *
  * A device with the NTP service and its own stratum serves time at that
- * stratum from a reference clock of its own (taken as given: no reference
- * clock is simulated). One with upstreams starts unsynchronized: it serves
+ * stratum from a reference clock of its own (taken as given, unless it
+ * states a `reference`: then by that reference's state, gnss.ts). One with upstreams starts unsynchronized: it serves
  * stratum 16 (an alarm: no client takes time from it) until a response
  * comes from an upstream whose stratum (in the response: what that server
  * knew when it answered) is below 15; then it is synchronized to that
@@ -76,6 +76,8 @@ export class NtpSim {
   readonly devs = new Map<string, NtpState>();
   /** the NTS key exchanges that were answered: "client|server|address" (a client keeps its keys until it is powered off) */
   private readonly keys = new Set<string>();
+  /** servers that state a reference: the stratum they answer with now, and why (gnss.ts) */
+  private readonly references = new Map<string, { stratum: number; text: string }>();
 
   constructor(private P: ProtocolSim) {
     P.shared.set('ntp', this);
@@ -136,10 +138,15 @@ export class NtpSim {
   stratum(dev: string): number {
     const st = this.devs.get(dev);
     if (!st || !this.P.e.deviceOn(dev)) return 16;
-    if (st.own !== undefined) return st.own;
+    if (st.own !== undefined) return this.references.has(dev) ? (this.references.get(dev) as { stratum: number }).stratum : st.own;
     if (!st.source) return 16;
     const src = st.upstreams.find((u) => u.addr === st.source);
     return src && src.stratum !== undefined ? Math.min(16, src.stratum + 1) : 16;
+  }
+
+  /** A server's stratum by the state of its stated reference (analysis/reference.ts, through gnss.ts). */
+  setReference(dev: string, stratum: number, text: string): void {
+    this.references.set(dev, { stratum, text });
   }
 
   /** Is a device synchronized now (the one definition: status, tables, what it serves, the snapshot)? Powered on, with a stratum below 16. */
@@ -260,6 +267,8 @@ export class NtpSim {
     const st = this.devs.get(dev);
     if (!st) return '';
     if (!this.P.e.deviceOn(dev)) return 'powered off: it serves no time';
+    const ref = this.references.get(dev);
+    if (ref) return `${ref.stratum < 16 ? `serving time at stratum ${ref.stratum}` : 'unsynchronized (stratum 16)'}: ${ref.text}`;
     if (st.own !== undefined) return `serving time at stratum ${st.own} (its own reference clock, taken as given)`;
     if (this.synchronized(dev)) return `synchronized to ${st.source} since t = ${Math.round((st.since as number) / 100) / 10} s; serving stratum ${this.stratum(dev)}`;
     const several = st.upstreams.filter((u) => !u.dev && addressHolders(this.P.m, u.addr).length > 1).map((u) => u.addr);
