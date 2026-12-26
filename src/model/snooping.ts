@@ -2,7 +2,7 @@
  * IGMP / MLD snooping, a switch's own configuration (`igmp_mld_snooping:`):
  * one explicit choice per VLAN the switch carries on its ports, `enabled` or
  * `disabled`, for IPv4 (IGMP) and IPv6 (MLD) together. A VLAN without a
- * choice is not configured: a configuration error (the consistency check
+ * choice is not stated: a warning (the consistency check
  * `snooping-not-configured`), never read as either value. Different
  * switches may choose differently for the same VLAN.
  *
@@ -28,7 +28,7 @@ export interface SnoopingRange extends VlanRange {
 export type SnoopingChoice = 'enabled' | 'disabled' | 'unset';
 
 /** Does a device take the setting: a switch (Layer 2 or Layer 3; its switched VLANs)? */
-export function hasSnooping(d: { type: string; layer3?: boolean }): boolean {
+export function hasSnooping(d: { type: string; layer3?: boolean; unmanaged?: boolean }): boolean {
   return capabilities(d).switchFeatures;
 }
 
@@ -59,7 +59,7 @@ export function snoopingEnabledVlans(d: Device): number[] {
  */
 export const SNOOP_ROLE_TEXTS = ['Querier', 'Querier (startup)', 'Standby', 'Candidate down · querier heard', 'Candidate down · no querier', 'Snooping · querier heard', 'Snooping · no querier', 'Off', 'Booting'];
 
-/** The switched VLANs of a switch without a choice (a configuration error each). */
+/** The switched VLANs of a switch without a choice (a warning, listed together). */
 export function unsetSnoopingVlans(d: Device): number[] {
   return switchedVlans(d).filter((v) => snoopingChoice(d, v) === 'unset');
 }

@@ -283,7 +283,6 @@ function settingsOf(i: Interface): string[] {
     if (!keys.length) out.push(s.id);
     for (const k of keys) out.push(`${s.id}.${k}=${s.values.get(k)}`);
   }
-  if (i.simulation) for (const k of sortKeys(i.simulation.keys())) out.push(`simulation.${k}=${i.simulation.get(k)}`);
   if (i.dhcp) out.push('ipv4=dhcp');
   if (i.vrf !== undefined) out.push(`vrf=${i.vrf}`);
   return out;

@@ -22,6 +22,7 @@
  */
 import { Capabilities, DeviceLike, capabilities } from './capabilities';
 import { DEVICE_TYPE_IDS, EQUIPMENT_TYPE_IDS, deviceTypeLabel } from './device-types';
+import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS } from './ptp';
 import type { Support } from './support';
 
 /** What a parameter holds, as written. */
@@ -34,6 +35,10 @@ export type SvcParamType =
   | 'enum'
   | 'bool'
   | 'addresses'
+  /** addresses or DNS names */
+  | 'hosts'
+  /** networks (CIDR) */
+  | 'prefixes'
   | 'devices'
   | 'interface'
   | 'interfaces'
@@ -56,8 +61,16 @@ export interface SvcParam {
   max?: number;
   help: string;
   placeholder?: string;
+  /** written and checked, without an effect in the simulation: its label says so */
+  unsimulated?: true;
+  /** only the simulation reads it (a clock's initial error): no device has such a setting, so the device configuration export leaves it out and says so */
+  simulationOnly?: true;
   /** shown in the collapsed Advanced section of its card (an infrequently changed setting, a modelling default) */
   advanced?: boolean;
+  /** one of several parameters is enough: what the service needs, in words, said once at this one */
+  either?: string;
+  /** … and at the others, the key of the one that says it */
+  saidAt?: string;
 }
 
 /** A list of entries of a service (a NAT's rules, a Wireless access's networks), each with its parameters. */
@@ -107,7 +120,7 @@ export interface SvcDef {
 const SERVERS = ['server', 'vm', 'container'];
 const PORT = { min: 1, max: 65535 };
 const routedFirewall = (c: Capabilities): string | null => (c.firewallPolicy && !c.l3Forward ? 'a transparent firewall forwards no IP of its own: make it routed' : null);
-const l3Switch = (c: Capabilities): string | null => (c.switchFeatures && !c.l3Forward ? 'a Layer 2 switch routes nothing: tick Supports Layer 3 first' : routedFirewall(c));
+const l3Switch = (c: Capabilities): string | null => (c.switchFeatures && !c.l3Forward ? 'a Layer 2 switch routes nothing: make it a Layer 3 switch first' : routedFirewall(c));
 const systemHost = (c: Capabilities, d: DeviceLike): string | null => (d.type === 'system' && !c.host ? 'only a System whose purpose is Host runs services' : null);
 /** an application runs on a device with an IP stack of its own that is an end system (a host): never on a passive or forwarding-only one */
 const hostOnly = (c: Capabilities, d: DeviceLike): string | null => (d.type === 'system' ? systemHost(c, d) : !c.host && !c.serviceHost ? 'it has no host IP stack of its own for applications' : null);
@@ -144,8 +157,11 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     types: ['router', 'switch', 'firewall', 'server', 'vm', 'system'],
     needs: systemHost,
     params: [
-      { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },
-      { key: 'upstreams', label: 'Upstream servers', type: 'addresses', required: (v) => v.stratum === undefined, help: 'The NTP servers it asks (addresses).' },
+      { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, either: 'a stratum or an upstream server', help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },
+      { key: 'upstreams', label: 'Upstream servers', type: 'hosts', required: (v) => v.stratum === undefined, saidAt: 'stratum', help: 'The NTP servers it asks (addresses or names).' },
+      { key: 'allowed_networks', label: 'Allowed clients', type: 'prefixes', unsimulated: true, placeholder: '10.0.0.0/8', help: 'The networks that may ask it for the time (not stated if empty).' },
+      { key: 'listen', label: 'Listen addresses', type: 'addresses', unsimulated: true, advanced: true, help: 'Its own addresses it answers on (all of them if empty).' },
+      { key: 'nts', label: 'Offers NTS', type: 'bool', advanced: true, help: 'Whether clients can authenticate it by NTS (a TLS key exchange on TCP 4460).' },
     ],
   },
   {
@@ -158,7 +174,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     params: [
       { key: 'protocol', label: 'Protocol', type: 'enum', required: true, options: [{ id: 'radius', label: 'RADIUS' }, { id: 'tacacs', label: 'TACACS+' }], help: 'RADIUS (UDP 1812) or TACACS+ (TCP 49).' },
       { key: 'secret', label: 'Shared secret', type: 'secret', required: true, help: 'A placeholder, never the secret itself.', placeholder: '<radius-secret>' },
-      { key: 'clients', label: 'Clients', type: 'devices', required: true, help: 'The devices that authenticate against it.' },
+      { key: 'clients', label: 'Clients', type: 'devices', help: 'Devices that authenticate against it, besides those whose settings name it.' },
     ],
   },
   {
@@ -166,13 +182,13 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Syslog collector',
     badge: 'LOG',
     help: 'Collects log messages from its senders.',
-    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty).', not: 'message contents, severities and facilities.' },
+    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty; TLS as its TCP connection).', not: 'message contents, severities and facilities; TLS itself (certificates, encryption).' },
     types: [...SERVERS, 'system'],
     needs: systemHost,
     params: [
-      { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'The port it listens on (514 if empty).', placeholder: '514' },
-      { key: 'transport', label: 'Transport', type: 'enum', options: [{ id: 'udp', label: 'UDP' }, { id: 'tcp', label: 'TCP' }], help: 'UDP if empty.' },
-      { key: 'senders', label: 'Senders', type: 'devices', help: 'The devices that log to it (besides its syslog relations).' },
+      { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'The port it listens on (if empty: 514, with TLS 6514).', placeholder: '514' },
+      { key: 'transport', label: 'Transport', type: 'enum', options: [{ id: 'udp', label: 'UDP' }, { id: 'tcp', label: 'TCP' }, { id: 'tls', label: 'TLS' }], help: 'UDP if empty.' },
+      { key: 'senders', label: 'Senders', type: 'devices', help: 'Devices that log to it, besides its relations and those whose settings name it.' },
     ],
   },
   {
@@ -209,15 +225,15 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Load balancing',
     badge: 'LB',
     help: 'Spreads a virtual service over its healthy backends.',
-    support: { level: 'modeled', does: 'Spreads connections over its healthy backends by its algorithm, with health checks, persistence and source NAT.', not: 'layer 7 rules, TLS offload.' },
+    support: { level: 'modeled', does: 'Spreads connections over its healthy backends by its algorithm, with health checks and persistence; each backend sees the load balancer’s own address.', not: 'its virtual address (nothing answers at it: clients connect to an address of its interfaces) and the Source NAT choice, layer 7 rules, TLS offload.' },
     types: ['load_balancer', ...SERVERS],
     builtIn: ['load_balancer'],
     params: [
-      { key: 'virtual_address', label: 'Virtual address', type: 'address', help: 'The address clients connect to (its own if empty).' },
+      { key: 'virtual_address', label: 'Virtual address', type: 'address', unsimulated: true, help: 'Not simulated: nothing answers at it. Clients connect to its own address.' },
       { key: 'port', label: 'Service port', type: 'port', ...PORT, help: 'The service’s port (its relations’ if empty).', placeholder: '443' },
       { key: 'backends', label: 'Backends', type: 'devices', help: 'Its pool (its service relations’ servers if empty).' },
       { key: 'algorithm', label: 'Algorithm', type: 'enum', options: [{ id: 'round-robin', label: 'Round robin' }, { id: 'least-connections', label: 'Least connections' }, { id: 'source-hash', label: 'Source hash' }], help: 'The simulation attribute’s if empty.' },
-      { key: 'snat', label: 'Source NAT', type: 'bool', help: 'Backends see its address, not the client’s.' },
+      { key: 'snat', label: 'Source NAT', type: 'bool', unsimulated: true, help: 'Not simulated: either way, backends see its address, not the client’s.' },
     ],
   },
   {
@@ -237,29 +253,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'nat',
     label: 'NAT',
     badge: 'NAT',
-    help: 'Translates addresses between its inside and outside interfaces.',
-    support: { level: 'modeled', does: 'PAT, source NAT and destination NAT (port forwarding) between its inside and outside interfaces, with the translations for the replies.', not: 'ALGs, hairpinning, port-block allocation.' },
+    help: 'Translates addresses by the device’s NAT rules.',
+    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of the protocols the row names (TCP, UDP, both or ANY: every protocol), at the interface whose network holds the row’s outside address, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ALGs, hairpinning, port-block allocation.' },
     types: ['router', 'switch', 'firewall', 'load_balancer', 'vpn_gateway', 'vm', 'system'],
     needs: (c) => (!c.l3Forward ? 'NAT is a Layer 3 forwarder’s: it routes nothing' : null),
     params: [
-      { key: 'inside', label: 'Inside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the private side.' },
-      { key: 'outside', label: 'Outside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the public side.' },
-    ],
-    lists: [
-      {
-        key: 'rules',
-        label: 'Rules',
-        item: 'rule',
-        required: true,
-        params: [
-          { key: 'type', label: 'Type', type: 'enum', required: true, options: [{ id: 'pat', label: 'PAT (source, many to one)' }, { id: 'snat', label: 'Source NAT' }, { id: 'dnat', label: 'Destination NAT (port forward)' }], help: 'What it translates.' },
-          { key: 'source', label: 'Source', type: 'prefix', required: (v) => v.type !== 'dnat', when: (v) => v.type !== 'dnat', help: 'The inside addresses it translates (a prefix or any).', placeholder: '192.168.1.0/24' },
-          { key: 'to', label: 'Translated to', type: 'address', required: (v) => v.type === 'snat' || v.type === 'dnat', help: 'The new address (PAT: the outside interface’s if empty).' },
-          { key: 'port', label: 'Port', type: 'port', ...PORT, required: (v) => v.type === 'dnat', when: (v) => v.type === 'dnat', help: 'The outside port it forwards (destination NAT).' },
-          { key: 'to_port', label: 'To port', type: 'port', ...PORT, when: (v) => v.type === 'dnat', help: 'The inside port (the same if empty).' },
-          { key: 'protocol', label: 'Protocol', type: 'enum', required: (v) => v.type === 'dnat', when: (v) => v.type === 'dnat', options: [{ id: 'tcp', label: 'TCP' }, { id: 'udp', label: 'UDP' }], help: 'TCP or UDP.' },
-        ],
-      },
+      { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
     ],
   },
   {
@@ -278,11 +277,11 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'wireless_controller',
     label: 'Wireless controller',
     badge: 'WLC',
-    help: 'Manages access points (CAPWAP control).',
+    help: 'Manages the access points that name it as their controller (CAPWAP control).',
     support: { level: 'modeled', does: 'The CAPWAP control channel to its access points (echo requests at the RFC 5415 interval).', not: 'firmware and radio management (channels, power).' },
     types: ['server', 'vm', 'system'],
     needs: systemHost,
-    params: [{ key: 'aps', label: 'Managed access points', type: 'devices', required: true, help: 'The access points it manages (each in Controller-managed mode).' }],
+    params: [],
   },
   {
     id: 'hypervisor',
@@ -333,7 +332,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
     params: [
       { key: 'clock', label: 'Clock function', type: 'enum', required: true, options: [{ id: 'ordinary', label: 'Ordinary clock (one port)' }, { id: 'boundary', label: 'Boundary clock (several ports)' }, { id: 'transparent', label: 'Transparent clock (end-to-end)' }], help: 'Ordinary: one port. Boundary: synchronized on one port, a source on others. Transparent: corrects.' },
-      { key: 'profile', label: 'Profile', type: 'enum', required: true, options: [{ id: 'default_e2e_udp4', label: 'IEEE 1588-2008 Default (E2E), UDP/IPv4, two-step' }], help: 'The one supported: delay request-response over UDP/IPv4 multicast (224.0.1.129).' },
+      { key: 'profile', label: 'Profile', type: 'enum', required: true, options: PTP_PROFILES.map((p) => ({ id: p.id, label: p.label })), help: 'Its defaults and message exchange. Only the first is simulated, over UDP/IPv4.' },
       { key: 'domain', label: 'Domain', type: 'int', min: 0, max: 127, required: (v) => v.clock !== 'transparent', when: (v) => v.clock !== 'transparent', help: 'Its PTP domain (0–127): only clocks of one domain and connected by the network sync.', placeholder: '0' },
       { key: 'interfaces', label: 'Interfaces', type: 'interfaces', required: true, help: 'Its PTP ports: an ordinary clock’s one, a boundary clock’s several, a transparent clock’s ports.' },
       { key: 'role', label: 'Role', type: 'enum', required: (v) => v.clock === 'ordinary', when: (v) => v.clock === 'ordinary', options: [{ id: 'source_capable', label: 'May become the grandmaster' }, { id: 'receiver_only', label: 'Receiver only (slave-only)' }], help: 'Whether it may become the time source, by the best master clock algorithm.' },
@@ -346,9 +345,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
       { key: 'sync_interval', label: 'Sync interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '0.5, 1 or 2 s (default 1 s).', placeholder: '1s' },
       { key: 'delay_req_interval', label: 'Delay request interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '1, 2, 4 … 32 s (default 1 s, logMinDelayReqInterval 0).', placeholder: '1s' },
       { key: 'announce_receipt_timeout', label: 'Announce receipt timeout', type: 'int', min: 2, max: 10, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Announce intervals without an Announce before a master is lost (default 3).', placeholder: '3' },
-      { key: 'clock_offset', label: 'Initial clock offset', type: 'text', advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its clock against true time at the start, e.g. +250us, -3ms (empty: a modelling default).', placeholder: 'from the device (±500 µs)' },
-      { key: 'drift', label: 'Clock drift', type: 'text', advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its oscillator’s frequency error, e.g. 20ppm, -5ppm (empty: a modelling default).', placeholder: 'from the device (±20 ppm)' },
-      { key: 'timestamping', label: 'Timestamping', type: 'enum', advanced: true, options: [{ id: 'hardware', label: 'Hardware (8 ns, on the wire)' }, { id: 'software', label: 'Software (1 µs, before queueing)' }], help: 'Where its timestamps are taken (a modelling assumption; empty: software).' },
+      { key: 'transport', label: 'Transport', type: 'enum', advanced: true, options: PTP_TRANSPORTS.map((t) => ({ id: t.id, label: t.label })), help: 'What carries its messages (the profile’s if empty). Only UDP/IPv4 is simulated.' },
+      { key: 'delay_mechanism', label: 'Delay mechanism', type: 'enum', advanced: true, options: PTP_DELAYS.map((t) => ({ id: t.id, label: t.label })), help: 'How it measures the path (the profile’s if empty). Only end-to-end is simulated.' },
+      { key: 'clock_step', label: 'Clock step', type: 'enum', unsimulated: true, advanced: true, options: [{ id: 'one-step', label: 'One-step' }, { id: 'two-step', label: 'Two-step' }], help: 'Whether the time is in Sync itself or in a Follow_Up (the device’s own if empty).' },
+      { key: 'clock_offset', label: 'Initial clock offset', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its clock against true time at the start, e.g. +250us, -3ms (empty: a modelling default).', placeholder: 'from the device (±500 µs)' },
+      { key: 'drift', label: 'Clock drift', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its oscillator’s frequency error, e.g. 20ppm, -5ppm (empty: a modelling default).', placeholder: 'from the device (±20 ppm)' },
+      { key: 'timestamping', label: 'Timestamping', type: 'enum', simulationOnly: true, advanced: true, options: [{ id: 'hardware', label: 'Hardware (8 ns, on the wire)' }, { id: 'software', label: 'Software (1 µs, before queueing)' }], help: 'Where its timestamps are taken (a modelling assumption; empty: software).' },
     ],
   },
   {

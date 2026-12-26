@@ -14,19 +14,21 @@
  * logical view along their relation, and answers the engine (what is up,
  * which virtual addresses a device holds).
  */
+import type { FilterCtx } from './transport';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { SimProfile } from '../../model/sim-profiles';
 import { Model, Relation, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr, inPrefix } from '../ipmath';
-import { DvTables, isisCircuit, parseDuration, relParam, routingProtocol } from '../routing';
+import { DvTables, bgpPeerWritten, isisCircuit, parseDuration, relParam, routingProtocol } from '../routing';
 import { RipSim } from './rip';
 import { Engine, Frame, IcmpKind, Protocols, fmtSec, hashIndex } from './engine';
 import { L3Iface, SimDevice, SimAddr, portKey } from '../net';
 import { ParamChange, Resolved, formatValue, ifaceRef, relRef, sourceText } from './params';
 import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
-import { serviceRelations, upstreamOf } from './service-relations';
-import { relationProfile } from '../relation-profile';
+import { serviceRelations } from '../implied';
+import { relationProfile, upstreamOf } from '../relation-profile';
+import { ClientService, managementEnds } from '../service-clients';
 import type { Transport } from './transport';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -229,7 +231,7 @@ export class ProtocolSim implements Protocols {
   readonly deviceHooks: Array<(dev: string, up: boolean) => void> = [];
   /** the transport layer (transport.ts): a firewall's policy, a sender's own errors, closed ports, the sweep */
   /** a firewall's or a router's policy on a packet it forwards (`via`: the next hop forwarding chose, null: the destination is connected) */
-  filterHook: ((dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null) => boolean) | null = null;
+  filterHook: ((dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null, ctx?: FilterCtx) => boolean) | null = null;
   localErrorHook: ((dev: string, pkt: Pkt, kind: IcmpKind, text: string, mtu?: number) => void) | null = null;
   portHook: ((dev: string, pkt: Pkt, l3: L3Iface) => boolean) | null = null;
   readonly sweepHooks: Array<() => void> = [];
@@ -279,6 +281,11 @@ export class ProtocolSim implements Protocols {
     };
     const la = pick(sa, a);
     const lb = pick(sb, b);
+    // BGP: the address each end peers with, when the relation writes one (routing.ts bgpPeerWritten, the path trace's rule)
+    const bgp = this.e.base(r) === 'bgp';
+    const wantA = bgp ? bgpPeerWritten(this.m, r, b, a) : null;
+    const wantB = bgp ? bgpPeerWritten(this.m, r, a, b) : null;
+    const meant = (want: IpAddr | null, x: IpAddr): boolean => !want || compareAddr(want, x) === 0;
     const overNets = r.over.map((o) => this.m.index.networks.get(o)).filter((n) => !!n && n.cidr).map((n) => (n as { cidr: string }).cidr);
     // a network both are in (one in the relation's `over` first)
     let best: { a: Side; b: Side; score: number } | null = null;
@@ -286,6 +293,7 @@ export class ProtocolSim implements Protocols {
       for (const xa of x.addrs) {
         for (const y of lb) {
           for (const ya of y.addrs) {
+            if (!meant(wantA, xa.addr) || !meant(wantB, ya.addr)) continue;
             if (xa.addr.version !== ya.addr.version || x.kind === 'loopback' || y.kind === 'loopback') continue;
             if (!sameNet(xa, ya)) continue;
             const score = (overNets.some((c) => netText(xa) === c) ? 1000 : 0) + (xa.addr.version === 4 ? 100 : 0) + xa.net.prefix;
@@ -296,20 +304,20 @@ export class ProtocolSim implements Protocols {
     }
     if (best) return { a: best.a, b: best.b, shared: true };
     // not on a common network: loopbacks (BGP between loopbacks …), else the endpoints' own or first addresses
-    const firstOf = (list: L3Iface[], version?: 4 | 6): Side | null => {
+    const firstOf = (list: L3Iface[], version: 4 | 6 | undefined, want: IpAddr | null): Side | null => {
       const order = list.slice().sort((x, y) => Number(y.kind === 'loopback') - Number(x.kind === 'loopback') || cmp(x.id, y.id));
-      for (const l of order) for (const ad of l.addrs) if (!version || ad.addr.version === version) return { dev: l.device, l3: l, addr: ad.addr };
+      for (const l of order) for (const ad of l.addrs) if ((!version || ad.addr.version === version) && meant(want, ad.addr)) return { dev: l.device, l3: l, addr: ad.addr };
       return null;
     };
     // a tunnel endpoint: its own addresses (the tunnel's inside), else its source's
-    const fa = firstOf(la, 4) || firstOf(la);
-    const fb = fa ? firstOf(lb, ipOf(fa).version) : null;
+    const fa = firstOf(la, 4, wantA) || firstOf(la, undefined, wantA);
+    const fb = fa ? firstOf(lb, ipOf(fa).version, wantB) : null;
     if (fa && fb) return { a: fa, b: fb, shared: false };
     return null;
   }
 
   /**
-   * The sides of a relation that asks one exact address (an NTP upstream, service-relations.ts): the server is
+   * The sides of a relation that asks one exact address (an NTP upstream, implied.ts): the server is
    * that address on the interface that has it; the client sends from its address of the same family on a network
    * it shares with that address, else from the one it would use towards the server (pairSides, the same family).
    * Never another address of the server. Null: not such a relation (or the address is gone from the server).
@@ -330,6 +338,23 @@ export class ProtocolSim implements Protocols {
     if (p && ipOf(p.a).version === target.version) return { a: p.a, b: server, shared: false };
     for (const l of own) for (const x of l.addrs) if (l.kind !== 'loopback' && x.addr.version === target.version) return { a: { dev: a, l3: l, addr: x.addr }, b: server, shared: false };
     return null;
+  }
+
+  /**
+   * The sides of what a device asks a server its settings name, from the source they state for it, or from a Security
+   * gateway's or an IDS/IPS's management interface (service-clients.ts managementEnds), to the address they name. Null:
+   * any other relation, or that interface has no address (a management-only send is refused where it would leave).
+   */
+  private managementSides(profile: SimProfile, r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
+    const service: ClientService | undefined = profile.id === 'radius' ? 'aaa' : profile.id === 'nts-ke' ? 'ntp' : profile.id === 'syslog' || profile.id === 'ntp' ? profile.id : undefined;
+    const ends = service ? managementEnds(this.m, a, service, b, upstreamOf(r)) : null;
+    const to = ends ? parseAddress(ends.address) : null;
+    if (!ends || !to || !this.sd(a) || !this.sd(b)) return null;
+    const own = ends.iface !== undefined ? this.sd(a).l3.get(ends.iface) : undefined;
+    const from = own ? own.addrs.find((x) => x.addr.version === to.version && inPrefix(x.net, to)) || own.addrs.find((x) => x.addr.version === to.version) : undefined;
+    const l3 = Array.from(this.sd(b).l3.values()).find((l) => l.addrs.some((x) => compareAddr(x.addr, to) === 0));
+    if (!own || !from || !l3) return null;
+    return { a: { dev: a, l3: own, addr: from.addr }, b: { dev: b, l3, addr: to }, shared: inPrefix(from.net, to) };
   }
 
   /**
@@ -365,10 +390,10 @@ export class ProtocolSim implements Protocols {
 
   /** Build the sessions of every relation (each pair, each side). */
   build(): void {
-    // the model's relations, then the exchanges its services imply (service-relations.ts: not drawn, not in the model)
-    const owner = (client: string, address: string): string | null => {
+    // the model's relations, then the exchanges its services imply (implied.ts: not drawn, not in the model)
+    const owner = (client: string, address: string, vrf = ''): string | null => {
       const a = parseAddress(address);
-      return a ? this.e.ownerSeenFrom(client, '', a as IpAddr) : null;
+      return a ? this.e.ownerSeenFrom(client, vrf, a as IpAddr) : null;
     };
     for (const r of this.m.relations.slice().sort((x, y) => cmp(x.id, y.id)).concat(serviceRelations(this.m, owner))) {
       const profile = this.profileOf(r);
@@ -397,7 +422,7 @@ export class ProtocolSim implements Protocols {
     // IS-IS forms its adjacency on the link itself (its PDUs are frames, not IP): the interfaces of a cable between the two,
     // whatever their IP addresses (other subnets, none at all)
     const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
-    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.exactSides(r, a, b) || this.pairSides(r, a, b);
+    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b);
     if (!sides) {
       // a DHCP client without its lease yet: its sessions wait for it
       const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
@@ -499,7 +524,6 @@ export class ProtocolSim implements Protocols {
       this.e.after(1000, sweep);
     };
     this.e.at(1000, sweep);
-    this.e.startConfigured();
   }
 
   /** the sessions that wait for their interface to come up, by "device:interface" */
@@ -997,8 +1021,8 @@ export class ProtocolSim implements Protocols {
     this.learn(s, msg);
   }
 
-  filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null): boolean {
-    return !this.filterHook || this.filterHook(dev, pkt, from, to, via);
+  filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null, ctx?: FilterCtx): boolean {
+    return !this.filterHook || this.filterHook(dev, pkt, from, to, via, ctx);
   }
 
   localError(dev: string, pkt: Pkt, kind: IcmpKind, text: string, mtu?: number): void {
@@ -1052,7 +1076,7 @@ export class ProtocolSim implements Protocols {
     for (const h of this.ifaceHooks) h(dev, l3, up);
     // an interface that comes up again announces itself
     // (never a tentative IPv6 address: duplicate address detection is still deciding whether it may be used, RFC 4862 §5.4)
-    if (up && l3.kind !== 'tunnel' && l3.kind !== 'loopback') for (const a of l3.addrs) if (!(this.e.v6Hook && this.e.v6Hook.unusable(dev, l3, a.addr))) this.e.gratuitous(dev, l3, a.addr, l3.mac, `${l3.id} came up`);
+    if (up && l3.kind !== 'tunnel' && l3.kind !== 'loopback' && this.e.announces(dev, l3)) for (const a of l3.addrs) if (!(this.e.v6Hook && this.e.v6Hook.unusable(dev, l3, a.addr))) this.e.gratuitous(dev, l3, a.addr, l3.mac, `${l3.id} came up`);
   }
 
   linkChange(ref: string, up: boolean): void {

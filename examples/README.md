@@ -27,6 +27,7 @@ NetAtlas keeps two kinds of example models apart.
 | `cross-domain.yaml` | Cross-domain boundary: a Security gateway that breaks the protocol |
 | `vme-rack.yaml` | Embedded VME rack, IP and non-IP side by side: every interconnect configuration (backplane, overlay fabric, 1553, CAN, serial both ways and one way, USB), each with traffic, and a VME Layer 2/3 switch board giving every board its IP connection |
 | `lab-setup.yaml` | Lab setup, a motion test bench: a PC and a motion controller on Ethernet, stepper drives with step/direction signals, stages, limit switches, a photodiode and DAQ unit, a scope probing the laser trigger, a 24 V supply through a breakout box (power transit), a USB–GPIB adapter |
+| `edge-router.yaml` | Branch edge router: a router with a WAN port, router-on-a-stick VLANs and VRRP, OSPF, an NTP client, a DHCP relay, an ACL / firewall policy with an ordered communication matrix, source NAT and a port forward; the model for *Export device configuration…* |
 
 [Why each one is in the catalog](#why-each-one-is-in-the-catalog) is below. A public example has a concise `title` and a `description`,
 loads without errors, warnings or consistency findings (each public example
@@ -65,7 +66,7 @@ self-test), and shows one architecture rather than a list of features.
 
 ## Why each one is in the catalog
 
-The **File** menu offers twelve examples: one representative model for each
+The **File** menu offers thirteen examples: one representative model for each
 kind of network NetAtlas is meant for, each a coherent architecture rather
 than a list of features. They are in [`examples/`](.) and are the
 only models built into `dist/netatlas.html`.
@@ -84,6 +85,7 @@ only models built into `dist/netatlas.html`.
 | [`cross-domain.yaml`](cross-domain.yaml) | **Cross-domain boundary.** Red and Black domains joined by a Security gateway that breaks the protocol: one permitted web transfer in two legs, one denied transfer, a management network apart. | A separation boundary with an explicit policy, traced with a service. |
 | [`vme-rack.yaml`](vme-rack.yaml) | **Embedded VME rack.** A VME64x crate in a control-room rack: a system-controller CPU, a second CPU, ADC and digital I/O boards and a MIL-STD-1553 board on the VMEbus backplane, and a VXS-style SRIO fabric overlaid on it through a switch card; the 1553 bus to two remote terminals and a bus monitor, and a CAN bus to a pump drive and a valve controller in the field; RS-232 console lines from both CPUs to a console server, a GPS receiver's NMEA line into one CPU (with a 10 m extension lead as the cable's `parts`), a USB log stick; a 6U VME Layer 2/3 Ethernet switch board in the crate (a fictional vendor and model) that is itself a board on the VMEbus, connects every board's Ethernet over the backplane into the crate VLAN and routes it to the operators' LAN, where an engineering workstation polls the controller's telemetry, opens console sessions and collects the boards' syslog. | A reference for a mixed architecture, one of each non-IP configuration: a shared backplane with controller-and-target cards (one the system controller), an overlay fabric of point-to-point lanes with an explicit transit group (and a port outside it), a command/response bus with a monitor, a bus of peers with a receive-only node and its protocol, serial lines both ways and one way, USB host and device, opaque ports beside IP interfaces on the same boards, and a switch board that is both a VME target and the crate's Layer 3 switch. Every interconnect carries illustrative data while the simulation runs (`traffic:`), the IP side its applications; **Send illustrative data** and **Non-IP failures** show where data can go and why it can't; the IP side never uses the interconnects. |
 | [`lab-setup.yaml`](lab-setup.yaml) | **Lab setup.** A motion test bench in an optics lab: a PC and a motion controller on a small Ethernet network (the controller's cable runs over a media converter on each end of 80 m of multimode fibre, the passive `parts` of that link); three stepper drives moving an XY stage and a rotation stage (step/direction and motor-phase signals); limit switches; a photodiode read by a DAQ unit; a laser with a TTL trigger probed by an oscilloscope; a 24 V DC supply reaching the drives and the controller through a breakout box; a USB–GPIB adapter to an old multimeter; the controller's service console is one Y cable that divides into two RS-232 legs, one through an RS-232 / USB adapter (a `split` of its `parts`). | The electronics of an experiment, not a computer network: the equipment types and kinds, data, signal and power interconnects with their roles, power passing through a connection box (`opaque_transit` of one class) and an adapter converting USB to GPIB; *Powered by* and *Supplies* in the details. Nothing of it is simulated or electrically checked, and the PC and the controller are the only IP devices. |
+| [`edge-router.yaml`](edge-router.yaml) | **Branch edge router.** One router that carries what a device configuration has: a WAN port with MTU, speed and administrative state, a routed LAN port with two tagged VLANs and a VRRP address shared with a second router, a link to it that runs OSPF, a DMZ port, a loopback, static routes (with a floating distance and a null route), an NTP client service and a DHCP relay, an ACL / firewall policy (zones, filter groups, eight rows with ACCEPT, ACCEPT_LOG, LOG_ONLY, BI, DENY_LOG, REJECT_LOG), NAT (source NAT for the LAN, a port forward) and its settings: two device profiles (Hardening, Core router), a port profile for the WAN port and values of its own. | The device configuration export has a complete, realistic source: right-click `edge1` → *Export device configuration…* and compare the file with [docs/DEVICE-CONFIG.md](../docs/DEVICE-CONFIG.md). The rulesets show the contract's fields and the order that is their meaning. |
 
 ### The private-house example
 
@@ -97,7 +99,7 @@ view draws the house as a cross-section (each device's `tier`).
   type whose policy NetAtlas enforces) with the kind *DSL modem/router*. It
   terminates the line to the provider (a Cloud, one Layer 3 hop; the cable's
   label says *VDSL2 (PPPoE)*), translates the house's addresses (its NAT
-  service, PAT), filters, and answers DNS for `home.arpa`. The Layer 3 switch
+  service, PAT), filters by its rows, and answers DNS for `home.arpa`. The Layer 3 switch
   only routes: no NAT, no firewall, no DSL.
 * **Inside.** The Layer 3 switch *core* in the basement is the gateway of
   every VLAN and the DHCP server of all three Wi-Fi networks. The distribution
@@ -117,9 +119,9 @@ view draws the house as a cross-section (each device's `tier`).
   The core's trunk to the DSL router carries three transit VLANs (110, 120,
   130), one per VRF.
 * **Policy.** The core routes inside each VRF only; traffic between the
-  zones, and to the Internet, goes to the DSL router, whose policy is the
-  relations through it: each zone's devices may open HTTPS to the Internet,
-  nothing else crosses between zones (default action: drop). So Internal
+  zones, and to the Internet, goes to the DSL router, whose
+  communication matrix has one row per zone: its devices may open HTTPS to the
+  Internet; nothing else crosses between zones (default action: deny). So Internal
   reaches the NAS directly, IoT and Guest reach the Internet but not the NAS,
   and management (VLAN 99) is routed with Internal only.
 * **Dual stack.** Internal is IPv4 and IPv6: the core's VLAN 10 interface
@@ -139,19 +141,16 @@ view draws the house as a cross-section (each device's `tier`).
   the guest phone's attempts at the NAS are dropped by the DSL router. Trace
   path from `core:Vlan30` to `192.168.10.20` with the service `tcp/445`: it
   stops at the DSL router's policy. Fail `l-core-dist`: both upper-floor
-  access points lose their uplink; *Single points of failure* lists it.
-* **Limits.** The DSL router keeps the implicit policy of the relations
-  through it, which permits a relation's service between its ends without
-  zones or a direction, so nothing is permitted between the zones here. A
-  written rule base (`policy:` with zones, ordered rules and `stateful:
-  true`, [docs/FORMAT.md](../docs/FORMAT.md#network-policy-policy)) could
-  say "Internal may open IoT, IoT may not open Internal"; the example does
-  not use one. There is no radio or roaming model, and no DSL or PPPoE
+  access points lose their uplink; Analyze's **Weak spots** lists it.
+* **Limits.** Nothing is permitted between the zones here. "Internal may open
+  IoT, IoT may not open Internal" would be one more row of the DSL router's
+  matrix (`dir: UNI`, see [docs/FORMAT.md](../docs/FORMAT.md)); the example
+  does not have it. There is no radio or roaming model, and no DSL or PPPoE
   model (see [Limitations](../docs/LIMITATIONS.md)).
 
 ### Internal test examples
 
-[`test/examples/`](../test/examples/) holds twenty more models. They are test
+[`test/examples/`](../test/examples/) holds twenty-four more models. They are test
 scenarios, not architectures: each exercises a feature, an edge case,
 validation, layout or the simulation (`addressing.yaml`, `long-labels.yaml`,
 `consistency-checks.yaml`, `protocol-simulation.yaml`, `metro-ring.yaml`,

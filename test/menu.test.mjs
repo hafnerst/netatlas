@@ -33,17 +33,17 @@ test('File menu: New model, Open model…, Save model, Save model as…, Close m
   assert.match(header, /<div id="main-menu" class="dropdown menu" role="menu"[^>]*hidden>/);
   const entries = [...menu.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
   // (ux2-menus: the examples are one entry, "Open example", that opens a submenu; it is tested below)
-  assert.deepEqual(entries, [['btn-new', 'New model'], ['open', 'Open model…'], ['btn-save', 'Save model'], ['btn-save-as', 'Save model as…'], ['btn-copy-link', 'Copy link to this model'], ['btn-copy-view-link', 'Copy view-only link'], ['btn-allow-edit', 'Allow editing'], ['btn-close', 'Close model'], ['btn-examples', 'Open example']]);
+  assert.deepEqual(entries, [['btn-new', 'New model'], ['open', 'Open model…'], ['btn-save', 'Save model'], ['btn-save-as', 'Save model as…'], ['btn-copy-link', 'Copy link to this model'], ['btn-copy-view-link', 'Copy view-only link'], ['btn-allow-edit', 'Allow editing'], ['btn-compare-model', 'Compare with model…'], ['btn-close', 'Close model'], ['btn-examples', 'Open example']]);
   // one wording rule for every entry: verb + "model", sentence case; "…" (the character, not three dots)
   // exactly where the command asks for something first (a file to open, a name and place to save to);
   // Save model and Close model act at once (Close asks only when there are unsaved changes)
   const modelEntries = entries.filter(([id]) => id !== 'btn-examples');
-  for (const [, label] of modelEntries.filter(([id]) => !/^btn-(copy|allow)/.test(id))) assert.match(label, /^(New|Open|Save|Close) model( as)?(…)?$/);
+  for (const [, label] of modelEntries.filter(([id]) => !/^btn-(copy|allow|compare)/.test(id))) assert.match(label, /^(New|Open|Save|Close) model( as)?(…)?$/);
   assert.equal(entries.find(([id]) => id === 'btn-copy-link')[1], 'Copy link to this model');
-  for (const [id, label] of modelEntries) assert.equal(label.endsWith('…'), id === 'open' || id === 'btn-save-as', label);
+  for (const [id, label] of modelEntries) assert.equal(label.endsWith('…'), id === 'open' || id === 'btn-save-as' || id === 'btn-compare-model', label);
   assert.doesNotMatch(menu + header, /\.\.\.|YAML file…|Download model/);
   // both save entries are always there; until a model is open, they (and Close) are unavailable
-  for (const id of ['btn-save', 'btn-save-as', 'btn-copy-link', 'btn-copy-view-link', 'btn-allow-edit', 'btn-close']) assert.match(menu, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="[^"]+" title="[^"]*" disabled( hidden)?>`), id);
+  for (const id of ['btn-save', 'btn-save-as', 'btn-copy-link', 'btn-copy-view-link', 'btn-allow-edit', 'btn-compare-model', 'btn-close']) assert.match(menu, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="[^"]+" title="[^"]*" disabled( hidden)?>`), id);
   // Allow editing is in the menu only while the model is view only
   assert.match(menu, /id="btn-allow-edit"[^>]* hidden>/);
   assert.match(menu, /id="btn-close"[^>]*title="Close the current model and return to the start screen"/);
@@ -125,10 +125,10 @@ test('examples: the File menu offers the curated public catalog; the internal ex
   const { EXAMPLES } = load('generated/examples.js');
   const { INTERNAL_EXAMPLES, FIXTURES } = load('generated/test-examples.js');
   // one representative example per architecture family, in the File menu's order
-  assert.deepEqual(EXAMPLES.map((e) => e.name), ['enterprise-wan.yaml', 'enterprise-campus.yaml', 'datacenter-evpn.yaml', 'virtualization.yaml', 'private-house.yaml', 'dmz-services.yaml', 'hybrid-cloud.yaml', 'ot-network.yaml', 'timing-ptp.yaml', 'cross-domain.yaml', 'vme-rack.yaml', 'lab-setup.yaml']);
+  assert.deepEqual(EXAMPLES.map((e) => e.name), ['enterprise-wan.yaml', 'enterprise-campus.yaml', 'datacenter-evpn.yaml', 'virtualization.yaml', 'private-house.yaml', 'dmz-services.yaml', 'hybrid-cloud.yaml', 'ot-network.yaml', 'timing-ptp.yaml', 'cross-domain.yaml', 'vme-rack.yaml', 'lab-setup.yaml', 'edge-router.yaml']);
   assert.deepEqual(readdirSync(join(root, 'examples')).filter((f) => /\.ya?ml$/.test(f)).sort(), EXAMPLES.map((e) => e.name).sort(), 'examples/ holds exactly the public catalog');
   assert.deepEqual(INTERNAL_EXAMPLES.map((e) => e.name), readdirSync(join(root, 'test', 'examples')).filter((f) => /\.ya?ml$/.test(f)).sort());
-  assert.equal(INTERNAL_EXAMPLES.length, 21);
+  assert.equal(INTERNAL_EXAMPLES.length, 24);
   assert.deepEqual(FIXTURES.map((e) => e.name).sort(), ['editor-new-network.yaml', 'metro-ring-arranged.yaml', 'minimal-edited.yaml']);
   assert.ok(!INTERNAL_EXAMPLES.some((x) => EXAMPLES.some((e) => e.name === x.name)), 'no internal example has a public name');
   // every public example has a title and a description
@@ -211,7 +211,11 @@ test('Find menu: next to Export, with Find in diagram… (/) and Filter object l
   assert.match(header, /<span id="view-title" class="tool-group-title">View<\/span>/, 'the View group of Physical / Logical keeps its name');
   const view = /<div id="find-menu" class="dropdown menu" role="menu" aria-label="Find" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = [...view.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*disabled><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…']], 'disabled until a model is open');
+  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…'], ['btn-keep-auto', 'Keep all automatic connections…'], ['btn-profiles', 'Profiles…'], ['btn-coverage', 'Coverage…'], ['btn-compare', 'Compare devices…'], ['btn-roles', 'Roles and users…']], 'disabled until a model is open');
+  // the device configuration's windows (R2-3): under their own heading, between separators, each a dialog naming its command
+  assert.deepEqual([...view.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Device configuration']);
+  assert.match(view, /<div class="menu-sep" role="separator"><\/div>\s*<div class="menu-title" role="presentation">Device configuration<\/div>\s*<button id="btn-profiles"[\s\S]*?<button id="btn-roles"[^>]*>[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-palette"/);
+  for (const [id, cmd] of [['btn-profiles', 'edit.profiles'], ['btn-coverage', 'edit.coverage'], ['btn-compare', 'edit.compare'], ['btn-roles', 'edit.roles']]) assert.match(view, new RegExp(`<button id="${id}" type="button" role="menuitem" aria-haspopup="dialog" data-command="${cmd.replace('.', '\\.')}"`));
   // the labels say what each one works on: Find searches the diagram, the filter narrows the object list (not the diagram)
   assert.ok(!/Filter outline…|>Find…</.test(html), 'the old labels are gone');
   assert.match(html, /<div id="find-bar" class="find-bar" role="search" aria-label="Find in diagram" hidden>/);
@@ -231,14 +235,14 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.ok(group, 'the filters are one labelled group, the last thing in the toolbar before the theme switch');
   const opts = [...group[1].matchAll(/<label class="opt[^"]*" data-priority="(\d)"[^>]*><input id="([^"]+)"/g)].map((m) => [m[2], Number(m[1])]);
   // (IP and Non-IP: the physical view's connections, shown when the model has non-IP interconnects)
-  assert.deepEqual(opts, [['opt-labels', 4], ['opt-groups', 3], ['opt-ip', 2], ['opt-nonip', 2], ['opt-networks', 2], ['opt-routes', 1]]);
+  assert.deepEqual(opts, [['opt-labels', 4], ['opt-groups', 3], ['opt-ip', 2], ['opt-nonip', 2], ['opt-networks', 2], ['opt-routes', 1], ['opt-auto', 0]]);
   // the Device types filter stays next to Devices; the old Endpoints and Servers switches are gone
   assert.ok(group[1].indexOf('class="devices-wrap"') < group[1].indexOf('class="types-wrap"') && group[1].indexOf('class="types-wrap"') < group[1].indexOf('id="opt-labels"'));
   assert.doesNotMatch(group[1], /opt-type-|data-device-type/);
   assert.match(group[1], /<button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters/);
   // on the start screen every filter is disabled; the app enables them once a model is drawn
   const inputs = [...group[1].matchAll(/<input id="(opt-[^"]+)"[^>]*>/g)];
-  assert.equal(inputs.length, 6);
+  assert.equal(inputs.length, 7);
   for (const m of inputs) assert.match(m[0], / disabled>$/, m[1]);
   assert.match(group[1], /<button id="devices-btn"[^>]* disabled>/);
   assert.match(group[1], /<button id="types-btn"[^>]* disabled>/);
@@ -256,7 +260,9 @@ test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…
   // the top level: one entry per document; a document with two formats opens a submenu, a single format is a plain entry
   const SUBS = [['btn-export-report-formats', 'Design report', 'menu-export-report'], ['btn-export-cableplan-formats', 'Cable and port plan', 'menu-export-cableplan']];
   const top = exp.replace(/<div id="menu-export-[^"]+" class="submenu"[\s\S]*?\n      <\/div>/g, '');
-  assert.deepEqual(entries(top), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…'], [SUBS[0][0], SUBS[0][1]], [SUBS[1][0], SUBS[1][1]], ['btn-export-cables', 'Cable list (CSV)…'], ['btn-export-ports', 'Port list (CSV)…']]);
+  assert.deepEqual(entries(top), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…'], [SUBS[0][0], SUBS[0][1]], [SUBS[1][0], SUBS[1][1]], ['btn-export-cables', 'Cable list (CSV)…'], ['btn-export-ports', 'Port list (CSV)…'], ['btn-export-device-config', 'Device configuration (YAML)…']]);
+  // the device configuration export (R2-3): the selected device's, after a separator; without one it says "Select a device first"
+  assert.match(top, /<button id="btn-export-ports"[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-export-device-config" type="button" role="menuitem" data-command="export\.device-config" title="Open or create a model first" disabled>/);
   // each parent: the File menu's submenu pattern (aria-haspopup, aria-expanded, aria-controls, the caret), disabled until there is a diagram;
   // its submenu follows it at once: a named menu, hidden, with HTML… and PDF… (the command ids and button ids as before)
   const DOCS = { 'menu-export-report': [['btn-export-report', 'HTML…', 'export.report', 'report', 'any browser'], ['btn-export-report-pdf', 'PDF…', 'export.report.pdf', 'report.pdf', 'A4, printable']], 'menu-export-cableplan': [['btn-export-cableplan', 'HTML…', 'export.cableplan', 'cableplan', 'any browser'], ['btn-export-cableplan-pdf', 'PDF…', 'export.cableplan.pdf', 'cableplan.pdf', 'A4, printable']] };
@@ -278,6 +284,7 @@ test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…
     assert.match(cmds, new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
   }
   assert.doesNotMatch(exp, /export-formats|btn-export-as/);
+  assert.match(cmds, /id: 'export\.device-config',[\s\S]{0,600}off\('Select a device first'\)[\s\S]{0,200}run: \(app\) => \{ const d = app\.configTarget\(\); if \(d\) void app\.exportDeviceConfig\(d\); \},/);
   assert.equal([...exp.matchAll(/aria-haspopup/g)].length, 2);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);
@@ -542,4 +549,10 @@ test('File → Open example: each example by its human title with a one-line sub
   assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'netatlas: 1\ntitle: Enterprise campus — three tiers and Wi-Fi\n' }), { title: 'Enterprise campus', subtitle: 'Three tiers and Wi-Fi' });
   assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'title: Cross-domain boundary (protocol break)\n' }), { title: 'Cross-domain boundary', subtitle: 'Protocol break' });
   assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'netatlas: 1\n' }), { title: 'x.yaml', subtitle: '' });
+});
+
+test('no id is used twice in the page’s markup', () => {
+  const ids = [...readFileSync(join(root, 'src', 'index.html'), 'utf8').matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.length > 100);
+  assert.deepEqual(ids.filter((x, i) => ids.indexOf(x) !== i), []);
 });

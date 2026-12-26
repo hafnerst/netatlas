@@ -5,12 +5,687 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.12) names
+Two version numbers are involved. The **application version** (0.1.13) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.13] - 2026-12-26
+
+A feature release about **device configuration**. A router, switch,
+firewall and the other network devices can now carry their configuration
+in the model: management access, AAA, users and roles, time and logging,
+SNMP, security, Layer 2 and Layer 3 settings, routing, VPN, NAT and the
+data-centre fabric, shared through device and port profiles, with secrets
+only as references. Their **rulesets** (the communication matrix and the
+NAT rules) are edited in a full-window table, exchanged as CSV or Excel,
+and evaluated by one engine in Trace path, the checks and the simulation.
+**Export device configuration…** writes one device's configuration as a
+standalone YAML file for a generator. It was checked against four complete
+target configurations of different platforms: each of their lines is in the
+file, follows from it by a documented rule, or is a stated passthrough line.
+It refuses, saying why, when leaving something out could change what the
+device allows. Also new: connections that settings imply are drawn
+automatically, **Compare with model…** shows what changed between two
+models, the Edit page is calmer, and simulation parameters belong to a
+whole device. The model format is still `netatlas: 1`; the rule forms of
+0.1.12 are removed (see *Changed*).
+
+### Added
+
+- **Consistency check `stp-on-aggregate-member`:** a member of an aggregate
+  whose own settings or port profile state PortFast, BPDU, root or loop
+  guard, STP path cost or port priority: the aggregate is the spanning-tree
+  port, so the member's value has no effect.
+
+- **STP path cost and port priority of a switch port** (`l2.stp_cost`,
+  `l2.stp_port_priority`): settings in the port's Configuration card, under
+  More…. The simulation elects the spanning tree with them, and the device
+  export writes them in the interface's `settings`.
+
+- **Consistency check `management-admitted-nowhere`:** SSH, Telnet, HTTP,
+  HTTPS or SNMP is stated on, but an input or control-plane group that
+  applies everywhere and denies by default has no row that admits it, so
+  nobody can reach it.
+
+- **Routing, VPN, NAT and Layer 2 for configuration:** BGP maximum prefixes,
+  next-hop-self and a peer address; OSPF area and passive on a network
+  without a neighbour, and the reference bandwidth; FHRP timers, preempt
+  delay and tracked interfaces; IPsec identities, CA and revocation, PFS, dead
+  peer detection, who initiates, separate ciphers for the data and "came
+  through IPsec" as an ingress in filter rows; IPsec and WireGuard on one
+  device; NAT exemption, masquerade and any protocol; MSTP region and
+  instances, voice VLAN, static aggregates, TCP MSS clamp, an out-of-band
+  management port, a DHCP scope's NTP servers, and VRFs with route
+  distinguishers and targets. What the simulation uses (OSPF passive, BGP
+  peer address, FHRP tracking, NAT values, "came through IPsec") agrees with
+  the path analysis; the rest is configuration only. The device export
+  carries all of it. The Edit form has fields for them, with VRFs as a list.
+- **Data-centre fabric for configuration:** VLAN and VRF VNIs, VTEP, EVPN and
+  BFD on BGP and OSPF sessions, MLAG, anycast gateways, quality of service and
+  sFlow. Values that follow from the model (route distinguishers, targets,
+  the MLAG peer link and address) are exported as worked out and never
+  guessed.
+- Checks for IPsec peers (PFS off, certificate peers without an identity or a
+  revocation check, an identity open to guessing), for rows about tunnel
+  traffic, for NAT exemptions, and for data-centre fabrics (MLAG pairs without
+  a cable, anycast gateways on one leaf or with different MACs, EVPN sessions
+  without authentication, shared VNIs and route targets).
+- **Identity and access:** a user's password says what its reference holds
+  (plain text or a hash form), SSH keys are a list of public keys or
+  references, and a user can have a full name. New settings for password
+  history, age and changed characters, the lockout window, SSH password login
+  and port, AAA authorization, fail-through, console order and change of
+  authorization, a server's timeout and source, SNMPv3 access and views, trap
+  receivers with a version and user, 802.1X clients, reauthentication and
+  fail and critical VLANs, and a different source per service (which NTP,
+  syslog and AAA follow, statically and in the simulation). HSRP and GLBP
+  groups take authentication. The device export carries all of it, and old
+  files load and export unchanged.
+- Roles and users has one row per user; AAA servers, trap receivers and
+  SNMPv3 users have their details in the row's Options.
+- Checks `ssh-password-no-lockout`, `snmpv3-write-unencrypted`,
+  `user-secret-plain`, `ssh-key-private` and `fhrp-auth-partial`: access that
+  is less protected than it looks.
+- **Time and logging:** NTP servers can carry a key, "prefer", "fast start"
+  and NTS; NTP keys have a number and an algorithm; syslog servers can carry
+  a transport (UDP, TCP, TLS), port, trusted CA, certificate name and
+  severity; the syslog facility can be set. An NTP server can say which
+  networks may ask it (one written with host bits set gets a warning and is
+  exported as its network), where it listens and that it offers NTS. PTP has more
+  profiles, a transport, a delay mechanism and a clock step (configuration
+  only: the simulation runs the default end-to-end profile). Passthrough
+  takes a list per key. The device export carries all of it.
+- `management.allowed_networks` and `snmp.allowed_networks`: a network written
+  with host bits set (`10.0.99.5/24`) gets a warning that names the network, and
+  the device export writes the network, each one once.
+- NTP servers, NTP keys, syslog servers, AAA servers and SNMP users are
+  edited as rows on the Configuration card; what is rarely needed is behind a
+  row's Options or the group's More…. *Move to NTP servers* brings a network
+  device's NTP upstreams into its one list.
+- Checks `ntp-key-weak`, `ntp-auth-incomplete`, `ntp-nts-with-key` and
+  `syslog-tls-incomplete`: time and logs that are less protected than they
+  look.
+- Device export: BGP neighbours, route policy, LACP, spanning tree, VLAN names,
+  interface descriptions, preemption and the prefixes behind NAT names;
+  `not_represented` lists what the file leaves out.
+- Check `firewall-device-unfiltered`: a firewall or router that filters transit
+  traffic but not traffic to itself.
+- **Compare with model…** (File menu, palette) compares the open model with
+  a NetAtlas file and lists the differences in a tool window:
+  - **Model differences:** objects added, removed or changed, matched by
+    their id; formatting, comments and key order don't count. ACL and NAT
+    rows are compared in order, so moved rows show. Layout and saved views
+    are in a folded group. A rename shows as removed and added, with
+    "probably renamed from …" when nothing else changed. Secrets are never
+    shown.
+  - **Functional differences:** the same analyses on both models: the
+    services each device depends on (reachable or not, with the reason),
+    each device's effective configuration as the device export writes it
+    ("not comparable" when it is blocked in both), and the consistency
+    findings that are new or resolved.
+  - A click selects the object in the diagram. After an edit the window
+    says Outdated and offers *Compare again*. *Save comparison…* writes the
+    same content as a standalone HTML or CSV file.
+- `npm run diff -- a.yaml b.yaml [--json]` prints the same comparison
+  without a browser.
+
+- **Automatic connections**: connections that device settings and services
+  imply (syslog, NTP, AAA, SNMP polling and traps, CAPWAP, DNS, DHCP relay)
+  are drawn in the Logical view as thin dashed lines from client to server,
+  labelled "… · auto", with their source. They are worked out once for the
+  diagram, the simulation, the checks and the communication matrix, and never
+  written to the file. Eight or more clients of one server are bundled into
+  one line. *Automatic connections* (Filters, palette) shows or hides them;
+  on by default.
+- **Keep as relation**: an automatic connection, a selection of them or all
+  of them (*Keep all automatic connections…*, with a preview) become
+  ordinary relations, in one undo step.
+- A device's form lists its connections, automatic and drawn, and the
+  servers its settings name that the model does not have, with
+  **+ Add server**. Fields that name servers say where each server is.
+- **The communication matrix marks each row**: modelled, covered by an
+  automatic connection, not modelled, or no connection. One click on a
+  hollow mark creates the relation; *Not modelled (n)* filters the rows, and
+  *Create relations for n rows* creates them all after a preview. The
+  spreadsheet has a read-only `connection` column.
+- The check `relation-not-in-settings`: a drawn relation to a server that
+  its client's settings don't name.
+- draw.io and PDF exports put automatic connections on a layer of their own,
+  and the design report lists them by device.
+
+- **Configuration for more device types**: VPN gateways, load balancers,
+  access points, IDS/IPS and Security gateways can hold device settings,
+  configuration profiles and local users, and their Edit form has the
+  Configuration category. VPN gateways and load balancers take the same
+  settings as a firewall, the others the management settings. On an IDS/IPS
+  and a Security gateway, port settings and port profiles are for the
+  management interfaces only; a management or logging source interface that
+  names a data or domain port is warned about. The device configuration
+  export of these types lists their settings and what is not stated.
+- A Security gateway and an IDS/IPS ask the AAA, syslog and NTP servers
+  their settings name by a management interface only, in Trace path, the
+  dependencies and the simulation, also when the management cable fails.
+
+- **Edit several ports…** (formerly *Bulk edit ports…*): ports are picked
+  on a port strip (click, `Shift`+click or drag for a run, quick picks), the
+  picked ports are marked in the diagram, and the actions are Access VLAN,
+  Set VLAN list, Add VLANs, Remove VLANs and Port profile; each port has its
+  own On / Off. The preview groups the changes.
+- **One NAT rule for TCP and UDP**: `p-type: TCP,UDP` on a NAT row.
+- **Clients from the device settings**: a switch, router or firewall whose
+  settings name an AAA, syslog or NTP server (`aaa.servers`,
+  `logging.syslog_servers`, `logging.ntp_servers`) is that server's client
+  in the simulation and the checks; the server's card lists them. The check
+  `server-setting-mismatch` reports a setting that names a device without
+  that service, or the other protocol.
+- The check `rule-place-unreachable` reports a ruleset row whose ingress or
+  egress its filter group's bindings can never match.
+- Fill from the model: a VPN peer's `local_subnets`, `remote_subnets` or
+  `allowed_ips` from the two gateways' protected networks; suggestions for a
+  DHCP scope's gateway, the management interface and the management VRF.
+
+- **Hosts… in the ruleset editor**: a panel at the right of the table that
+  lists every host the rules name, with its address, source (list, rules,
+  model) and state. Host changes are draft steps and are written by the same
+  Apply as the rules; hosts that the rules name with one valid address are
+  added to `hosts:` then. One address with two names is a warning
+  (`host-address-shared`): use one name everywhere, or keep both, which
+  records the others as the host's `aliases`. Typing in a host or address
+  cell suggests hosts with their addresses and fills both cells.
+- **Unmanaged switches** (`unmanaged: true`, switches only): chosen beside
+  Layer 2 and Layer 3 on the Edit page. They forward every frame as it came,
+  BPDUs too, in Trace path and in the simulation; they have no VLANs,
+  addresses, services or configuration, and Export → Device configuration
+  says why it is off. The check `unmanaged-loop` finds a loop of unmanaged
+  switches that no spanning tree blocks, and three checks report what an
+  unmanaged switch undoes behind a port (VLAN mix, port authentication,
+  port security).
+- **VPN parameters for routers and firewalls.** `services.vpn` can state
+  its WireGuard (`wireguard`) or IPsec (`ipsec`) parameters, as additive
+  keys. Keys and pre-shared keys are secret references (`vault:` …), never
+  literal; the VPN card shows "set", and the device configuration names
+  what is missing.
+- **New device settings** for password rules, AAA, NTP, syslog, port
+  security, DHCP snooping and ARP inspection, with the implied-on rule, and
+  new consistency checks (`secure-off-not-stated`, `feature-incomplete`,
+  `setting-no-effect`, `fips-algorithms`, `vpn-weak-crypto`).
+- **Rulesets in the model.** A router, Layer 3 switch or firewall carries
+  its ACL / firewall rules and its NAT rules in the model, as two ordered
+  lists with stable ids: `communication_matrix` (cm-1, cm-2 …) and
+  `nat_rules` (nat-1 …), with the exact field ids of the field contract
+  (`s-host`, `s-ip`, `s-port`, `d-host`, `d-ip`, `d-port`, `p-type`, `dir`,
+  `action`, `ingress`, `egress`, `filter-group`, `priority`, `bandwith`,
+  `max-latency`, `source`, `Comment` …; `nat-type`, `nat-ip`,
+  `translation-ip`, `nat-port`, `translation-port`, `network-interface`).
+  The feature blocks say whether a feature is on and where it applies:
+  `policy:` gains `enabled`, `default_action` (allow or deny, never
+  assumed) and `filter_groups` (a group bound to interfaces or zones, in or
+  out); the NAT service gains `enabled`. Disabling a feature keeps its rows.
+  Every field has an explanation (the editor's tooltips, FORMAT.md's
+  legend). An empty field is never ANY: it is a warning, and the row is not
+  evaluated until it is filled in.
+- **The ruleset editor.** A device's ACL / firewall policy card shows each
+  ruleset as one line (rows and problems) and **Configure entries…** opens
+  the rows in a full-window editor: a windowed table that stays fast with
+  thousands of rows, keyboard navigation, editing in place (drop-downs for
+  the closed lists, suggestions for hosts and interfaces), multi-cell paste
+  from a spreadsheet (cells are only ever text), search, column filters and
+  sorting as views that never change the evaluation order, insert,
+  duplicate, move up and down and move to a position, move and bulk edit
+  with the rows they touch (selected, filtered or all) counted and previewed
+  first, and delete after a confirmation that names the rows. Errors and empty fields are marked in the cell, **Next
+  problem** jumps to them, **Legend** explains every field. The editor works
+  on a draft: nothing reaches the model before **Apply**, which is one undo
+  step; Cancel or Esc leaves it as it was. During a simulation or in a
+  view-only link it opens read-only. A trace or diagnosis that names the
+  deciding row opens the editor on that row.
+- **The communication matrix is evaluated** by the one policy engine of
+  Trace path, the checks and the simulation: addresses, ports, protocol
+  (TCP, UDP, ICMP type and code, IPV4 / IPV6 for every protocol of that
+  version, the others by protocol number), ingress, egress, filter groups,
+  UNI and BI, the first row that decides, the default action; ACCEPT, DENY,
+  REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides),
+  INSPECT (passed and marked: the further inspection is not simulated),
+  DENY_REDIRECT (sent out of the row's egress port to the far end of its
+  cable, which takes it as a frame addressed to it). What is not evaluated passes in the
+  simulation, marked in the log, and is indeterminate in the checks:
+  reached is not allowed. A firewall's routed multicast is decided by its
+  rows when its policy is enabled.
+- The NAT rows are simulated (SNAT, PAT when `s-host` names a network,
+  port forwards), and Trace path traces a port forward on from the NAT
+  device.
+- The Inspector lists both rulesets under the device's **ACL / firewall
+  policy** card (add, move, delete; **Configure entries…** opens the editor), and
+  *Assign missing ids* gives rows their ids. A diagnosis names the deciding
+  row by its id.
+- **Export device configuration…** (a device's right-click menu): the configuration of one device as a standalone YAML file (`schema_version: 1`, [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): interfaces with MTU, port speed and duplex (from the cable end), addresses and VLANs, VRFs, static routes, routing protocols with their parameters and interface bindings, and the services' parameters. With the rulesets it writes the ACL / firewall and NAT features with their state, and every row of `communication_matrix` and `nat_rules` in the order it was written; a disabled feature keeps its rules with `enabled: false`. It refuses (and says why) when leaving something out could change what the device allows: a feature that does not say whether it is enabled, no default action, a row with an error, a host name that stands for several addresses. Only values the model states, deterministic, never labels, attributes or secrets; a dialog names what the file leaves out and what blocks it.
+- The new public example **edge-router** (a branch edge router with VRRP, OSPF, NTP, a DHCP relay, an ACL / firewall policy and NAT) is the model for the device configuration export.
+- Two optional keys: a device's `hostname` and an interface's `admin_state` (`up` or `down`), in the Edit form and in [docs/FORMAT.md](docs/FORMAT.md). Neither changes the analysis or the simulation.
+
+- **ACL rules on Layer 2 switches.** A switch that routes nothing may hold
+  a policy and a communication matrix: its rows decide the IP packets it
+  bridges, its ports (or zones, or ANY) as ingress and egress, in Trace
+  path, the checks and the simulation alike. Non-IP frames pass. A
+  switch's *Stateful* toggle is off by default. NAT rules stay refused on
+  an L2 switch. Propose rows from relations… works for an L2 switch too.
+- **Device configuration.** A router, Layer 2 or Layer 3 switch or firewall
+  can carry its configuration: hostname and pre- and post-login banners,
+  management access, AAA, users and roles, time and logging, SNMP, discovery,
+  crypto, security, Layer 2 and Layer 3 settings, on the device and on each
+  port. Each of the 134 settings is defined once, with its value type and
+  range, the device classes it applies to, an explanation and an example
+  (FORMAT.md, *Device settings*, has the full table). A setting nobody wrote
+  has no value: it is never filled in with a default, and *absent* is not
+  *off*. The device and port forms have a **Configuration** card that shows
+  each setting as set here, inherited (and from where) or not stated, with a
+  badge on those the simulation uses.
+- **Configuration profiles.** Device profiles (`config_profiles`) and port
+  profiles (`port_profiles`) hold settings to share; a device or port lists
+  them in order, a later profile wins, and its own value wins over all of
+  them. A device-profile setting that does not apply to a device is skipped,
+  so one Hardening profile serves routers and switches. Starter profiles
+  (Hardening, Campus access switch, Core router, User port, Uplink, AP port,
+  Server port) are copied into the model to change. **Find → Device
+  configuration → Profiles…** adds, duplicates, renames and deletes profiles and applies one
+  to devices or ports after a preview of what changes; **Edit several
+  ports…** sets a port profile on many ports. **Find → Device configuration →
+  Coverage…**
+  shows per device and category what is stated, partly stated or missing,
+  and **Compare devices…** sets devices side by side.
+- **Roles and users.** Six built-in roles (admin, network-engineer,
+  security-admin, operator, auditor, read-only) on a vocabulary of twelve
+  permissions; a custom role (`roles`) starts from one, adds or removes
+  permissions and carries vendor hints. Users are listed on a device or in a
+  device profile with their role and how they log in. **Find → Roles and
+  users…** shows them.
+- **Custom settings and vendor passthrough.** `custom_settings` defines your
+  own settings (ids `custom.<id>`), validated like the built-in ones;
+  `x-<vendor>` blocks on a device, port or profile carry vendor lines that
+  NetAtlas exports as written and does not validate.
+- **Secret references.** Every secret (a user's password, the enable secret,
+  SNMP communities and keys, AAA and NTP keys, routing-protocol keys) is a
+  reference such as `vault:net/netadmin` or `env:NAME`, never the secret
+  itself. A literal secret is an error, is not kept and is never exported.
+  Banners and passthrough text that look like they hold a secret are warned
+  about.
+- **Hardening checks.** The settings follow the common hardening guides
+  (CIS, DISA STIG, NSA, BSI), and validation warns about what they warn
+  about: users without anyone who may manage users, SSH on without a way
+  to log in, a single syslog, NTP or AAA server, SNMPv3 without privacy, a
+  read-write community, local login before the AAA servers, PortFast on an
+  uplink, a management interface or VRF that does not exist. New
+  consistency checks: `management-acl-outside` (an input row that admits
+  management from outside `management.allowed_networks`),
+  `management-in-band` (a device with VRFs managed in-band) and
+  `firewall-routing` (a firewall that runs a routing protocol).
+- **VLAN 1 hygiene.** On a switch configured with settings, an access port
+  in VLAN 1, a trunk with native VLAN 1, the management interface in VLAN 1
+  or unused ports parked in VLAN 1 are warnings (the check `vlan1-in-use`).
+- **Filter-group kinds.** A filter group may say which traffic it filters
+  with `kind`: `global`, `vlan` and `port` on switches (VLAN ACLs and port
+  ACLs), `forward` for routed transit traffic, `input` (also called
+  `control-plane`) for traffic to the device itself and `output` for
+  traffic it sends. Bindings name ports, VLANs (also ranges) or interfaces
+  with `dir: in | out | both`; the policy card suggests the device's own
+  and marks those that exist. A binding that names nothing of the device
+  matches nothing (the info `filter-binding-unknown`), and a group that
+  filters nothing is a warning (`filter-group-nothing`). Input and output
+  groups have their own default action. Trace path, the checks and the
+  simulation apply every kind.
+- **Routing-protocol authentication.** OSPF, IS-IS and BGP relations and
+  VRRP groups take an authentication mode, a key as a secret reference and
+  a key ID where the protocol has one; BGP also GTSM (`ttl-security`). Both
+  ends must agree, compared by the reference's text, never a key: otherwise
+  the adjacency or session does not come up, in Trace path and in the
+  simulation alike, VRRP members that disagree each become master, and the
+  check `routing-auth-mismatch` names the pair. The device export writes the
+  settings with the key's reference.
+- **IPv6 extension headers in rules.** A row with `p-type: IPV6` can match an
+  extension header by its Next Header number in `p-option-type` (0
+  hop-by-hop, 43 routing, 44 fragment, 60 destination options, 50 ESP, 51
+  AH) and, with 43, the routing header's type in `p-option-code` (0 for the
+  deprecated RH0). The simulation's packets carry their header chain and are
+  decided per packet; Trace path leaves such a row undecided. The `.xlsx`
+  exchange checks the new combinations.
+- **The simulation uses the configured settings** marked as simulated, and a
+  configured value wins over a simulation attribute: proxy ARP and ICMP
+  redirects (off unless configured: a router then answers ARP for what it
+  routes elsewhere, or tells a sender of the better next hop on its subnet
+  and forwards anyway; neither was simulated before), ICMP unreachables, gratuitous ARP sent and accepted
+  (on unless configured off), directed broadcasts, the spanning-tree mode,
+  bridge priority (also per VLAN), PortFast, BPDU guard and root guard, and
+  the number of ECMP paths. The simulation's parameters name where each
+  value came from (the device, a port or a profile). The spanning tree of
+  the static views elects the same root from the configured priority.
+- **The device export writes the configuration** (still `schema_version: 1`,
+  [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): the effective settings by
+  category and per port after the profiles, the users with their secret references, the roles they
+  use with permissions and vendor hints, the vendor passthrough, a
+  `not_stated` list of what nobody wrote, the filter groups with their kind
+  and bindings, and the routing protocols' authentication.
+- **A host list** (`hosts`, a new optional top-level key): named hosts with
+  one address or prefix each, shared by the rules of every device. A rule's
+  `s-host` or `d-host` written as listed is marked *listed* and its address
+  is checked against the list; written in another case ("The host list
+  writes WEB01"), with another address ("WEB01 is 10.1.0.10 in the host
+  list"), or in another case than other rules write it ("Written WEB01 in 3
+  other rules"), it is a warning with a one-click fix. Renaming a host or
+  changing its address asks whether the rules that use it change too, in
+  the same undo step. The list changes no evaluation: a rule matches the
+  addresses it writes. The model's devices are offered as hosts to add.
+- **Importing rules without the `netatlas-id` column.** A spreadsheet's rows
+  are matched to the rules by their id when it holds, otherwise by what the
+  rule matches (addresses, ports, protocol and options, direction,
+  interfaces, filter group; a NAT rule's type, address, protocol, port and
+  interface). Each row is new, changed, unchanged, ambiguous (it fits
+  several rules: you choose), or a conflict; the rules the file does not
+  hold are listed as *not in the file*. An id that a sort or a paste moved
+  onto another rule's row is a conflict ("this id belongs to rule 4, but
+  the row matches rule 7"), never applied as a change. A row and a rule
+  that differ in one column are shown as possibly the same rule, to link
+  with one choice. You choose per row and per changed cell, or by bulk
+  action: apply all (new and changed rows), add new rows, update changed
+  rows, delete the rules not in the file (separate, with the count). The
+  whole import is one undo step.
+- **Excel checks without macros.** The `.xlsx` of a ruleset marks
+  addresses with an octet over 255 or a prefix over 32, ports outside
+  1–65535, malformed port lists and ranges, and ICMP values over 255 by
+  their formatting alone; a one-port or ICMP cell warns as you type it.
+- **Find → Device configuration**: Profiles…, Coverage…, Compare devices…
+  and Roles and users…, also linked from a device's Configuration card;
+  **Export → Device configuration (YAML)…** for the selected device.
+- **Hosts…: Add from the model.** Search the model's devices,
+  interface addresses and networks, tick one or several and add them as
+  hosts with their addresses in one undo step. An address the list already
+  has is not offered again.
+- **The ruleset editor's row menu**: a right-click on a row, Shift+F10 or
+  the menu key opens Insert above, Insert below, Duplicate, Edit row… and
+  Delete…; on a host not in the list, Add to host list.
+- **An ICMP code must belong to its type**, in the editor, the checks, the
+  import review and both workbooks (a conditional format): only the type's codes or ANY, and only ANY when the type is ANY
+  or empty. The editor's code lists hold every code IANA assigns to each
+  listed type, and a filled ICMP cell shows its name, such as
+  8 (Echo request).
+- **A column named `id`** (as the editor names it) is read as the row ids
+  on import and matched first, without a baseline; a file cannot have both
+  `id` and `netatlas-id`.
+
+### Changed
+
+- **The rule forms of 0.1.12 are removed**: a device's `policy.default` and
+  `policy.rules`, a firewall's `simulation.allow` and the NAT service's
+  `rules` are errors that name what to write instead (`default_action`,
+  `communication_matrix`, `nat_rules`); `services.nat.inside` / `outside` and
+  `services.wireless_controller.aps` warn and are ignored. FORMAT.md lists
+  every removed key. A firewall's `simulation.default_action` is
+  `deny_action`; NAT translates TCP and UDP only.
+
+- **Edit several ports…** is one tool (it replaces Assign VLANs to ports…):
+  every port is shown at once, and **On** / **Off** under a port enables or
+  disables it with one click. **Port placement** stands at the top of a
+  device's interfaces; the last category is **Simulation & attributes**.
+  The hint of **Routed port** says what a routed port is.
+- **Simulation parameters are set for a whole device**, in one place of its
+  form with those of its services; ports, logical interfaces and service
+  cards show none. LACP mode and rate, storm control, link-up delay,
+  loss-of-signal detection, the PIM DR priority and others are attributes
+  of the device. The design report's Spanning tree table reads edge ports
+  from the port setting and has no column for ports without spanning tree.
+- **Rule tables:** one click opens a cell with suggestions (hosts,
+  addresses, interfaces, zones, filter groups) and shows the whole list;
+  the row keys also work from the open cell.
+  Choosing a NAT host no longer overwrites a written `nat-ip` or
+  `translation-ip`.
+- **Rule spreadsheets:** import reads CSV, `.xlsx` and `.xlsm` (its macros
+  are ignored: only the cells are read); export writes `.xlsx` and CSV.
+- **Edit several ports…** has **Set VLAN list** (was *Trunk VLANs*), **Add
+  VLANs** and **Remove VLANs**: the last two take several VLANs and ranges,
+  work on every chosen port and keep its other VLANs (an access port that
+  gains a VLAN becomes a trunk with its VLAN as native). The bulk *Enable /
+  disable* is gone: each port has its On / Off.
+- **Rule grids** (communication matrix, NAT rules): select several rows and
+  delete them at once with `Delete`, the bar's **Delete…** or the row menu.
+  Every delete of rows asks first in a small pop-up that names them, in
+  place of the "Delete rows" panel; `Delete` with rows selected deletes them
+  rather than emptying a cell.
+- **Removed:** `simulation:` on an interface or a logical interface is
+  ignored with a warning; write the attributes in the device's
+  `simulation:`. `stp_cost`, `stp_port_priority` and `stp_root_guard` are
+  the port's settings; `flapping` and `stp` have no replacement (flapping is
+  started during a simulation).
+
+- A plain syslog host means UDP 514 everywhere, as the device export says. A
+  collector of the model that listens only on another port, on TCP or on TLS
+  gets no connection from it, and `server-setting-mismatch` says what to write
+  in the server's row. Before, the plain host followed the collector.
+- The device export states one NTP list for a managed network device: where
+  both the NTP servers and the NTP service's upstreams are written, they are
+  merged into the NTP servers.
+- A TCP service is refused in the simulation on a port its server's written
+  `listening` leaves out, as the static analysis already decided, and it
+  accepts the new connection of a client that was powered off.
+- Device export: durations have a unit; PTP's simulation-only values are left
+  out; the default action says it covers transit traffic.
+- Export device configuration: what the file leaves out is grouped by part, and
+  entries with the same reason share a line. A problem about missing filter
+  groups leads to the button that adds one.
+- The attribute `service-proto` gives a relation of a custom protocol its
+  port in the simulation.
+- The release size budget is 7 MiB (was 6 MiB), by the maintainer's
+  decision, for the ruleset editor, the hosts view, the spreadsheet exchange
+  and the device configuration.
+- When a device's type changes, the settings the new type can't hold are
+  listed under *Not used by this device* ("Settings that do not apply"),
+  with one Remove.
+- The Coverage view names each device's type under its id.
+- *Edit several ports* and *Profiles › Apply…* offer port profiles only for
+  ports that can hold settings.
+- **The Edit form of every device type** follows the router and switch form.
+  The categories follow the device, and its main function comes second:
+  Firewall policy, Inspection, VPN, Domain separation, Wi-Fi networks or
+  Load balancing. A built-in function shows a
+  "Built in" chip and no switch. Ports show only the fields they can use,
+  unless a value is written.
+- **Services and routing protocols are switches**, on routers and switches
+  too: the ones in use first, then an Off line for every other one the
+  device can run (more than six are folded). What a device can't run is not
+  listed. Turning one off asks first when values would go.
+- **Devices that don't route** (servers, endpoints, access points, VMs as
+  hosts …) have *Management* with a default gateway and static routes only,
+  and no routing protocols.
+- **Not used by this device** lists the values a device can't use, each
+  with Remove. Changing a device's type, mode or purpose says which values
+  stay.
+- A VM is a host or a virtual router or firewall, in one choice. A
+  firewall's policy says "Off: passes everything" or "Not stated: filtering
+  not evaluated". A transparent firewall shows no Layer 3 settings and no
+  addresses on its data ports unless they are written. Equipment shows its
+  network and opaque ports apart, adds an opaque port in one step, and says
+  what passes between them under Transit.
+- A load balancer's virtual address and Source NAT are marked as not
+  simulated. The device export names missing domain separation, inspection
+  or firewall policy in `not_represented`.
+
+- **NAT works out its interfaces from its rows.** A SNAT row translates on
+  the way out of the interface whose network holds its `translation-ip`, a
+  DNAT row on the way in through the interface whose network holds its
+  `nat-ip`; none or several is said and not simulated. The NAT service asks
+  only for `enabled`, a DNAT row's `network-interface` is optional, and the
+  configuration export derives the inside and outside interfaces.
+- **A Wireless controller lists no access points**: each access point names
+  its controller, and the controller's card shows them.
+- The ruleset editor fills a row's empty ingress and egress from its filter
+  group's binding, starts new rows in a device's only filter group, and a
+  new NAT row's other host with ANY.
+
+- **Add from the model** (Hosts…) lists the devices folded, one line each,
+  and names a picked host `<device>-<interface>`. *Rename inside these rows
+  only…* is gone: every rename is a draft step now.
+- **A calmer Edit page.** A device's form shows one line per category with
+  a summary; open what you need. ACL / firewall policy, NAT, services and
+  routing protocols each have one On / Off switch: off or not stated writes
+  nothing, and Off keeps the policy and NAT rules. A switch's VLANs are one
+  table with IGMP / MLD snooping per VLAN. Long port and route lists have a
+  filter. Hostname, group, notes and documentation link share one fold in
+  Identity.
+- **The Configuration card** shows its settings in groups, with one switch
+  per feature and an overview of what is on, off and not in the
+  configuration.
+- **Field hints** show only on the ⓘ (pointer, click) and on keyboard focus;
+  "Show all field hints" is removed.
+- A switched VLAN without an IGMP / MLD snooping choice is a **warning**,
+  no longer an error.
+- **The NAT rules are easy to find.** Every device that routes shows its
+  NAT rules as a section of their own, also before it has any (**Add the
+  first NAT rule…**), with a NAT chip in the form's index. They were folded
+  inside the ACL / firewall policy card and offered only once a device had
+  NAT rows or a NAT service. The ruleset buttons say what they open
+  (**Configure communication matrix…**, **Configure NAT rules…**), and
+  **Remove policy** sits at the end of the policy card.
+- **Every text field uses one style** (1 px border, rounded, theme
+  colours): the Configuration card, filter groups, Trace path, Analyze, the
+  simulation forms and the ruleset editor no longer show the browser's grey
+  boxes. The ruleset editor's buttons have the app's size.
+- **The ruleset editor's panels work one way.** Columns, Filter…, Export…,
+  Import…, Review changes, Bulk edit… and the others open at the right of
+  the table, one at a time, with their title and Close at the top and their
+  actions (such as Download) at the bottom; Legend and Hosts… take the
+  whole editor, and so does every panel in a small window. Esc closes one
+  step at a time and returns to the button that opened the panel. F6 moves
+  between the toolbar, the table, a panel and the footer.
+- **The import review takes the whole editor**, with its Note column first
+  (the "possibly the same rule" hint and the choice of the rule to update),
+  the table's column widths and the column groups. Its buttons say what
+  they do: Tick all, Tick new, Tick changed, Tick deletions, and Take the
+  ticked rows into the draft.
+- The ruleset editor: a line under the table says the active row's problem
+  in words, with Next problem (F8); the row buttons have a column of their
+  own with line icons; the title line names the device and the ruleset
+  once; Review changes lists each change with the old value struck through.
+- Import messages name the ruleset ("the communication matrix") instead of
+  its YAML key, and say what to do with an unknown column.
+- The Configuration card: a chip with the number of settings set; the
+  categories on one row (a list in a narrow panel); "configuration only"
+  said once per tab, with "simulated" on the settings the simulation uses.
+  **Add profile ▾** is a menu, the Profiles window opens with the focus on
+  its selected tab, its Delete is red, and Compare names the device in its
+  results ("only edge1").
+- Trace path's button is **Trace path** (was Check communication), and
+  Analyze's banner no longer says "Analyze: Analyze".
+- A window 640 px high or less (800 × 600) shows one region at a time
+  (was 560 px), so the diagram gets the window's height.
+- The status line no longer shows "· ·" when its counts are hidden; the
+  empty-model card and the simulation setup's summary fit a 600 px window.
+
+- **An import no longer stops at a conflict**: the rows you take are
+  applied, and conflicting or ambiguous rows stay as they are until you
+  choose for them. A row with an error still stops the whole import. A file
+  without the `netatlas-id` column is no longer only appended.
+- **A firewall without a policy is not evaluated.** It no longer permits
+  the traffic of the model's relations through it and its `allow` list:
+  drawing a relation creates no rule. Its traffic passes in the
+  simulation, marked, and the checks say indeterminate. Write a `policy:`
+  with its rows.
+- A firewall's simulation attribute `default_action` (drop or reject) is
+  renamed `deny_action`; `default_action` is now the policy's allow or deny.
+- A Layer 2 switch's policy can now filter per VLAN and per port
+  (filter-group kinds); a filter group without a `kind` filters transit
+  traffic at its interfaces or zones exactly as before, and a model without
+  input or output groups filters no traffic to or from a device.
+- A device setting the simulation uses wins over the simulation attribute
+  of the same meaning (`bridge_priority`, `stp_edge`, `max_paths` …), which
+  still applies where no setting is written.
+
+### Fixed
+
+- **Edit several ports…** always shows why **Apply** is unavailable and what
+  it changed, right above the button; with many ports or in a small window
+  this was out of view. VLAN ranges with spaces (`1 - 100`) or a pasted dash
+  are accepted, and the quick picks follow changes made in the dialog.
+
+- **Communication matrix:** `filter-group` offers the device's filter groups,
+  not its zones and interfaces; NAT `network-interface` offers interfaces only.
+- **Rule spreadsheets:** an exported workbook no longer marks `ANY` in
+  `s-port` or `d-port` of a protocol without ports; NAT rules imported
+  without the `netatlas-id` column match masquerade and NO_NAT rows of one
+  interface by their hosts instead of reporting them as ambiguous.
+- An interface's configuration no longer shows an empty **Quality of
+  service** section while the device's is not on.
+
+- **`management-acl-outside` and SNMP:** a row that admits SNMP is compared
+  with `snmp.allowed_networks`, the setting that limits SNMP, and no longer
+  with `management.allowed_networks`, which limits logins only.
+
+- Clearing a relation's value for one end no longer leaves an empty block in
+  the file.
+- SNMPv2c communities and SNMPv3 users were not shown on the Configuration
+  card, although a file could state them.
+- Device export: conflicting relation values are no longer exported; eBGP and
+  iBGP relations are; a refused relation key blocks the export.
+- Device export: an error whose device is not known blocks the export instead of
+  leaving a part out unsaid; a secret in a relation's text parameter is left out.
+- A correct port forward no longer warns about its host's address; password rules
+  and public SSH keys are no longer taken for secrets; `privilege 15` is
+  suggested for administrators only.
+- *Edit several ports…* no longer offers opaque ports.
+- A policy that is switched off no longer needs a default action (it blocked
+  the device export).
+- NTP without a stratum or an upstream server gives one message, not two.
+- Turning a Wireless controller off asks first and lists the access points
+  that name it. A VM changed from router to host keeps its addresses.
+- Messages say "an IDS/IPS" and "an Access point".
+
+- An unapplied edit in the ruleset editor no longer disables *Add from the
+  model*.
+- Trace path and the simulation agree on frames through devices that are
+  not VLAN-aware (access points, inline IDS, Layer 2 forwarders): such a
+  port passes a frame as it came.
+- After a change to the host list, the ruleset editor closed instead of
+  opening again on Edit hosts.
+- A second Esc in the ruleset editor could close it with a panel open, or
+  skip "Discard the draft?".
+
+### Security
+
+* A model never needs to hold a secret. Passwords, keys and SNMP
+  communities of the device settings, users, VPN peers and routing
+  protocols are references (`vault:…`, `env:…`, `${NAME}`, `<name>`). One
+  written as text is an error, is not kept in the loaded model and blocks
+  that device's configuration export. Vendor passthrough lines and role
+  hints that look like they hold a secret are refused the same way;
+  banners get a warning.
+* The device configuration export writes no secret from a secret field,
+  only its reference. Interface descriptions, VLAN names, relation texts and
+  a rule's texts (`Comment`, `description`, `source`, a free host name)
+  with a line break, a control or text-direction character, or what looks
+  like a secret are left out and listed; a rule's text also gets a warning
+  at its cell. An error that can't be placed at one device blocks every
+  export. Names of zones and filter groups are written without this check:
+  put no secret there.
+* A spreadsheet is untrusted input. Import limits the file, its parts and
+  the unpacked size, refuses document type declarations and entities in
+  its XML, and refuses cells with formulas. The macros and other code parts
+  of an `.xlsm` are never unpacked, and exported workbooks hold none.
+  Nothing of a file reaches the model before you review and apply it.
+* Rulesets and model comparisons saved as CSV neutralize cells that a
+  spreadsheet would read as a formula.
+* *Compare with model…*, its saved files and `npm run diff` show neither
+  secrets nor their references, only that one changed, also for a file
+  whose secrets were written as text.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
+The device configuration export is NetAtlas's own YAML, not a vendor's
+configuration: a generator turns it into one. Most device settings are
+configuration only, not simulated; the Configuration card marks those the
+simulation uses. Simulation parameters can't differ between two ports of
+one device, except through port settings. See
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md) (*Device configuration export*,
+*Comparing two models*, *Model and editing*).
 
 ## [0.1.12] - 2026-12-21
 
@@ -4304,6 +4979,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.13]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.13
 [0.1.12]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.12
 [0.1.11]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.11
 [0.1.10]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.10

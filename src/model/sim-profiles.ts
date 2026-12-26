@@ -931,6 +931,7 @@ export const SIM_PROFILES: readonly SimProfile[] = [
   // ------------------------------------------------------------ services
   service('dns', 'DNS', 'UDP 53', 'Query', 'Response', 30, 'DNS queries for names, answered by the server'),
   service('ntp', 'NTP', 'UDP 123', 'Client request', 'Server response', 64, 'time requests (NTPv4 minimum poll interval 64 s, RFC 5905)', 'RFC 5905 minpoll (64 s)'),
+  service('nts-ke', 'NTS key exchange', 'TCP 4460', 'NTS-KE request', 'NTS-KE response', 64, 'the keys and cookies an NTP client needs before it asks for the time (RFC 8915)'),
   service('syslog', 'Syslog', 'UDP 514', 'Syslog message', undefined, 20, 'log messages to the collector (one way)'),
   { ...service('snmp', 'SNMP', 'UDP 161', 'GetRequest', 'GetResponse', 60, 'the manager (the last endpoint) polls each agent'), fromServer: true, transport: 'UDP 161, unicast from the manager (the last endpoint) to each agent' },
   service('radius', 'RADIUS / TACACS+', 'UDP 1812 (TACACS+ TCP 49)', 'Access-Request', 'Access-Accept', 60, 'authentication requests to the server'),
@@ -1033,6 +1034,7 @@ const BY_PROTOCOL: { [id: string]: Support } = {
   radius: { level: 'modeled', does: 'Access-Request and Access-Accept over UDP 1812, sent again after 2 s and 4 s when unanswered (RFC 5080 §2.2.1, three requests); TACACS+ (written as the protocol tacacs) over a TCP connection to port 49.', not: 'credentials, attributes, the shared secret, accounting (1813), failover to another server.' },
   netflow: { level: 'modeled', does: 'Flow export datagrams to the collector at a demonstration interval (one way): UDP 2055 for NetFlow, UDP 4739 for the protocol written as ipfix (RFC 7011), UDP 6343 as sflow.', not: 'templates, flow records and their contents.' },
   ntp: { level: 'modeled', does: 'Client requests and server responses at the poll interval; each response carries the stratum its server knows (16: unsynchronized), and a client knows its upstreams only by those responses — synchronized to one that answered below 16, its stratum one more; a source answering 16 ends it at once, one silent for 8 polls (the reach register) too.', not: 'clock filtering, selection and discipline: no offset or accuracy is computed.' },
+  'nts-ke': { level: 'modeled', does: 'A TCP connection to port 4460 with a request and its answer; an NTP client whose settings ask for NTS sends no time request before that answer.', not: 'TLS, certificates, the keys and cookies themselves, their renewal.' },
   https: { level: 'modeled', does: 'TCP connections of the transport with the TLS 1.3 flights (ClientHello; ServerHello with the server’s Finished; the client’s Finished before its first request — the server takes no request before it), then requests and answers at a demonstration interval.', not: 'TLS itself: certificates, cipher negotiation and encryption are not checked; session resumption.' },
   stp: BY_BEHAVIOUR.stp,
 };

@@ -62,7 +62,7 @@ test('a renewing REQUEST has ciaddr and no requested-IP option; the server still
 const PROBE = (probe, dup) => `netatlas: 1
 devices:
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}], services: {dhcp: {scopes: [{network: lan, range: 10.0.0.100-10.0.0.110, gateway: 10.0.0.1, dns: [10.0.0.10], lease: 1h}]}}}
-  - {id: pc, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp${probe ? ', simulation: {arp_probe: on}' : ''}}]}
+  - {id: pc, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp}]${probe ? ', simulation: {arp_probe: on}' : ''}}
 ${dup ? '  - {id: dup, type: endpoint, interfaces: [{id: eth0, ip: 10.0.0.120/24}]}\n' : ''}  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
 links:
   - {id: a, a: "srv:eth0", b: "sw:p1"}

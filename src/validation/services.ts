@@ -11,7 +11,7 @@
  * services name exist, a Wi-Fi network's VLAN is carried by the device's
  * uplink (or, on a router, is one of its VLANs), a wireless connection names
  * a network of its access point on the radio it ends on, a
- * controller-managed access point and its controller list each other.
+ * controller-managed access point's controller runs a Wireless controller.
  */
 import { formatAddr } from '../analysis/ipmath';
 import { parseValue } from '../analysis/sim/params';
@@ -21,9 +21,10 @@ import { portL2, isBridgePort } from '../model/derive';
 import { parseAddress, parsePrefix } from '../model/ip';
 import { SERVICES, SvcDef, SvcParam, SvcValues, isBuiltIn, serviceDef, serviceEligibility } from '../model/service-registry';
 import { Device, Interface, Model, ServiceInstance, WIFI_SECURITY, WirelessNetwork, WirelessService, deviceInterfaces, ifaceKey } from '../model/types';
+import { isHostName, settingsClass } from '../model/settings-catalog';
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
-import { Ctx, Reader, get, isNull, suggest } from './reader';
+import { Ctx, Reader, allowedNetworks, get, isNull, suggest } from './reader';
 import { AppNodes, readApplications } from './applications';
 
 /** Where a device's services were written (for the checks with the whole model). */
@@ -65,7 +66,9 @@ export function readServiceBlock(r: Reader, c: Ctx, n: YNode | undefined, path: 
       if (def.id === 'wireless') readWireless(r, c, get(m, key) as YNode, `${path}.${key}`, dev, nodes);
       else if (def.id === 'applications') nodes.apps = readApplications(r, c, get(m, key) as YNode, `${path}.${key}`, dev, nodes);
       else if (!def.custom) {
-        const inst = readGeneric(r, c, def, get(m, key) as YNode, `${path}.${key}`, nodes);
+        // (a managed network device's servers can be in its settings, which are read later: settings.ts asks then)
+        const d = def.id === 'ntp' && settingsClass(dev) ? { ...def, params: def.params.map((p) => ({ ...p, required: false })) } : def;
+        const inst = readGeneric(r, c, d, get(m, key) as YNode, `${path}.${key}`, nodes);
         if (inst) {
           if (!dev.appServices) dev.appServices = new Map();
           dev.appServices.set(def.id, inst);
@@ -87,7 +90,7 @@ function readGeneric(r: Reader, c: Ctx, def: SvcDef, n: YNode, path: string, nod
   const m = isNull(n) ? null : r.map(n, path);
   const inst: ServiceInstance = { id: def.id, values: {}, lists: {}, line: n.line };
   const keys = def.params.map((p) => p.key).concat((def.lists || []).map((l) => l.key));
-  if (m) r.keys(m, keys, path);
+  if (m) r.keys(m, keys, path, '', {}, def.id === 'nat' || def.id === 'wireless_controller' ? def.id : undefined);
   inst.values = readParams(r, c, def.params, m, n, path, nodes, def.label);
   for (const l of def.lists || []) {
     const ln = m ? get(m, l.key) : undefined;
@@ -117,7 +120,8 @@ export function readParams(r: Reader, c: Ctx, params: SvcParam[], m: YMap | null
   for (const p of params) {
     const node = m ? get(m, p.key) : undefined;
     const need = typeof p.required === 'function' ? p.required(v) : !!p.required;
-    if (need && isNull(node)) c.error(m || owner, `${path}.${p.key}`, `${what} needs its ${p.label.toLowerCase()}: ${p.help.replace(/\.$/, '')}`, { key: p.key });
+    if (need && isNull(node) && p.either) c.error(m || owner, `${path}.${p.key}`, `${what} needs ${p.either}`, { key: p.key });
+    else if (need && isNull(node) && !p.saidAt) c.error(m || owner, `${path}.${p.key}`, `${what} needs its ${p.label.toLowerCase()}: ${p.help.replace(/\.$/, '')}`, { key: p.key });
     if (p.when && !isNull(node) && !p.when(v)) c.error(node as YNode, `${path}.${p.key}`, `"${p.key}" does not apply here: ${p.help.replace(/\.$/, '')} — delete it`);
   }
   return v;
@@ -168,6 +172,24 @@ function readValue(r: Reader, c: Ctx, p: SvcParam, n: YNode, path: string, nodes
         else out.push(formatAddr(a));
       }
       return out;
+    }
+    case 'hosts': {
+      const out: string[] = [];
+      for (const t of list()) {
+        const a = parseAddress(t.trim());
+        const x = a ? formatAddr(a) : t.trim();
+        if (!a && !isHostName(x)) c.error(n, path, `"${t}" is not an IP address or a host name`);
+        else out.push(x);
+      }
+      return out;
+    }
+    case 'prefixes': {
+      const good: string[] = [];
+      for (const t of list()) {
+        if (!parsePrefix(t.trim())) c.error(n, path, `"${t}" is no network (CIDR)`);
+        else good.push(t.trim());
+      }
+      return allowedNetworks(good, (message) => c.warn(n, path, message));
     }
     case 'devices':
     case 'interfaces': {
@@ -315,19 +337,16 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
       }
     }
     if (sn.wireless) checkWireless(c, model, d, sn.wireless);
-  }
-  // a controller and its access points name each other
-  for (const d of model.devices) {
-    const wc = d.appServices ? d.appServices.get('wireless_controller') : undefined;
-    const aps = wc && Array.isArray(wc.values.aps) ? (wc.values.aps as string[]) : [];
-    const sn = all.find((x) => x.device === d.id);
-    for (const ap of aps) {
-      const a = devs.get(ap);
-      if (!a) continue;
-      if (!capabilities(a).wirelessAccess || a.mode !== 'controller') c.error((sn && sn.map ? get(sn.map, 'wireless_controller') : undefined) as YNode, `devices.${d.id}.services.wireless_controller.aps`, `"${ap}" is not a controller-managed access point (an access point with mode: controller)`);
-      else if (a.wireless && a.wireless.controller !== d.id) c.error((sn && sn.map ? get(sn.map, 'wireless_controller') : undefined) as YNode, `devices.${d.id}.services.wireless_controller.aps`, `"${ap}" names ${a.wireless.controller ? `"${a.wireless.controller}"` : 'no controller'} as its controller, not "${d.id}"`);
+    // an NTP server answers on its own addresses only (one that DHCP gives is not known here)
+    const ntp = d.appServices ? d.appServices.get('ntp') : undefined;
+    const nm = sn.map ? get(sn.map, 'ntp') : undefined;
+    const ln = nm && nm.kind === 'map' ? get(nm, 'listen') : undefined;
+    if (ntp && ln && Array.isArray(ntp.values.listen) && !deviceInterfaces(d).some((i) => i.dhcp)) {
+      const own = new Set(deviceInterfaces(d).flatMap((i) => i.addresses.map((a) => a.split('/')[0])).map((t) => parseAddress(t)).filter((a): a is NonNullable<typeof a> => !!a).map((a) => formatAddr(a)));
+      for (const a of ntp.values.listen as string[]) if (!own.has(a)) c.error(ln, `${sn.path}.ntp.listen`, `${a} is no address of ${d.id}: it can answer only on its own`);
     }
   }
+  // a controller-managed access point's controller runs the service (the only entry: the controller's list is derived)
   for (const d of model.devices) {
     if (!d.wireless || !d.wireless.controller) continue;
     const ctl = devs.get(d.wireless.controller);
@@ -335,7 +354,6 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
     const wc = ctl.appServices ? ctl.appServices.get('wireless_controller') : undefined;
     const sn = all.find((x) => x.device === d.id);
     if (!wc) c.error((sn && sn.wireless ? get(sn.wireless.node, 'controller') : undefined) as YNode, `devices.${d.id}.services.wireless.controller`, `"${ctl.id}" runs no Wireless controller service`);
-    else if (!(Array.isArray(wc.values.aps) && (wc.values.aps as string[]).indexOf(d.id) >= 0)) c.error((sn && sn.wireless ? get(sn.wireless.node, 'controller') : undefined) as YNode, `devices.${d.id}.services.wireless.controller`, `the Wireless controller of "${ctl.id}" does not list "${d.id}" among its access points`);
   }
   // wireless connections: at a radio of a Wireless access, they name one of its networks on that radio
   for (const l of model.links) {

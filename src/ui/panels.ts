@@ -843,8 +843,8 @@ function ptpLegend(): LegendItem[] {
   ];
 }
 
-export function legendFor(model: Model, view: View, hidden: Set<string>, simulation = false): VNode {
-  const legend = legendOf(model, view);
+export function legendFor(model: Model, view: View, hidden: Set<string>, simulation = false, auto = false): VNode {
+  const legend = legendOf(model, view, false, auto);
   if (simulation) legend.sections.unshift(simStateSection(model));
   const sections: VNode[] = legend.sections.map((s) =>
     h('section', {}, [

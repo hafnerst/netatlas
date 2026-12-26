@@ -80,9 +80,9 @@ test('the format: igmp_mld_snooping is a switch’s choice per VLAN or range, en
   assert.deepEqual(w.warnings.map((x) => x.message), ['VLAN 99 is on none of the switch ports of "s": its IGMP / MLD snooping setting there does nothing']);
 });
 
-test('the check: every VLAN a switch carries on its ports needs a choice (an error until chosen); its VLAN interface alone or a routed port needs none', () => {
+test('the check: every VLAN a switch carries on its ports needs a choice (a warning until chosen); its VLAN interface alone or a routed port needs none', () => {
   const find = (snoop) => C.runChecks(model(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: switch, layer3: true, ${snoop}interfaces: [{id: p1, vlans: [10, 20]}, {id: p2, vlans: 30}, {id: p3, routed: true, ip: 10.9.9.1/30}], logical_interfaces: [{id: Vlan40, type: virtual, vlan: 40, ip: 10.4.0.1/24}]}\n`)).filter((f) => f.check === 'snooping-not-configured');
-  assert.deepEqual(find('').map((f) => [f.severity, f.message]), [['error', 's carries VLANs 10, 20, 30 without an IGMP / MLD snooping choice: set igmp_mld_snooping to enabled or disabled for each (until then the simulation floods their multicast, as a switch without snooping)']]);
+  assert.deepEqual(find('').map((f) => [f.severity, f.message]), [['warning', 's carries VLANs 10, 20, 30 without an IGMP / MLD snooping choice: set igmp_mld_snooping to enabled or disabled for each (until then the switch’s own default decides, and the simulation floods their multicast)']]);
   assert.deepEqual(find('igmp_mld_snooping: {10: enabled}, ').map((f) => f.message.split(' without')[0]), ['s carries VLANs 20, 30']);
   // disabled is a choice too
   assert.deepEqual(find('igmp_mld_snooping: {10-20: enabled, 30: disabled}, '), []);

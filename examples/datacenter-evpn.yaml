@@ -263,7 +263,7 @@ relations:
     over: wan-uplink
     attrs: {peer-as: {leaf3: 64512, wan-pe: 65100}}
 
-# Capacity and multipath (Analyze ▾ → Single points of failure → What if…):
+# Capacity and multipath (`demands`, kept in the file):
 # the replication between leaf1 and leaf4 is stated traffic of 120 Gbit/s.
 # It takes both spines (two equal-cost paths of 100G cables); how it spreads
 # over them is not assumed, so the spine cables "depend on the distribution".

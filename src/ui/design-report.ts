@@ -32,11 +32,13 @@ import { AddressingOverview, NetEntry, addressingOverview, countText } from '../
 import { metresText, partsLine, partsOf, splitName, totalLengthM } from '../model/cable-parts';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
+import { impliedConnections } from '../analysis/implied';
 import { evaluateExpectations } from '../analysis/expectations';
 import { singlePointsOfFailure } from '../analysis/failure';
 import { CLASS_TEXT, presentFinding } from '../analysis/findings';
 import { verdictText } from '../analysis/result';
-import { formatValue, paramDef } from '../analysis/sim/params';
+import { configuredParams } from '../analysis/settings-params';
+import { formatValue, ifaceRef, paramDef } from '../analysis/sim/params';
 import { appSummary } from '../model/applications';
 import { portL2, vlanIds, vlanRangesText } from '../model/derive';
 import { capabilities } from '../model/capabilities';
@@ -84,6 +86,8 @@ export interface ReportInput {
   fileName: string;
   /** the model's problems: the format's errors and warnings, and the consistency checks' findings */
   issues: { errors: Issue[]; warnings: Issue[]; findings: Issue[] };
+  /** list the automatic connections (the view's switch; default true) */
+  autoConnections?: boolean;
   /** the diagrams in their order: Physical, Logical, then the saved views */
   diagrams: ReportDiagram[];
 }
@@ -244,7 +248,7 @@ export function designReportSpec(input: ReportInput): ReportSpec {
   sections.push(addressingSection(model, addr));
   sections.push(layer2Section(model));
   sections.push(routingSection(model));
-  sections.push(servicesSection(model));
+  sections.push(servicesSection(model, input.autoConnections !== false));
   sections.push(securitySection(model));
   sections.push(multicastSection(model));
   sections.push(demandsSection(model));
@@ -526,17 +530,17 @@ function layer2Section(model: Model): H.DocSection {
   const on = switches.filter((d) => (d.simulation ? d.simulation.get('stp-mode') : undefined) !== 'off');
   const low = on.length ? Math.min(...on.map(prio)) : 0;
   const roots = on.filter((d) => prio(d) === low);
+  const cfg = configuredParams(model);
   parts.push({
     id: 'l2-stp',
     title: 'Spanning tree',
     body: switches.length
       ? [
           H.table({
-            columns: ['Switch', 'Mode', { label: 'Bridge priority', numeric: true }, 'Priority per VLAN', 'Ports with spanning tree off', 'Edge ports (PortFast)'],
+            columns: ['Switch', 'Mode', { label: 'Bridge priority', numeric: true }, 'Priority per VLAN', 'Edge ports (PortFast)'],
             rows: switches.map((d) => {
-              const off = portsSorted(d).filter((i) => i.simulation && i.simulation.get('stp-port') === 'off').map((i) => i.id);
-              const edge = portsSorted(d).filter((i) => i.simulation && i.simulation.get('stp-edge') === 'on').map((i) => i.id);
-              return [d.id, simAttr(d, 'stp-mode') || 'not set (RSTP by default)', [String(prio(d)), d.simulation && d.simulation.has('bridge-priority') ? '' : H.span('muted', ' (default)')], simAttr(d, 'bridge-priority-vlans') || '', off.join(', '), edge.join(', ')];
+              const edge = simAttr(d, 'stp-edge') === 'on' ? 'every port' : portsSorted(d).filter((i) => (cfg.get(ifaceRef(d.id, i.id))?.get('stp-edge') || { value: 'off' }).value === 'on').map((i) => i.id).join(', ');
+              return [d.id, simAttr(d, 'stp-mode') || 'not set (RSTP by default)', [String(prio(d)), d.simulation && d.simulation.has('bridge-priority') ? '' : H.span('muted', ' (default)')], simAttr(d, 'bridge-priority-vlans') || '', edge];
             }),
           }),
           H.note(
@@ -656,7 +660,15 @@ function valuesText(v: { [k: string]: unknown }, params: ReadonlyArray<SvcParam>
     .join('; ');
 }
 
-function servicesSection(model: Model): H.DocSection {
+/** What each device's settings and services connect it to and no relation of the model describes: null when there is none (the report then has no such part). */
+function autoConnectionsPart(model: Model): H.DocPart | null {
+  const open = impliedConnections(model).connections.filter((c) => !c.coveredBy.length);
+  if (!open.length) return null;
+  const rows = open.map((c): H.Inline[] => [c.client, c.server, c.run === 'none' ? `${c.label} (not simulated)` : c.label, `${c.transport.toUpperCase()} ${c.ports.join(', ')}`, H.join(c.sources.map((x) => x.text), H.br())]);
+  return { id: 'svc-auto', title: 'Automatic connections (from settings and services)', body: [H.para('Connections that settings and services imply and no relation of the model describes, by the device that asks.'), H.table({ columns: ['Device', 'Connects to', 'Protocol', 'Port', 'From settings'], rows, empty: '' })] };
+}
+
+function servicesSection(model: Model, auto: boolean): H.DocSection {
   const parts: H.DocPart[] = [];
   const devs = devicesSorted(model);
   // DNS
@@ -691,6 +703,8 @@ function servicesSection(model: Model): H.DocSection {
     for (const r of reg.get(id) as H.Inline[][]) regRows.push([def ? def.label : id, ...r]);
   }
   parts.push({ id: 'svc-registry', title: 'Network services (NTP, PTP, AAA, syslog, NAT, load balancing …)', body: H.table({ columns: ['Service', 'Device', 'Settings', 'Lists'], rows: regRows, empty: 'No device runs such a service.' }) });
+  const implied = auto ? autoConnectionsPart(model) : null;
+  if (implied) parts.push(implied);
   const apps: H.Inline[][] = [];
   for (const d of devs) for (const a of byKey(d.applications || [], (x) => x.id)) apps.push([d.id, appSummary(a), a.description || '']);
   parts.push({ id: 'svc-apps', title: 'Applications (including MQTT)', body: H.table({ columns: ['Device', 'Application', 'Description'], rows: apps, empty: 'No application is configured.' }) });
@@ -749,8 +763,9 @@ function securitySection(model: Model): H.DocSection {
     for (const z of byKey(p.zones, (x) => x.name)) zones.push([d.id, z.name, z.interfaces.slice().sort(cmp).join(', ')]);
     fw.push(
       H.heading([deviceName(model, d.id), ' · ', deviceTypeLine(d)], 4),
-      H.para(['Default action: ', p.default === 'deny' ? H.span('ok', 'deny') : H.span('warn', 'permit'), ' · ', p.stateful === undefined ? 'stateful: not written' : p.stateful ? 'stateful' : 'stateless']),
-      H.table({ columns: [{ label: '#', numeric: true }, 'Rule (in its order: the first match decides)'], rows: p.rules.map((r, k) => [String(k + 1), policyRuleText(r)]), empty: 'No rules: the default action applies to everything.' }),
+      H.para([p.enabled === undefined ? H.span('warn', 'enabled: not stated (not evaluated)') : p.enabled ? 'Enabled' : H.span('warn', 'disabled (filters nothing)'), ' · Default action: ', p.defaultAction === 'deny' ? H.span('ok', 'deny') : p.defaultAction === 'allow' ? H.span('warn', 'allow') : H.span('warn', 'not written'), ' · ', p.stateful === undefined ? 'stateful: not written' : p.stateful ? 'stateful' : 'stateless']),
+      ...(p.filterGroups.length ? [H.para(['Filter groups: ', p.filterGroups.map((g) => `${g.name} (${g.bind.map((b) => `${b.at} ${b.dir}`).join(', ') || 'bound nowhere'})`).join('; ')])] : []),
+      H.table({ columns: [{ label: '#', numeric: true }, 'Row (in its order: the first that decides wins)'], rows: p.rules.map((r, k) => [String(k + 1), policyRuleText(r)]), empty: 'No rows: the default action applies to everything.' }),
     );
   }
   parts.push({ id: 'sec-zones', title: 'Zones', body: H.table({ columns: ['Device', 'Zone', 'Interfaces'], rows: zones, empty: 'No policy defines zones.' }) });

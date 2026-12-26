@@ -164,9 +164,9 @@ export const VIEWPORTS = [
   { name: 'not maximized', size: '1280,620' },
   { name: 'short and wide', size: '1400,480' },
   // (tall enough to keep the panels side by side: a headless window's page is about 140px shorter than the window,
-  // and under 560px of height the one-region layout takes over, which the sizes below cover)
-  { name: 'narrow (under 1100px)', size: '1000,760' },
-  { name: 'narrow (under 860px)', size: '800,760' },
+  // and at 640px of height or less the one-region layout takes over, which the sizes below cover)
+  { name: 'narrow (under 1100px)', size: '1000,820' },
+  { name: 'narrow (under 860px)', size: '800,820' },
   { name: '1920x1080 zoomed to 150%', size: '1280,720' },
   { name: '1600x900 zoomed to 200%', size: '800,450' },
   { name: '1920x1080 zoomed to 300%', size: '640,360' },

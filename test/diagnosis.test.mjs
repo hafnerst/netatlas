@@ -4,7 +4,7 @@
 // the log's words alone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model, withClock } from './helpers.mjs';
+import { load, model, withClock, rowPolicy } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
 const C = load('analysis/communication.js');
@@ -154,40 +154,36 @@ test('no route when sent, a route later: the explanation is the send-time record
 
 // ------------------------------------------------------------------ a written policy denies
 
-const FW = (rules, def = 'permit') => `netatlas: 1
+const FW = (rows, def = 'allow') => `netatlas: 1
 title: firewall
 devices:
   - {id: pc, type: endpoint, interfaces: [{id: eth0, ip: 10.0.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
-    policy:
-      default: ${def}
-      rules:
-${rules}
-  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.2.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}], simulation: {listening: "tcp/80, tcp/443"}}
+${rowPolicy(def, rows)}  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.2.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}], simulation: {listening: "tcp/80, tcp/443"}}
 links:
   - {id: l1, a: "pc:eth0", b: "fw:in"}
   - {id: l2, a: "fw:out", b: "srv:eth0"}
 `;
 
-test('a written policy denies: the rule (by number) and the packet are linked in the runtime cause and the static layer agrees', () => {
-  const m = model(FW('        - {action: permit, proto: tcp, dport: 443}\n        - {action: deny, proto: tcp, dport: 80}'));
+test('a written policy denies: the row (by its id) and the packet are linked in the runtime cause and the static layer agrees', () => {
+  const m = model(FW([{ 'p-type': 'TCP', 'd-port': '443', action: 'ACCEPT' }, { 'p-type': 'TCP', 'd-port': '80', action: 'DENY' }]));
   const { run, d, c } = workflow(m, { from: 'pc', to: 'srv', service: 'tcp/80' });
   assert.equal(c.verdict, 'violated', c.headline);
   const t = run.tests[0];
   const cause = t.outcome.drop && t.outcome.drop.cause;
   assert.ok(cause && cause.kind === 'policy', JSON.stringify(t.outcome) + ' ' + t.result);
   assert.equal(cause.policy.device, 'fw');
-  assert.equal(cause.policy.rule, 2, 'rule 2 (deny tcp/80), 1-based');
+  assert.equal(cause.policy.rule, 'cm-2', 'the row (deny tcp/80) by its id');
   assert.equal(cause.policy.byDefault, false);
   assert.ok(t.pktIds.indexOf(cause.pkt) >= 0, 'the denied packet is one of the test’s');
   assert.match(cause.flow, /^10\.0\.1\.10 → 10\.0\.2\.10 TCP \(6\) \d+ → 80$/);
   assert.equal(d.state, 'blocked');
-  assert.ok(d.blockers[0].refs.some((r) => r.ref === 'policy:fw:2'), JSON.stringify(d.blockers[0]));
-  assert.ok(d.next.some((x) => x.id === 'goto' && x.ref === 'policy:fw:2'));
+  assert.ok(d.blockers[0].refs.some((r) => r.ref === 'policy:fw:cm-2'), JSON.stringify(d.blockers[0]));
+  assert.ok(d.next.some((x) => x.id === 'goto' && x.ref === 'policy:fw:cm-2'));
   // the default action: no rule number, the default named
-  const m2 = model(FW('        - {action: permit, proto: tcp, dport: 443}', 'deny'));
+  const m2 = model(FW([{ 'p-type': 'TCP', 'd-port': '443', action: 'ACCEPT' }], 'deny'));
   const w2 = workflow(m2, { from: 'pc', to: 'srv', service: 'tcp/80' });
   const c2 = w2.run.tests[0].outcome.drop.cause;
   assert.equal(c2.policy.byDefault, true);
@@ -293,12 +289,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: x, ip: 192.0.2.2/30}, {id: y, ip: 198.51.100.1/30}]
-    policy:
-      default: permit
-      rules:
-        - {action: deny, proto: any, source: 192.0.2.1, destination: 198.51.100.2}
-        - {action: deny, proto: any, source: 198.51.100.2, destination: 192.0.2.1}
-  - id: b
+${rowPolicy('allow', [{ 's-ip': '192.0.2.1/32', 'd-ip': '198.51.100.2/32', 'p-type': 'IPV4', action: 'DENY' }, { 's-ip': '198.51.100.2/32', 'd-ip': '192.0.2.1/32', 'p-type': 'IPV4', action: 'DENY' }])}  - id: b
     type: router
     interfaces: [{id: wan, ip: 198.51.100.2/30}, {id: lan, ip: 10.2.0.1/24}]
     logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.2/30, source: wan, destination: 192.0.2.1}]
@@ -323,15 +314,15 @@ relations:
   const cause = t.outcome.drop && t.outcome.drop.cause;
   assert.ok(cause && cause.kind === 'policy', JSON.stringify(t.outcome));
   assert.equal(cause.policy.device, 'fw');
-  assert.equal(cause.policy.rule, 1);
+  assert.equal(cause.policy.rule, 'cm-1');
   assert.equal(cause.flow, '192.0.2.1 → 198.51.100.2 IP-in-IP (4) carrying 10.1.0.10 → 10.2.0.10', 'the outer header that was decided on, and what it carried');
   const c = C.checkCommunication(m, { from: 'ha', to: 'hb' });
   const d = D.diagnose({ check: c, context: configured, runtime: s.runEvidence(run) });
   // (the outer packet carried its own: every attempt it made was dropped there — the decisive cause, with both packets linked)
   assert.equal(d.blockers[0].rel, 'cause');
-  assert.match(d.blockers[0].text, /^It timed out: its packet was dropped — fw denied it 192\.0\.2\.1 → 198\.51\.100\.2 IP-in-IP \(4\) carrying 10\.1\.0\.10 → 10\.2\.0\.10 .*rule 1/);
+  assert.match(d.blockers[0].text, /^It timed out: its packet was dropped — fw denied it 192\.0\.2\.1 → 198\.51\.100\.2 IP-in-IP \(4\) carrying 10\.1\.0\.10 → 10\.2\.0\.10 .*cm-1: DENY IPV4/);
   const refs = d.blockers[0].refs.map((r) => r.ref);
-  assert.ok(refs.indexOf(`packet:${s.exec}:${cause.pkt}`) >= 0 && refs.indexOf(`packet:${s.exec}:${t.pktIds[0]}`) >= 0 && refs.indexOf('policy:fw:1') >= 0, refs.join(' '));
+  assert.ok(refs.indexOf(`packet:${s.exec}:${cause.pkt}`) >= 0 && refs.indexOf(`packet:${s.exec}:${t.pktIds[0]}`) >= 0 && refs.indexOf('policy:fw:cm-1') >= 0, refs.join(' '));
   assert.equal(d.state, 'blocked');
 });
 
@@ -399,8 +390,7 @@ devices:
     type: firewall
     interfaces: [{id: a, ip: 10.0.13.2/30}, {id: b, ip: 10.0.2.3/24}]
     routes: [{prefix: 10.0.1.0/24, via: 10.0.13.1}]
-    policy: {default: permit, rules: [{action: deny, proto: tcp, dport: 80}]}
-  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+${rowPolicy('allow', [{ 'p-type': 'TCP', 'd-port': '80', action: 'DENY' }])}  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.2.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.2}], simulation: {listening: "tcp/80"}}
 links:
   - {id: l1, a: "pc:eth0", b: "r1:a"}
@@ -503,7 +493,7 @@ test('independent blockers: no single cause is claimed', () => {
 // ------------------------------------------------------------------ headless versus paced variants
 
 test('headless versus paced: the same structured outcomes, causes and waits', () => {
-  const m = model(FW('        - {action: deny, proto: tcp, dport: 80}'));
+  const m = model(FW([{ 'p-type': 'TCP', 'd-port': '80', action: 'DENY' }]));
   const one = (paced) => {
     const s = new S.Simulation(m);
     if (paced) withClock(s);

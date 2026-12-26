@@ -1,5 +1,5 @@
 // A made-up service relation (AAA clients, syslog senders) uses the transport its service listens on
-// (analysis/sim/service-relations.ts, listeners.ts): TACACS+ is TCP 49, RADIUS UDP 1812, a syslog collector
+// (analysis/implied.ts, listeners.ts): TACACS+ is TCP 49, RADIUS UDP 1812, a syslog collector
 // its own port and transport. The simulation and the static analysis name the same port.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

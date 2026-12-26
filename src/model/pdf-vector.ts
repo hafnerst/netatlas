@@ -4,7 +4,7 @@
  * DOM-free. Every number goes through `num`, every text through toWinAnsi,
  * so what a picture holds (the model's labels) can't add an operator.
  */
-import { VectorPicture, VectorShape, VectorText, Rgb as Rgb255 } from './vector-picture';
+import { VectorLayer, VectorPicture, VectorShape, VectorText, Rgb as Rgb255 } from './vector-picture';
 import { Page, Rgb } from './pdf-pages';
 import { num } from './pdf-file';
 import { toWinAnsiRuns } from './pdf-text';
@@ -96,9 +96,16 @@ export function drawPicture(page: Page, p: VectorPicture, x: number, yTop: numbe
   const w = p.width * scale;
   const h = p.height * scale;
   page.raw(`q ${num(x, 2)} ${num(yTop - h, 2)} ${num(w, 2)} ${num(h, 2)} re W n ${num(scale, 5)} 0 0 ${num(-scale, 5)} ${num(x, 2)} ${num(yTop, 2)} cm`);
+  let on: VectorLayer | undefined;
   for (const it of p.items) {
+    if (it.layer !== on) {
+      if (on !== undefined) page.endLayer();
+      if (it.layer !== undefined) page.beginLayer(it.layer);
+      on = it.layer;
+    }
     if (it.kind === 'shape') drawShape(page, it);
     else drawText(page, it);
   }
+  if (on !== undefined) page.endLayer();
   page.raw('Q');
 }

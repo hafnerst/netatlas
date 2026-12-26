@@ -111,7 +111,7 @@ function rpEnv(model: Model): RpEnv {
 export const MULTICAST_CHECKS: McCheck[] = [
   {
     id: 'snooping-not-configured',
-    severity: 'error',
+    severity: 'warning',
     title: 'A switch VLAN without an IGMP / MLD snooping choice',
     reads: 'switches: igmp_mld_snooping; the VLANs of their ports and aggregates',
     run(model, emit) {
@@ -119,7 +119,7 @@ export const MULTICAST_CHECKS: McCheck[] = [
         const unset = unsetSnoopingVlans(d);
         if (!unset.length) continue;
         const list = vlanRangesShown(unset, true);
-        emit({ message: `${d.id} carries VLAN${unset.length > 1 ? 's' : ''} ${list} without an IGMP / MLD snooping choice: set ${SNOOPING_KEY} to enabled or disabled for ${unset.length > 1 ? 'each' : 'it'} (until then the simulation floods ${unset.length > 1 ? 'their' : 'its'} multicast, as a switch without snooping)`, refs: ['device:' + d.id], at: { ref: 'device:' + d.id, field: SNOOPING_KEY } });
+        emit({ message: `${d.id} carries VLAN${unset.length > 1 ? 's' : ''} ${list} without an IGMP / MLD snooping choice: set ${SNOOPING_KEY} to enabled or disabled for ${unset.length > 1 ? 'each' : 'it'} (until then the switch’s own default decides, and the simulation floods ${unset.length > 1 ? 'their' : 'its'} multicast)`, refs: ['device:' + d.id], at: { ref: 'device:' + d.id, field: SNOOPING_KEY } });
       }
     },
   },
@@ -138,8 +138,7 @@ export const MULTICAST_CHECKS: McCheck[] = [
         const own = addrs(j.i);
         const served = routers.some((r) =>
           deviceInterfaces(r).some((ri) => {
-            // the querier setting of that interface, else the router's
-            const q = (ri.simulation && ri.simulation.get('igmp-querier')) || (r.simulation && r.simulation.get('igmp-querier'));
+            const q = r.simulation && r.simulation.get('igmp-querier');
             return q !== 'off' && addrs(ri).some((ra) => own.some((o) => o.addr.version === ra.addr.version && o.prefix === ra.prefix && sameNet(o.addr, ra.addr, o.prefix)));
           }),
         );

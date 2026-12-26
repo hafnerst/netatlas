@@ -222,19 +222,19 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       await tick();
     };
     const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
-    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 4).join();
+    const inOther = (): boolean => !!q('#side-body [data-group="ifaces"] details[data-group="placement"]');
     const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
     check(
-      'a device form has an open "Group / location" section and a folded "Port placement" section right after Identity and Notes (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
-      !!section() && !section()!.open && textsOfGroups() === 'identity,notes,location,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
+      'a device form has the group field in Identity and a folded "Port placement" section at the top of its interfaces: "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      !!section() && !section()!.open && inOther() && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
       sum0,
     );
     {
-      // Group / location: a plain section (no fold control), on every device; Port placement folds unless a port key is set
-      const loc = q('#side-body [data-group="location"]') as HTMLElement | null;
+      // the group: a field in Identity's fold line, on every device; Port placement folds unless a port key is set
+      const loc = q('#side-body [data-part="location"]') as HTMLElement | null;
       check(
-        '"Group / location" is its own section with the group field and no fold control, and "Port placement" holds the tier, "Ports on" and the own port but not the group',
-        !!loc && loc.tagName !== 'DETAILS' && !loc.querySelector('details, summary') && !!loc.querySelector('[data-p$=\'"group"]\']') && !section()!.querySelector('[data-p$=\'"group"]\']') && !!section()!.querySelector('[data-p$=\'"tier"]\']') && !/ no group/.test(sum0),
+        'the group field is in Identity and "Port placement" holds the tier, "Ports on" and the own port but not the group',
+        !!loc && !!loc.closest('[data-group="identity"]') && !!loc.querySelector('[data-p$=\'"group"]\']') && !section()!.querySelector('[data-p$=\'"group"]\']') && !!section()!.querySelector('[data-p$=\'"tier"]\']') && !/ no group/.test(sum0),
         loc ? loc.tagName : 'missing',
       );
     }
@@ -320,8 +320,8 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const ev = rightClick(el('device:access'));
     await tick();
     check(
-      'a right-click on a device opens its menu (role menu: Connect from here, Trace path to…, Device view…, Ports on Top, Bottom, Left, Right, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
-      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Trace path to…|Device view…|Top|Bottom|Left|Right|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
+      'a right-click on a device opens its menu (role menu: Connect from here, Trace path to…, Device view…, Ports on Top, Bottom, Left, Right, Export device configuration…, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
+      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Trace path to…|Device view…|Top|Bottom|Left|Right|Export device configuration…|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
       [portStarts, ev.defaultPrevented, app.connecting, !!menu(), menu() && menu()!.getAttribute('role'), labels(), doc.activeElement && (doc.activeElement as Element).outerHTML.slice(0, 80), menu() && item('Top').getAttribute('role'), menu() && item('Top').getAttribute('aria-checked')].join(' ~ '),
     );
     // ArrowDown moves the focus
@@ -382,7 +382,7 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const lab = labels();
     item('Left').click();
     await tick();
-    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Trace path to…|Device view…|Automatic|Left|Right|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
+    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Trace path to…|Device view…|Automatic|Left|Right|Export device configuration…|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
     menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     // Connect from here starts a connection at the device; a right-click on another device completes it
     app.setView('physical');

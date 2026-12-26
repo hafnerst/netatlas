@@ -69,17 +69,45 @@
  },
  "dmz-services.yaml logical": {
   "positions": [
-   "app1 122 347",
-   "app2 352 347",
-   "br-pc 1406 119",
-   "br-rtr 1416 396",
-   "fw 151 886",
-   "lb 582 347",
-   "nas 661 870",
-   "rproxy 137 559",
-   "shopper 1912 119"
+   "app1 122 874",
+   "app2 352 874",
+   "br-pc 2450 119",
+   "br-rtr 2460 396",
+   "fw 1027 542",
+   "lb 582 874",
+   "nas 1705 372",
+   "net-dmz 646 687",
+   "net-inside 1409 429",
+   "rproxy 137 1086",
+   "shopper 119 1416"
   ],
-  "scene": "ba8cef8a8c2ce8a1"
+  "scene": "5955c5997c9e153c"
+ },
+ "edge-router.yaml physical": {
+  "positions": [
+   "edge1 347 98",
+   "edge2 618 98",
+   "guest1 347 560",
+   "isp 75 98",
+   "pc1 573 560",
+   "sw1 347 357",
+   "web1 121 560"
+  ],
+  "scene": "16320d30229a49a4"
+ },
+ "edge-router.yaml logical": {
+  "positions": [
+   "dmz 380 413",
+   "edge1 730 515",
+   "edge2 1168 636",
+   "guest1 947 1171",
+   "isp 1570 63",
+   "lan10 1077 327",
+   "lan20 927 856",
+   "pc1 1260 70",
+   "web1 85 333"
+  ],
+  "scene": "8a5fd136890eb3cc"
  },
  "enterprise-campus.yaml physical": {
   "positions": [
@@ -391,6 +419,44 @@
   ],
   "scene": "457c4266653c16dc"
  },
+ "access-switch-acl.yaml physical": {
+  "positions": [
+   "acc1 527 27",
+   "files 75 230",
+   "guest 301 230",
+   "pc1 527 230",
+   "pc2 753 230",
+   "printer 979 230"
+  ],
+  "scene": "1b586e7c8142219a"
+ },
+ "access-switch-acl.yaml logical": {
+  "positions": [
+   "files 231 681",
+   "guest 70 317",
+   "office 401 389",
+   "pc1 366 52",
+   "pc2 710 252",
+   "printer 627 641"
+  ],
+  "scene": "17c2547d108f21ce"
+ },
+ "access-switch-minimal.yaml physical": {
+  "positions": [
+   "acc1 75 38",
+   "pc1 75 224"
+  ],
+  "scene": "44623a452401b927"
+ },
+ "access-switch-minimal.yaml logical": {
+  "positions": [
+   "acc1 71 26",
+   "pc1 302 26",
+   "v10 76 162",
+   "v20 319 162"
+  ],
+  "scene": "7773676a2e8dcbe1"
+ },
  "addressing.yaml physical": {
   "positions": [
    "core 173 522",
@@ -482,51 +548,71 @@
  },
  "consistency-checks.yaml physical": {
   "positions": [
-   "ct-host 1058 987",
-   "dhcp-pc 154 306",
-   "dhcp-r 267 71",
-   "dhcp1 414 306",
-   "hv-a 736 1070",
-   "hv-b 1435 525",
-   "mc-r1 612 75",
-   "mc-r2 838 75",
-   "mc-r3 75 506",
-   "mc-r4 301 506",
-   "mc-rx 1641 517",
-   "mc-src 725 307",
-   "r1 1320 221",
-   "r2 1066 221",
-   "r3 1570 221",
-   "sw1 525 659",
-   "sw2 957 659",
-   "sw3 1203 659"
+   "acc-sw 1977 992",
+   "ct-host 1609 1482",
+   "dhcp-pc 1094 306",
+   "dhcp-r 1207 71",
+   "dhcp1 1354 306",
+   "edge-fw 2400 80",
+   "fhrp1 835 221",
+   "hv-a 1287 1565",
+   "hv-b 2183 1020",
+   "lf1 352 823",
+   "lf2 585 823",
+   "mc-r1 1552 75",
+   "mc-r2 1778 75",
+   "mc-r3 1976 47",
+   "mc-r4 2202 47",
+   "mc-rx 2389 1012",
+   "mc-src 1665 307",
+   "r1 359 221",
+   "r2 105 221",
+   "r3 609 221",
+   "sw1 1076 1154",
+   "sw2 1507 1154",
+   "sw3 1753 1154",
+   "um-cam 356 1231",
+   "um-pc 582 1231",
+   "um-sw 112 1052",
+   "um1 820 1052",
+   "um2 582 1052",
+   "um3 344 1052",
+   "vpn-fw 468 575"
   ],
-  "scene": "d148d0e29e5b8b4b"
+  "scene": "0f9caeae1ab9c935"
  },
  "consistency-checks.yaml logical": {
   "positions": [
-   "core-12 335 136",
-   "dhcp-lan 1808 353",
-   "dhcp-pc 1722 818",
-   "dhcp-r 1707 70",
-   "dhcp1 1960 612",
-   "mc-r1 1992 829",
-   "mc-r2 94 1144",
-   "mc-r3 70 811",
-   "mc-r4 370 811",
-   "mc-rx 348 1109",
-   "mc-src 593 1127",
-   "r1 734 350",
-   "r2 105 484",
-   "r3 1239 408",
-   "sw1 1194 885",
-   "sw2 1426 868",
-   "users 1080 1085",
-   "vm-a1 934 901",
-   "vm-a2 840 1109",
-   "voice 657 787"
+   "acc-sw 2338 1039",
+   "core-12 445 144",
+   "dhcp-lan 2888 353",
+   "dhcp-pc 1722 1588",
+   "dhcp-r 2788 70",
+   "dhcp1 3041 612",
+   "edge-fw 1997 1606",
+   "fhrp1 1656 132",
+   "guest 473 1252",
+   "lf1 752 1184",
+   "lf2 1187 1221",
+   "mc-r1 2232 1599",
+   "mc-r2 2486 1617",
+   "mc-r3 70 1582",
+   "mc-r4 370 1582",
+   "mc-rx 2740 1582",
+   "mc-src 2984 1599",
+   "r1 756 653",
+   "r2 105 318",
+   "r3 1124 148",
+   "sw1 1194 1655",
+   "sw2 1426 1638",
+   "tenant 911 1399",
+   "users 78 1855",
+   "vm-a1 934 1672",
+   "vm-a2 3231 1582",
+   "voice 657 1557",
+   "vpn-fw 1886 156"
   ],
-  "scene": "aba7d5bb0e7bf8be"
+  "scene": "75ae5e32e9b1b431"
  },
  "device-types.yaml physical": {
   "positions": [
@@ -917,47 +1003,47 @@
    "pc1 314 1109",
    "pc2 540 1109",
    "pc3 268 1401",
-   "r1 451 325",
+   "r1 450 325",
    "r2 709 325",
    "r3 966 325",
    "rx 1277 1033",
    "srv 1733 1033",
    "web 1013 1106"
   ],
-  "scene": "b515ffac4b0bff28"
+  "scene": "768990d6ea2c33b3"
  },
  "protocol-simulation.yaml logical": {
   "positions": [
-   "acc-sw 111 341",
-   "br 2711 180",
-   "cam 2777 776",
-   "core1 540 736",
-   "core2 706 322",
+   "acc-sw 110 342",
+   "br 2711 181",
+   "cam 2777 777",
+   "core1 539 737",
+   "core2 705 323",
    "fw1 1646 2187",
    "lab-h 4334 101",
    "mcsrc 2914 1341",
-   "net-branch 2774 478",
+   "net-branch 2774 479",
    "net-dmz 1554 2473",
    "net-iot 3770 77",
-   "net-lab 708 1069",
-   "net-lab6 359 1107",
+   "net-lab 707 1070",
+   "net-lab6 358 1108",
    "net-labloop 4334 401",
-   "net-mgmt 164 656",
+   "net-mgmt 163 657",
    "net-siteb 2782 1734",
-   "net-users 886 570",
+   "net-users 885 571",
    "net-wan 2255 721",
-   "pc1 1204 504",
-   "pc2 579 1366",
+   "pc1 1203 505",
+   "pc2 578 1367",
    "pc3 4051 192",
    "r1 1799 1181",
    "r2 2088 1731",
    "r3 2377 1289",
    "rx 3232 1341",
    "srv 2914 1557",
-   "stp-campus 425 422",
+   "stp-campus 424 423",
    "web 1521 2772"
   ],
-  "scene": "782484426c5e5696"
+  "scene": "d9666c5bae94622f"
  },
  "separation-filtering.yaml physical": {
   "positions": [
@@ -1022,6 +1108,35 @@
    "sw-b 547 109"
   ],
   "scene": "28073e6f887358e9"
+ },
+ "unmanaged-switch.yaml physical": {
+  "positions": [
+   "gw 595 27",
+   "pbx 863 624",
+   "pc1 339 624",
+   "pc2 113 624",
+   "pc3 1089 624",
+   "pc4 607 624",
+   "sw1 595 215",
+   "um-desk1 345 433",
+   "um-desk2 107 433",
+   "um-lab 607 433",
+   "um-meet 976 433"
+  ],
+  "scene": "5f7a25725f017f49"
+ },
+ "unmanaged-switch.yaml logical": {
+  "positions": [
+   "gw 683 99",
+   "office 623 430",
+   "pbx 920 428",
+   "pc1 96 417",
+   "pc2 326 417",
+   "pc3 1150 404",
+   "pc4 609 771",
+   "voice 994 21"
+  ],
+  "scene": "f1a59f333094f180"
  },
  "vlan-ports.yaml physical": {
   "positions": [

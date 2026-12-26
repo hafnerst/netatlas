@@ -1,6 +1,6 @@
 // A server's Services card, with real input (headless Chrome/Edge/Chromium
 // through the DevTools protocol; skipped without one): DHCP server and DNS
-// server are off by default, entries of Add service…; adding one writes the
+// server are off by default, a line with a switch each; turning one on writes the
 // service, as a card, and shows what it still needs as errors (nothing is
 // chosen for the user); a scope added from the card shows its mandatory
 // fields with the input helpers' suggestions; a zone lists the records the
@@ -32,16 +32,16 @@ async function press(page, sel) {
   await page.settle(150);
 }
 
-/** Add service…: choose an entry (as a user does), committed by its change */
+/** A service's switch turned on (a real click; its category, and the fold of the Off lines above six, are opened first) */
 async function addService(page, id) {
-  await page.call((id) => { const s = document.querySelector('#side-body select[data-t="add-service"]'); s.focus(); s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); return true; }, id);
-  await page.settle(150);
+  await page.call((id) => { for (let f = document.querySelector('#side-body [data-off="' + id + '"]').closest('details'); f; f = f.parentElement.closest('details')) f.open = true; return true; }, id);
+  await press(page, `#side-body [data-off="${id}"] [role="switch"]`);
 }
 
-// (a service it runs is a card with its Remove; one it may run is an entry of Add service…)
+// (a service it runs is a card with its switch On; one it may run is a line with a switch at Off)
 const CARD = `(() => { const g = document.querySelector('#side-body [data-group="netservices"]'); if (!g) return null;
   const on = (id) => !!g.querySelector('details[data-svc-card="' + id + '"] > summary [data-act="netsvc-off"]');
-  const opt = Array.from(g.querySelectorAll('select[data-t="add-service"] option')).find((o) => o.value === 'dhcp');
+  const opt = g.querySelector('[data-off="dhcp"] .off-line');
   return { title: g.querySelector('h4').textContent, dhcp: on('dhcp'), dns: on('dns'), dhcpTitle: opt ? opt.textContent : '',
     errs: Array.from(g.querySelectorAll('.field-err')).map((e) => e.textContent), cards: Array.from(g.querySelectorAll('[data-card]')).map((c) => c.getAttribute('data-card')),
     labels: Array.from(g.querySelectorAll('label')).map((l) => l.textContent.trim()), chips: Array.from(g.querySelectorAll('.helper-chip, [data-act="helper"]')).map((c) => c.textContent),
@@ -61,7 +61,7 @@ test('the Services card: off by default; DHCP and DNS added show what they need 
     // (a server's card also offers the Hypervisor and Container engine services)
     assert.equal(c.title, 'Services');
     assert.deepEqual([c.dhcp, c.dns], [false, false], 'both off by default');
-    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#side-body select[data-t="add-service"] option')).filter((o) => ['dhcp', 'dns', 'hypervisor', 'container_engine'].includes(o.value) && !o.disabled).map((o) => o.value)`), ['dhcp', 'dns', 'hypervisor', 'container_engine'], 'all four offered in Add service…');
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#side-body [data-off-rows="services"] [data-off]')).map((o) => o.getAttribute('data-off')).filter((v) => ['dhcp', 'dns', 'hypervisor', 'container_engine'].includes(v))`), ['dhcp', 'dns', 'hypervisor', 'container_engine'], 'a switch for each of the four');
     assert.equal(await page.eval(`document.querySelectorAll('#side-body input[data-act="netsvc"]').length`), 0, 'no standing checkboxes');
     assert.match(c.dhcpTitle, /Leases addresses/);
     const before = await page.eval(`netatlas.exportText()`);
@@ -102,17 +102,23 @@ test('the Services card: off by default; DHCP and DNS added show what they need 
     assert.equal(await page.eval(`document.querySelectorAll('#side-body [data-group="netservices"] .mini-table input').length`), 0, 'derived records are read-only');
     // remove both (a real click on each card's ×): the services are gone; one undo brings the DHCP server back
     await press(page, '#side-body [data-act="netsvc-off"][data-svc="dns"]');
+    // (it holds values: it asks first, and lists them)
+    assert.match(await page.eval(`(document.querySelector('#modal[open]') || { textContent: '' }).textContent.replace(/\\s+/g, ' ')`), /Turn DNS server off on web\?.*1 DNS zone/);
+    await press(page, '#modal[open] [data-value="go"]');
     await press(page, '#side-body [data-act="netsvc-off"][data-svc="dhcp"]');
+    // (it holds values: it asks first, and lists them)
+    assert.match(await page.eval(`(document.querySelector('#modal[open]') || { textContent: '' }).textContent.replace(/\\s+/g, ' ')`), /Turn DHCP server off on web\?.*1 DHCP scope/);
+    await press(page, '#modal[open] [data-value="go"]');
     // (a service's badge changes the box, so the positions shown were written to keep the diagram still; the rest is as before)
     assert.equal((await page.eval(`netatlas.exportText()`)).replace(/\n+layout:[\s\S]*$/, '\n'), before.replace(/\n+layout:[\s\S]*$/, '\n'), 'removed: the model as before');
     await page.eval(`netatlas.undo(), true`);
     await page.settle(150);
     c = await page.eval(CARD);
     assert.deepEqual([c.dhcp, c.dns], [true, false], 'one undo: the DHCP server is back');
-    // the other devices: a Layer 2 switch's Services card offers what it may run (NTP) and lists DHCP disabled with the reason; a host its DNS servers; core's Vlan20 its relay
+    // the other devices: a Layer 2 switch's Services card offers what it may run (NTP), not DHCP; a host its DNS servers; core's Vlan20 its relay
     await edit(page, 'device:acc');
-    const sw = await page.eval(`(() => { const s = document.querySelector('#side-body [data-group="netservices"] select[data-t="add-service"]'); return s ? Array.from(s.options).map((o) => (o.disabled ? '-' : '+') + o.value + ' ' + o.textContent) : null; })()`);
-    assert.ok(sw && sw.some((x) => /^\+ntp /.test(x)) && sw.some((x) => /^-dhcp DHCP server — a Layer 2 switch routes nothing/.test(x)) && !sw.some((x) => /^-?separation/.test(x)), JSON.stringify(sw));
+    const sw = await page.eval(`Array.from(document.querySelectorAll('#side-body [data-group="netservices"] [data-off]')).map((o) => o.getAttribute('data-off'))`);
+    assert.ok(sw.includes('ntp') && !sw.includes('dhcp') && !sw.includes('separation'), JSON.stringify(sw));
     assert.equal(await page.eval(`!!document.querySelector('#side-body [data-group="netservices"] [data-svc-card="dhcp"]')`), false, 'no DHCP server on a Layer 2 switch');
     await edit(page, 'device:pc1');
     assert.equal(await page.eval(`!!document.querySelector('#side-body [data-group="dnsclient"]')`), true, 'a host has its DNS servers');

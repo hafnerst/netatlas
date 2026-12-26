@@ -132,9 +132,11 @@ devices:
       - {prefix: 10.9.0.0/24, via: 10.0.2.2, distance: 200}
   - id: fw
     type: firewall
-    simulation: {allow: "tcp/443"}
     interfaces: [{id: a, ip: 10.0.1.2/30}, {id: b, ip: 10.9.0.2/24}]
     routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: srv, d-ip: 10.9.0.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: HTTPS, filter-group: all, source: test}
   - id: r2
     type: router
     interfaces: [{id: a, ip: 10.0.2.2/30}, {id: b, ip: 10.9.0.3/24}]

@@ -35,21 +35,24 @@
  * not modelled. Results are sorted by values, never by the order of the
  * file.
  */
+import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from './net';
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
-import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
+import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
-import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf } from '../model/derive';
+import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
 import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
-import { VirtualGateway, virtualGateways } from './identity';
+import { VirtualGateway, trackedPriority, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { inspectionBlock, inspectionList } from './inspection';
-import { PolicyFlow, PolicyUnknown, configuredIds, ctxIds, policyDecision, policyKind, relationTransport, undecided } from './policy';
+import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, relationTransport, undecided } from './policy';
+import { dnatFor, natOf, snatFor } from './nat';
+import { managementRefusal } from './service-clients';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
-import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE } from '../model/device-types';
+import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
 import {
   Connected,
   Decision,
@@ -159,6 +162,8 @@ export interface Hop {
   /** which of them this path takes (0: the first) */
   branch: number;
   notes: string[];
+  /** the way to the next hop is not drawn: the interface without a cable ("gw:mgmt0"), and the note that says so (also in `notes`) */
+  undrawn?: { iface: string; text: string };
   /** why this hop forwards as it does: the decision data the tracer used ("Why this hop?") */
   why?: HopWhy;
 }
@@ -276,12 +281,16 @@ interface Walk {
   src?: IpAddr;
   /** where the policy decisions a step could not make are collected (step: into its hop's why) */
   und?: Array<{ device: string; by: PolicyUnknown; text: string }>;
+  /** a DENY_REDIRECT decided on the way (the device, the port it sends the traffic out of, the decision in words) */
+  redir?: { device: string; port: string; text: string };
   /** the traced ends' devices: the owners a policy's device spec is checked against (an address two VRFs have is theirs here) */
   srcDev?: string;
   destDev?: string;
   svc?: TraceService | null;
   /** the walk of a tunnel's outer packet: its protocol is known — UDP to its port (svc), else an IP protocol without ports (GRE, ESP …), 'other' to a policy */
   outer?: boolean;
+  /** the second leg of a protocol break: a transfer the gateway passes on, not a request of its own */
+  transfer?: boolean;
 }
 
 interface Dnat {
@@ -387,6 +396,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   if (destDev !== undefined && (dst.kind !== 'address' || holders(model, destAddr, ctx, null).length === 1)) w.destDev = destDev;
   w.svc = svc;
   if (dnat) w.dnat = dnat;
+  if (depthOf(req) > 0) w.transfer = true;
   out.paths = walk(w, { device: srcDev, vrf }, [], new Set());
   out.truncated = w.truncated;
   // an address several devices have: the destination is the device the paths reach (all of them the same one), else none
@@ -402,8 +412,26 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
       delete out.dest.iface;
     }
   }
-  // a protocol break: a transfer to one of its listening ports ends there, and the gateway starts the second leg itself
   const main = out.paths[0];
+  // a port forward: the NAT device's DNAT row (analysis/nat.ts, the simulation's) sends it on to the inside address — traced as a second leg from there
+  if (main && main.end.kind === 'reached') {
+    const nat = natOf(model, main.end.device);
+    const cameIn = main.hops[main.hops.length - 1].ingress;
+    const r = nat && cameIn !== undefined ? dnatFor(nat, cameIn, walkDest, svc ? svc.proto : '', svc ? svc.port : undefined) : null;
+    if (r && r.translationIp) {
+      const port = svc && svc.proto !== 'icmp' ? svc.port : undefined;
+      const toPort = r.translationPort !== undefined ? r.translationPort : port;
+      const note = `DNAT at ${main.end.device} (${r.id}): ${formatAddr(walkDest)}${port !== undefined ? ':' + port : ''} → ${formatAddr(r.translationIp)}${port !== undefined ? ':' + toPort : ''}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
+      main.hops[main.hops.length - 1].notes.push(note);
+      main.hops[main.hops.length - 1].nat = 'dnat';
+      if (depthOf(req) < 2) {
+        const leg2 = tracePath(model, { from: main.end.device, to: formatAddr(r.translationIp), ...(svc ? { service: port !== undefined ? `${svc.proto}/${toPort}` : svc.proto } : {}), _depth: depthOf(req) + 1 } as TraceRequest, ctx);
+        out.legs = [{ note, trace: leg2 }];
+      }
+      return out;
+    }
+  }
+  // a protocol break: a transfer to one of its listening ports ends there, and the gateway starts the second leg itself
   if (main && main.end.kind === 'reached' && main.end.iface !== undefined && svc && svc.proto !== 'icmp' && srcAddr) {
     const g = model.index.devices.get(main.end.device);
     const at = g ? profileAt(g, main.end.iface, svc.proto, svc.port as number) : undefined;
@@ -469,6 +497,17 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     if (w.destDev !== undefined && at.device !== w.destDev && !w.dnat) return stop('other-device', `${at.device} has ${w.destText} too: this path reaches ${at.device}, not ${w.destDev}`);
     const own = connectedIn(model, at.device, w.ctx).find((c) => compareAddr(c.addr, w.dest) === 0);
     hop.via = { kind: 'local', text: `${w.destText} is an address of ${at.device}${own ? ' (' + own.iface + ')' : ''}` };
+    // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
+    if (before.length > 0 && at.ingress !== undefined) {
+      const why = hop.why as HopWhy;
+      const denied = networkPolicyDenied(w, d, at.ingress, '', hop.notes, { traffic: 'input' });
+      if (denied) {
+        hop.via = { kind: 'none', text: denied };
+        why.policy.push(denied);
+        why.stop = denied;
+        return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
+      }
+    }
     return [{ hops: before.concat(hop), end: own ? { kind: 'reached', device: at.device, iface: own.iface } : { kind: 'reached', device: at.device } }];
   }
   // only routers pass traffic on (the first hop sends its own)
@@ -481,7 +520,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     }
     if (caps.securityGateway) return stop('denied', `${at.device} transfers nothing: its Domain separation has no implementation chosen`);
     const what = d.type === 'generic' ? 'device without a type' : isLayer2Switch(d) ? 'Layer 2 switch' : deviceTypeLine(d);
-    return stop('not-forwarding', `${at.device} is a ${what} and does not forward traffic for others`);
+    return stop('not-forwarding', `${at.device} is ${withArticle(what)} and does not forward traffic for others`);
   }
   if (decision.kind === 'blackhole') {
     const e = decision.entries[0];
@@ -564,6 +603,23 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     if (w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
     w.und = undefined;
     for (const n of hop.notes.slice(n0)) why.policy.push(n);
+    if (denied) {
+      hop.via = { kind: 'none', text: denied };
+      why.policy.push(denied);
+      why.stop = denied;
+      return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
+    }
+    if (w.redir) {
+      const r = w.redir;
+      w.redir = undefined;
+      return redirectHops(w, hop, r, before, seen);
+    }
+  } else if (before.length === 0) {
+    // what the source device sends itself passes its output groups where it leaves (decision 17)
+    const dev = model.index.devices.get(at.device) as Device;
+    // (first: a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only)
+    const held = w.svc && !w.outer && !w.transfer ? managementRefusal(model, at.device, h.iface, w.dest, w.svc.proto, w.svc.port) : null;
+    const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
     if (denied) {
       hop.via = { kind: 'none', text: denied };
       why.policy.push(denied);
@@ -669,9 +725,15 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
   } else {
     const vlan = outNet ? vlanOfNet(model, outNet.net) : undefined;
     w.und = [];
-    const seg = l2Segment(model, w.ctx, { device: at.device, iface: h.iface }, { device: next.device, iface: next.iface }, vlan, (dev, inPort, outPort, notes) => crossDenied(w, dev, inPort, outPort, notes));
+    const seg = l2Segment(model, w.ctx, { device: at.device, iface: h.iface }, { device: next.device, iface: next.iface }, vlan, (dev, inPort, outPort, notes) => crossDenied(w, dev, inPort, outPort, notes, vlan));
     if (w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
     w.und = undefined;
+    if (seg.kind === 'none' && seg.denied && w.redir) {
+      const r = w.redir;
+      w.redir = undefined;
+      if (seg.at && hop.l2.indexOf(seg.at) < 0) hop.l2.push(seg.at);
+      return redirectHops(w, hop, r, before, seen);
+    }
     if (seg.kind === 'none') {
       why.l2 = (vlan !== undefined ? `VLAN ${vlan}: ` : '') + seg.detail;
       if (seg.denied) why.policy.push(seg.detail);
@@ -680,6 +742,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     }
     if (seg.kind === 'uncabled') {
       hop.notes.push(seg.detail);
+      hop.undrawn = { iface: seg.iface, text: seg.detail };
       why.l2 = seg.detail;
     } else {
       hop.links = seg.links;
@@ -844,8 +907,30 @@ interface Holder {
   address: string;
 }
 
+const HOLDERS = new WeakMap<Model, Map<string, Holder[]>>();
+
+/** Every configured address and the interfaces that have it, built once per model (sorted by device and interface). */
+function holderIndex(model: Model): Map<string, Holder[]> {
+  let ix = HOLDERS.get(model);
+  if (ix) return ix;
+  ix = new Map();
+  for (const d of model.devices)
+    for (const c of connectedOf(model, d.id)) {
+      const k = addrKey(c.addr);
+      const l = ix.get(k);
+      const h: Holder = { device: d.id, iface: c.iface, vrf: c.vrf, address: formatAddr(c.addr) };
+      if (l) l.push(h);
+      else ix.set(k, [h]);
+    }
+  for (const l of ix.values()) l.sort((x, y) => cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+  HOLDERS.set(model, ix);
+  return ix;
+}
+
 /** The interfaces that have an address (and are up), other than on `except`; sorted by device and interface. */
 function holders(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): Holder[] {
+  // (without leased addresses the configured ones are all there are: no walk over every device per question)
+  if (!ctx.leases) return (holderIndex(model).get(addrKey(a)) || []).filter((h) => h.device !== except && up(ctx, h.device, h.iface)).map((h) => ({ ...h }));
   const out: Holder[] = [];
   for (const d of model.devices) {
     if (d.id === except) continue;
@@ -902,34 +987,67 @@ export function nextHopAnswer(model: Model, device: string, iface: string, gatew
  * over to the next. The group's relation (the redundancy relation one of
  * the member interfaces is an endpoint of) is marked with it.
  */
-export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
+/**
+ * The active members of a virtual address's group: one per authentication (fhrpAuth) — members whose authentication
+ * differs discard each other's advertisements, so each side elects its own (the simulation's installFhrp alike). In the
+ * election's order (priority, the address owner, then the primary address); only members that are up.
+ */
+export function vipActives(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null = null): VirtualGateway[] {
+  const live = vipMembers(model, a, ctx, false).filter((g) => g.device !== except && up(ctx, g.device, g.iface));
+  const sides = new Map<string, VirtualGateway[]>();
+  for (const g of live) sides.set(g.auth || '', (sides.get(g.auth || '') || []).concat([g]));
+  const now = vipMembers(model, a, ctx, true);
+  return Array.from(sides.values())
+    .map((side) => vipWinner(side, now))
+    .sort((x, y) => now.indexOf(x) - now.indexOf(y));
+}
+
+/** A virtual address's members in the election's order: priority (the address owner 255), then the primary address; `tracked`: with the priorities that tracked interfaces leave them now. */
+function vipMembers(model: Model, a: IpAddr, ctx: RoutingCtx, tracked: boolean): VirtualGateway[] {
   const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
-  const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
+  const prio = (g: VirtualGateway): number => {
+    if ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0)) return 255;
+    const p = g.priority !== undefined ? g.priority : 100;
+    return tracked && g.track !== undefined && !up(ctx, g.device, g.track) ? trackedPriority(g.service, p, g.trackDecrement as number) : p;
+  };
   const primary = (g: VirtualGateway): IpAddr | undefined => (a.version === 4 ? own(g)[0] : undefined);
   const byAddr = (x: VirtualGateway, y: VirtualGateway): number => {
     const px = primary(x);
     const py = primary(y);
     return px && py ? compareAddr(py, px) : 0;
   };
-  const members = virtualGateways(model)
+  return virtualGateways(model)
     .filter((g) => compareAddr(g.address, a) === 0)
     .sort((x, y) => prio(y) - prio(x) || byAddr(x, y) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+}
+
+/** Who holds it among members in the order of their own priorities: the first, unless its tracked interface is down and one that preempts outranks it now (`now`: the order of today's priorities). */
+function vipWinner(side: VirtualGateway[], now: VirtualGateway[]): VirtualGateway {
+  const first = side[0];
+  return side.filter((g) => g === first || (!!g.preempt && now.indexOf(g) < now.indexOf(first))).sort((x, y) => now.indexOf(x) - now.indexOf(y))[0];
+}
+
+export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
+  const members = vipMembers(model, a, ctx, false);
   if (!members.length) return null;
   const svc = (model.services.get(members[0].service) || { label: members[0].service }).label;
   const what = `${svc}${members[0].group !== undefined ? ' group ' + members[0].group : ''}`;
   const live = members.filter((g) => g.device !== except && up(ctx, g.device, g.iface));
   if (!live.length) return null;
-  const h = live[0];
+  const h = vipWinner(live.filter((g) => (g.auth || '') === (live[0].auth || '')), vipMembers(model, a, ctx, true));
+  // members with another authentication discard its advertisements and elect their own (vipActives): said
+  const split = vipActives(model, a, ctx, except).filter((g) => g.device !== h.device || g.iface !== h.iface);
   const c = connectedOf(model, h.device).find((x) => x.iface === h.iface);
   const rel = model.relations
     .filter((r) => r.category === 'redundancy' && r.endpoints.some((e) => members.some((g) => g.device === e.device && (e.iface === undefined || e.iface === g.iface))))
     .sort((x, y) => cmpStr(x.id, y.id))[0];
   const first = members[0];
+  const why = h !== live[0] ? `${live[0].device}'s tracked interface ${live[0].track} is down` : `${first.device} is down`;
   const note =
     h === first
       ? `${formatAddr(a)} is the virtual address of ${what}; the active member is ${h.device}`
-      : `${formatAddr(a)} is the virtual address of ${what}; ${first.device} is down, ${h.device} has taken over`;
-  const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note };
+      : `${formatAddr(a)} is the virtual address of ${what}; ${why}, ${h.device} has taken over`;
+  const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note: split.length ? `${note}; ${split.map((g) => g.device).join(', ')} ${split.length === 1 ? 'is' : 'are'} active too (authentication mismatch: each side discards the other's advertisements)` : note };
   if (rel) out.relation = rel.id;
   return out;
 }
@@ -986,9 +1104,14 @@ interface L2State {
   device: string;
   via: Link | null;
   prev: L2State | null;
+  /** the VLAN the device bridges the frame in (0: untagged on a transparent device); undefined: not followed */
+  inside?: number;
 }
 
-type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
+/** A frame on a cable: untagged (null) or with its 802.1Q tag; undefined: not known, and then not checked. */
+type Wire = number | null | undefined;
+
+type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string; iface: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
 
 /**
  * May a frame cross a Layer 2 device from one of its ports to another? Its
@@ -1104,12 +1227,50 @@ function cabled(
   }
   if (!startLinks.length || !anyAtB) {
     const side = !startLinks.length ? `${a.device}:${a.iface}` : `${b.device}:${b.iface}`;
-    return { kind: 'uncabled', detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
+    return { kind: 'uncabled', iface: side, detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
   }
   const linkUp = (l: Link): boolean => (!ctx.linkUp || ctx.linkUp(l.id)) && endUp(ctx, l.a) && endUp(ctx, l.b);
-  // breadth-first over devices; a step leaves a device through a cable end and enters the next through the far end
+  // the frame as each cable carries it, by the port rules the simulation uses (net.ts carries, ingressVlan): a device
+  // that is not VLAN-aware passes it as it came, so whether it is tagged where a VLAN-aware port or the far
+  // interface takes it is decided further back. Not followed without a VLAN, or from an end inside a host.
+  let dropped = '';
+  const drop = (e: LinkEnd, tag: Wire): void => {
+    if (!dropped) dropped = `${e.device}${e.iface !== undefined ? ':' + e.iface : ''} drops it: it arrives ${tag === null ? 'untagged' : `tagged with VLAN ${tag}`}${isBridgePort(endL2(model, e)) ? ` (${portVlansText(endPortVlans(model, e))})` : ''}`;
+  };
+  /** How an end's own interface sends and takes its frames at its port. */
+  const ownTag = (at: { device: string; iface: string }, e: LinkEnd): Wire => {
+    if (vlan === undefined || !plain) return undefined;
+    if (isBridgePort(endL2(model, e))) return portCarries(endPortVlans(model, e), vlan) === 'tagged' ? vlan : null;
+    const i = model.index.interfaces.get(ifaceKey(at.device, at.iface));
+    return i && subinterfaceParent(model, i) !== undefined ? interfaceVlans(model, i)[0] : null;
+  };
+  /** Out of a bridging device: the frame on the cable; false: the port does not carry it. */
+  const leaves = (e: LinkEnd, inside: number | undefined): Wire | false => {
+    if (inside === undefined) return undefined;
+    const c = portCarries(endPortVlans(model, e), inside);
+    return c === null ? false : c === 'untagged' ? null : inside;
+  };
+  /** Into a device that is not the destination: the VLAN it bridges the frame in; false: dropped at the port. */
+  const enters = (e: LinkEnd, tag: Wire): number | undefined | false => {
+    if (tag === undefined) return undefined;
+    const v = ingressVlan(endPortVlans(model, e), tag);
+    if (v !== null) return v;
+    drop(e, tag);
+    return false;
+  };
+  /** Does the destination's interface take the frame? */
+  const arrives = (e: LinkEnd, tag: Wire): boolean => {
+    const own = ownTag(b, e);
+    if (tag === undefined || own === undefined) return true;
+    const ok = isBridgePort(endL2(model, e)) ? ingressVlan(endPortVlans(model, e), tag) === vlan : tag === own;
+    if (!ok) drop(e, tag);
+    return ok;
+  };
+  // breadth-first over devices (and the VLAN each bridges the frame in); a step leaves a device through a cable end and
+  // enters the next through the far end
   const queue: L2State[] = [];
-  const seenDev = new Set<string>([devA]);
+  const at = (device: string, inside: number | undefined): string => `${device}|${inside === undefined ? '' : inside}`;
+  const seenDev = new Set<string>();
   for (const l of startLinks) {
     if (!linkUp(l)) continue;
     const near = atA(l.a) ? l.a : l.b;
@@ -1117,11 +1278,17 @@ function cabled(
     // a unidirectional cable carries traffic from its end a to its end b only
     if (l.direction === 'unidirectional' && near !== l.a) continue;
     if (!carries(model, near, vlan) || !carries(model, far, vlan)) continue;
-    if (atB(far)) return finish(model, ctx, { device: far.device, via: l, prev: null });
-    if (seenDev.has(far.device)) continue;
-    queue.push({ device: far.device, via: l, prev: null });
+    const tag = ownTag(a, near);
+    if (atB(far)) {
+      if (!arrives(far, tag)) continue;
+      return finish(model, ctx, { device: far.device, via: l, prev: null });
+    }
+    if (far.device === devA) continue;
+    const inside = enters(far, tag);
+    if (inside === false) continue;
+    queue.push({ device: far.device, via: l, prev: null, inside });
   }
-  for (const s of queue) seenDev.add(s.device);
+  for (const s of queue) seenDev.add(at(s.device, s.inside));
   let denial: string | null = null;
   let denialAt = '';
   const crossNotes = new Map<L2State, string[]>();
@@ -1151,18 +1318,25 @@ function cabled(
         }
         continue;
       }
-      const next: L2State = { device: far.device, via: l, prev: s };
+      const tag = leaves(near, s.inside);
+      if (tag === false) continue;
+      const end = atB(far);
+      if (end ? !arrives(far, tag) : far.device === devA) continue;
+      const inside = end ? undefined : enters(far, tag);
+      if (inside === false) continue;
+      const next: L2State = { device: far.device, via: l, prev: s, inside };
       crossNotes.set(next, notes);
-      if (atB(far)) {
+      if (end) {
         const seg = finish(model, ctx, next);
         return notes.length ? { ...seg, notes } : seg;
       }
-      if (seenDev.has(far.device)) continue;
-      seenDev.add(far.device);
+      if (seenDev.has(at(far.device, inside))) continue;
+      seenDev.add(at(far.device, inside));
       queue.push(next);
     }
   }
   if (denial) return { kind: 'none', detail: denial, denied: true, at: denialAt };
+  if (dropped) return { kind: 'none', detail: `no way from ${a.device}:${a.iface} to ${b.device}:${b.iface}${vtext}: ${dropped} (missing layer-2 adjacency)` };
   return { kind: 'none', detail: `no cable path from ${a.device}:${a.iface} to ${b.device}:${b.iface}${vtext} in the model (missing layer-2 adjacency)` };
 }
 
@@ -1191,14 +1365,27 @@ function crossing(dev: Device, inPort: string | undefined, outPort: string | und
   return cross ? cross(dev, inPort, outPort, notes) : null;
 }
 
-/** A Layer 2 crossing the walk's traffic is not permitted: a filtering bridge's policy, a transparent firewall's (the same engine as a routed hop's). */
-function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: string | undefined, notes: string[]): string | null {
+/** A Layer 2 crossing the walk's traffic is not permitted: a filtering bridge's policy, a transparent firewall's or a Layer 2 switch's (the same engine as a routed hop's). */
+function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: string | undefined, notes: string[], vlan?: number): string | null {
   const c = capabilities(dev);
   if (inPort === undefined || outPort === undefined) return null;
   if (c.securityGateway) return policyDenied(w, dev, inPort, outPort, notes);
   if (c.inspection && (c.inline || c.passThrough)) return inspectionDenied(w, dev, notes);
-  // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN)
-  return c.firewallPolicy ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
+  // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN; a Layer 2
+  // switch's to what it bridges, its ports as ingress and egress)
+  if (!(c.firewallPolicy || filtersBridged(dev))) return null;
+  // (a switch bridges it, in its VLAN — an untagged frame's is its ingress port's: port and vlan groups; a transparent
+  // firewall's is no switch's bridging)
+  let v = vlan;
+  if (!v) {
+    const l = w.model.links.find((x) => (x.a.device === dev.id && x.a.iface === inPort) || (x.b.device === dev.id && x.b.iface === inPort));
+    if (l) {
+      const pv = endPortVlans(w.model, l.a.device === dev.id && l.a.iface === inPort ? l.a : l.b);
+      if (pv.untagged) v = pv.untagged;
+    }
+  }
+  const r = networkPolicyDenied(w, dev, inPort, outPort, notes, c.firewallPolicy ? {} : { bridged: true, inVlan: v || 1, outVlan: v || 1 });
+  return r || (w.redir && w.redir.device === dev.id ? w.redir.text : null);
 }
 
 /**
@@ -1207,27 +1394,35 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
  * implicit one. Without a service, a decision that depends on one is said,
  * not guessed.
  */
-function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[]): string | null {
+function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[], extra: Partial<PolicyFlow> = {}): string | null {
   if (!policyKind(w.model, dev)) return null;
-  // (the owner of an address: the traced end's device when it holds it, else its one holder; several and no traced end: not known)
-  const owner = (a: IpAddr | undefined, end: string | undefined): string | null => {
-    if (!a) return null;
-    const h = holders(w.model, a, w.ctx, null);
-    const devs = h.map((x) => x.device).filter((x, k, all) => all.indexOf(x) === k);
-    return end !== undefined && devs.indexOf(end) >= 0 ? end : devs.length === 1 ? devs[0] : null;
-  };
-  // (a device spec's addresses: what the routing context has acquired — a snapshot's, the simulation's leases — else the configured model's, its runtime ones unknown)
-  const ids = w.ctx.leases ? ctxIds(w.model, w.ctx) : configuredIds(w.model, w.ctx);
-  const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', srcDev: owner(w.src, w.srcDev), dstDev: owner(w.dest, w.dnat ? undefined : w.destDev), inIface, outIface, ids };
+  const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', inIface, outIface, ...extra };
+  if (extra.traffic === 'input') delete flow.outIface;
+  if (extra.traffic === 'output') delete flow.inIface;
+  // (an SVI's VLAN: what a vlan group of a Layer 3 switch matches on routed traffic)
+  if (!extra.traffic && !extra.bridged) {
+    const iv = w.model.index.interfaces.get(ifaceKey(dev.id, inIface));
+    const ov = w.model.index.interfaces.get(ifaceKey(dev.id, outIface));
+    if (iv && iv.vlan !== undefined) flow.inVlan = iv.vlan;
+    if (ov && ov.vlan !== undefined) flow.outVlan = ov.vlan;
+  }
   if (w.svc && w.svc.proto !== 'icmp') flow.dport = w.svc.port;
   const d = policyDecision(w.model, dev, flow, !!w.svc || !!w.outer);
   if (!d) return null;
+  // DENY_REDIRECT: not denied, sent out of a port of the device instead — the caller follows it (redirectHops)
+  if (d.redirect) {
+    notes.push(d.text);
+    w.redir = { device: dev.id, port: d.redirect, text: d.text };
+    return null;
+  }
   // (undecided: said, and recorded as what it lacks — the communication check reads that, never the text)
   if (undecided(d) && w.und) w.und.push({ device: dev.id, by: d.undecidedBy as PolicyUnknown, text: d.text });
   if (undecided(d) || d.permit) {
     notes.push(d.text);
+    for (const l of d.logged || []) notes.push(l);
     return null;
   }
+  for (const l of d.logged || []) notes.push(l);
   return d.text;
 }
 
@@ -1256,7 +1451,7 @@ function inspectionDenied(w: Walk, dev: Device, notes: string[]): string | null 
 function forwardDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[]): string | null {
   const c = capabilities(dev);
   if (c.securityGateway) return policyDenied(w, dev, inIface, outIface, notes);
-  // a network policy: a router's or Layer 3 switch's `policy:`, a firewall's (explicit, or its relations and allow list), as the simulation applies it
+  // a policy: a router's, Layer 3 switch's or firewall's communication matrix (or not evaluated), as the simulation applies it
   const np = networkPolicyDenied(w, dev, inIface, outIface, notes);
   if (np) return np;
   if (c.vpnOnlyTransit && dev.vpn) {
@@ -1851,7 +2046,7 @@ export function traceText(t: Trace, back?: Trace | null): string {
     else desc(back);
   }
   lines.push('');
-  lines.push('Model-based approximation: computed from the routes and adjacencies in the model, not a simulation of the protocols. A written network policy (a router’s, a Layer 3 switch’s or a firewall’s), a firewall’s implicit policy (the relations through it and its allow list, by the service you give), a Security gateway’s policy, a VPN gateway’s tunnels and paired ports are considered; NAT for container bridges (SNAT out of the host, DNAT to published ports) and the NAT service’s source translation (PAT, SNAT; not its port forwarding).');
+  lines.push('Model-based approximation: computed from the routes and adjacencies in the model, not a simulation of the protocols. The communication matrices of enabled policies (a router’s, a Layer 3 switch’s or a firewall’s, by the service you give; a policy not stated is not evaluated), a Security gateway’s policy, a VPN gateway’s tunnels and paired ports are considered; NAT for container bridges (SNAT out of the host, DNAT to published ports) and the NAT rows (source translation noted, a port forward traced on).');
   return lines.join('\n');
 }
 
@@ -1871,16 +2066,50 @@ function cmpStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** A NAT service translating the walk's source on its way from an inside to an outside interface: said in the hop. */
+/**
+ * DENY_REDIRECT on the way (analysis/policy.ts, as the simulation's Engine.redirect): the traffic leaves the
+ * redirecting device by the row's port, whatever its routing or bridging would do, to the far end of that port's
+ * cable; the walk goes on there (delivered when the destination is its own, routed on when it routes). A port without
+ * a cable, down in the routing context, or a far end without an address of the destination's family stops it there.
+ */
+function redirectHops(w: Walk, hop: Hop, r: { device: string; port: string; text: string }, before: Hop[], seen: Set<string>): Path[] {
+  const { model } = w;
+  const why = hop.why as HopWhy;
+  why.policy.push(r.text);
+  const stop = (detail: string): Path[] => {
+    hop.via = { kind: 'none', text: detail };
+    why.stop = detail;
+    return [{ hops: before.concat(hop), end: { kind: 'stopped', device: r.device, reason: 'denied', detail } }];
+  };
+  const link = model.links.find((l) => (l.a.device === r.device && l.a.iface === r.port) || (l.b.device === r.device && l.b.iface === r.port));
+  if (!link) return stop(`${r.text} — but ${r.port} has no cable: the traffic ends at ${r.device}`);
+  if ((w.ctx.up && !w.ctx.up(r.device, r.port)) || (w.ctx.linkUp && !w.ctx.linkUp(link.id))) return stop(`${r.text} — but ${r.port} is down: the traffic ends at ${r.device}`);
+  const far = link.a.device === r.device && link.a.iface === r.port ? link.b : link.a;
+  const fi = far.iface ? model.index.interfaces.get(ifaceKey(far.device, far.iface)) : undefined;
+  const addr = fi ? fi.addresses.map((t) => parseAddress(t.split('/')[0])).find((a) => !!a && a.version === w.dest.version) : undefined;
+  if (!fi || !addr) return stop(`${r.text} — but the far end ${far.device}${far.iface ? ':' + far.iface : ''} has no address there to take it: the traffic ends there`);
+  if (r.device === hop.device) hop.egress = r.port;
+  hop.via = { kind: 'connected', text: `redirected out of ${r.port} to ${far.device}:${far.iface}` };
+  hop.links.push(link.id);
+  hop.notes.push(`${r.text} (to ${far.device}:${far.iface}, whatever its routing would do)`);
+  return walk(w, { device: far.device, vrf: ifaceVrf(model, far.device, far.iface as string), ingress: far.iface, inAddr: formatAddr(addr as IpAddr) }, before.concat(hop), seen);
+}
+
+/** A NAT row translating the walk's source on its way from its interface out of the one its translation-ip belongs to (analysis/nat.ts, the simulation's rows): said in the hop. */
 function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: Hop): void {
-  const n = dev.appServices ? dev.appServices.get('nat') : undefined;
-  if (!n || !w.src) return;
-  const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
-  if (list(n.values.inside).indexOf(inIface) < 0 || list(n.values.outside).indexOf(outIface) < 0) return;
-  const src = w.src;
-  const rule = (n.lists.rules || []).find((r) => (r.type === 'pat' || r.type === 'snat') && (r.source === 'any' || (typeof r.source === 'string' && ((p) => !!p && p.version === src.version && inPrefix(p, src))(parsePrefix(r.source, false)))));
+  const nat = natOf(w.model, dev.id);
+  if (!nat || !w.src) return;
+  // (a row is TCP, UDP, both or ANY: with a service, that one's; without one, the first that translates TCP or UDP, said so)
+  const protos = w.svc ? [w.svc.proto] : ['tcp', 'udp'];
+  const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((r) => !!r);
   if (!rule) return;
-  const to = typeof rule.to === 'string' ? rule.to : hop.outAddr || 'its outside address';
+  if (rule.type === 'NO_NAT') {
+    hop.notes.push(`NAT: the source ${formatAddr(w.src)} is not translated (${dev.id}'s NAT, ${rule.id}, NO_NAT)${rule.gaps.length ? `; the row can't be evaluated: ${rule.gaps.join('; ')}` : ''}`);
+    return;
+  }
+  const own = rule.masquerade !== undefined ? connectedOf(w.model, dev.id).find((c) => c.iface === rule.masquerade && c.addr.version === 4) : undefined;
+  const to = rule.translationIp ? formatAddr(rule.translationIp) : own ? formatAddr(own.addr) : rule.masquerade !== undefined ? `the address ${rule.masquerade} has then` : '';
+  if (!to) return;
   hop.nat = 'snat';
-  hop.notes.push(`${rule.type === 'pat' ? 'PAT' : 'SNAT'}: source ${formatAddr(src)} → ${to} (${dev.id}'s NAT, ${inIface} → ${outIface})`);
+  hop.notes.push(`${rule.natNet ? 'PAT' : 'SNAT'}: source ${formatAddr(w.src)} → ${to} (${dev.id}'s NAT, ${inIface} → ${outIface}: ${rule.id}${w.svc || rule.anyProto ? '' : `, ${rule.protos.map((p) => p.toUpperCase()).join(' and ')}`})`);
 }

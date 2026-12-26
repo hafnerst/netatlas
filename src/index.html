@@ -32,6 +32,7 @@
       <button id="btn-copy-link" type="button" role="menuitem" data-command="file.copylink" title="Open or create a model first" disabled><span class="mi-label">Copy link to this model</span></button>
       <button id="btn-copy-view-link" type="button" role="menuitem" data-command="file.copyviewlink" title="Open or create a model first" disabled><span class="mi-label">Copy view-only link</span></button>
       <button id="btn-allow-edit" type="button" role="menuitem" data-command="file.allowedit" title="Only while the model is view only (opened from a view-only link)" disabled hidden><span class="mi-label">Allow editing</span></button>
+      <button id="btn-compare-model" type="button" role="menuitem" data-command="file.compare" title="Open or create a model first" disabled><span class="mi-label">Compare with model…</span></button>
       <button id="btn-close" type="button" role="menuitem" data-command="file.close" title="Close the current model and return to the start screen" disabled><span class="mi-label">Close model</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples" title="Open one of the built-in example models"><span class="mi-label">Open example</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
@@ -58,6 +59,8 @@
       </div>
       <button id="btn-export-cables" type="button" role="menuitem" data-command="export.cables.csv" title="Open or create a model first" disabled><span class="mi-label">Cable list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
       <button id="btn-export-ports" type="button" role="menuitem" data-command="export.ports.csv" title="Open or create a model first" disabled><span class="mi-label">Port list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button id="btn-export-device-config" type="button" role="menuitem" data-command="export.device-config" title="Open or create a model first" disabled><span class="mi-label">Device configuration (YAML)…</span><span class="mi-hint">selected device</span></button>
     </div>
   </div>
   <div class="menu-wrap">
@@ -68,6 +71,14 @@
       <button id="btn-outline-filter" type="button" role="menuitem" data-command="find.outline" title="Open or create a model first" disabled><span class="mi-label">Filter object list…</span></button>
       <button id="btn-views" type="button" role="menuitem" aria-haspopup="dialog" data-command="view.saved" title="Open or create a model first" disabled><span class="mi-label">Saved views…</span></button>
       <button id="btn-browse" type="button" role="menuitem" aria-haspopup="dialog" data-command="find.browse" title="Open or create a model first" disabled><span class="mi-label">Applications, VLANs and VRFs…</span></button>
+      <button id="btn-keep-auto" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.keep-auto" title="Open or create a model first" disabled><span class="mi-label">Keep all automatic connections…</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <div class="menu-title" role="presentation">Device configuration</div>
+      <button id="btn-profiles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.profiles" title="Open or create a model first" disabled><span class="mi-label">Profiles…</span></button>
+      <button id="btn-coverage" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.coverage" title="Open or create a model first" disabled><span class="mi-label">Coverage…</span></button>
+      <button id="btn-compare" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.compare" title="Open or create a model first" disabled><span class="mi-label">Compare devices…</span></button>
+      <button id="btn-roles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.roles" title="Open or create a model first" disabled><span class="mi-label">Roles and users…</span></button>
+      <div class="menu-sep" role="separator"></div>
       <button id="btn-palette" type="button" role="menuitem" aria-haspopup="dialog" data-command="palette.open" title="Search every action and every object of the model, and run or select it (Ctrl+K)"><span class="mi-label">Command palette…</span><span class="mi-hint">Ctrl+K</span></button>
     </div>
   </div>
@@ -118,6 +129,7 @@
     <div id="overflow-menu" class="dropdown menu overflow-panel" role="menu" aria-label="More tools" hidden></div>
   </div>
   <input id="file" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
+  <input id="file-compare" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
   <div id="view-pill" class="ws-pill view-pill" role="group" aria-label="View only" hidden>
     <span class="wp-name">View only</span>
     <button id="view-pill-edit" type="button" class="mini" data-command="file.allowedit">Allow editing</button>
@@ -184,6 +196,7 @@
   <label class="opt physical-only ic-opt" data-priority="2" title="The non-IP interconnects (off: the IP side alone; a filtered view is arranged afresh, nothing is deleted)" hidden><input id="opt-nonip" type="checkbox" checked disabled> Non-IP</label>
   <label class="opt logical-only" data-priority="2"><input id="opt-networks" type="checkbox" checked disabled> Networks</label>
   <label class="opt logical-only" data-priority="1" title="Show the static routes in the device boxes and the lines to their next hops (off: hidden; nothing moves, nothing is deleted)"><input id="opt-routes" type="checkbox" checked disabled> Routes</label>
+  <label class="opt logical-only" data-priority="0" title="Show the connections that settings and services imply, dashed and marked “auto” (off: hidden; nothing moves, nothing is deleted)"><input id="opt-auto" type="checkbox" checked disabled> Automatic connections</label>
 
   <div id="fp-show" class="fp-show" role="group" aria-labelledby="fp-show-btn" hidden>
     <button id="fp-show-btn" type="button" class="menu-btn" aria-expanded="true" aria-controls="fp-show-body" title="What the diagram shows: labels, groups, routes … (press to fold this section)">Show: <span id="fp-show-sum">all on</span> <span class="caret" aria-hidden="true">▾</span></button>

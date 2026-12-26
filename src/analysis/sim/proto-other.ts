@@ -20,11 +20,12 @@ import { isMulticastIp, multicastMac, virtualMac } from '../mac';
 import { L3Iface, carries, otherEnd, portKey, linkPort } from '../net';
 import { durationText, ifaceRef, relRef } from './params';
 import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
+import type { NtpSim } from './ntp';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
 import { Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
 import { routerId } from './proto-routing';
-import { VIRTUAL_KEYS } from '../identity';
+import { VIRTUAL_KEYS, fhrpAuth, fhrpPreempts, fhrpRelation, fhrpTrack, trackedPriority } from '../identity';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const addr = (s: string): IpAddr => parseAddress(s) as IpAddr;
@@ -50,7 +51,11 @@ interface FhrpMember {
   group: number;
   vip: IpAddr;
   vmac: string;
-  prio: number;
+  /** (with `track`: read when it is used, lower while the tracked interface is down) */
+  readonly prio: number;
+  /** its own hello and hold time in ms, when written on its interface */
+  hello?: number;
+  hold?: number;
   preempt: boolean;
   /** VRRP: the virtual address is one of the interface's own (priority 255, RFC 9568 §6.1) */
   owner: boolean;
@@ -60,6 +65,8 @@ interface FhrpMember {
   heardAt: number;
   active?: { at: number; prio: number; ip: string; dev: string };
   standby?: { at: number; prio: number; ip: string; dev: string };
+  /** its authentication (fhrpAuth): an advertisement with another is discarded */
+  auth?: string;
   /** VRRP: the lower-priority master whose advertisements this preempting backup discards (since it became Backup) */
   lower?: { dev: string; prio: number };
   rel?: Relation;
@@ -117,6 +124,7 @@ function initState(protocol: string): string {
  */
 export function installFhrp(P: ProtocolSim): void {
   const members: FhrpMember[] = [];
+  const trackUp = (dev: string, iface: string): boolean => (P.e.deviceOn(dev) && P.sd(dev).l3.has(iface) ? P.e.isL3Up(dev, iface) : P.e.portUp(dev, iface));
   for (const d of P.m.devices.slice().sort((a, b) => cmp(a.id, b.id))) {
     for (const i of deviceInterfaces(d)) {
       for (const sv of i.services) {
@@ -132,12 +140,16 @@ export function installFhrp(P: ProtocolSim): void {
           if (!vip || members.some((x) => x.dev === d.id && x.l3 === l3 && x.protocol === sv.id && x.group === g && x.vip.version === vip.version)) continue;
           const owner = (sv.id === 'vrrp' || sv.id === 'carp') && l3.addrs.some((a) => compareAddr(a.addr, vip) === 0);
           const prio = owner ? 255 : Number(sv.values.get('priority') || '100');
-          // its group's relation: the one naming this interface, else one naming the device as a whole (never another
-          // interface's group's — its attributes, preempt, are that group's)
-          const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && relationDevices(r).indexOf(d.id) >= 0);
-          const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
-          const pre = rel ? rel.attrs.find(([k]) => k === 'preempt') : undefined;
-          members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : sv.id === 'vrrp'), state: initState(sv.id), gen: 0, heardAt: -1, rel });
+          // its group's relation, whose attributes (preempt) are that group's
+          const rel = fhrpRelation(P.m, d.id, i.id, sv.id);
+          const mem: FhrpMember = { key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || fhrpPreempts(rel, d.id, sv.id), state: initState(sv.id), gen: 0, heardAt: -1, rel };
+          const au = fhrpAuth(sv.values);
+          if (au !== undefined) mem.auth = au;
+          // its own timers, and the interface it tracks: its priority is lower while that is down (the static election's rule)
+          for (const k of ['hello', 'hold'] as const) if (sv.values.has(k)) mem[k] = Number(sv.values.get(k)) * 1000;
+          const tr = fhrpTrack(sv.values);
+          if (tr && !owner) Object.defineProperty(mem, 'prio', { enumerable: true, get: () => (trackUp(d.id, tr.iface) ? prio : trackedPriority(sv.id, prio, tr.decrement)) });
+          members.push(mem);
         }
       }
     }
@@ -147,9 +159,9 @@ export function installFhrp(P: ProtocolSim): void {
   const timers = (m: FhrpMember): { adv: number; down: number } => {
     const p = simProfile(m.protocol);
     const hold = p ? p.timers.find((t) => t.key === 'dead') : undefined;
-    const a = p ? P.timer(null, p, 'hello', m.dev).ms : 1000;
+    const a = m.hello !== undefined ? m.hello : p ? P.timer(null, p, 'hello', m.dev).ms : 1000;
     // VRRP / CARP: 3 × advertisement + skew ((256 − priority) / 256 × the interval); HSRP / GLBP: the hold time
-    const down = hsrpLike(m.protocol) ? (hold ? hold.seconds : 10) * 1000 : 3 * a + Math.round(((256 - m.prio) / 256) * a);
+    const down = hsrpLike(m.protocol) ? (m.hold !== undefined ? m.hold : (hold ? hold.seconds : 10) * 1000) : 3 * a + Math.round(((256 - m.prio) / 256) * a);
     return { adv: a, down };
   };
   /** its source and primary address: IPv4 the interface's first, IPv6 its link-local one (RFC 9568 §1.6, §5.1.2.1) */
@@ -194,7 +206,7 @@ export function installFhrp(P: ProtocolSim): void {
     // HSRP in IPv4 (v1, v2): TTL 1 (RFC 2281 §5); in IPv6 255 (a link-local message, as ND's); GLBP: 255 (Cisco's GLBP, Wireshark's
     // check of 224.0.0.102); VRRP and CARP: 255 (RFC 9568 §5.1.1.3)
     const ttl = m.protocol === 'hsrp' && m.vip.version === 4 ? 1 : 255;
-    const msg: Msg = { protocol: m.protocol, type, label: `${label(m)} ${type}${hs ? ' (' + m.state + ')' : ''}`, detail: `${label(m)}${v2 ? ' version 2' : ''} ${type}: group ${m.group}, ${hs ? 'state ' + m.state + ', ' : ''}priority ${m.prio}${m.owner ? ' (the address owner)' : ''}, virtual ${formatAddr(m.vip)}, from ${m.dev}:${m.l3.id} ${formatAddr(src)} (source MAC ${smac}${smac === m.vmac ? ', the virtual MAC' : ''}) to ${formatAddr(group)} (${multicastMac(group)})${hs ? `, UDP ${port}` : ', IP protocol 112'}, ${m.vip.version === 6 ? 'hop limit' : 'TTL'} ${ttl}`, relation: m.rel ? m.rel.id : undefined, data: { from: m.dev, group: m.group, vip: formatAddr(m.vip), prio: m.prio, ip: formatAddr(src), state: m.state, op: type } };
+    const msg: Msg = { protocol: m.protocol, type, label: `${label(m)} ${type}${hs ? ' (' + m.state + ')' : ''}`, detail: `${label(m)}${v2 ? ' version 2' : ''} ${type}: group ${m.group}, ${hs ? 'state ' + m.state + ', ' : ''}priority ${m.prio}${m.owner ? ' (the address owner)' : ''}, virtual ${formatAddr(m.vip)}, from ${m.dev}:${m.l3.id} ${formatAddr(src)} (source MAC ${smac}${smac === m.vmac ? ', the virtual MAC' : ''}) to ${formatAddr(group)} (${multicastMac(group)})${hs ? `, UDP ${port}` : ', IP protocol 112'}, ${m.vip.version === 6 ? 'hop limit' : 'TTL'} ${ttl}`, relation: m.rel ? m.rel.id : undefined, data: { from: m.dev, group: m.group, vip: formatAddr(m.vip), prio: m.prio, ip: formatAddr(src), state: m.state, op: type, auth: m.auth || '' } };
     P.e.note('message', m.protocol, m.dev, '', type, m.state, msg.detail, P.e.now, msg);
     if (m.rel) for (const o of peersOf(m)) P.lane(m.rel, m.dev, o.dev, msg, 2 * P.e.hopTime());
     const pkt = P.e.newPacket(src, group, m.l3.vrf, msg, m.rel ? [m.rel.id] : [], ttl);
@@ -235,7 +247,15 @@ export function installFhrp(P: ProtocolSim): void {
     if (m.owner) master(m, `${why}: it owns ${formatAddr(m.vip)} (priority 255)`);
     else backup(m, why);
   };
-  const vrIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string }, ttl: number): void => {
+  /** A message whose authentication (mode and key reference, fhrpAuth) is not the member's own is discarded: RFC 2338 §7.1, HSRP and GLBP alike. */
+  const badAuth = (m: FhrpMember, d: { from?: string; auth?: string }): boolean => {
+    if ((d.auth || '') === (m.auth || '')) return false;
+    const [type, noun] = hsrpLike(m.protocol) ? ['Hello', 'Hello'] : ['Advertisement', 'advertisement'];
+    P.e.note('drop', m.protocol, m.dev, d.from || '', type, m.state, `${m.dev} discards ${d.from}'s ${label(m)} ${noun}: authentication mismatch (${(d.auth || 'none').split('|')[0]} there, ${(m.auth || 'none').split('|')[0]}${d.auth && m.auth && d.auth.split('|')[0] === m.auth.split('|')[0] ? ', another key' : ''} here)`);
+    return true;
+  };
+  const vrIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string; auth?: string }, ttl: number): void => {
+    if (badAuth(m, d)) return;
     if (ttl !== 255) {
       P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards a ${label(m)} advertisement with TTL ${ttl} (RFC 9568 §7.1: only TTL 255)`);
       return;
@@ -307,7 +327,8 @@ export function installFhrp(P: ProtocolSim): void {
     set(m, 'Listen', why);
     hsTick(m);
   };
-  const hsIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string; state?: string; op?: string }): void => {
+  const hsIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string; state?: string; op?: string; auth?: string }): void => {
+    if (badAuth(m, d)) return;
     const theirs = { at: P.e.now, prio: d.prio || 0, ip: d.ip || '0.0.0.0', dev: d.from || '' };
     const better = outranks(theirs.prio, theirs.ip, m.prio, ownIp(m));
     if (d.op === 'Resign') {
@@ -1151,6 +1172,8 @@ const service: TcpBehaviour = {
         return;
       }
       if (tcp && !s.x.open) return;
+      // (an NTP client that asks by NTS has no keys yet: no request)
+      if (p.id === 'ntp' && ntpSim(P).waitsForKeys(s.dev, s.peer, s.rel)) return;
       svcSend(P, s, p.request as string, p.messages[0].does);
       if (p.id === 'radius' && !tcp) radiusRetransmit(P, s);
     });
@@ -1206,11 +1229,15 @@ const service: TcpBehaviour = {
           else answer();
         } else if (msg.type === p.response) {
           s.x.answered = P.e.now;
+          if (p.id === 'nts-ke') for (const x of ntpSim(P).keyed(s.dev, s.peer, s.rel)) svcSend(P, x, x.profile.request as string, x.profile.messages[0].does);
           if (!s.up) P.setState(s, p.states[p.states.length - 1], true, 'answered');
         } else if (msg.type === p.request && !p.response && !s.up) P.setState(s, p.states[0], true, 'received');
     }
   },
 };
+
+/** NTP's state (ntp.ts): it knows which clients wait for the keys of an NTS key exchange. */
+const ntpSim = (P: ProtocolSim): NtpSim => P.shared.get('ntp') as NtpSim;
 
 /** net-snmp's default retries after the first request (snmpcmd -r) */
 const SNMP_RETRIES = 5;
@@ -1677,7 +1704,7 @@ export function installBootGarp(P: ProtocolSim): void {
   P.bootHooks.push(() => {
     for (const d of P.e.net.devices.values()) {
       for (const l3 of Array.from(d.l3.values()).sort((a, b) => cmp(a.id, b.id))) {
-        if (l3.kind === 'loopback' || l3.kind === 'tunnel' || !l3.addrs.length || !P.e.isL3Up(d.id, l3.id)) continue;
+        if (l3.kind === 'loopback' || l3.kind === 'tunnel' || !l3.addrs.length || !P.e.isL3Up(d.id, l3.id) || !P.e.announces(d.id, l3)) continue;
         for (const a of l3.addrs) P.e.at(P.e.jitter(d.id), () => P.e.gratuitous(d.id, l3, a.addr, l3.mac, `${l3.id} came up`));
       }
     }

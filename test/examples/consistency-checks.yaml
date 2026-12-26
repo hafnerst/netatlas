@@ -15,6 +15,7 @@ description: |
 groups:
   - {id: core, label: Core routers, kind: site}
   - {id: access, label: Access switches, kind: site}
+  - {id: unmanaged, label: Unmanaged switches, kind: site}
 
 devices:
   - id: r1
@@ -94,11 +95,57 @@ devices:
       - {id: e9, vrf: Red}                                    # vrf-name-case: r1:e7 is in VRF red
     routes:
       - {prefix: 0.0.0.0/0, via: 10.0.31.1}                   # needs no protocol: static routes are always in effect
+    policy:                                                   # firewall-device-unfiltered: no group of kind input
+      enabled: true
+      default_action: allow
+      filter_groups:
+        - name: all
+          bind:
+            - {at: ANY, dir: in}
+        - name: edge                                          # filter-binding-unknown, filter-group-nothing: r3 has no e99
+          kind: forward
+          bind:
+            - {at: e99, dir: in}
+        - name: from-r1
+          bind:
+            - {at: e0, dir: in}
+    communication_matrix:
+      - id: cm-1                                              # redirect-port: e9 has no cable
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "25"
+        p-type: TCP
+        dir: UNI
+        action: DENY_REDIRECT
+        ingress: ANY
+        egress: e9
+        description: mail to the scanner
+        filter-group: all
+        source: mail policy
+      - id: cm-3                                              # rule-place-unreachable: from-r1 filters what comes in at e0
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "80"
+        p-type: TCP
+        dir: UNI
+        action: DENY
+        ingress: e4
+        egress: ANY
+        description: no web from here
+        filter-group: from-r1
+        source: web policy
   # the ports' VLANs: one deliberate mismatch per cable between sw1 and sw2 (see the links t1 … t6)
   - id: sw1
     type: switch
     group: access
     igmp_mld_snooping: {1: enabled, 10: enabled, 20: enabled}
+    simulation: {lacp_mode: passive}
     interfaces:
       - {id: p1, vlans: [1, 10, 20], native: 1}
       - {id: p2, vlans: 10}
@@ -110,12 +157,13 @@ devices:
       - p8
     logical_interfaces:
       - {id: Po1, type: virtual, members: [p5, p6], vlans: [10, 20]}   # its members take its VLANs
-      # lag-lacp-passive: LACP passive on both ends (here and sw2's Po2)
-      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
+      # lag-lacp-passive: LACP passive on both ends (sw1's and sw2's lacp_mode)
+      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   - id: sw2
     type: switch
     group: access
     igmp_mld_snooping: {1: enabled, 10: enabled, 20: enabled, 30: enabled, 99: enabled}
+    simulation: {lacp_mode: passive}
     interfaces:
       - {id: p1, vlans: [10, 30, 99], native: 99}
       - {id: p2, vlans: 20}
@@ -127,7 +175,7 @@ devices:
       - p8
       - {id: p9, vlans: 1}
     logical_interfaces:
-      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
+      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   # multicast: no RP for the sparse-mode group (multicast-no-rp); mc-rx's subnet has no querier (multicast-no-querier);
   # mc-r1 and mc-r2 run PIM but have no PIM relation, so mc-r2's route towards the source fails the RPF check (multicast-rpf-not-pim)
   - id: mc-src
@@ -233,7 +281,282 @@ devices:
           - {name: mv, driver: macvlan, parent: eth1, subnet: 10.10.20.0/24, gateway: 10.10.20.1, mode: bridge}
     interfaces: [eth1]
 
+  # device settings (checked only on devices configured with settings)
+  - id: acc-sw
+    type: switch
+    settings:
+      # management-in-band: no management.vrf; ssh-password-no-lockout: passwords by SSH, and the lockout is 0
+      management: {ssh: true, ssh_password_login: true}
+      # secure-off-not-stated: nobody states Telnet, HTTP, CDP …
+      users: {lockout_attempts: 0, lockout_time: 60}          # setting-no-effect: no lockout, yet a lockout time
+      # feature-incomplete: NTP on without a server; server-setting-mismatch: r3 (10.0.31.2) is no syslog collector
+      logging: {ntp: true, syslog_servers: [10.0.31.2, 10.0.99.21]}
+      crypto: {fips_mode: true, ssh_kex: [curve25519-sha256]} # fips-algorithms: a key exchange FIPS doesn't approve
+      l2: {stp_mode: rstp}
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin", secret_form: plain}  # user-secret-plain
+      - {name: backup, role: read-only, auth: ssh-key, ssh_keys: ["vault:net/backup#private_key"]}  # ssh-key-private
+    interfaces:
+      - {id: p1, vlans: 1}                                    # vlan1-in-use: an access port in VLAN 1
+      - {id: p2, vlans: 99}
+      - {id: p3, settings: {l2: {stp_cost: 100}}}             # stp-on-aggregate-member: the cost belongs on po1
+      - {id: p4}
+    logical_interfaces:
+      - {id: vlan99, type: virtual, vlan: 99, ip: 10.99.9.2/24, vrf: data}  # a VRF: management-in-band asks for a management one
+      - {id: po1, type: virtual, members: [p3, p4], vlans: 99}
+  - id: edge-fw
+    type: firewall
+    router_id: 10.255.9.1
+    protocols:
+      ospf: {}                                                # firewall-routing: a firewall that runs OSPF
+    settings:
+      # management-admitted-nowhere: HTTPS is on, and mgmt-in denies by default with no row for TCP 443
+      management: {allowed_networks: [10.0.99.0/24], vrf: mgmt, https: true}
+      logging:
+        ntp_servers:
+          - 192.0.2.10                                        # ntp-auth-incomplete: no key, on a device with NTP keys
+          - {host: 192.0.2.11, key: 1, nts: true}             # ntp-nts-with-key: both on one server
+        ntp_keys:
+          - {id: 1, algorithm: md5, key: "vault:net/ntp"}     # ntp-key-weak: MD5
+        syslog_servers:
+          - {host: 192.0.2.20, transport: tls}                # syslog-tls-incomplete: TLS without a CA
+          - 192.0.2.21
+      snmp:
+        version: v3
+        allowed_networks: [10.0.99.0/24]
+        v3_users:                                             # snmpv3-write-unencrypted: may write, no privacy
+          - {name: nms, auth: sha-256, auth_key: "vault:net/snmp", access: read-write}
+    services:
+      vpn:
+        operation: remote_access
+        technology: ipsec
+        listener: in
+        pool: 10.250.9.0/24
+        protected: [10.90.0.0/24]
+        ipsec:
+          peers:
+            - name: clients
+              ike_version: 1                                  # vpn-weak-crypto: IKEv1, SHA-1
+              local: 10.90.0.1
+              auth: certificate
+              certificate: vault:vpn/edge-fw
+              local_subnets: [10.90.0.0/24]
+              encryption: aes-256-cbc
+              integrity: sha-1
+              dh_group: 14
+    interfaces:
+      - {id: in, ip: 10.90.0.1/24, vrf: mgmt}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: mgmt-in, kind: input, default_action: deny}
+    communication_matrix:
+      - id: cm-2                                              # management-acl-outside: SSH from ANY
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "22"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: ssh to the firewall
+        filter-group: mgmt-in
+        source: hardening review
+      - id: cm-4                                              # management-acl-outside: SNMP from outside snmp.allowed_networks
+        s-host: ANY
+        s-ip: 10.0.98.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "161"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: snmp to the firewall
+        filter-group: mgmt-in
+        source: hardening review
+  # fhrp-auth-partial: the VRRP group is authenticated, the HSRP group beside it is not
+  - id: fhrp1
+    type: router
+    group: core
+    protocols: {vrrp: {}, hsrp: {}}
+    interfaces:
+      - id: e0
+        ip: 10.70.1.2/24
+        protocols:
+          vrrp: {group: 1, virtual_ip: 10.70.1.1, auth: md5, auth-key: "vault:net/vrrp"}
+      - id: e1
+        ip: 10.70.2.2/24
+        protocols:
+          hsrp: {group: 2, virtual_ip: 10.70.2.1}
+  # IPsec peers and the rows around them: vpn-pfs-off, vpn-cert-any-peer, vpn-cert-no-revocation, vpn-psk-identity-open,
+  # ipsec-row-wide, ipsec-row-clear-text, nat-exempt-wide, nat-exempt-unfiltered
+  - id: vpn-fw
+    type: firewall
+    group: core
+    interfaces:
+      - {id: wan, ip: 198.51.100.2/29}
+      - {id: lan, ip: 10.71.1.1/24}
+    logical_interfaces:
+      - {id: tun1, type: tunnel, source: 198.51.100.2, destination: 192.0.2.71, ip: 10.71.254.1/30}
+    services:
+      nat: {enabled: true}
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [tun1]
+        protected: [10.71.1.0/24]
+        ipsec:
+          peers:
+            - name: partner-a
+              tunnel: tun1
+              ike_version: 1                                  # vpn-psk-identity-open: IKEv1, a key and a name
+              auth: psk
+              psk: "vault:vpn/partner-a"
+              remote_id: vpn.partner-a.example
+              encryption: aes-256-cbc
+              integrity: sha-256
+              dh_group: 14
+              pfs: "off"                                      # vpn-pfs-off
+            - name: partner-b
+              ike_version: 2
+              local: 198.51.100.2
+              remote: 192.0.2.72
+              auth: certificate
+              certificate: "vault:vpn/vpn-fw"
+              ca: "vault:pki/partner-ca"                      # vpn-cert-any-peer, vpn-cert-no-revocation: a CA alone
+              local_subnets: [10.71.1.0/24]
+              remote_subnets: [10.72.0.0/16]
+              encryption: aes-256-gcm
+              dh_group: 19
+              pfs: 19
+    nat_rules:
+      -  # nat-exempt-wide, nat-exempt-unfiltered
+        id: nat-71
+        nat-type: NO_NAT
+        s-host: 10.71.1.0/24
+        d-host: ANY
+        p-type: ANY
+        network-interface: lan
+      - id: nat-72
+        nat-type: SNAT
+        s-host: vpn-fw-web
+        d-host: ANY
+        nat-ip: 10.71.1.10
+        translation-ip: 198.51.100.3
+        p-type: "TCP,UDP"
+        network-interface: lan
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: transit, kind: forward}
+        - {name: self, kind: input, default_action: deny}
+    communication_matrix:
+      -  # ipsec-row-wide
+        id: cm-71
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: 10.71.1.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: "ipsec:partner-a"
+        egress: lan
+        description: partner A
+        filter-group: transit
+        source: review
+      -  # ipsec-row-clear-text
+        id: cm-72
+        s-host: ANY
+        s-ip: 10.72.0.0/16
+        s-port: ANY
+        d-host: ANY
+        d-ip: 10.71.1.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: wan
+        egress: lan
+        description: partner B
+        filter-group: transit
+        source: review
+      - id: cm-73
+        s-host: ANY
+        s-ip: 10.71.1.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan
+        egress: wan
+        description: web
+        filter-group: transit
+        source: review
+  # a fabric: mlag-peer-link (no cable), anycast-gateway-alone (10.73.2.1), anycast-mac-differs (10.73.1.1),
+  # evpn-session-no-auth (evpn-lf), vni-shared (10073), vrf-targets-shared (GUEST imports TENANT's)
+  - id: lf1
+    type: switch
+    layer3: true
+    group: core
+    router_id: 10.255.73.1
+    protocols: {bgp: {asn: 65073}}
+    settings: {l3: {anycast_mac: "00:1c:73:00:00:01"}}
+    interfaces: [{id: e1, vlans: [73, 74]}]
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.73.1/32}
+      - {id: vlan73, type: virtual, vlan: 73, ip: 10.73.1.1/24, vrf: TENANT, anycast: true}
+      - {id: vlan74, type: virtual, vlan: 74, ip: 10.73.2.1/24, vrf: GUEST, anycast: true}
+    vrfs:
+      - {name: TENANT, vni: 50073, import: ["65073:50073"], export: ["65073:50073"]}
+      - {name: GUEST, vni: 50074, import: ["65073:50074", "65073:50073"], export: ["65073:50074"]}
+  - id: lf2
+    type: switch
+    layer3: true
+    group: core
+    router_id: 10.255.73.2
+    protocols: {bgp: {asn: 65073}}
+    settings: {l3: {anycast_mac: "00:1c:73:00:00:02"}}
+    interfaces: [{id: e1, vlans: [73, 74]}]
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.73.2/32}
+      - {id: vlan73, type: virtual, vlan: 73, ip: 10.73.1.1/24, vrf: TENANT, anycast: true}
+  # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
+  - {id: um1, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
+  - {id: um2, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
+  # unmanaged-vlan-mix (VLANs 31 and 32 meet in um3), unmanaged-behind-port-auth and -port-security (um-sw:p1)
+  - id: um-sw
+    type: switch
+    group: unmanaged
+    igmp_mld_snooping: {31: enabled, 32: enabled}
+    interfaces:
+      - {id: p1, vlans: 31, settings: {l2: {port_auth: mab, port_security_max_macs: 1}}}
+      - {id: p2, vlans: 32}
+  - {id: um3, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}, {id: p3}, {id: p4}]}
+  - {id: um-pc, type: endpoint, group: unmanaged, interfaces: [{id: eth0}]}
+  - {id: um-cam, type: endpoint, group: unmanaged, interfaces: [{id: eth0}]}
+
 links:
+  - {id: l-um3-1, a: "um-sw:p1", b: "um3:p1"}
+  - {id: l-um3-2, a: "um3:p2", b: "um-pc:eth0"}
+  - {id: l-um3-3, a: "um3:p3", b: "um-cam:eth0"}
+  - {id: l-um3-4, a: "um-sw:p2", b: "um3:p4"}
+  - {id: l-um-a, a: "um1:p1", b: "um2:p1"}
+  - {id: l-um-b, a: "um1:p2", b: "um2:p2"}
   - {id: l12, a: "r1:e0", b: "r2:e0", medium: fiber, speed: 10G}
   - {id: l13, a: "r1:e1", b: "r3:e0", medium: fiber, speed: 10G}
   - {id: lag-a, a: "r1:e3", b: "r2:e3", medium: fiber, speed: 10G}
@@ -288,9 +611,13 @@ networks:
   - {id: voice, cidr: 10.10.20.0/24, vlan: 20}
   - {id: core-12, cidr: 10.0.12.0/30}
   - {id: dhcp-lan, cidr: 10.80.0.0/24}
+  - {id: tenant, cidr: 10.73.1.0/24, vlan: 73, vni: 10073}
+  - {id: guest, cidr: 10.73.2.0/24, vlan: 74, vni: 10073}
 
 relations:
   - {id: pim-mc-r3-r4, protocol: pim, endpoints: ["mc-r3:e0", "mc-r4:e0"], over: l-mc-r3-r4}
+  # relation-not-in-settings: acc-sw's settings name other syslog servers than r1
+  - {id: syslog-acc-sw, protocol: syslog, endpoints: [acc-sw, r1]}
   # ospf-area-mismatch, ospf-network-type-mismatch, ospf-timer-mismatch
   - id: ospf-12
     protocol: ospf
@@ -308,6 +635,8 @@ relations:
       peer-as: {r1: 65099, r2: 65001}
       rr-client: {r1: true}
       cluster-id: {r1: 1.1.1.100}
+      auth: {r1: md5}                                         # routing-auth-mismatch: TCP MD5 on r1 only
+      auth-key: {r1: "vault:net/bgp-12"}
   # bgp-session-type: iBGP between AS 65001 and AS 65003
   - {id: ibgp-13, protocol: ibgp, endpoints: ["r1:lo0", r3]}
   # the VRRP group of r1:e0 and r2:e0 (its virtual address and groups are set at the interfaces)
@@ -316,8 +645,17 @@ relations:
   - {id: ospf-13, protocol: ospf, endpoints: ["r1:e1", "r3:e0"], over: l13}
   # tunnel-endpoint-mismatch (see r1:tun0); tunnel-underlay: l13 joins r1 and r3, not r2
   - {id: gre-12, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"], over: l13}
+  - {id: mlag-lf, protocol: mlag, endpoints: [lf1, lf2]}
+  - {id: bgp-lf, protocol: ibgp, endpoints: ["lf1:lo0", "lf2:lo0"]}
+  - {id: evpn-lf, protocol: evpn, endpoints: ["lf1:lo0", "lf2:lo0"], over: bgp-lf}
+  - {id: bgp-lf1-r1, protocol: bgp, endpoints: [lf1, r1], attrs: {auth: md5, auth-key: "vault:net/bgp-lf"}}
   # relation-vrf-mismatch: VRF red at r1, VRF blue at r2
   - {id: bfd-vrf, protocol: bfd, endpoints: ["r1:e7", "r2:e7"], over: l-vrf}
+
+hosts:
+  - {name: WEB01, ip: 10.0.99.10}                             # host-address-shared: WEB01 and SHOP are one address
+  - {name: SHOP, ip: 10.0.99.10/32}
+  - {name: MAIL01, ip: 10.0.99.20, aliases: [mail, smtp]}     # two more names of one host, kept on purpose: not reported
 
 # a model can switch checks off or change their severity
 checks:

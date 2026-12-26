@@ -22,8 +22,6 @@ const DT = load('model/device-types.js');
 const sim = (text, opts) => new S.Simulation(model(text), opts);
 const events = (s, f) => s.events().filter(f);
 const pe = example('protocol-simulation.yaml');
-/** the example without its flapping uplink */
-const steady = pe.replace(', simulation: {flapping: "on"}}', '}');
 
 /** Every flight of a run, collected step by step (the engine keeps only the last seconds). */
 function flightsOf(s, to) {
@@ -140,9 +138,9 @@ test('every device type has its simulation attributes (boot time at least); whic
   assert.deepEqual(Object.keys(byType).sort(), DT.DEVICE_TYPE_IDS.slice().sort());
   for (const t of DT.DEVICE_TYPE_IDS) assert.ok(byType[t].indexOf('boot-time') >= 0, t);
   assert.ok(['mac-aging', 'mac-table-size', 'stp-mode', 'stp-hello', 'stp-forward-delay', 'stp-max-age', 'bridge-priority', 'bridge-priority-vlans', 'arp-timeout', 'spf-delay'].every((k) => byType.switch.indexOf(k) >= 0), 'a (Layer 3) switch');
-  // what is set per port, per VLAN or per relation is no device attribute (a device-wide default only where devices have one)
-  assert.ok(['lacp-rate', 'stp-cost', 'stp-root-guard', 'storm-bc', 'fast-leave', 'link-up-delay', 'igmp-snooping'].every((k) => byType.switch.indexOf(k) < 0), 'per port or per VLAN (snooping: the switch’s configuration)');
-  assert.ok(['stp-edge', 'stp-bpdu-guard'].every((k) => byType.switch.indexOf(k) >= 0), 'their device-wide defaults');
+  // what is set per VLAN or per relation is no device attribute, and what a port alone had is gone
+  assert.ok(['stp-cost', 'stp-root-guard', 'fast-leave', 'igmp-snooping'].every((k) => byType.switch.indexOf(k) < 0), 'per VLAN, or a port’s setting (snooping: the switch’s configuration)');
+  assert.ok(['stp-edge', 'stp-bpdu-guard', 'lacp-rate', 'storm-bc', 'link-up-delay'].every((k) => byType.switch.indexOf(k) >= 0), 'for every port of the switch');
   assert.ok(['spf-delay', 'ecmp-max', 'ttl', 'arp-timeout'].every((k) => byType.router.indexOf(k) >= 0));
   assert.ok(byType.firewall.indexOf('ha-failover') >= 0);
   assert.deepEqual(byType.ids_ips.filter((k) => /^ips-/.test(k)), ['ips-fail', 'ips-latency']);
@@ -151,7 +149,7 @@ test('every device type has its simulation attributes (boot time at least); whic
   assert.ok(byType.server.indexOf('service-response') >= 0 && byType.server.indexOf('vm-restart') < 0);
   assert.ok(byType.vm.indexOf('service-response') >= 0 && byType.vm.indexOf('vm-restart') < 0);
   assert.ok(byType.container.indexOf('restart-policy') >= 0 && byType.server.indexOf('restart-policy') < 0);
-  assert.deepEqual(byType.cloud, ['link-latency', 'loss', 'boot-time', 'mc-support']);
+  assert.deepEqual(byType.cloud, ['link-latency', 'loss', 'los-detect', 'link-up-delay', 'boot-time', 'mc-support']);
   assert.ok(byType.ap.indexOf('ap-association') >= 0);
   assert.ok(byType.system.indexOf('snmp-interval') >= 0 && byType.system.indexOf('snmp-timeout') >= 0);
   // from the model: a Layer 2 switch's attributes, a router without aggregates has no LACP rate
@@ -175,16 +173,16 @@ test('a device’s simulation: block: overrides only, checked for the attribute,
   assert.match(msg(dev('{arp_timeout: 4 lightyears}')), /ARP timeout is not a duration .*a bare number is in seconds/);
   assert.match(msg(dev('{stp_mode: mst}', 'switch')), /Spanning tree must be one of rstp, mstp, pvst, stp, off/);
   assert.deepEqual(errorsOf(dev('{stp_mode: pvst, mac_aging: 120, bridge_priority: 4096, stp_edge: on}', 'switch')), []);
-  // an attribute of a port is no device attribute: an error that says where it belongs (it is not moved)
-  assert.match(msg(dev('{stp_mode: stp, lacp_rate: fast}', 'switch')), /"lacp_rate" \(lacp rate\) is set per aggregate \(LAG\): in the aggregate \(LAG\)’s simulation:, not for the whole device/);
+  // LACP is the device's; an attribute of a VLAN is no device attribute: an error that says where it belongs (it is not moved)
+  assert.deepEqual(errorsOf(dev('{stp_mode: stp, lacp_rate: fast}', 'switch')), []);
   assert.match(msg(dev('{fast_leave: on}', 'switch')), /"fast_leave" \(fast leave\) is set per VLAN: in the simulation: of the network with that VLAN, not for the whole device/);
   // the old fields are gone: one place for the timers
   assert.match(msg(`netatlas: 1\ntitle: t\ndevices:\n  - {id: r, type: router, arp_timeout: 60}\n`), /unknown key "arp_timeout"/);
   // a cable
   const link = (b) => `netatlas: 1\ntitle: t\ndevices:\n  - {id: a, interfaces: [p]}\n  - {id: b, interfaces: [p]}\nlinks:\n  - {id: l, a: "a:p", b: "b:p", simulation: ${b}}\n`;
   assert.deepEqual(model(link('{latency: 5, loss: 1.5}')).links[0].simulation, { latency: 5, loss: 1.5 });
-  // flapping is an interface's, never a cable's: the error says where it goes
-  assert.match(errorsOf(link('{flapping: true}')).map((e) => e.message).join(' | '), /unknown key "flapping" \(flapping is an interface’s: write simulation: \{flapping: "on"\} on one of the cable’s ports \(the cable follows it\)\)/);
+  // flapping is started during a simulation, never written: the error says where
+  assert.match(errorsOf(link('{flapping: true}')).map((e) => e.message).join(' | '), /unknown key "flapping" \(flapping is started during the simulation: Network events → Interface actions, or an experiment’s flap action\)/);
   assert.match(msg(link('{latency: -1}')), /Link latency must be from 0 s/);
   assert.match(msg(link('{latency: fast}')), /Link latency is not a duration/);
   assert.match(msg(link('{jitter: 1}')), /unknown key "jitter"/);
@@ -312,7 +310,7 @@ test('network events: a failed relation, flapping (its cycles, then it stops), s
 });
 
 test('network events: power off (tables and sessions gone, the neighbours notice), power on (boot time, a fresh start); a logical interface shut', () => {
-  const s = sim(steady);
+  const s = sim(pe);
   s.runTo(40000);
   assert.ok(s.arpTable('r3').length > 0);
   assert.ok(s.powerOff('r3'));
@@ -422,15 +420,14 @@ test('changes apply at once: a shorter ARP timeout expires older entries now, th
 test('a device’s attributes changed in the model during a simulation apply at once (logged as device); the route recomputation delay holds the old routes', () => {
   const s = sim(pe);
   s.runTo(30000);
-  const m2 = model(pe.replace('simulation: {arp_timeout: 300}', 'simulation: {arp_timeout: 60}'));
+  const m2 = model(pe.replace('simulation: {arp_timeout: 300, pim_dr_priority: 200}', 'simulation: {arp_timeout: 60, pim_dr_priority: 200}'));
   const cs = s.deviceParamsFrom(m2);
   assert.deepEqual(cs.map((c) => Pm.changeText(c)), ['Parameter changed: ARP timeout on core1 5 min → 1 min (device)']);
   assert.ok(events(s, (e) => e.detail === 'Parameter changed: ARP timeout on core1 5 min → 1 min (device)').length);
   assert.deepEqual(s.deviceParamsFrom(m2), [], 'nothing new');
-  // an interface's attribute: the same, logged as set there
-  // (the first DR priority of the example is core1's Vlan10)
-  const m3 = model(pe.replace('simulation: {arp_timeout: 300}', 'simulation: {arp_timeout: 60}').replace('simulation: {pim_dr_priority: 200}', 'simulation: {pim_dr_priority: 300}'));
-  assert.deepEqual(s.deviceParamsFrom(m3).map((c) => Pm.changeText(c)), ['Parameter changed: PIM DR priority on core1:Vlan10 200 → 300 (set there)']);
+  // another attribute of the device, in effect on all its interfaces
+  const m3 = model(pe.replace('simulation: {arp_timeout: 300, pim_dr_priority: 200}', 'simulation: {arp_timeout: 60, pim_dr_priority: 300}'));
+  assert.deepEqual(s.deviceParamsFrom(m3).map((c) => Pm.changeText(c)), ['Parameter changed: PIM DR priority on core1 200 → 300 (device)']);
   // SPF: routers recompute after their delay
   assert.ok(events(s, (e) => /^Routes recomputed at .*\(route recomputation delay 200 ms, default\)$/.test(e.detail)).length);
   const slow = sim(pe.replace('  - id: r1\n    type: router', '  - id: r1\n    type: router\n    simulation: {spf_delay: 5000}'));

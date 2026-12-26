@@ -17,7 +17,7 @@ import { openPage } from '../scripts/cdp.mjs';
 const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 
-// pc's application asks srv/web over TCP 80; fw denies it (rule 1)
+// pc's application asks srv/web over TCP 80; fw denies it (row cm-1)
 const APP = `netatlas: 1
 title: Analyze tasks
 devices:
@@ -29,11 +29,10 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
-    policy:
-      default: permit
-      rules:
-        - {action: deny, proto: tcp, dport: 80}
-        - {action: permit, proto: icmp}
+    policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "80", p-type: TCP, dir: UNI, action: DENY, ingress: ANY, egress: ANY, description: no web, filter-group: all, source: test}
+      - {id: cm-2, s-host: ANY, s-ip: ANY, d-host: ANY, d-ip: ANY, p-type: ICMP, p-option-type: ANY, p-option-code: ANY, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: ping, filter-group: all, source: test}
   - id: srv
     type: server
     interfaces: [{id: eth0, ip: 10.0.2.10/24}]
@@ -104,7 +103,7 @@ test('Communication: an application’s communication found and checked; an inde
     await page.type('hmi/poll');
     assert.match(await page.eval(`document.getElementById('trace-from-bind').textContent`), /^Binding: application .* on hmi, from its bind interface; with To empty, to its configured peer/);
     assert.match(await page.eval(`document.getElementById('trace-to-bind').textContent`), /configured peer/);
-    // (Enter in the field: the form's one primary action, Check communication)
+    // (Enter in the field: the form's one primary action, Trace path)
     await page.key('Enter', 'Enter', 13);
     await page.settle(150);
     const ans = await page.eval(`({ states: document.querySelectorAll('#ws-an-dock #diag-state').length, state: document.getElementById('diag-state').textContent, est: !!document.getElementById('an-established'), limit: (document.getElementById('an-runtime-limit') || { textContent: '' }).textContent, family: document.getElementById('trace-family').options[0].textContent })`);

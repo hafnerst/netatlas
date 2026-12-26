@@ -405,8 +405,8 @@ export function search(model: Model, query: string, limit = 12): SearchHit[] {
     for (const i of deviceInterfaces(d)) addrs.push(...i.addresses);
     // a switch is found (and listed) with its layer: "l3", "layer 3 switch"; every device by its type, kind, role, mode and purpose
     const sw = capabilities(d).switchFeatures;
-    const layer = sw ? (d.layer3 ? ['layer 3 switch', 'l3 switch', 'l3'] : ['layer 2 switch', 'l2 switch', 'l2']) : [];
-    consider('device:' + d.id, sw ? layer[0] : 'device', d.label, [d.id, d.label, d.type, deviceTypeLabel(d.type), ...layer, ...modelWords(d), ...addrs, ...d.dnsNames.map((x) => x.name), ...serviceWords(model, d), ...virtualWords(model, d)], noteWords(d));
+    const layer = d.unmanaged ? ['unmanaged switch', 'unmanaged'] : sw ? (d.layer3 ? ['layer 3 switch', 'l3 switch', 'l3'] : ['layer 2 switch', 'l2 switch', 'l2']) : [];
+    consider('device:' + d.id, layer.length ? layer[0] : 'device', d.label, [d.id, d.label, d.type, deviceTypeLabel(d.type), ...layer, ...modelWords(d), ...addrs, ...d.dnsNames.map((x) => x.name), ...serviceWords(model, d), ...virtualWords(model, d)], noteWords(d));
   }
   // the Wi-Fi networks, by SSID and VLAN ("Guest", "ssid guest", "vlan 20"): their device is what is selected
   for (const d of model.devices) {

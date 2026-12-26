@@ -68,8 +68,17 @@ import { docLinks } from './selftest/doc-links';
 import { notesVisible } from './selftest/notes-visible';
 import { cableParts } from './selftest/cable-parts';
 import { cableSplit } from './selftest/cable-split';
+import { bulkProfile, compareView, coverageView, profilesView, rolesView } from './selftest/profiles-view';
+import { vpnCardSection } from './selftest/vpn-card';
+import { bindingInput, configCard, configCardPort, configTypes } from './selftest/config-card';
+import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHosts } from './selftest/ruleset-editor';
+import { rulesetHostlist } from './selftest/ruleset-hostlist';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
+import { autoConnections } from './selftest/auto-connections';
+import { modelDiff } from './selftest/model-diff';
+import { editCategories } from './selftest/edit-categories';
+import { editForms } from './selftest/edit-forms';
 import { formAccess } from './selftest/form-access';
 import { formIssues } from './selftest/form-issues';
 
@@ -127,6 +136,8 @@ export const SECTIONS: Section[] = [
   { name: 'help-manual', model: 'enterprise-wan.yaml', run: helpManual },
   { name: 'quick-actions', model: 'enterprise-wan.yaml', run: quickActions },
   { name: 'edit-details', model: 'enterprise-wan.yaml', run: editDetails },
+  { name: 'edit-categories', model: 'edge-router.yaml', run: editCategories },
+  { name: 'edit-forms', model: null, run: editForms },
   { name: 'form-access', model: 'enterprise-wan.yaml', run: formAccess },
   { name: 'form-issues', model: null, run: formIssues },
   { name: 'ports', model: 'long-labels.yaml', run: ports },
@@ -151,8 +162,25 @@ export const SECTIONS: Section[] = [
   { name: 'device-view', model: null, run: deviceView },
   { name: 'cable-parts', model: null, run: cableParts },
   { name: 'cable-split', model: null, run: cableSplit },
+  { name: 'ruleset-editor', model: 'enterprise-wan.yaml', run: rulesetEditor },
+  { name: 'ruleset-editor-model', model: 'edge-router.yaml', run: rulesetEditorModel },
+  { name: 'ruleset-editor-switch', model: 'edge-router.yaml', run: rulesetEditorSwitch },
+  { name: 'ruleset-editor-hosts', model: 'edge-router.yaml', run: rulesetEditorHosts },
+  { name: 'ruleset-hostlist', model: 'edge-router.yaml', run: rulesetHostlist },
+  { name: 'config-card', model: 'edge-router.yaml', run: configCard },
+  { name: 'vpn-card', model: 'edge-router.yaml', run: vpnCardSection },
+  { name: 'config-card-port', model: 'edge-router.yaml', run: configCardPort },
+  { name: 'binding-input', model: null, run: bindingInput },
+  { name: 'config-types', model: null, run: configTypes },
+  { name: 'profiles-view', model: 'edge-router.yaml', run: profilesView },
+  { name: 'bulk-profile', model: 'edge-router.yaml', run: bulkProfile },
+  { name: 'coverage-view', model: 'consistency-checks.yaml', run: coverageView },
+  { name: 'compare-view', model: 'edge-router.yaml', run: compareView },
+  { name: 'roles-view', model: 'edge-router.yaml', run: rolesView },
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
+  { name: 'auto-connections', model: null, run: autoConnections },
+  { name: 'model-diff', model: null, run: modelDiff },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
 

@@ -65,7 +65,7 @@ export type LinkKind = 'cause' | 'contributing' | 'prerequisite' | 'related' | '
 export interface EvidenceRef {
   /**
    * "device:r1", "iface:r1:wan", "relation:gre1", "link:c3", "policy:fw:3" (its rule 3; "policy:fw:default" the default
-   * action, "policy:fw:implicit" a firewall's relations and allow list), "layer:policy", and runtime records with their
+   * action, "policy:fw:unstated" a policy not evaluated), "layer:policy", and runtime records with their
    * execution: "event:<exec>:<seq>", "test:<exec>:<id>", "packet:<exec>:<id>"
    */
   ref: string;
@@ -248,23 +248,23 @@ function waitWords(cond: string): string {
   return cond;
 }
 
-/** The ref of a policy decision: its written rule, the default action, or a firewall's implicit policy. */
+/** The ref of a policy decision: its row (by id), the default action, or a policy not evaluated. */
 function policyRef(p: NonNullable<DropCause['policy']>): EvidenceRef {
-  if (p.rule) return { ref: `policy:${p.device}:${p.rule}`, label: `${p.device} rule ${p.rule}`, decided: p.ruleText };
-  if (p.byDefault && p.ruleText !== 'implicit policy: relations and allow list') return { ref: `policy:${p.device}:default`, label: `${p.device} default action` };
-  return { ref: `policy:${p.device}:implicit`, label: `${p.device} ${p.ruleText || 'policy'}` };
+  if (p.rule) return { ref: `policy:${p.device}:${p.rule}`, label: `${p.device} ${p.rule}`, decided: p.ruleText };
+  if (p.byDefault) return { ref: `policy:${p.device}:default`, label: `${p.device} default action` };
+  return { ref: `policy:${p.device}:unstated`, label: `${p.device} ${p.ruleText || 'policy'}` };
 }
 
 /** A policy decision in words: "rule 3 (deny tcp/22)", "the default action". */
 function policyBy(p: NonNullable<DropCause['policy']>): string {
-  return p.rule ? `rule ${p.rule}${p.ruleText ? ' (' + p.ruleText + ')' : ''}` : p.byDefault && p.ruleText !== 'implicit policy: relations and allow list' ? 'the default action' : p.ruleText || 'its policy';
+  return p.rule ? `${p.ruleText || p.rule}` : p.byDefault ? 'the default action' : p.ruleText || 'its policy';
 }
 
 /** The grouping key of a recorded drop: its structured cause only (never its words). */
 function dropKey(d: { device: string; cause?: DropCause }): string {
   const c = d.cause;
   if (!c) return `drop:?:${d.device}`;
-  const at = c.policy ? `${c.policy.device}:${c.policy.rule || (c.policy.byDefault ? 'default' : 'implicit')}` : c.iface || c.link || c.relation || '';
+  const at = c.policy ? `${c.policy.device}:${c.policy.rule || (c.policy.byDefault ? 'default' : 'unstated')}` : c.iface || c.link || c.relation || '';
   return `drop:${c.kind}:${d.device}:${at}${c.neighbor ? ':' + c.neighbor : ''}${c.mtu ? ':' + c.mtu : ''}`;
 }
 
@@ -400,7 +400,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
     const via = o.byAddr ? ` (from ${o.byAddr})` : '';
     if (o.reason === 'policy' && o.cause && o.cause.policy) {
       const p = o.cause.policy;
-      return out(`rst:policy:${p.device}:${p.rule || (p.byDefault ? 'default' : 'implicit')}`, 'cause', `${p.device} ${verb}: its policy rejected it (${policyBy(p)}) and answered with a RST${via} (${sec(end)})`, byRefs(o.by).concat([policyRef(p)], decision));
+      return out(`rst:policy:${p.device}:${p.rule || (p.byDefault ? 'default' : 'unstated')}`, 'cause', `${p.device} ${verb}: its policy rejected it (${policyBy(p)}) and answered with a RST${via} (${sec(end)})`, byRefs(o.by).concat([policyRef(p)], decision));
     }
     if (o.reason === 'closed') return out(`rst:closed:${o.by}:${t.port}`, 'cause', `${o.by || 'the destination'} ${verb} with a RST${via}: TCP port ${t.port} is closed there — it recorded no listener on it (${sec(end)})`, byRefs(o.by).concat(decision));
     if (o.reason === 'no-connection') return out(`rst:noconn:${o.by}`, 'cause', `${o.by || 'a device'} answered with a RST${via}: it had no connection for the segment (${sec(end)})`, byRefs(o.by).concat(decision));
@@ -409,7 +409,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
   if (o && o.kind === 'unreachable') {
     if (o.reason === 'policy' && o.cause && o.cause.policy) {
       const p = o.cause.policy;
-      return out(`icmp:policy:${p.device}:${p.rule || (p.byDefault ? 'default' : 'implicit')}`, 'cause', `${p.device} rejected it by its policy (${policyBy(p)}) and answered ${o.icmp || 'an ICMP error'} (${sec(end)})`, byRefs(o.by).concat([policyRef(p)], decision), dec);
+      return out(`icmp:policy:${p.device}:${p.rule || (p.byDefault ? 'default' : 'unstated')}`, 'cause', `${p.device} rejected it by its policy (${policyBy(p)}) and answered ${o.icmp || 'an ICMP error'} (${sec(end)})`, byRefs(o.by).concat([policyRef(p)], decision), dec);
     }
     if (o.reason === 'closed') return out(`icmp:closed:${o.by}:${t.port}`, 'cause', `${o.by || 'the destination'} answered ${o.icmp || 'Port Unreachable'}: ${t.kind.toUpperCase()} port ${t.port} is closed there (${sec(end)})`, byRefs(o.by).concat(decision));
     // (what the router recorded when it sent it: no route, a neighbour that did not answer — its drop line)

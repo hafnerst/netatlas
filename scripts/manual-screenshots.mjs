@@ -298,6 +298,24 @@ async function main() {
       await save('device-view', around([await page.rect('#modal')], 4), { scale: 0.7, quality: 40 });
       await page.key('Escape', 'Escape', 27);
       await page.settle(100);
+      // the ruleset editor over edge1's communication matrix (edge-router), opened on a row
+      await page.eval(`netatlas.loadExampleNamed('edge-router.yaml'), netatlas.setView('physical'), netatlas.select('device:edge1', true), netatlas.openRulesetEditor('communication_matrix', 'edge1', 'cm-3'), true`);
+      await page.settle(400);
+      await save('ruleset-editor', around([await page.rect('#modal')], 2), { scale: 0.6, quality: 45 });
+      await page.key('Escape', 'Escape', 27);
+      await page.settle(150);
+      // the Configuration card of edge1 (edge-router: hardening and core-router profiles), opened on its Management tab, then the Profiles sheet
+      await page.eval(`netatlas.loadExampleNamed('edge-router.yaml'), netatlas.setView('physical'), netatlas.select('device:edge1', true), true`);
+      await page.click('[data-tab="edit"]');
+      await page.settle(250);
+      await page.eval(`(() => { const c = document.querySelector('[data-group="config"]'); if (!c) return false; c.open = true; c.setAttribute('data-auto-open', ''); c.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.settle(250);
+      await save('config-card', around([await page.rect('[data-group="config"]')], 8), { scale: 0.8, quality: 45 });
+      await page.eval(`netatlas.openProfiles('profiles'), true`);
+      await page.settle(300);
+      await save('profiles-window', around([await page.rect('#toolwin')], 4), { scale: 0.7, quality: 45 });
+      await page.eval(`netatlas.closeToolWindow(), true`);
+      await page.settle(150);
       // a cable's Parts: lab-setup's media converter cable (connector J2 first), the first converter clicked in the diagram
       await page.eval(`netatlas.loadExampleNamed('lab-setup.yaml'), netatlas.setView('physical'), netatlas.select('link:l-mc', true), true`);
       await page.click('[data-tab="edit"]');
@@ -526,6 +544,9 @@ relations:
       await page.settle(100);
     }
 
+    // from here the pictures crop cards inside the Edit form's categories: have those open, as if the person had opened them
+    await page.eval(`['ifaces', 'routing', 'netservices', 'dns', 'policy', 'nat', 'separation', 'wireless', 'other', 'id-more'].forEach((k) => netatlas.editor.open.add('grp|' + k)), true`);
+
     // DHCP and DNS (enterprise-campus.yaml): srv's Services card; the simulation with the leases in the diagram and srv's DHCP leases
     {
       const cs = 'enterprise-campus.yaml';
@@ -556,7 +577,7 @@ relations:
       const card = async (example, dev, group, name, h, from = `[data-group="${group}"]`) => {
         await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(await ex(example))}), netatlas.setView("physical"), netatlas.select("device:${dev}"), netatlas.showTab("edit"), true`);
         await page.eval("document.getElementById('toast').hidden = true");
-        await page.eval(`(() => { const g = document.querySelector('#side-body ${from}'); for (const c of document.querySelectorAll('#side-body [data-svc-card="ntp"], #side-body [data-svc-card="aaa"]')) c.open = true; g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+        await page.eval(`(() => { const g = document.querySelector('#side-body ${from}'); for (const c of document.querySelectorAll('#side-body [data-svc-card="ntp"], #side-body [data-svc-card="aaa"], #side-body details.wifi-card')) c.open = true; g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
         await page.mouse('mouseMoved', 700, 890);
         await page.settle(250);
         const g = await page.rect(`#side-body [data-group="${group}"]`);
@@ -565,12 +586,12 @@ relations:
         const top = Math.max(sb.y, f.y - 4);
         await save(name, { x: g.x - 4, y: top, w: g.w + 8, h: Math.min(sb.y + sb.h - top, g.y + g.h + 4 - top, h) }, { quality: 38 });
       };
-      await card('private-house', 'ap-b', 'svc-wireless', 'wifi-edit', 560);
+      await card('private-house', 'ap-b', 'wireless', 'wifi-edit', 560);
       await card('enterprise-campus', 'srv', 'netservices', 'services-add', 560, '[data-svc-card="ntp"]');
       // the thermostat's applications (private-house.yaml): two collapsed entries, the second opened with its Advanced section closed
       await page.eval(`netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView("physical"), netatlas.select("device:thermostat"), netatlas.showTab("edit"), true`);
       await page.settle(150);
-      await page.eval(`(() => { document.getElementById('toast').hidden = true; const d = document.querySelector('#side-body details.app-card[data-app="sync"]'); d.open = true; document.querySelector('#side-body [data-svc-card="applications"]').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      await page.eval(`(() => { document.getElementById('toast').hidden = true; const d = document.querySelector('#side-body details.app-card[data-app="sync"]'); d.open = true; const a = document.querySelector('#side-body [data-svc-card="applications"]'); a.open = true; a.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
@@ -616,6 +637,7 @@ relations:
       await page.eval(`netatlas.select("device:cdg"), netatlas.showTab("edit"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="separation"]'); g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      await page.eval(`(() => { for (const d of document.querySelectorAll('#side-body [data-group="separation"] details.profile-card')) d.open = true; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
@@ -731,9 +753,9 @@ relations:
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
       // the MTU field just under the sticky section chips (scrollIntoView left it near the bottom here), measured
-      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); const b = document.getElementById('side-body'); const nav = b.querySelector('.sec-index'); const under = nav ? nav.getBoundingClientRect().bottom : b.getBoundingClientRect().top; b.scrollTop += f.getBoundingClientRect().top - under - 4; return true; })()`);
+      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers:not(.grp-collapse)').closest('.field'); const b = document.getElementById('side-body'); const nav = b.querySelector('.sec-index'); const under = nav ? nav.getBoundingClientRect().bottom : b.getBoundingClientRect().top; b.scrollTop += f.getBoundingClientRect().top - under - 4; return true; })()`);
       await page.settle(150);
-      const f1 = await page.rect('#side-body details[open] .helpers');
+      const f1 = await page.rect('#side-body details[open] .helpers:not(.grp-collapse)');
       // down to the MAC field's Generate (the caption names it), measured: a fixed height cut it off
       const gen = await page.rect('#side-body details[open] [data-act="gen-mac"]');
       const sb = await sideBody(page);

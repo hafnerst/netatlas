@@ -56,7 +56,7 @@ test('Layer 4 has its eight parameters; Layer 2 the default MTU, Layer 3 Send IC
   assert.ok(Pm.layerParams(3).some((p) => p.key === 'icmp-errors' && p.dflt === 'on'));
   const byType = new Map(Pm.attributesByType().map((x) => [x.type, x.keys]));
   for (const k of ['ping', 'bcast-ping', 'icmp-errors', 'icmp-rate', 'tcp-syn-retries', 'tcp-keepalive', 'closed-port']) assert.ok(byType.get('server').includes(k), k);
-  for (const k of ['fw-action', 'fw-allow', 'fw-stateful', 'fw-tcp', 'fw-half-open', 'fw-udp', 'fw-icmp']) assert.ok(byType.get('firewall').includes(k), k);
+  for (const k of ['fw-action', 'fw-stateful', 'fw-tcp', 'fw-half-open', 'fw-udp', 'fw-icmp']) assert.ok(byType.get('firewall').includes(k), k);
   assert.ok(byType.get('load_balancer').includes('listening'));
   // a load balancer's health checks, persistence and algorithm are its pool's: set on its service relations to the members
   for (const k of ['lb-hc-interval', 'lb-hc-timeout', 'lb-hc-fall', 'lb-persistence', 'lb-algorithm']) {
@@ -64,17 +64,17 @@ test('Layer 4 has its eight parameters; Layer 2 the default MTU, Layer 3 Send IC
     assert.ok(Pm.relationParams({ base: 'https', lbService: true, serverService: true }).some((p) => p.key === k), k);
   }
   for (const k of ['test-traffic', 'test-targets', 'test-interval', 'test-type', 'app-timeout']) assert.ok(byType.get('endpoint').includes(k), k);
-  // storm control is a port's, directed broadcasts an interface's
-  for (const k of ['storm-bc', 'storm-mc']) assert.ok(!byType.get('switch').includes(k) && Pm.paramDef(k).level === 'interface', k);
-  assert.ok(!byType.get('router').includes('directed-broadcast') && Pm.paramDef('directed-broadcast').level === 'interface');
+  // storm control holds on all ports of a switch, directed broadcasts on all interfaces of a router
+  for (const k of ['storm-bc', 'storm-mc']) assert.ok(byType.get('switch').includes(k) && !byType.get('server').includes(k), k);
+  assert.ok(byType.get('router').includes('directed-broadcast') && !byType.get('server').includes('directed-broadcast'));
   assert.ok(byType.get('system').includes('icmp-probe'));
-  // the client idle timeout is the access point's; the beacon interval a radio's
-  assert.ok(byType.get('ap').includes('ap-idle') && !byType.get('ap').includes('ap-beacon') && Pm.paramDef('ap-beacon').level === 'interface');
+  // the client idle timeout and the beacon interval (of all its radios) are the access point's
+  assert.ok(byType.get('ap').includes('ap-idle') && byType.get('ap').includes('ap-beacon') && !byType.get('endpoint').includes('ap-beacon'));
   assert.ok(!byType.get('server').includes('fw-action'));
 });
 
 test('lists: ports and targets are parsed, normalized and checked; on / off may be written as true / false', () => {
-  const allow = Pm.paramDef('fw-allow');
+  const allow = Pm.paramDef('listening');
   assert.deepEqual(Pm.parseValue(allow, 'TCP/443,udp/53  icmp'), { value: 'tcp/443, udp/53, icmp' });
   assert.deepEqual(Pm.parseValue(allow, ['tcp/8000-8080', 'any']), { value: 'tcp/8000-8080, any' });
   assert.deepEqual(Pm.parseValue(allow, 'none'), { value: '' });
@@ -84,15 +84,19 @@ test('lists: ports and targets are parsed, normalized and checked; on / off may 
   assert.deepEqual(Pm.parseValue(tg, 'web1 TCP/443, 10.0.0.9,db:eth0 udp/53'), { value: 'web1 tcp/443, 10.0.0.9, db:eth0 udp/53' });
   assert.match(Pm.parseValue(tg, 'web1 tcp/1-2').error, /tcp\/<port>/);
   assert.deepEqual(Pm.parseValue(Pm.paramDef('ping'), false), { value: 'off' });
-  assert.equal(Pm.formatValue(allow, ''), 'nothing more');
   // in the model: a YAML list works too; a wrong entry is an error with the device's path
-  const ok = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: fw, type: firewall, simulation: {allow: [tcp/22, icmp], default_action: reject, stateful: false}}\n`);
+  const ok = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: server, simulation: {listening: [tcp/22, icmp], closed_port_reply: "off"}}\n`);
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(Array.from(ok.model.devices[0].simulation), [['fw-allow', 'tcp/22, icmp'], ['fw-action', 'reject'], ['fw-stateful', 'off']]);
-  const bad = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: server, simulation: {listening: "tcp/http", allow: tcp/22}}\n`);
-  assert.equal(bad.errors.length, 2);
+  assert.deepEqual(ok.model.devices[0].simulation.get('listening'), 'tcp/22, icmp');
+  // a firewall's allow list is a removed key: the error says what to write instead
+  const allowOld = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: fw, type: firewall, simulation: {allow: tcp/22}}\n`);
+  assert.match(allowOld.errors[0].message, /unknown simulation attribute "allow" \(a firewall's allow list is gone: write a policy .* communication_matrix row/);
+  // the firewall's former default_action (drop / reject) is deny_action now: the error says so
+  const old = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: fw, type: firewall, simulation: {default_action: reject}}\n`);
+  assert.match(old.errors[0].message, /unknown simulation attribute "default_action" \(renamed "deny_action"/);
+  const bad = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: server, simulation: {listening: "tcp/http"}}\n`);
+  assert.equal(bad.errors.length, 1);
   assert.match(bad.errors[0].message, /Listening services has "tcp\/http"/);
-  assert.match(bad.errors[1].message, /"allow" \(also permits\) does not apply to "s"/);
 });
 
 // ------------------------------------------------------------------ ICMP errors
@@ -234,7 +238,14 @@ test('TCP keepalive: a connection kept open is probed after the keepalive time; 
 
 // ------------------------------------------------------------------ firewalls
 
-const FW = (fw = '', srv = '') => `netatlas: 1
+/** A row permitting a service from anywhere to anywhere ("tcp/443", "udp/53", "icmp") through the firewall. */
+const ROW = (svc, k) => {
+  const [p, port] = svc.split('/');
+  const base = `{id: cm-${k}, s-host: ANY, s-ip: ANY, d-host: ANY, d-ip: ANY, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: ${svc}, filter-group: all, source: test`;
+  return p === 'icmp' ? `${base}, p-type: ICMP, p-option-type: ANY, p-option-code: ANY}` : `${base}, p-type: ${p.toUpperCase()}, s-port: ANY, d-port: "${port}"}`;
+};
+/** pc – fw – srv; `allow`: the services fw's communication matrix permits (an enabled policy, default deny); null: no policy (not evaluated) */
+const FW = (fw = '', srv = '', allow = null, extra = '') => `netatlas: 1
 title: fw
 devices:
   - {id: pc, type: endpoint, interfaces: [{id: eth0, ip: 10.0.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
@@ -242,7 +253,10 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
     ${fw ? 'simulation: ' + fw : ''}
-  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.2.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}], simulation: {listening: "tcp/443, tcp/22, udp/53, udp/123"${srv}}}
+${allow === null ? '' : `    policy: {enabled: true, default_action: deny${extra}, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+${allow.split(/[,\s]+/).filter((x) => x).map((x, k) => '      - ' + ROW(x, k + 1)).join('\n')}
+`}  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.2.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}], simulation: {listening: "tcp/443, tcp/22, udp/53, udp/123"${srv}}}
 links:
   - {id: l1, a: "pc:eth0", b: "fw:in"}
   - {id: l2, a: "fw:out", b: "srv:eth0"}
@@ -250,21 +264,22 @@ relations:
   - {id: dns-1, protocol: dns, endpoints: [pc, srv]}
 `;
 
-test('firewall: the model’s relations pass; the allow list opens sessions and their replies pass; anything else is dropped (silently) or rejected', () => {
-  const s = sim(FW('{allow: "tcp/443"}'));
+test('firewall: its rows open sessions and their replies pass; a relation permits nothing by itself; anything else is dropped (silently) or rejected', () => {
+  const s = sim(FW('', '', 'tcp/443'));
   s.runTo(2500);
-  // the DNS relation's own queries pass (they are the model's policy)
+  // the DNS relation's own queries are dropped: drawing a relation creates no rule
   s.runTo(40000);
-  assert.ok(ev(s, (x) => x.protocol === 'dns' && x.device === 'srv' && x.kind === 'message').length >= 1);
+  assert.equal(ev(s, (x) => x.protocol === 'dns' && x.device === 'srv' && x.kind === 'message').length, 0);
+  assert.ok(ev(s, (x) => x.device === 'fw' && x.what === 'dropped' && /:53 /.test(x.detail)).length >= 1);
   assert.equal(run(s, { from: 'pc', to: 'srv', kind: 'tcp', port: 443 }, 3000).result, 'connected and answered (1460 bytes)');
-  assert.ok(ev(s, (x) => x.what === 'session opened' && /10\.0\.1\.10:\d+ → 10\.0\.2\.10:443 \(allow tcp\/443, in in\)/.test(x.detail)).length === 1);
+  assert.ok(ev(s, (x) => x.what === 'session opened' && /10\.0\.1\.10:\d+ → 10\.0\.2\.10:443 \(cm-1, in in\)/.test(x.detail)).length === 1);
   const drop = run(s, { from: 'pc', to: 'srv', kind: 'tcp', port: 22 });
   assert.match(drop.result, /^no answer within 5 s/);
-  assert.ok(ev(s, (x) => x.what === 'dropped' && /no relation of the model and no allow entry permits it \(default action Drop \(default\)\)/.test(x.detail)).length >= 1);
+  assert.ok(ev(s, (x) => x.what === 'dropped' && /no row decides \(its default action, deny\)/.test(x.detail)).length >= 1);
   const ping = run(s, { from: 'pc', to: 'srv', kind: 'icmp' });
   assert.match(ping.result, /^no answer/);
   // reject: TCP gets a RST (from the destination's address), anything else ICMP administratively prohibited
-  const r = sim(FW('{allow: "tcp/443", default_action: reject}'));
+  const r = sim(FW('{deny_action: reject}', '', 'tcp/443, udp/53'));
   r.runTo(2500);
   // (the RST carries srv's address; it was sent by fw, which recorded why: its policy's rejection)
   const rej = run(r, { from: 'pc', to: 'srv', kind: 'tcp', port: 22 });
@@ -273,27 +288,36 @@ test('firewall: the model’s relations pass; the allow list opens sessions and 
   const adm = run(r, { from: 'pc', to: 'srv', kind: 'udp', port: 123 });
   assert.equal(adm.result, 'Admin Prohibited from 10.0.1.1 (fw)');
   assert.deepEqual([adm.outcome.kind, adm.outcome.by, adm.outcome.reason, adm.outcome.cause.kind], ['unreachable', 'fw', 'policy', 'policy']);
-  // a test on the DNS relation's port is the relation's traffic: it passes, with a session of its own
+  // a row permits DNS: it passes, with a session of its own named by the row
   assert.equal(run(r, { from: 'pc', to: 'srv', kind: 'udp', port: 53 }, 2000).result, 'UDP answer from 10.0.2.10:53');
-  assert.ok(r.sessionTable('fw').some((x) => x.rule === 'relation dns-1'));
+  assert.ok(r.sessionTable('fw').some((x) => x.rule === 'cm-2'));
+  // without a policy the firewall is not evaluated: it passes, and says so once per flow
+  const n = sim(FW());
+  n.runTo(2500);
+  assert.equal(run(n, { from: 'pc', to: 'srv', kind: 'tcp', port: 22 }, 3000).result, 'connected and answered (1460 bytes)');
+  assert.ok(ev(n, (x) => x.device === 'fw' && x.what === 'not evaluated' && /forwards TCP 10\.0\.1\.10:\d+ → 10\.0\.2\.10:22 .* unevaluated: fw has no policy written/.test(x.detail)).length >= 1);
 });
 
-test('firewall: sessions time out by its timeouts; stateless it checks each packet (the reply by its source port)', () => {
-  const s = sim(FW('{allow: "udp/123, icmp", udp_session_timeout: 10}'));
+test('firewall: sessions time out by its timeouts; stateless it checks each packet (a reply needs a row of its own)', () => {
+  const s = sim(FW('{udp_session_timeout: 10}', '', 'udp/123, icmp'));
   s.runTo(2500);
   assert.equal(run(s, { from: 'pc', to: 'srv', kind: 'udp', port: 123 }, 2000).result, 'UDP answer from 10.0.2.10:123');
   assert.equal(s.sessionTable('fw').length, 1);
-  assert.equal(s.sessionTable('fw')[0].rule, 'allow udp/123');
+  assert.equal(s.sessionTable('fw')[0].rule, 'cm-1');
   s.runTo(s.now + 10000);
   assert.equal(s.sessionTable('fw').length, 0);
   assert.ok(ev(s, (x) => x.what === 'session timed out' && /idle for 10 s \(10 s \(device\)\)/.test(x.detail)).length === 1);
-  // stateless: no session table; the answer passes because its source port is allowed
-  const n = sim(FW('{allow: "udp/123", stateful: "off"}'));
+  // stateless: no session table; the answer passes only by a row of its own (here BI: either side opens)
+  const bi = FW('', '', 'udp/123', ', stateful: false').replace('dir: UNI', 'dir: BI');
+  const n = sim(bi);
   n.runTo(2500);
   assert.equal(run(n, { from: 'pc', to: 'srv', kind: 'udp', port: 123 }, 2000).result, 'UDP answer from 10.0.2.10:123');
   assert.equal(n.sessionTable('fw').length, 0);
+  const uni = sim(FW('', '', 'udp/123', ', stateful: false'));
+  uni.runTo(2500);
+  assert.match(run(uni, { from: 'pc', to: 'srv', kind: 'udp', port: 123 }, 8000).result, /^no answer/);
   // stateful: a reply without its session (srv answers from 53 without being asked) is dropped
-  const st = sim(FW('{allow: "udp/123"}'));
+  const st = sim(FW('', '', 'udp/123'));
   st.runTo(2500);
   run(st, { from: 'srv', to: 'pc', kind: 'udp', port: 5353 });
   assert.ok(ev(st, (x) => x.device === 'fw' && /UDP 10\.0\.2\.10:\d+ → 10\.0\.1\.10:5353/.test(x.detail) && x.what === 'dropped').length === 1);
@@ -302,7 +326,7 @@ test('firewall: sessions time out by its timeouts; stateless it checks each pack
 // ------------------------------------------------------------------ test traffic, load balancers, proxies, monitoring
 
 test('endpoint test traffic: off by default; on, every interval to its gateway (ICMP) and the servers of its service relations (their port)', () => {
-  const Y = FW('{allow: "tcp/443, icmp"}').replace('relations:\n', 'relations:\n  - {id: web, protocol: https, endpoints: [pc, srv]}\n');
+  const Y = FW('', '', 'tcp/443, udp/53, icmp').replace('relations:\n', 'relations:\n  - {id: web, protocol: https, endpoints: [pc, srv]}\n');
   const off = sim(Y);
   off.runTo(12000);
   assert.equal(ev(off, (x) => x.what === 'Test answered' || x.what === 'Test failed').length, 0);
@@ -319,7 +343,7 @@ test('endpoint test traffic: off by default; on, every interval to its gateway (
 });
 
 test('Send test…: to a device, an interface, an address, a subnet broadcast and 255.255.255.255; what cannot be sent says why', () => {
-  const s = sim(FW('{allow: "icmp"}', ', respond_to_broadcast_ping: "on"'));
+  const s = sim(FW('', ', respond_to_broadcast_ping: "on"', 'icmp'));
   s.runTo(2500);
   assert.equal(run(s, { from: 'pc', to: 'srv:eth0', kind: 'icmp' }).ok, true);
   assert.equal(run(s, { from: 'pc', to: '10.0.2.10', kind: 'icmp' }).ok, true);
@@ -410,7 +434,7 @@ devices:
   - {id: sw2, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]${sw}}
   - {id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.254}], simulation: {respond_to_broadcast_ping: "on"}}
   - {id: h2, type: server, interfaces: [{id: eth0, ip: 10.0.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.254}]}
-  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.254/24${r}}, {id: g1, ip: 10.9.0.1/24}]}
+  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.254/24}, {id: g1, ip: 10.9.0.1/24}]${r}}
   - {id: h9, type: endpoint, interfaces: [{id: eth0, ip: 10.9.0.9/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
 links:
   - {id: a, a: "sw1:p1", b: "sw2:p1"}
@@ -473,11 +497,11 @@ test('a storm: a loop without spanning tree circulates and multiplies broadcasts
   assert.deepEqual(s.storms(), []);
   assert.ok(ev(s, (x) => x.what === 'Storm over').length === 1);
   // storm control on sw1 drops the looping broadcasts at its ports
-  const sc = sim(LAN(', simulation: {stp_mode: "off"}').replace('{id: sw1, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}, {id: p4, vlans: 1}]', '{id: sw1, type: switch, interfaces: [{id: p1, vlans: 1, simulation: {storm_control_broadcast: 500}}, {id: p2, vlans: 1, simulation: {storm_control_broadcast: 500}}, {id: p3, vlans: 1}, {id: p4, vlans: 1}]'));
+  const sc = sim(LAN(', simulation: {stp_mode: "off"}').replace(/(\{id: sw1, .*simulation: \{stp_mode: "off")/, '$1, storm_control_broadcast: 500'));
   sc.runTo(2500);
   sc.sendTest({ from: 'h2', to: '10.0.0.255', kind: 'icmp' });
   sc.runTo(3000);
-  assert.ok(ev(sc, (x) => x.what === 'storm control' && /far above its threshold of 500 frames\/s \(set on sw1:p[12]\)/.test(x.detail)).length >= 1);
+  assert.ok(ev(sc, (x) => x.what === 'storm control' && /far above its threshold of 500 frames\/s \(device\)/.test(x.detail)).length >= 1);
   // spanning tree back on (a live change): the loop is blocked, the storm over
   s.restore('link:b');
   s.runTo(s.now + 3000);
@@ -531,7 +555,7 @@ test('a wireless client silent for its access point’s idle timeout is disassoc
   const s = sim(`netatlas: 1
 title: wifi
 devices:
-  - {id: ap, type: ap, services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: w, security: open}]}}, interfaces: [{id: w, simulation: {beacon_interval: 100ms}}, up], simulation: {client_idle_timeout: 20}}
+  - {id: ap, type: ap, services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: w, security: open}]}}, interfaces: [w, up], simulation: {client_idle_timeout: 20, beacon_interval: 100ms}}
   - {id: phone, type: endpoint, interfaces: [{id: wlan0, ip: 10.0.0.5/24}]}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}]}
 links:
@@ -613,14 +637,14 @@ test('the Edit tab writes a list attribute as one text (and reads a YAML list); 
   const D = load('editor/document.js');
   const At = load('analysis/sim/attrs.js');
   const d = D.ModelDoc.fromText(`netatlas: 1\ntitle: t\ndevices:\n  - id: fw\n    type: firewall\n    interfaces: [{id: in, ip: 10.0.0.1/24}]\n  - id: lb\n    type: load_balancer\n`, 't.yaml', 'file').doc;
-  d.setSimAttr(0, 'allow', 'tcp/443, udp/53');
-  d.setSimAttr(0, 'default_action', 'reject');
-  assert.match(d.exportText(), /allow: tcp\/443, udp\/53|allow: "tcp\/443, udp\/53"/);
-  assert.equal(d.result.model.index.devices.get('fw').simulation.get('fw-allow'), 'tcp/443, udp/53');
+  d.setSimAttr(1, 'listening', 'tcp/443, udp/53');
+  d.setSimAttr(0, 'deny_action', 'reject');
+  assert.match(d.exportText(), /listening: tcp\/443, udp\/53|listening: "tcp\/443, udp\/53"/);
+  assert.equal(d.result.model.index.devices.get('lb').simulation.get('listening'), 'tcp/443, udp/53');
   assert.deepEqual(d.result.errors, []);
   const m = d.result.model;
   const keys = (id) => At.deviceAttributes(m, m.index.devices.get(id)).map((p) => p.yaml);
-  for (const k of ['default_action', 'allow', 'stateful', 'tcp_session_timeout', 'respond_to_ping', 'icmp_errors']) assert.ok(keys('fw').includes(k), k);
+  for (const k of ['deny_action', 'stateful', 'tcp_session_timeout', 'respond_to_ping', 'icmp_errors']) assert.ok(keys('fw').includes(k), k);
   assert.ok(keys('lb').includes('listening'));
   for (const k of ['health_check_interval', 'algorithm', 'persistence_timeout']) assert.ok(!keys('lb').includes(k), k + ': per pool relation');
 });

@@ -83,8 +83,9 @@ export function tcpListen(P: ProtocolSim, s: Sess): void {
   const bind = (sock: AppSocket, o: Sess, what: string): boolean => {
     const cur = o.x.sock as AppSocket | null | undefined;
     if (cur && cur !== sock && cur.open) {
-      // a second connection for a session that has one: the session keeps the one it has when it is up (RFC 4271 §6.8), else takes the new one
-      if (o.up) {
+      // a second connection for a session that has one: a routing session keeps the one it has when it is up (RFC 4271 §6.8), else takes the new one;
+      // a service has no such rule: its client opens another only when it lost the first (it was powered off)
+      if (o.up && o.profile.behaviour !== 'service') {
         P.e.note('drop', o.protocol, dev, o.peer, what, o.state, `${o.profile.label} ${o.rel.id}: ${dev} already has its session with ${o.peer} up: the new connection is closed (connection collision)`);
         sock.reset('connection collision: the session is up on another connection');
         return false;
@@ -100,6 +101,7 @@ export function tcpListen(P: ProtocolSim, s: Sess): void {
     return true;
   };
   P.transport.appListen(dev, port, `${s.profile.label.replace(/ \(.*\)$/, '')} (port ${port})`, {
+    byPorts: s.profile.behaviour === 'service',
     // established: the session of the connection's addresses has it now (a BGP speaker sends its OPEN at once, RFC 4271 §8.2.2);
     // a connection from an address no session has (translated on the way) is bound by its first message, as before
     accept(sock) {

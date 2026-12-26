@@ -27,9 +27,9 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
-| **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, open the **Device view** of one device with everything it connects to, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
-| **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. |
+| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; give routers, switches, firewalls, VPN gateways, load balancers, security appliances and access points their configuration (management, users and roles with secret references only, logging, SNMP, security, Layer 2 and Layer 3 settings, rulesets and routing-protocol authentication), shared through device and port profiles; edit ACL, firewall and NAT rules in a table editor with a host list and spreadsheet exchange; and export one device's configuration as YAML; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, open the **Device view** of one device with everything it connects to, see the connections that settings and services imply (syslog, NTP, AAA, DNS, DHCP relay …) drawn automatically, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
+| **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. **Compare with model…** lists what differs from another model file and what that changes. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
 | **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with the parts on each cable, a bill of materials, and cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
 
@@ -41,9 +41,9 @@ It is meant for anyone who designs, documents, reviews or teaches networks:
 | Campus, WAN and data center | Tiered switching, OSPF and BGP, VPN tunnels, spine/leaf fabrics with EVPN/VXLAN, virtualization |
 | Embedded, IoT and industrial | Cells and zones, PLCs and HMIs, MQTT, time synchronization with NTP and PTP; racks whose boards share a backplane, with field buses and serial lines drawn next to the Ethernet side |
 
-![The logical view of a campus: the core switch with its VLAN interfaces, the Staff, Guest, Servers and Management networks with each member's address, the server room and building as groups, and the clients' routes](docs/img/readme-logical.png)
+![The logical view of a campus: the core switch with its VLAN interfaces, the Staff, Guest, Servers and Management networks with each member's address, the server room and building as groups, and the automatic connections (syslog, NTP, RADIUS, SNMP, CAPWAP, DHCP relay) as dashed lines](docs/img/readme-logical.png)
 
-*The logical view of `enterprise-campus.yaml`, arranged with **Compact**: networks with their members, a Layer 3 switch's VLAN interfaces, routes and next hops.*
+*The logical view of `enterprise-campus.yaml`, arranged with **Compact**: networks with their members, a Layer 3 switch's VLAN interfaces, routes and next hops, and dashed the connections that settings and services imply.*
 
 ## IP and non-IP architectures
 
@@ -73,8 +73,8 @@ can take part in it:
 - **Virtual networking**: hypervisors and container engines, their virtual
   switches, VMs and containers bound to their hosts.
 
-What a device does is decided by its **type** (and its mode, *Supports
-Layer 3*, or a System's purpose), never by its name or icon: a Layer 2
+What a device does is decided by its **type** (and its mode, a
+switch's or VM's Layer 3 choice, or a System's purpose), never by its name or icon: a Layer 2
 switch bridges but never routes, even inside a routed architecture, and an
 endpoint never forwards for others. The [table below](#what-each-device-type-can-do)
 says what each type does.
@@ -180,14 +180,14 @@ cables, VLANs, routes and policy.
 | Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
 |---|---|---|---|
 | Router (`router`) | Routing between networks, WAN and internet edge | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels | Routing databases abstracted (no LSA fields, no BGP MED or communities); bridges nothing |
-| Switch (`switch`) | Access, distribution, core, leaf | Bridges by VLAN with spanning tree, MAC learning, LACP/MLAG and IGMP/MLD snooping; with **Supports Layer 3** also routes (VLAN interfaces, ACLs, DHCP) | A Layer 2 switch routes nothing; static path tracing does not apply spanning-tree blocking |
-| Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | No application identification, TLS inspection, user identities or vendor rule syntax |
+| Switch (`switch`) | Access, distribution, core, leaf | Bridges by VLAN with spanning tree, MAC learning, LACP/MLAG and IGMP/MLD snooping; as **Layer 3** also routes (VLAN interfaces, DHCP); ACL rows on both; **Unmanaged**: forwards every frame, no VLANs or configuration | A Layer 2 switch routes nothing; static path tracing does not apply spanning-tree blocking |
+| Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | Without a written policy its traffic is not evaluated; no application identification, TLS inspection, user identities or vendor rule syntax |
 | Access point (`ap`) | Wi-Fi access | Bridges its Wi-Fi networks (on VLANs) to its wired side; standalone or controller-managed | No radio model (channels, coverage, roaming); WPA is a label; traffic tunneled to a controller is not simulated |
 | Load balancer (`load_balancer`) | Service front end | Routes; ends client connections and passes them to its pool members; TCP health checks | Relays TCP only; one connection each way |
 | IDS/IPS (`ids_ips`) | Inspection | **Inline**: passes traffic between paired ports and may block it; **Passive**: receives copies from a TAP and alerts | Matches protocols and ports only; no signatures or payload inspection |
 | VPN gateway (`vpn_gateway`) | VPN termination | Terminates its VPN tunnels; forwards only to and from them | No plain transit |
 | Security gateway (`security_gateway`) | Cross-domain boundary | Transfers between exactly two domains what its policy permits, as a filtering bridge, a filtering router or a protocol break | A model of a boundary, not of a product; a protocol break models HTTPS requests, DNS queries and syslog only |
-| Server (`server`), Virtual machine (`vm`), Container (`container`) | Hosts, services, virtualization | End systems with applications and network services (DHCP, DNS, …); a server hosts VMs and containers; a VM may host containers, and with **Supports Layer 3** routes | VMs and containers have no ports of their own; no CPU or memory model (an inventory is only compared) |
+| Server (`server`), Virtual machine (`vm`), Container (`container`) | Hosts, services, virtualization | End systems with applications and network services (DHCP, DNS, …); a server hosts VMs and containers; a VM may host containers, and as a virtual router or firewall routes | VMs and containers have no ports of their own; no CPU or memory model (an inventory is only compared) |
 | Storage (`storage`) | NAS, SAN, backup | An end system with applications; its storage protocols' ports are open | NFS, SMB and iSCSI themselves are not simulated |
 | Endpoint (`endpoint`) | PCs, phones, printers, cameras, IoT, PLCs, HMIs | An end system with applications; sends test traffic | A kind (PLC, HMI, camera …) is an icon only, never a different behaviour |
 | Cloud (`cloud`) | Internet, carrier, MPLS service, mobile network | An external network crossed as one Layer 3 hop with its latency and loss | Its inside is not modeled |
@@ -296,7 +296,7 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the twelve built-in examples.
+   **Load example** for one of the thirteen built-in examples.
 4. **Explore, analyze or simulate**: switch between **Physical** and
    **Logical** in the toolbar, select objects to edit them, press `V` for
    a device's **Device view**, and use the **Analyze** and **Simulate**
@@ -318,7 +318,7 @@ part of the HTML file and works offline.
 
 ### Choose an example
 
-All twelve are listed in [examples/README.md](examples/README.md). Three good
+All thirteen are listed in [examples/README.md](examples/README.md). Three good
 places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
@@ -437,12 +437,45 @@ for example `python3 -m http.server 8000`, and open
 - A model file of at most 2 MiB, in UTF-8.
 - A browser from 2023 or later (with `CompressionStream`).
 
+### Rules in a spreadsheet
+
+The ruleset editor's **Export…** writes a device's communication matrix or
+NAT rules as a file to edit in a spreadsheet, and **Import…** reads it back:
+you see what changes before anything is written, and the import is one step
+in **Edit → Undo**.
+
+| Format | What it holds |
+|---|---|
+| `.xlsx` (recommended) | The rows as an Excel table with the exact column names in groups (row 1: Source, Destination, Protocol, Decision, Extras; row 2: the column names; optional columns have a lighter header), dropdowns from a `Defines` sheet, warnings by formulas (an empty field to fill in, a value not in the list, a field that does not apply, a malformed IPv4 range, port or ICMP value), and a `Legend` sheet explaining every column with an example. No macros; NetAtlas checks every cell again on import. |
+| `.csv` | Only the values: one row per rule, the columns in order, UTF-8, comma-separated. Opening a CSV in Excel or LibreOffice can turn `80,443` or `1-12` into a number or a date (in LibreOffice choose *Text* for the columns when it asks); the `.xlsx` keeps them as typed. |
+
+The last column, `netatlas-id`, is filled by NetAtlas: **you never need to
+fill it**, or to have it at all. Leave it blank for new rows, and NetAtlas gives
+them ids. Where it is there, an import updates the right rows and notices rows
+changed in NetAtlas since the export; without it (or with a damaged cell, which
+only warns), a row is matched to the rule with the same addresses, ports,
+protocol, direction, interfaces and filter group (a NAT rule without an original
+address: the same hosts), and a row that fits several
+rules is left for you to decide. The columns may be in any order; a workbook's
+header is row 1, or row 2 under NetAtlas's column groups. A column named `id`
+(as the editor calls it) is read as the rows' ids too: rows are matched by it
+first, without noticing changes made in NetAtlas since (the review shows every
+changed cell). An import deletes a
+rule that is not in the file only when you choose so; **Replace all** is a
+separate, confirmed choice. A file with an error, or a formula in a cell,
+imports nothing. **Import…** reads `.csv`, `.xlsx` and `.xlsm` files; the macros of
+an `.xlsm` are ignored (never opened or run), and only its cells are read.
+
 ## Documentation and limitations
 
 - **Help → User Manual** in the application: how to do each task, offline.
 - [docs/FORMAT.md](docs/FORMAT.md): the YAML model format and its rules,
   with every device type and its capabilities;
   [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md): the YAML that is supported.
+  [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md): the file *Export device
+  configuration…* writes for one device (its settings after the profiles,
+  users, roles, rulesets and what is not stated). FORMAT.md's *Device
+  settings* lists every setting and whether the simulation uses it.
 - [examples/README.md](examples/README.md): the built-in examples.
 - [docs/SUPPORT.md](docs/SUPPORT.md): what each protocol, service, analysis
   and non-IP interconnect implements and leaves out (generated from the
@@ -462,12 +495,15 @@ Important boundaries:
   accuracy of real time synchronization.
 - Analysis and checks read the model, not device configurations: they find
   contradictions in what is written down.
+- Most device settings are configuration only: they are validated and
+  exported, not simulated (FORMAT.md's settings table says which are). The
+  export is NetAtlas's own YAML, not a vendor's command syntax.
 - Large models work, but drawing and simulating them gets slower as they grow.
 - NetAtlas is still evolving. The model format is version 1 (`netatlas: 1`),
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.12) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.13) and the
   model format version are independent.
 
 ## Development

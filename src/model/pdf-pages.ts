@@ -8,6 +8,7 @@
  * destinations and validated /URI), an outline, /Info with the title. No
  * script, action other than a link, form, file, encryption or metadata.
  */
+import { VECTOR_LAYERS, VectorLayer } from './vector-picture';
 import { PdfFile, num, pdfName, pdfString, pdfTextString } from './pdf-file';
 import { zlibCompress } from './pdf-deflate';
 import { FONTS, FONT_ORDER, PdfFont } from './pdf-fonts';
@@ -48,6 +49,8 @@ export class Page {
   readonly links: PageLink[] = [];
   /** graphics states for transparency, by name "GS<fill>_<stroke>" (thousandths): fill and stroke opacity */
   readonly alphas = new Map<string, [number, number]>();
+  /** the layers (optional content) the page draws on */
+  readonly layers = new Set<VectorLayer>();
   /** for a state that is set once: the graphics state is saved and restored around each drawing */
   constructor(
     readonly width: number,
@@ -90,6 +93,16 @@ export class Page {
     const name = 'GS' + f + '_' + s;
     this.alphas.set(name, [f / 1000, s / 1000]);
     return name;
+  }
+
+  /** What is drawn until `endLayer` is on this layer: a reader's layer panel shows and hides it. Layers don't nest. */
+  beginLayer(layer: VectorLayer): void {
+    this.layers.add(layer);
+    this.ops.push(`/OC /OC_${layer} BDC`);
+  }
+
+  endLayer(): void {
+    this.ops.push('EMC');
   }
 
   /** Raw content-stream operators built by the layout from numbers it formatted with `num` (never from text). */
@@ -144,6 +157,9 @@ export class PdfDocument {
     const fontDict = '<< ' + FONT_ORDER.map((k) => `/${FONTS[k].res} ${fontObjs[FONTS[k].res]} 0 R`).join(' ') + ' >>';
     const pageObjs = this.pages.map(() => f.reserve());
     const compress = opts.compress !== false;
+    // the layers (optional content groups) of all pages, each one object: hiding it in the reader hides it on every page
+    const layers = (Object.keys(VECTOR_LAYERS) as VectorLayer[]).filter((l) => this.pages.some((p) => p.layers.has(l)));
+    const layerObjs = new Map(layers.map((l) => [l, f.add(`<< /Type /OCG /Name ${pdfTextString(VECTOR_LAYERS[l])} >>`)] as const));
 
     this.pages.forEach((p, i) => {
       const raw = new Uint8Array(p.content().length);
@@ -162,7 +178,7 @@ export class PdfDocument {
         }
         annots.push(f.add(`<< /Type /Annot /Subtype /Link ${rect} /Border [0 0 0] ${action} >>`));
       }
-      f.set(pageObjs[i], `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${num(p.width, 2)} ${num(p.height, 2)}] /Resources << /Font ${fontDict}${p.alphas.size ? ' /ExtGState << ' + Array.from(p.alphas.keys()).sort().map((k) => `/${k} << /ca ${num((p.alphas.get(k) as [number, number])[0], 3)} /CA ${num((p.alphas.get(k) as [number, number])[1], 3)} >>`).join(' ') + ' >>' : ''} >> /Contents ${contents} 0 R` + (annots.length ? ` /Annots [${annots.map((a) => a + ' 0 R').join(' ')}]` : '') + ' >>');
+      f.set(pageObjs[i], `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${num(p.width, 2)} ${num(p.height, 2)}] /Resources << /Font ${fontDict}${p.alphas.size ? ' /ExtGState << ' + Array.from(p.alphas.keys()).sort().map((k) => `/${k} << /ca ${num((p.alphas.get(k) as [number, number])[0], 3)} /CA ${num((p.alphas.get(k) as [number, number])[1], 3)} >>`).join(' ') + ' >>' : ''}${p.layers.size ? ' /Properties << ' + layers.filter((l) => p.layers.has(l)).map((l) => `/OC_${l} ${layerObjs.get(l)} 0 R`).join(' ') + ' >>' : ''} >> /Contents ${contents} 0 R` + (annots.length ? ` /Annots [${annots.map((a) => a + ' 0 R').join(' ')}]` : '') + ' >>');
     });
     f.set(pagesObj, `<< /Type /Pages /Count ${this.pages.length} /Kids [${pageObjs.map((o) => o + ' 0 R').join(' ')}] >>`);
 
@@ -174,7 +190,7 @@ export class PdfDocument {
       f.set(outlines, `<< /Type /Outlines /First ${count.first} 0 R /Last ${count.last} 0 R /Count ${count.total} >>`);
     }
     f.set(info, `<< /Title ${pdfTextString(opts.title)} /Producer ${pdfTextString('NetAtlas')} >>`);
-    f.set(root, `<< /Type /Catalog /Pages ${pagesObj} 0 R${outlines ? ` /Outlines ${outlines} 0 R /PageMode /UseOutlines` : ''} >>`);
+    f.set(root, `<< /Type /Catalog /Pages ${pagesObj} 0 R${outlines ? ` /Outlines ${outlines} 0 R /PageMode /UseOutlines` : ''}${layers.length ? ` /OCProperties << /OCGs [${layers.map((l) => layerObjs.get(l) + ' 0 R').join(' ')}] /D << /Order [${layers.map((l) => layerObjs.get(l) + ' 0 R').join(' ')}] >> >>` : ''} >>`);
     return f.build(root, info, opts.id);
   }
 

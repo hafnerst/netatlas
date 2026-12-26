@@ -81,6 +81,9 @@ devices:
       - {id: dmz2}
     routes:
       - {prefix: 0.0.0.0/0, via: 10.0.0.1, name: default via the edge router}
+    policy:
+      enabled: true
+      default_action: deny
   - id: ips
     label: ips1
     type: ids_ips

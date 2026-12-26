@@ -118,11 +118,11 @@ test('the simulation: each client leased in its VLAN; HTTPS from every zone thro
   for (const d of ['tv', 'guest-phone']) assert.ok(failed(d, /192\.168\.10\.20 tcp\/445/), `${d} does not reach the NAS`);
   const drops = ev(s, (e) => e.device === 'dsl-router' && e.what === 'dropped' && /→ 192\.168\.10\.20:445/.test(e.detail));
   assert.ok(drops.some((e) => /192\.168\.20\./.test(e.detail)) && drops.some((e) => /192\.168\.30\./.test(e.detail)), 'IoT and Guest dropped by its policy');
-  assert.ok(drops.every((e) => /no relation of the model and no allow entry permits it/.test(e.detail)));
+  assert.ok(drops.every((e) => /no row decides \(its default action, deny\)/.test(e.detail)), drops.map((e) => e.detail).join('\n'));
   // the way: IoT's SYN leaves the core by IoT's transit VLAN (its VRF), not Internal's
   assert.ok(ev(s, (e) => e.device === 'core' && e.what === 'routed' && /192\.168\.20\.\d+ → 192\.168\.10\.20: in Vlan20 .* out Vlan120/.test(e.detail)).length > 0);
   assert.ok(ev(s, (e) => e.device === 'dsl-router' && e.what === 'PAT' && /lan\.130 → wan\): 192\.168\.30\.\d+ → 203\.0\.113\.10/.test(e.detail)).length > 0);
-  // the relations' HTTPS sessions through the NAT: answered (the server answers the translated address)
+  // the HTTPS sessions the rows permit, through the NAT: answered (the server answers the translated address)
   assert.ok(ev(s, (e) => e.device === 'guest-phone' && e.protocol === 'https' && e.what === 'Answered').length > 0);
 });
 
@@ -140,10 +140,11 @@ test('broadcasts stay in their VLAN: Guest reaches the Guest clients and the cor
 test('the path tracer: inter-VLAN traffic goes through the core and the DSL router’s policy; within a VRF the core routes alone', () => {
   const t = T.tracePath(m, { from: 'core:Vlan30', to: '192.168.10.20', service: 'tcp/445' });
   assert.equal(t.paths[0].end.reason, 'denied');
-  assert.match(t.paths[0].end.detail, /^dsl-router denies tcp\/445 .*no relation of the model between them and no allow entry permits it/);
+  assert.match(t.paths[0].end.detail, /^dsl-router denies tcp\/445: no row decides \(its default action, deny\)/);
   assert.deepEqual(t.paths[0].hops.map((h) => `${h.device}${h.vrf ? '[' + h.vrf + ']' : ''}`), ['core[guest]', 'dsl-router']);
   const iot = T.tracePath(m, { from: 'core:Vlan20', to: '192.168.10.20' });
-  assert.ok(iot.paths[0].hops.some((h) => h.notes.some((n) => /dsl-router filters what it forwards/.test(n))), T.traceText(iot));
+  // (no service needed: no row of dsl-router could match IoT to Internal — its rows leave by wan — so its default action decides)
+  assert.match(iot.paths[0].end.detail || '', /^dsl-router denies the traffic: no row decides \(its default action, deny\)/, T.traceText(iot));
   const inside = T.tracePath(m, { from: 'core:Vlan99', to: '192.168.10.20' });
   assert.deepEqual(inside.paths[0].hops.map((h) => h.device), ['core', 'nas']);
 });

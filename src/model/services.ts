@@ -23,11 +23,13 @@
  */
 import { IpAddr, parseAddress, parsePrefix } from './ip';
 import { simProfile } from './sim-profiles';
+import { isSecretRef } from './settings-catalog';
 import { relationDevices } from './types';
 import type { Device, Interface, Model, Relation, RouterIdValue, ServiceConfig } from './types';
 
-export type ParamType = 'int' | 'text' | 'ipv4' | 'address' | 'enum' | 'area' | 'net';
-export const PARAM_TYPES: readonly ParamType[] = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net'];
+/** (secret: a secret reference only, never the secret itself — model/settings-catalog.ts isSecretRef; a literal is an error and never exported) */
+export type ParamType = 'int' | 'text' | 'ipv4' | 'address' | 'enum' | 'area' | 'net' | 'secret';
+export const PARAM_TYPES: readonly ParamType[] = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net', 'secret'];
 export type ParamScope = 'device' | 'interface' | 'endpoint';
 export const PARAM_SCOPES: readonly ParamScope[] = ['device', 'interface', 'endpoint'];
 
@@ -61,6 +63,12 @@ export interface ParamDef {
   applies?: (model: Model, r: Relation) => boolean;
   /** endpoint: one of the protocol's essential parameters, always shown; the others fold under More parameters (none marked: all shown) */
   basic?: boolean;
+  /** device and interface: a rare parameter, folded in the form (an endpoint's is folded unless `basic`) */
+  advanced?: true;
+  /** it goes into the device's configuration only: the simulation does not use it, and its label says so */
+  unsimulated?: true;
+  /** true / false, exported as a truth value (older ones of these are exported as the text) */
+  flag?: true;
 }
 
 /** Does a service use a router ID: it must have one, it may have one, or it has none. */
@@ -80,9 +88,27 @@ export interface ServiceDef {
 
 const int = (key: string, label: string, scope: ParamScope, min: number, max: number, extra: Partial<ParamDef> = {}): ParamDef => ({ key, label, type: 'int', scope, min, max, ...extra });
 
+/**
+ * A protocol's authentication (decision of 2026-12-22): its mode, the key as a secret reference, the key id where the
+ * protocol has one. Both ends must agree, compared by the reference text, never a value (analysis/routing.ts
+ * authRefusal: an adjacency or session refused otherwise).
+ */
+export const AUTH_KEYS = ['auth', 'auth-key', 'auth-key-id'] as const;
+const AUTH = (scope: ParamScope, modes: string[], keyIdMax: number | null, what: string): ParamDef[] => {
+  const out: ParamDef[] = [
+    { key: 'auth', label: 'Authentication', type: 'enum', scope, values: ['none'].concat(modes), help: `How ${what} are authenticated; both ends must use the same.` },
+    { key: 'auth-key', label: 'Authentication key', type: 'secret', scope, help: 'A secret reference (vault:<path> …), never the key itself; both ends name the same.' },
+  ];
+  if (keyIdMax !== null) out.push(int('auth-key-id', 'Key ID', scope, keyIdMax === 255 ? 1 : 0, keyIdMax, { help: 'The key’s number; both ends must use the same.' }));
+  return out;
+};
+
 /** Routing-protocol endpoint parameters the path tracer reads (per adjacency). */
 const COST = (max: number, help: string): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help, basic: true });
 const DISTANCE: ParamDef = int('distance', 'Administrative distance', 'endpoint', 1, 255, { help: 'Of the routes learned over it (without it: the default).' });
+
+/** What a first-hop group's priority drops by while its tracked interface is down, when nothing is written (Cisco's `standby track`). */
+export const TRACK_DECREMENT = 10;
 
 /** The groups of first-hop redundancy protocols: written at the interface. */
 const fhrp = (id: string, label: string, groupMax: number, groupMin: number, prioMax: number): ServiceDef => ({
@@ -96,6 +122,13 @@ const fhrp = (id: string, label: string, groupMax: number, groupMin: number, pri
     { key: 'virtual_ip', label: 'Virtual IP', type: 'address', scope: 'interface', required: true, help: 'The gateway address the group shares, in the interface’s subnet.' },
     { key: 'virtual_ipv6', label: 'Virtual IPv6', type: 'address', scope: 'interface', help: 'A second virtual address, for a dual-stack group (VRRPv3).' },
     int('priority', 'Priority', 'interface', 0, prioMax, { dflt: '100', help: 'The member with the highest priority is active.' }),
+    // (VRRPv2's authentication, RFC 2338: VRRPv3 has none; HSRP's, RFC 2281 §5.1, and GLBP's: a member ignores the messages that fail it)
+    ...(id === 'carp' ? [] : AUTH('interface', ['text', 'md5'], null, id === 'vrrp' ? 'its advertisements' : 'its Hellos')),
+    int('hello', id === 'hsrp' || id === 'glbp' ? 'Hello interval (s)' : 'Advertisement interval (s)', 'interface', 1, 254, { advanced: true, help: 'Seconds between its messages; every member uses the same.' }),
+    ...(id === 'hsrp' || id === 'glbp' ? [int('hold', 'Hold time (s)', 'interface', 2, 255, { advanced: true, help: 'Seconds without a Hello until the active member counts as gone.' })] : []),
+    int('preempt_delay', 'Preempt delay (s)', 'interface', 0, 3600, { advanced: true, unsimulated: true, help: 'Seconds it waits before it takes the address back.' }),
+    { key: 'track', label: 'Tracked interface', type: 'text', scope: 'interface', advanced: true, help: 'While this interface of the device is down, its priority is lower.' },
+    int('track_decrement', 'Lower the priority by', 'interface', 1, 255, { dflt: String(TRACK_DECREMENT), advanced: true, help: 'How much the priority drops while the tracked interface is down.' }),
   ],
 });
 
@@ -113,6 +146,11 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { basic: true, help: 'At most a third of the negotiated hold time is used.' }),
       { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).', applies: (m, r) => !bgpExternal(m, r) },
       { key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).', applies: (m, r) => !bgpExternal(m, r) },
+      ...AUTH('endpoint', ['md5', 'tcp-ao'], 255, 'the session’s TCP segments (TCP MD5, RFC 2385; TCP-AO, RFC 5925)'),
+      { key: 'peer-address', label: 'Peer address', type: 'address', scope: 'endpoint', help: 'Which address of the other end this device peers with, when it has several.' },
+      int('max-prefix', 'Maximum prefixes', 'endpoint', 1, 4294967295, { unsimulated: true, help: 'The session is shut when the peer announces more prefixes.' }),
+      { key: 'next-hop-self', label: 'Next hop self', type: 'enum', scope: 'endpoint', values: ['true', 'false'], flag: true, unsimulated: true, help: 'true: it announces itself as the next hop to this iBGP peer.', applies: (m, r) => !bgpExternal(m, r) },
+      int('ttl-security', 'TTL security (GTSM)', 'endpoint', 1, 254, { help: 'RFC 5082: packets from further than this many hops are dropped; both ends set it.' }),
       DISTANCE,
     ],
   },
@@ -124,13 +162,17 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     builtin: true,
     params: [
       int('process', 'Process ID', 'device', 1, 65535, { suggest: ['1'], help: 'Only where the platform numbers its OSPF processes.' }),
+      int('reference_bandwidth', 'Reference bandwidth (Mbit/s)', 'device', 1, 4294967, { advanced: true, dflt: '100', help: 'An interface’s cost is this divided by its speed; the same on every router.' }),
       { key: 'area', label: 'Area', type: 'area', scope: 'endpoint', dflt: '0', basic: true, help: 'A number or a dotted area id (0 and 0.0.0.0 are the backbone).' },
       { key: 'network-type', label: 'Network type', type: 'enum', scope: 'endpoint', basic: true, values: ['broadcast', 'point-to-point', 'non-broadcast', 'point-to-multipoint'], help: 'Broadcast unless written (a tunnel: point-to-point); broadcast and non-broadcast elect a DR and BDR.' },
       int('priority', 'Router priority', 'endpoint', 0, 255, { dflt: '1', help: 'DR / BDR election on broadcast and non-broadcast networks (default 1); 0: never DR or BDR.' }),
       int('hello', 'Hello interval (s)', 'endpoint', 1, 65535),
       int('dead', 'Dead interval (s)', 'endpoint', 1, 65535),
       COST(65535, 'The interface cost (without it: 100 Mbit/s ÷ the link speed, at least 1).'),
+      ...AUTH('endpoint', ['simple', 'md5', 'hmac-sha-1', 'hmac-sha-256', 'hmac-sha-384', 'hmac-sha-512'], 255, 'its packets (RFC 2328 Appendix D, RFC 5709)'),
       DISTANCE,
+      { key: 'area', label: 'Area', type: 'area', scope: 'interface', unsimulated: true, help: 'For an interface without an OSPF relation, such as a loopback or a user network.' },
+      { key: 'passive', label: 'Passive', type: 'enum', scope: 'interface', values: ['true', 'false'], flag: true, help: 'true: OSPF announces its network and forms no adjacency on it.' },
     ],
   },
   {
@@ -143,6 +185,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       { key: 'net', label: 'NET (system ID)', type: 'net', scope: 'device', required: true, help: 'e.g. 49.0001.1921.6800.1001.00: area, system ID, selector 00.' },
       { key: 'level', label: 'Level', type: 'enum', scope: 'device', values: ['level-1', 'level-2', 'level-1-2'], dflt: 'level-2' },
       COST(16777215, 'The interface metric (without it: 10).'),
+      ...AUTH('endpoint', ['simple', 'md5', 'hmac-sha-1', 'hmac-sha-256', 'hmac-sha-384', 'hmac-sha-512'], 65535, 'its Hellos (RFC 5304, RFC 5310)'),
       DISTANCE,
     ],
   },
@@ -232,6 +275,8 @@ export function paramProblem(p: ParamDef, text: string): string {
       return (p.values || []).indexOf(t) >= 0 ? '' : `${p.label} must be one of ${(p.values || []).join(', ')}`;
     case 'area':
       return /^[0-9]+$/.test(t) || (/^[0-9]+(\.[0-9]+){3}$/.test(t) && !!parseAddress(t)) ? '' : `${p.label} must be a number or a dotted area id such as 0.0.0.1`;
+    case 'secret':
+      return isSecretRef(t) ? '' : `${p.label} must be a secret reference (vault:<path>, env:<name> …), never the secret itself: a literal is not stored or exported`;
     case 'net':
       return NET_RE.test(t) ? '' : `${p.label} must be a NET such as 49.0001.1921.6800.1001.00 (area, a 6-byte system ID in three groups of four hex digits, selector 00)`;
     default:

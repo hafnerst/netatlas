@@ -33,10 +33,11 @@
  *
  * Pure and deterministic.
  */
-import { PTP_DEFAULTS } from '../model/ptp';
+import { PTP_DEFAULTS, PtpMode, ptpMode, ptpModeText } from '../model/ptp';
 import { Model, TIMING_METHODS, TimingMethod } from '../model/types';
 import { checkCommunication } from './communication';
 import { addressHolders, addressOwner } from './names';
+import { hostDevices, managementEnds, ntpUpstreams, offersNts, usesNts } from './service-clients';
 import { Verdict } from './result';
 import { RoutingCtx } from './routing';
 import { segmentOf } from './scope';
@@ -83,7 +84,7 @@ interface Clock {
   dev: string;
   kind: 'ordinary' | 'boundary' | 'transparent';
   domain: number;
-  profile: string;
+  mode: PtpMode;
   ports: string[];
   source: boolean;
 }
@@ -100,7 +101,7 @@ function clocksOf(model: Model): Clock[] {
       dev: d.id,
       kind,
       domain: typeof v.domain === 'number' ? (v.domain as number) : PTP_DEFAULTS.domain,
-      profile: typeof v.profile === 'string' ? (v.profile as string) : 'default_e2e_udp4',
+      mode: ptpMode(v),
       ports: Array.isArray(v.interfaces) ? (v.interfaces as string[]).slice() : [],
       source: kind === 'ordinary' ? v.role === 'source_capable' : kind === 'boundary',
     });
@@ -114,8 +115,10 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
   const me = clocks.find((c) => c.dev === dev);
   if (!me) return null;
   if (me.kind === 'transparent') return { verdict: 'unsupported', protocol: 'PTP', text: `${dev} is a transparent clock: it corrects what passes and has no source of its own to check`, chain: [], detail: [], refs: ['device:' + dev] };
-  const peers = clocks.filter((c) => c.dev !== dev && c.kind !== 'transparent' && c.domain === me.domain && c.profile === me.profile);
-  const other = clocks.filter((c) => c.dev !== dev && c.kind !== 'transparent' && (c.domain !== me.domain || c.profile !== me.profile));
+  if (!me.mode.simulated) return { verdict: 'unsupported', protocol: 'PTP', text: `${dev}’s PTP clock (${ptpModeText(me.mode)}) is not evaluated: only the default end-to-end profile over UDP/IPv4 is`, chain: [], detail: [], refs: ['device:' + dev] };
+  const same = (c: Clock): boolean => c.domain === me.domain && c.mode.simulated;
+  const peers = clocks.filter((c) => c.dev !== dev && c.kind !== 'transparent' && same(c));
+  const other = clocks.filter((c) => c.dev !== dev && c.kind !== 'transparent' && !same(c));
   const up = (d: string, i: string): boolean => !ctx.up || ctx.up(d, i);
   // breadth-first over clocks: a clock's PTP ports' segments reach the clocks on them; a boundary clock goes on from its other ports
   const seen = new Set<string>([dev]);
@@ -170,12 +173,13 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
   return { verdict: 'violated', protocol: 'PTP', text: `No PTP clock of domain ${me.domain} with a compatible profile is on ${dev}’s segments or behind a boundary clock there`, chain: [dev], detail, refs: ['device:' + dev] };
 }
 
-/** The NTP configuration of a device: its own stratum (a reference) and its upstreams. */
-function ntpOf(model: Model, dev: string): { stratum?: number; upstreams: string[] } | null {
+/** The NTP configuration of a device: its own stratum (a reference) and its upstreams (its device settings' servers too, service-clients.ts); `serves`: it runs the NTP service. */
+function ntpOf(model: Model, dev: string): { stratum?: number; upstreams: string[]; serves: boolean } | null {
   const d = model.index.devices.get(dev);
   const svc = d && d.appServices ? d.appServices.get('ntp') : undefined;
-  if (!svc) return null;
-  return { stratum: typeof svc.values.stratum === 'number' ? (svc.values.stratum as number) : undefined, upstreams: Array.isArray(svc.values.upstreams) ? (svc.values.upstreams as string[]).slice() : [] };
+  const upstreams = ntpUpstreams(model, dev);
+  if (!svc && !upstreams.length) return null;
+  return { stratum: svc && typeof svc.values.stratum === 'number' ? (svc.values.stratum as number) : undefined, upstreams, serves: !!svc };
 }
 
 /** At most this many hops are followed up an NTP chain (NTP's stratum ceiling). */
@@ -192,9 +196,12 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
   const cfg = ntpOf(model, dev);
   const out: NtpAlternative[] = [];
   for (const up of cfg ? cfg.upstreams : []) {
+    // (a Security gateway or an IDS/IPS asks a server its settings name from its management interface)
+    const m = hostDevices(model, up).map((h) => managementEnds(model, dev, 'ntp', h, up)).find((x) => !!x && x.iface !== undefined);
+    const from = m ? `${dev}:${m.iface}` : dev;
     // (an address several devices have: the one the client's traffic reaches, as the trace finds it — never the first listed)
     const several = addressHolders(model, up).length > 1;
-    const reached = several ? checkCommunication(model, { from: dev, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx) : null;
+    const reached = several ? checkCommunication(model, { from, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx) : null;
     const ends = reached && reached.trace ? Array.from(new Set(reached.trace.paths.filter((p) => p.end && p.end.kind === 'reached').map((p) => p.end.device as string))) : [];
     const owner = several ? (ends.length === 1 ? ends[0] : undefined) : addressOwner(model, up);
     if (several && !owner) {
@@ -206,7 +213,7 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
       continue;
     }
     const oc = ntpOf(model, owner);
-    if (!oc) {
+    if (!oc || !oc.serves) {
       out.push({ upstream: up, state: 'no-ntp', chain: path.concat([owner]), text: `${up} (${owner}) runs no NTP service` });
       continue;
     }
@@ -217,9 +224,17 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
       out.push({ upstream: up, state: 'unreachable', chain: path.concat([owner]), text: `${up} (${owner}:${oif.id}) is down under this failure condition` });
       continue;
     }
-    const c = checkCommunication(model, { from: dev, to: up, service: 'udp/123' }, null, 'Selected endpoints', 1, ctx);
-    if (c.verdict !== 'satisfied') {
-      out.push({ upstream: up, state: c.verdict === 'indeterminate' || c.verdict === 'beyond' ? 'unknown' : 'unreachable', chain: path.concat([owner]), text: `${dev} → ${owner} (${up}, UDP 123): ${c.headline}` });
+    // (NTS: the key exchange over TCP 4460 comes first; without its keys the client asks for no time)
+    const nts = usesNts(model, dev, up);
+    if (nts && !offersNts(model, owner)) {
+      out.push({ upstream: up, state: 'unreachable', chain: path.concat([owner]), text: `${up} (${owner}) offers no NTS, which ${dev} asks for` });
+      continue;
+    }
+    const failed = (nts ? [['tcp/4460', 'NTS key exchange, TCP 4460'], ['udp/123', 'UDP 123']] : [['udp/123', 'UDP 123']])
+      .map(([service, words]) => ({ words, c: checkCommunication(model, { from, to: up, service }, null, 'Selected endpoints', 1, ctx) }))
+      .find((x) => x.c.verdict !== 'satisfied');
+    if (failed) {
+      out.push({ upstream: up, state: failed.c.verdict === 'indeterminate' || failed.c.verdict === 'beyond' ? 'unknown' : 'unreachable', chain: path.concat([owner]), text: `${dev} → ${owner} (${up}, ${failed.words}): ${failed.c.headline}` });
       continue;
     }
     if (path.indexOf(owner) >= 0) {
@@ -254,7 +269,7 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
   return out;
 }
 
-/** The NTP source chain of a device (see the module comment), or null when it has no NTP service. */
+/** The NTP source chain of a device (see the module comment), or null when it takes no time by NTP and serves none. */
 export function ntpSource(model: Model, dev: string, ctx?: RoutingCtx, snap?: AnalysisSnapshot | null): TimingCheck | null {
   const cfg = ntpOf(model, dev);
   if (!cfg) return null;

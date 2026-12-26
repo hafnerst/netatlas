@@ -9,7 +9,7 @@
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { actionDef, observeDef } from '../model/experiments';
 import { targetProblem } from '../validation/experiments';
-import type { PortPlanRow } from '../model/bulk-ports';
+import type { PortPlanRow, PortWrite } from '../model/bulk-ports';
 import type { SavedView } from '../model/views';
 import { POLICY_PROTOCOLS, ROUTE_POLICY_KEYS, ROUTE_RULE_KEYS } from '../model/routing-policy';
 import { ROUTER_ID_KEY, ServiceRegistry, builtinServices, paramsAt } from '../model/services';
@@ -27,15 +27,27 @@ import { APP_PARAMS } from '../model/applications';
 import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
+import { RULESET_KINDS, RulesetKind, RulesetRow, nextId, parseRowId, rowKeys } from '../model/ruleset';
 import type { PartKind } from '../model/types';
 import { flowText } from '../yaml/write';
 import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, mapNode, nullNode, numNode, seqNode, strNode } from '../yaml/parse';
 import { stringifyYaml } from '../yaml/write';
 import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } from './layout-section';
 import { keepTrivia, sameSet, setKey } from './tree';
-import { isGuest } from '../model/virtual';
+import * as SD from './settings-doc';
+import * as HD from './hosts-doc';
+import * as SW from './switch-doc';
+import * as FD from './form-doc';
+import * as CD from './connections-doc';
+import type { NewRelation } from '../analysis/implied';
+import type { DeviceForm, FormFacts } from '../model/form-parts';
+import type { OtherRuleset } from '../model/host-draft';
+import type { HostCellChange, RuleHost } from '../model/host-list';
+import type { CustomRole, LocalUser, SettingValue } from '../model/settings-catalog';
+import { isGuest, isVm } from '../model/virtual';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
-import { DeviceLike, capabilities, layer3Option, deviceRoutingRole } from '../model/capabilities';
+import { DeviceLike, capabilities, layer3Option, deviceRoutingRole, unmanagedOption } from '../model/capabilities';
+import { serviceDef, serviceEligibility } from '../model/service-registry';
 import { kindsOf, modesOf, purposeDef, deviceTypeLabel, hasPurpose } from '../model/device-types';
 
 /** A model's layout input and its signature, built once per model (a model never changes once it is built). */
@@ -874,9 +886,13 @@ export class ModelDoc {
     if (path.length === 3 && path[0] === 'devices' && path[2] === 'policy') return 'netPolicy';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'actions') return 'expAction';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'observe') return 'expObserve';
-    if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'rules') return 'policyRule';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'zones') return 'policyZone';
+    if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups') return 'filterGroup';
+    if (path.length === 7 && typeof path[6] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups' && path[5] === 'bind') return 'filterBind';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'communication_matrix') return 'cmRow';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'nat_rules') return 'natRow';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'port_pairs') return 'portPair';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'vrfs') return 'vrf';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'opaque_transit') return 'opaqueTransit';
     // an interconnect's technology or protocol, an endpoint
     if (path.length === 3 && path[0] === 'interconnects' && (path[2] === 'technology' || path[2] === 'protocol')) return 'icTechnology';
@@ -904,6 +920,10 @@ export class ModelDoc {
         container_engine: 'containerEngine',
         'container_engine/networks/#': 'containerNetwork',
         vpn: 'vpn',
+        'vpn/wireguard': 'vpnWireguard',
+        'vpn/wireguard/peers/#': 'vpnWireguardPeer',
+        'vpn/ipsec': 'vpnIpsec',
+        'vpn/ipsec/peers/#': 'vpnIpsecPeer',
         separation: 'separation',
         wireless: 'wireless',
         'wireless/networks/#': 'wirelessNetwork',
@@ -914,7 +934,6 @@ export class ModelDoc {
         proxy: 'proxy',
         load_balancing: 'load_balancing',
         nat: 'nat',
-        'nat/rules/#': 'natRule',
         wireless_controller: 'wireless_controller',
         storage: 'storage',
         'applications/#': 'application',
@@ -1053,11 +1072,37 @@ export class ModelDoc {
    * interface with addresses), its routed ports (they need VLANs then), the VRFs of the others, its tunnel interfaces and the routes
    * in other VRFs; as texts, in file order. `relations`: the relations at it
    * that need routing (OSPF, GRE …); they are not deleted (they belong to
-   * other devices too) and are reported until they are changed.
+   * other devices too) and are reported until they are changed. `kept`: the
+   * rulesets and settings it can't use then; they stay too (they are work),
+   * until they are removed under "Not used by this device".
+   *
+   * A VM that becomes a host again keeps its addresses, VRFs and tunnels: a
+   * host has them too.
    */
-  layer2Removal(devIndex: number): { removed: string[]; relations: string[] } {
+  layer2Removal(devIndex: number): { removed: string[]; relations: string[]; kept: string[] } {
     const plan = this.layer2Plan(devIndex);
-    return { removed: plan.map((x) => x.text), relations: this.layer3RelationsAt(devIndex) };
+    return { removed: plan.map((x) => x.text), relations: this.layer3RelationsAt(devIndex), kept: this.keptLeftovers(devIndex, { ...this.deviceLike(devIndex), layer3: undefined }, plan.map((x) => x.path)) };
+  }
+
+  /** What stays on a device that becomes `next` though it can't use it (its leftovers then), as lines; `gone`: the paths the change removes. */
+  private keptLeftovers(devIndex: number, next: DeviceLike, gone: Path[]): string[] {
+    const covered = (p: Path): boolean => gone.some((g) => g.length <= p.length && g.every((k, i) => p[i] === k));
+    return FD.leftoverEntries(this, devIndex, next)
+      .filter((x) => !x.paths.every(covered))
+      .map(FD.leftoverText);
+  }
+
+  /** The services a device has written that it can't run once it is `next`. */
+  private servicesGone(devIndex: number, next: DeviceLike): Array<{ path: Path; text: string }> {
+    const sp: Path = ['devices', devIndex, 'services'];
+    const b = this.get(sp);
+    const out: Array<{ path: Path; text: string }> = [];
+    if (b && b.kind === 'map')
+      b.entries.forEach((_e, k) => {
+        const def = serviceDef(k);
+        if (def && serviceEligibility(def, next) !== null) out.push({ path: sp.concat(k), text: `the ${def.label} service` });
+      });
+    return out;
   }
 
   /** The relations at a device whose protocol needs a Layer 3 device (routing, FHRP, BFD, LDP, PIM, tunnels, overlays), by id. */
@@ -1082,7 +1127,13 @@ export class ModelDoc {
     const block = this.get(dp.concat('protocols'));
     if (block && block.kind === 'map') block.entries.forEach((_e, k) => add(dp.concat('protocols', k), `protocol ${(this.servicesRegistry().get(k) || { label: k }).label}`));
     if (this.get(dp.concat('router_id'))) add(dp.concat('router_id'), `router_id: ${this.text(dp.concat('router_id')) || ''}`);
+    for (const x of this.servicesGone(devIndex, { ...this.deviceLike(devIndex), layer3: undefined })) add(x.path, x.text);
     const entries = this.interfaceEntries(devIndex);
+    if (!unmanagedOption(this.text(dp.concat('type')) || '')) {
+      // not a switch (a VM): a host keeps its addresses; only the protocols on its interfaces go
+      for (const e of entries) if (this.get(e.path.concat('protocols'))) add(e.path.concat('protocols'), `${e.id || '?'}: ${flowText(this.get(e.path.concat('protocols')) as YNode) || 'protocols'}`);
+      return out;
+    }
     const has = (p: Path, k: string): boolean => {
       const v = this.get(p.concat(k));
       return !!v && !(v.kind === 'seq' && !v.items.length);
@@ -1127,13 +1178,14 @@ export class ModelDoc {
 
   /**
    * A switch becomes a Layer 3 switch (`layer3: true`), or a Layer 2 switch
-   * again: then everything layer2Removal lists goes with it. One undo step.
+   * again (a VM: a virtual router or firewall, or a host again): then everything layer2Removal lists goes with it. One undo step.
    */
   setLayer3(devIndex: number, on: boolean): void {
     const dp: Path = ['devices', devIndex];
-    const id = this.text(dp.concat('id')) || 'the switch';
+    const id = this.text(dp.concat('id')) || 'the device';
+    const sw = unmanagedOption(this.text(dp.concat('type')) || '');
     if (on) {
-      this.change(`Make ${id} a Layer 3 switch`, () => this.setAt(dp.concat('layer3'), boolNode(true), this.orderFor(dp)));
+      this.change(`Make ${id} ${sw ? 'a Layer 3 switch' : 'a virtual router or firewall'}`, () => this.setAt(dp.concat('layer3'), boolNode(true), this.orderFor(dp)));
       return;
     }
     const plan = this.layer2Plan(devIndex);
@@ -1147,13 +1199,13 @@ export class ModelDoc {
       return b.length - a.length;
     };
     plan.sort((a, b) => cmpPath(a.path, b.path) || b.order - a.order);
-    this.change(`Make ${id} a Layer 2 switch`, () => {
+    this.change(`Make ${id} ${sw ? 'a Layer 2 switch' : 'a host'}`, () => {
       for (const x of plan) this.removeAt(x.path);
       for (const e of this.interfaceEntries(devIndex)) {
         const ib = this.get(e.path.concat('ip'));
         if (ib && ib.kind === 'seq' && !ib.items.length) this.removeAt(e.path.concat('ip'));
       }
-      for (const k of ['protocols', 'routes', 'logical_interfaces']) {
+      for (const k of ['protocols', 'services', 'routes', 'logical_interfaces']) {
         const b = this.get(dp.concat(k));
         if (b && ((b.kind === 'map' && b.entries.size === 0) || (b.kind === 'seq' && !b.items.length))) this.removeAt(dp.concat(k));
       }
@@ -1177,6 +1229,58 @@ export class ModelDoc {
     });
   }
 
+  /** One parameter of a protocol at an interface (OSPF's area): the protocol's block comes with the first and goes with the last. */
+  setIfaceParam(ifPath: Path, id: string, key: string, text: string): void {
+    this.change('Edit ' + key, () => {
+      const at = ifPath.concat('protocols', id);
+      if (text === '') {
+        this.removeAt(at.concat(key));
+        for (const p of [at, ifPath.concat('protocols')]) {
+          const n = this.get(p);
+          if (n && n.kind === 'map' && n.entries.size === 0) this.removeAt(p);
+        }
+        return;
+      }
+      setKey(this.ensureMap(ifPath.concat('protocols'), this.orderFor(ifPath)), id, this.get(at) || mapNode([], true), this.serviceOrder(ifPath.concat('protocols')));
+      this.setAt(at.concat(key), strNode(text), this.orderFor(at));
+    });
+  }
+
+  /**
+   * A value of one of a device's VRFs (`vrfs[]`, named by the interfaces and routes in it): its row comes with the first
+   * value and goes with the last. `list`: comma-separated text, written as a list.
+   */
+  setVrfValue(devIndex: number, name: string, key: string, text: string): void {
+    const lp: Path = ['devices', devIndex, 'vrfs'];
+    this.change(`Edit ${key} of VRF ${name}`, () => {
+      const at = (): number => this.rowsAt(lp).findIndex((r) => r.some(([k, v]) => k === 'name' && v === name));
+      if (at() < 0) {
+        if (text === '') return;
+        this.ensureSeq(lp, false, KEY_ORDER.device).items.push(mapNode([['name', strNode(name)]], true));
+      }
+      const row = lp.concat(at());
+      const items = text.split(',').map((x) => x.trim()).filter((x) => x);
+      if (!items.length) this.removeAt(row.concat(key));
+      else if (key === 'import' || key === 'export') this.setAt(row.concat(key), seqNode(items.map((x) => strNode(x)), true), this.orderFor(row));
+      else this.setAt(row.concat(key), key === 'vni' && /^[0-9]{1,9}$/.test(text) ? numNode(Number(text)) : strNode(text), this.orderFor(row));
+      const n = this.get(row);
+      if (n && n.kind === 'map' && Array.from(n.entries.keys()).every((k) => k === 'name')) this.dropVrf(lp, row);
+    });
+  }
+
+  /** Remove what is written about a VRF (its interfaces stay in it). */
+  removeVrf(devIndex: number, name: string): void {
+    const lp: Path = ['devices', devIndex, 'vrfs'];
+    const at = this.rowsAt(lp).findIndex((r) => r.some(([k, v]) => k === 'name' && v === name));
+    if (at >= 0) this.change(`Remove the values of VRF ${name}`, () => this.dropVrf(lp, lp.concat(at)));
+  }
+
+  private dropVrf(lp: Path, row: Path): void {
+    this.removeAt(row);
+    const l = this.get(lp);
+    if (l && l.kind === 'seq' && !l.items.length) this.removeAt(lp);
+  }
+
   private label(path: Path): string {
     const last = path[path.length - 1];
     return typeof last === 'number' ? String(path[path.length - 2]) : String(last);
@@ -1196,9 +1300,8 @@ export class ModelDoc {
 
   /**
    * Set (or, with undefined, remove: it inherits again) a simulation
-   * attribute of a device, an interface, a network or a relation: its
-   * `simulation:` block, created and removed with its first and last key
-   * (an interface written as "- eth0" becomes a mapping). One undo step;
+   * attribute of a device, a network or a relation: its
+   * `simulation:` block, created and removed with its first and last key. One undo step;
    * allowed while a simulation runs (the documented exception to its lock).
    */
   setSimAttrAt(owner: Path, yaml: string, value: string | undefined): void {
@@ -1259,32 +1362,72 @@ export class ModelDoc {
   /** Set a text field; empty text removes the key (or list item). */
   setText(path: Path, text: string): void {
     this.change('Edit ' + this.label(path), () => {
-      if (text === '') this.removeAt(path);
-      else this.setAt(path, strNode(text), this.orderFor(path.slice(0, -1)));
+      if (text === '') {
+        this.removeAt(path);
+        // (a relation's parameter of one end takes the block it was alone in along: no `attrs: {cost: {}}` stays)
+        for (let p = path.slice(0, -1); p.length > 2 && p[0] === 'relations' && p[2] === 'attrs'; p = p.slice(0, -1)) {
+          const b = this.get(p);
+          if (!b || b.kind !== 'map' || b.entries.size) break;
+          this.removeAt(p);
+        }
+      } else this.setAt(path, strNode(text), this.orderFor(path.slice(0, -1)));
     });
   }
 
-  /**
-   * A switch's IGMP / MLD snooping choice for a VLAN or range (its key in
-   * igmp_mld_snooping): enabled, disabled, or '' to remove it (not
-   * configured). One undo step; the mapping is written in flow style, its
-   * entries by VLAN, and goes when its last entry does.
-   */
+  // ------------------------------------------------------------ the Edit form of a device (editor/form-doc.ts, model/form-parts.ts)
+
+  /** What is written on a device, as far as its form depends on it. */
+  formFacts(devIndex: number): FormFacts {
+    return FD.formFacts(this, devIndex);
+  }
+  /** Which parts a device's form shows, with their titles, its services and what its file has that it can't use. */
+  deviceForm(devIndex: number): DeviceForm {
+    return FD.formOf(this, devIndex);
+  }
+  /** What a device's file has that the device can't use, with its size and its paths ("Not used by this device"). */
+  leftovers(devIndex: number): FD.LeftoverEntry[] {
+    return FD.leftoverEntries(this, devIndex);
+  }
+  /** Remove one of `leftovers` by its id, wherever it is written (one undo step); false: there is none. */
+  removeLeftover(devIndex: number, id: string): boolean {
+    return FD.removeLeftover(this, devIndex, id);
+  }
+
+  // ------------------------------------------------------------ a switch's kind, features and snooping (editor/switch-doc.ts)
+
+  /** What a switch is as written: Layer 2, Layer 3 or unmanaged; null: the device is no switch. */
+  switchKind(devIndex: number): SW.SwitchKind | null {
+    return SW.switchKind(this, devIndex);
+  }
+  /** What changing a switch's kind takes away, in words (nothing: change it without asking), and the relations that stay and are then reported. */
+  switchKindPlan(devIndex: number, kind: SW.SwitchKind): { removed: string[]; relations: string[]; kept: string[] } {
+    return SW.switchKindPlan(this, devIndex, kind);
+  }
+  /** Make a switch Layer 2, Layer 3 or unmanaged, with what switchKindPlan lists (one undo step). */
+  setSwitchKind(devIndex: number, kind: SW.SwitchKind): boolean {
+    return SW.setSwitchKind(this, devIndex, kind);
+  }
+  /** The ACL / firewall policy on or off: writes `policy.enabled` only (one undo step). */
+  setPolicyEnabled(devIndex: number, on: boolean): boolean {
+    return SW.setPolicyEnabled(this, devIndex, on);
+  }
+  /** NAT on or off: writes `services.nat.enabled` only (one undo step). */
+  setNatEnabled(devIndex: number, on: boolean): boolean {
+    return SW.setNatEnabled(this, devIndex, on);
+  }
+  /** The IGMP / MLD snooping choice of VLANs; '' for none. A written range that covers one is split (one undo step). */
+  setSnoopingVlans(devIndex: number, vlans: ReadonlyArray<number>, value: '' | 'enabled' | 'disabled'): boolean {
+    return SW.setSnoopingVlans(this, devIndex, SW.vlanRuns(vlans), value || undefined);
+  }
+  /** State snooping for every switched VLAN without a choice (one undo step); how many. */
+  stateUnsetSnooping(devIndex: number, value: 'enabled' | 'disabled'): number {
+    return SW.stateUnsetSnooping(this, devIndex, value);
+  }
+  /** A snooping choice by its key as written (a VLAN or a range), '' to remove it (one undo step). */
   setSnooping(devIndex: number, key: string, value: '' | 'enabled' | 'disabled'): void {
-    const p: Path = ['devices', devIndex, 'igmp_mld_snooping'];
-    this.change(`${value ? 'Set' : 'Clear'} IGMP / MLD snooping of VLAN ${key}`, () => {
-      const cur = this.get(p);
-      const entries: Array<[string, YNode]> = cur && cur.kind === 'map' ? Array.from(cur.entries.values()).map((e) => [e.key, e.value] as [string, YNode]) : [];
-      const kept = entries.filter(([k]) => k !== key);
-      if (value) kept.push([key, strNode(value)]);
-      if (!kept.length) {
-        this.removeAt(p);
-        return;
-      }
-      const first = (k: string): number => Number(k.split('-')[0]) || 0;
-      kept.sort((a, b) => first(a[0]) - first(b[0]));
-      this.setAt(p, mapNode(kept, true), this.orderFor(p.slice(0, -1)));
-    });
+    const x = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(key);
+    if (x) SW.setSnoopingVlans(this, devIndex, [{ from: Number(x[1]), to: Number(x[2] || x[1]) }], value || undefined);
+    else if (!value) this.remove(['devices', devIndex, 'igmp_mld_snooping', key], `Clear IGMP / MLD snooping of VLAN ${key}`);
   }
 
   // ------------------------------------------------- the edges ports sit on
@@ -1387,6 +1530,16 @@ export class ModelDoc {
       }
       this.ensureMap(path.slice(0, -1), this.orderFor(path.slice(0, -2)));
       this.setAt(path, boolNode(value === 'true'), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
+  /** Where a Wi-Fi network is bridged to: a VLAN ID, or "untagged" (the uplink's untagged VLAN): the other key goes in the same step; '' removes both. */
+  setWifiVlan(netPath: Path, text: string): void {
+    const untagged = /^untagged$/i.test(text);
+    this.change(text ? 'Set the VLAN of the Wi-Fi network' : 'Remove the VLAN of the Wi-Fi network', () => {
+      this.removeAt(netPath.concat(untagged || !text ? 'vlan' : 'untagged'));
+      if (!text) this.removeAt(netPath.concat('untagged'));
+      else this.setAt(netPath.concat(untagged ? 'untagged' : 'vlan'), untagged ? boolNode(true) : autoNode(text), this.orderFor(netPath));
     });
   }
 
@@ -1523,10 +1676,10 @@ export class ModelDoc {
   }
 
   /**
-   * Assign VLANs to ports… : write the same VLANs (and native VLAN, or none)
-   * on several ports of a device at once, one undo step. `ports` are ids of
+   * Write the same VLANs (and native VLAN, or none) on several ports of a device at once, one undo step. `ports` are ids of
    * the device's interfaces; those it doesn't have are returned, and then
-   * nothing is written.
+   * nothing is written. An opaque port has no network stack: it is left out
+   * (and counted in neither).
    */
   assignPortVlans(devIndex: number, ports: string[], text: string, native: string): { missing: string[]; done: number } {
     const entries = this.interfaceEntries(devIndex);
@@ -1534,8 +1687,8 @@ export class ModelDoc {
     const missing: string[] = [];
     for (const id of ports) {
       const e = entries.find((x) => x.id === id);
-      if (e) paths.push(e.path);
-      else missing.push(id);
+      if (!e) missing.push(id);
+      else if (this.text(e.path.concat('stack')) !== 'opaque') paths.push(e.path);
     }
     if (missing.length || !paths.length) return { missing, done: 0 };
     this.change(`Assign VLANs to ${paths.length} port${paths.length === 1 ? '' : 's'}`, () => {
@@ -1668,6 +1821,7 @@ export class ModelDoc {
     return {
       type: v('type', dp.concat('type')) || '',
       layer3: this.text(dp.concat('layer3')) === 'true' ? true : undefined,
+      unmanaged: (change && change.key === 'unmanaged' ? change.value : this.text(dp.concat('unmanaged'))) === 'true' ? true : undefined,
       mode: v('mode', dp.concat('mode')),
       purpose: v('purpose', dp.concat('purpose')),
       separation: { implementation: v('implementation', dp.concat('services', 'separation', 'implementation')) },
@@ -1679,7 +1833,8 @@ export class ModelDoc {
    * implementation takes away, before it is done: the values the device
    * could no longer have (removed with the change, listed for the
    * confirmation) and what stays but is then reported (its guests, the
-   * relations that need routing). Nothing more permissive is put in their
+   * relations that need routing, and its rulesets and settings: they are
+   * work, so they go only by "Not used by this device" › Remove). Nothing more permissive is put in their
    * place, and nothing new is chosen: a VPN gateway's VPN, a Separation
    * gateway's policy or a System's purpose are left to be filled in.
    */
@@ -1710,6 +1865,7 @@ export class ModelDoc {
         gone(dp.concat('icon'), `icon: ${shown(dp.concat('icon'))} (a System's)`);
       }
       if (!layer3Option(next.type)) gone(dp.concat('layer3'), 'Supports Layer 3');
+      if (!unmanagedOption(next.type)) gone(dp.concat('unmanaged'), 'Unmanaged (a switch’s)');
     }
     if (key === 'purpose' && this.text(dp.concat('icon')) && !purposeDef(value)?.icons.some((x) => x.id === this.text(dp.concat('icon')))) gone(dp.concat('icon'), `icon: ${shown(dp.concat('icon'))} (not an icon of this purpose)`);
     // the built-in functions: a VPN gateway's VPN, a Security gateway's policy
@@ -1730,6 +1886,7 @@ export class ModelDoc {
       gone(dp.concat('services', 'dhcp'), 'the DHCP server');
       gone(dp.concat('services', 'dns'), 'the DNS server');
     }
+    for (const x of this.servicesGone(devIndex, next)) if (!removed.some((y) => y.path.join('/') === x.path.join('/'))) removed.push(x);
     // routing, pairs and management, by what it can do
     if (!c.routingProtocols) {
       const block = this.get(dp.concat('protocols'));
@@ -1748,6 +1905,7 @@ export class ModelDoc {
     const id = this.text(dp.concat('id')) || '';
     if (now.canHostGuests.vms || now.canHostGuests.containers) for (const g of this.guestsOfHost(id)) if (!(capabilities({ type: g.type }).canBeGuest === 'vm' ? c.canHostGuests.vms : c.canHostGuests.containers)) kept.push(`guest ${g.id} (it runs on ${id})`);
     if (now.l3Forward && !c.l3Forward) for (const r of this.layer3RelationsAt(devIndex)) kept.push(`relation ${r}`);
+    for (const x of this.keptLeftovers(devIndex, next, removed.map((y) => y.path))) kept.push(x);
     // (nested removals are covered by their parent)
     const out = removed.filter((x) => !removed.some((y) => y !== x && y.path.length < x.path.length && y.path.every((k, i) => x.path[i] === k)));
     return { removed: out, kept };
@@ -1793,17 +1951,33 @@ export class ModelDoc {
 
   /**
    * What removing a service of a device takes with it, as lines for the
-   * confirmation: its values (and, for Wireless access, the connections
-   * that name its networks: they stay and are then reported).
+   * confirmation: its values (a list of scopes or zones by its number) and
+   * what names it and stays, reported from then on: Wireless access, the
+   * connections of its networks; a Wireless controller, its access points;
+   * the Hypervisor and the Container engine, their guests. Both empty: there
+   * is nothing to ask about.
    */
   appServiceRemoval(devIndex: number, id: string): { values: string[]; kept: string[] } {
     const sp: Path = ['devices', devIndex, 'services', id];
     const n = this.get(sp);
     const values: string[] = [];
-    if (n && n.kind === 'map') n.entries.forEach((e, k) => values.push(`${k}: ${flowText(e.value) || scalarText(e.value) || '…'}`));
+    const ONE: { [k: string]: string } = { scopes: 'DHCP scope', zones: 'DNS zone', networks: id === 'wireless' ? 'Wi-Fi network' : 'container network', vswitches: 'virtual switch' };
+    if (n && n.kind === 'map')
+      n.entries.forEach((e, k) => {
+        const list = e.value.kind === 'seq' && ONE[k] ? e.value.items : null;
+        if (list && !list.length) return;
+        if (list) values.push(`${list.length} ${ONE[k]}${list.length === 1 ? '' : ONE[k].slice(-2) === 'ch' ? 'es' : 's'}`);
+        else values.push(`${k}: ${flowText(e.value) || scalarText(e.value) || '…'}`);
+      });
+    else if (n && n.kind === 'seq' && n.items.length) values.push(id === 'applications' ? `${n.items.length} application${n.items.length === 1 ? '' : 's'}` : `${n.items.length} ${n.items.length === 1 ? 'entry' : 'entries'}`);
     const kept: string[] = [];
     const model = this.result.model;
     const dev = this.text(['devices', devIndex, 'id']);
+    if (dev && id === 'wireless_controller') this.entities('device').forEach((d) => {
+      if (this.text(['devices', d.index, 'services', 'wireless', 'controller']) === dev) kept.push(`access point ${d.id || '?'} (it names ${dev} as its controller)`);
+    });
+    if (dev && (id === 'hypervisor' || id === 'container_engine'))
+      for (const g of this.guestsOfHost(dev)) if (capabilities({ type: g.type }).canBeGuest === (id === 'hypervisor' ? 'vm' : 'container')) kept.push(`guest ${g.id} (${isVm(g) ? 'VM' : 'container'}), which runs on ${dev}`);
     if (id === 'wireless' && model && dev) {
       const d = model.index.devices.get(dev);
       const nets = d && d.wireless ? d.wireless.networks.map((x) => x.id) : [];
@@ -2134,6 +2308,53 @@ export class ModelDoc {
   }
 
   /**
+   * The rows of an ordered list of maps (a ruleset) as written: each row's keys and their scalar text, in file order
+   * (a nested value is left out). No list: no rows.
+   */
+  rowsAt(listPath: Path): Array<Array<[string, string]>> {
+    const n = this.get(listPath);
+    if (!n || n.kind !== 'seq') return [];
+    return n.items.map((it) => {
+      const out: Array<[string, string]> = [];
+      if (it.kind === 'map') it.entries.forEach((e, k) => {
+        const t = scalarText(e.value);
+        if (t !== undefined) out.push([k, t]);
+      });
+      return out;
+    });
+  }
+
+  /**
+   * Write a whole ordered list of maps (a ruleset) as ONE undo step with `label`: the list is replaced by new rows (flow
+   * maps, empty cells left out), so a bulk edit, a move or an import is one step however many rows it touches. The
+   * public operations each make a step of their own (`change()` does not nest), so a bulk operation writes with this one.
+   * With no rows the key is removed. `order` is the key order of the owner map when the key is new.
+   */
+  replaceRows(listPath: Path, rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>, label: string, order?: string[]): void {
+    this.replaceRowLists([{ path: listPath, rows, order }], label);
+  }
+
+  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step. */
+  replaceRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>, label: string): void {
+    this.change(label, () => this.writeRowLists(lists), { layout: false });
+  }
+
+  /** The writing of `replaceRowLists` (not undoable by itself: call inside change()). */
+  writeRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>): void {
+    for (const { path: listPath, rows, order } of lists) {
+      if (!rows.length) {
+        this.removeAt(listPath);
+        continue;
+      }
+      const items = rows.map((r) => mapNode(r.filter(([, v]) => v !== '').map(([k, v]) => [k, strNode(v)] as [string, YNode]), true));
+      const cur = this.get(listPath);
+      const seq = seqNode(items, false);
+      if (cur) keepTrivia(cur, seq);
+      this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
+    }
+  }
+
+  /**
    * A short list written as comma-separated text (a policy rule's sources,
    * its interfaces): one item stays a scalar, several a flow list, none
    * removes the key. One undo step.
@@ -2143,6 +2364,13 @@ export class ModelDoc {
     this.change('Edit ' + this.label(path), () => {
       if (!items.length) this.removeAt(path);
       else this.setAt(path, items.length === 1 ? strNode(items[0]) : seqNode(items.map((x) => strNode(x)), true), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
+  /** Several text lists at once (a VPN peer's prefixes, filled from the model): one undo step. */
+  setTextLists(lists: ReadonlyArray<{ path: Path; items: readonly string[] }>, label: string): void {
+    this.change(label, () => {
+      for (const { path, items } of lists) this.setAt(path, items.length === 1 ? strNode(items[0]) : seqNode(items.map((x) => strNode(x)), true), this.orderFor(path.slice(0, -1)));
     });
   }
 
@@ -2192,11 +2420,256 @@ export class ModelDoc {
     });
   }
 
-  /** A device's network policy, started with the default action chosen (`policy: {default: …}`); one undo step. */
-  addNetPolicy(devIndex: number, def: 'permit' | 'deny'): void {
-    this.change('Add network policy', () => {
-      this.setAt(['devices', devIndex, 'policy'], mapNode([['default', strNode(def)]]), this.orderFor(['devices', devIndex]));
+  /**
+   * A device's ACL / firewall policy, started with the default action chosen: enabled, that default action and one
+   * filter group `all` bound inbound on every interface (`policy: {enabled: true, default_action: …, filter_groups: …}`);
+   * one undo step.
+   */
+  addNetPolicy(devIndex: number, def: 'allow' | 'deny'): void {
+    this.change('Add policy', () => {
+      const group = mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true);
+      this.setAt(['devices', devIndex, 'policy'], mapNode([['enabled', boolNode(true)], ['default_action', strNode(def)], ['filter_groups', seqNode([group])]]), this.orderFor(['devices', devIndex]));
     });
+  }
+
+  /** Every ruleset row id written in the model (communication_matrix and nat_rules of every device). */
+  rulesetIds(): string[] {
+    const out: string[] = [];
+    const devs = this.root.entries.get('devices');
+    if (devs && devs.value.kind === 'seq')
+      for (const dn of devs.value.items) {
+        if (dn.kind !== 'map') continue;
+        for (const rs of RULESET_KINDS) {
+          const rl = dn.entries.get(rs);
+          if (rl && rl.value.kind === 'seq') for (const rn of rl.value.items) {
+            const v = rn.kind === 'map' ? rn.entries.get('id') : undefined;
+            const t = v ? scalarText(v.value) : undefined;
+            if (t) out.push(t);
+          }
+        }
+      }
+    return out;
+  }
+
+  /** Add a row at the end of a device's ruleset with a new id (nothing else is chosen for the user); returns its index. One undo step. */
+  addRulesetRow(devIndex: number, kind: RulesetKind): number {
+    return this.change(kind === 'communication_matrix' ? 'Add communication matrix row' : 'Add NAT rule', () => {
+      const id = nextId(kind, this.rulesetIds());
+      const list = this.ensureSeq(['devices', devIndex, kind], false, KEY_ORDER.device);
+      list.items.push(mapNode([['id', strNode(id)]], true));
+      return list.items.length - 1;
+    });
+  }
+
+  /** Give every row without an id, and every row whose id another row has too, a new one (in the model's order). One undo step; returns how many. */
+  assignRulesetIds(): number {
+    const devs = this.root.entries.get('devices');
+    if (!devs || devs.value.kind !== 'seq') return 0;
+    const todo: Array<{ path: Path; kind: RulesetKind }> = [];
+    const seen = new Set<string>();
+    devs.value.items.forEach((dn, di) => {
+      if (dn.kind !== 'map') return;
+      for (const rs of RULESET_KINDS) {
+        const rl = dn.entries.get(rs);
+        if (rl && rl.value.kind === 'seq') rl.value.items.forEach((rn, k) => {
+          const v = rn.kind === 'map' ? rn.entries.get('id') : undefined;
+          const t = v ? scalarText(v.value) : undefined;
+          const p = t ? parseRowId(t) : null;
+          if (!t || !p || p.kind !== rs || seen.has(t)) todo.push({ path: ['devices', di, rs, k], kind: rs });
+          else seen.add(t);
+        });
+      }
+    });
+    if (!todo.length) return 0;
+    this.change('Assign missing ids', () => {
+      const ids = Array.from(seen);
+      for (const t of todo) {
+        const id = nextId(t.kind, ids);
+        ids.push(id);
+        const n = this.get(t.path);
+        if (n && n.kind === 'map') setKey(n, 'id', strNode(id), KEY_ORDER[t.kind === 'communication_matrix' ? 'cmRow' : 'natRow']);
+      }
+    });
+    return todo.length;
+  }
+
+  /** A ruleset row as a block mapping in the contract's key order; empty cells are left out. */
+  private rowNode(kind: RulesetKind, row: RulesetRow): YMap {
+    const entries: Array<[string, YNode]> = [];
+    for (const k of rowKeys(kind)) {
+      const v = row[k];
+      if (v === undefined || v === '') continue;
+      entries.push([k, strNode(v)]);
+    }
+    return mapNode(entries);
+  }
+
+  /** The policy of a device, created when it has none: enabled, the default action given, and the filter group `all` bound ANY in. */
+  private ensurePolicy(devIndex: number, def: 'allow' | 'deny'): Path {
+    const pp: Path = ['devices', devIndex, 'policy'];
+    if (!this.get(pp)) {
+      const group = mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true);
+      this.setAt(pp, mapNode([['enabled', boolNode(true)], ['default_action', strNode(def)], ['filter_groups', seqNode([group])]]), this.orderFor(['devices', devIndex]));
+    }
+    // (one the Edit form's switch made has only `enabled`; what is written stays as it is)
+    if (!this.get(pp.concat('enabled'))) this.setAt(pp.concat('enabled'), boolNode(true), KEY_ORDER.netPolicy);
+    if (!this.get(pp.concat('default_action'))) this.setAt(pp.concat('default_action'), strNode(def), KEY_ORDER.netPolicy);
+    return pp;
+  }
+
+  /** The filter group `all` (bound ANY in) that proposed rows name, added to a policy that has not got it. */
+  private ensureAllGroup(pp: Path): void {
+    const gl = this.get(pp.concat('filter_groups'));
+    if (gl && gl.kind === 'seq' && gl.items.some((g) => g.kind === 'map' && scalarText((g.entries.get('name') || { value: strNode('') }).value) === 'all')) return;
+    const list = this.ensureSeq(pp.concat('filter_groups'), false, KEY_ORDER.netPolicy);
+    list.items.push(mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true));
+  }
+
+  /**
+   * Rows proposed from the relations through a firewall (analysis/relation-rows.ts), the ones the user accepted:
+   * appended to its communication matrix with new ids; what its policy lacks is written with them (enabled, default
+   * deny, the group `all`), what it says stays. One undo step; returns how many rows.
+   */
+  addProposedRows(devIndex: number, rows: RulesetRow[]): number {
+    if (!rows.length) return 0;
+    return this.change('Add rows from relations', () => {
+      const pp = this.ensurePolicy(devIndex, 'deny');
+      this.ensureAllGroup(pp);
+      const ids = this.rulesetIds();
+      const list = this.ensureSeq(['devices', devIndex, 'communication_matrix'], false, KEY_ORDER.device);
+      for (const r of rows) {
+        const id = nextId('communication_matrix', ids);
+        ids.push(id);
+        list.items.push(this.rowNode('communication_matrix', { ...r, id }));
+      }
+      return rows.length;
+    });
+  }
+
+  // ------------------------------------------------------------ device settings (editor/settings-doc.ts)
+
+  /** Set a setting on a device, a port or a profile, or with undefined reset it (one undo step). */
+  setSetting(t: SD.SettingsTarget, id: string, value: SettingValue | undefined): boolean {
+    return SD.setSetting(this, t, id, value);
+  }
+  /** Several settings of one object in one undo step (undefined takes one back). */
+  setSettings(t: SD.SettingsTarget, changes: ReadonlyArray<readonly [string, SettingValue | undefined]>, label?: string): boolean {
+    return SD.setSettings(this, t, changes, label);
+  }
+  /** Set a device's or port's profile list, in order (later wins). */
+  setProfiles(t: { device: string } | { device: string; iface: string }, ids: string[]): boolean {
+    return SD.setProfiles(this, t, ids);
+  }
+  addProfile(kind: 'config' | 'port', label: string, template?: YMap): string {
+    return SD.addProfile(this, kind, label, template);
+  }
+  duplicateProfile(kind: 'config' | 'port', id: string): string {
+    return SD.duplicateProfile(this, kind, id);
+  }
+  renameProfile(kind: 'config' | 'port', id: string, to: string): boolean {
+    return SD.renameProfile(this, kind, id, to);
+  }
+  /** Delete a profile and its references; returns the devices or ports that used it. */
+  removeProfile(kind: 'config' | 'port', id: string): string[] {
+    return SD.removeProfile(this, kind, id);
+  }
+  /** What applying a profile would change (Apply profile…'s preview). */
+  applyProfilePreview(kind: 'config' | 'port', id: string, targets: string[]): SD.ApplyChange[] {
+    return this.result.model ? SD.applyPreview(this.result.model, kind, id, targets) : [];
+  }
+  /** Apply a profile to devices or "device:port" targets (appended; one undo step); returns how many got it. */
+  applyProfile(kind: 'config' | 'port', id: string, targets: string[]): number {
+    return SD.applyProfile(this, kind, id, targets);
+  }
+  /** Add, replace (by name) or with null delete a local user of a device or a device profile. */
+  setUser(t: { device: string } | { profile: 'config'; id: string }, name: string, user: LocalUser | null): boolean {
+    return SD.setUser(this, t, name, user);
+  }
+  /** Add, replace or with null delete a custom role. */
+  setRole(id: string, role: CustomRole | null): boolean {
+    return SD.setRole(this, id, role);
+  }
+
+  // ------------------------------------------------------------ connections (editor/connections-doc.ts)
+
+  /** Keep automatic connections as relations (one, a selection or all; one undo step); returns their ids. */
+  keepAsRelations(relations: readonly NewRelation[]): string[] {
+    return CD.keepAsRelations(this, relations);
+  }
+  /** Create the relations of communication matrix rows and name them in the rows (one undo step, or part of the step `joinSerial`); returns their ids. */
+  createRelationsFromRows(specs: readonly CD.RowsRelation[], opts?: { joinSerial?: number; label?: string }): string[] {
+    return CD.createRelationsFromRows(this, specs, opts);
+  }
+  /** Why a device's NTP upstreams can't move to its NTP servers setting ('' when they can). */
+  ntpMoveProblem(index: number): string {
+    return SD.ntpMoveProblem(this, index);
+  }
+  /** Move a network device's NTP upstreams to its NTP servers setting (one step); how many were added, -1: not possible. */
+  moveNtpUpstreams(index: number): number {
+    return SD.moveNtpUpstreams(this, index);
+  }
+  /** Add the server a setting names, with its service on (one undo step); returns its id, or why not. */
+  addServerFor(s: CD.AddServer): { id: string } | { problem: string } {
+    return CD.addServerFor(this, s);
+  }
+
+  // ------------------------------------------------------------ the host list (editor/hosts-doc.ts)
+
+  /** The host list (`hosts:`) as written. */
+  hosts(): RuleHost[] {
+    return HD.hostsOf(this);
+  }
+  /** How many rules (every device's) name a host, ignoring case: the number "Update them too?" asks about. */
+  hostRuleCount(name: string): number {
+    return HD.hostRuleCount(this, name);
+  }
+  /** The cells "Update rules too" would change if the host `name` became `next`. */
+  hostEditPreview(name: string, next: RuleHost): HostCellChange[] {
+    return HD.hostEditPreview(this, name, next);
+  }
+  /** Why `next` can't replace entry `at` of the list (or be added, at -1), or null. */
+  hostEditProblem(at: number, next: RuleHost): string | null {
+    return HD.hostEditProblem(this, at, next);
+  }
+  /** Add a host (one undo step); false when it is invalid or its name is taken (ignoring case). */
+  addHost(h: RuleHost): boolean {
+    return HD.addHost(this, h);
+  }
+  /** Add several hosts as ONE undo step, all or none; the number added (0 when refused). */
+  addHosts(hs: readonly RuleHost[]): number {
+    return HD.addHosts(this, hs);
+  }
+  /**
+   * Change a host (name, address, description) or with null delete it, as ONE undo step; with `updateRules` the rules
+   * that use it follow. Returns the number of rules changed, or null when refused.
+   */
+  setHost(name: string, next: RuleHost | null, updateRules: boolean): number | null {
+    return HD.setHost(this, name, next, updateRules);
+  }
+
+  /** Every ruleset of the model except the one at `except`: what a host draft (model/host-draft.ts) can rename in. */
+  otherRulesets(except: Path): OtherRuleset[] {
+    return HD.otherRulesets(this, except);
+  }
+  /** A ruleset editor's Apply: its rows, the host list and the cells of other devices' rules, as ONE undo step. Why not, or null. */
+  applyRuleset(e: HD.RulesetEdit, label: string): string | null {
+    return HD.applyRuleset(this, e, label);
+  }
+
+  /** A copied device's rows get new ids (ids are unique in the model). */
+  private reIdRows(copy: YNode): void {
+    if (copy.kind !== 'map') return;
+    const ids = this.rulesetIds();
+    for (const rs of RULESET_KINDS) {
+      const rl = copy.entries.get(rs);
+      if (!rl || rl.value.kind !== 'seq') continue;
+      for (const rn of rl.value.items) {
+        if (rn.kind !== 'map') continue;
+        const id = nextId(rs, ids);
+        ids.push(id);
+        setKey(rn, 'id', strNode(id), KEY_ORDER[rs === 'communication_matrix' ? 'cmRow' : 'natRow']);
+      }
+    }
   }
 
   /** Add an experiment (its name and duration; actions and observations are added to it after); returns its index. One undo step. */
@@ -2251,23 +2724,27 @@ export class ModelDoc {
 
   /**
    * Apply a bulk port plan (model/bulk-ports.ts) to a device's ports: every
-   * row that changes, as one undo step. A port is found by its id; its
+   * row that changes, as one undo step. A port (or an aggregate) is found by its id; its
    * VLANs are written as one ID (access) or a flow list with ranges, and its
-   * native set or removed.
+   * native set or removed; a state operation writes its `admin_state` only.
    */
   applyPortPlan(devIndex: number, rows: PortPlanRow[], what: string): number {
     const todo = rows.filter((r) => r.write);
     if (!todo.length) return 0;
     return this.change(what, () => {
-      const list = this.get(['devices', devIndex, 'interfaces']);
-      if (!list || list.kind !== 'seq') return 0;
+      const paths = new Map(this.interfaceEntries(devIndex).map((x) => [x.id, x.path] as [string | undefined, Path]));
       let n = 0;
       for (const r of todo) {
-        const k = list.items.findIndex((x) => x.kind === 'map' && scalarText(x.entries.get('id') ? (x.entries.get('id') as { value: YNode }).value : nullNode()) === r.port);
-        if (k < 0) continue;
-        const base: Path = ['devices', devIndex, 'interfaces', k];
-        const w = r.write as { vlans: number[]; native?: number };
+        const base = paths.get(r.port);
+        if (!base) continue;
+        const w = r.write as PortWrite;
         const order = this.orderFor(base);
+        this.ensureMap(base, order);
+        if ('adminState' in w) {
+          this.setAt(base.concat('admin_state'), strNode(w.adminState), order);
+          n++;
+          continue;
+        }
         if (!w.vlans.length) this.removeAt(base.concat('vlans'));
         else if (w.vlans.length === 1 && w.native === undefined) this.setAt(base.concat('vlans'), numNode(w.vlans[0]), order);
         else {
@@ -2883,6 +3360,7 @@ export class ModelDoc {
         const old = scalarText((copy.entries.get('id') as { value: YNode }).value) || kind;
         setKey(copy, 'id', strNode(this.uniqueId(old)));
       }
+      if (kind === 'device') this.reIdRows(copy);
       const seq = this.section(kind) as YSeq;
       seq.items.splice(index + 1, 0, copy);
       return index + 1;
@@ -3129,13 +3607,25 @@ export class ModelDoc {
       return t === `${id}:${iface}`;
     };
     if ((kind === 'device' || kind === 'link' || kind === 'relation' || kind === 'group') && iface === undefined) scalarRefs('failure_domains', 'members', (t) => t === id);
+    // a ruleset row's relation (the relation it serves)
+    if (kind === 'relation') {
+      const devs = this.root.entries.get('devices');
+      if (devs && devs.value.kind === 'seq')
+        devs.value.items.forEach((dn, di) => {
+          for (const rs of ['communication_matrix', 'nat_rules']) {
+            const rl = dn.kind === 'map' ? dn.entries.get(rs) : undefined;
+            if (rl && rl.value.kind === 'seq') rl.value.items.forEach((rn, k) => {
+              const v = rn.kind === 'map' ? rn.entries.get('relation') : undefined;
+              if (v && scalarText(v.value) === id) out.push(['devices', di, rs, k, 'relation']);
+            });
+          }
+        });
+    }
     // a network policy: a rule's source and destination (a device, device:interface, a network), its in and out, a zone's interfaces (its own device's)
     if (kind === 'device' || kind === 'network') {
       const devs = this.root.entries.get('devices');
       if (devs && devs.value.kind === 'seq') {
         devs.value.items.forEach((dn, di) => {
-          const pol = dn.kind === 'map' ? dn.entries.get('policy') : undefined;
-          if (!pol || pol.value.kind !== 'map') return;
           const own = dn.kind === 'map' && scalarText((dn.entries.get('id') || { value: nullNode() }).value) === id;
           const scan = (n: YNode | undefined, p: Path, match: (t: string) => boolean): void => {
             if (!n) return;
@@ -3145,6 +3635,25 @@ export class ModelDoc {
             } else if (n.kind === 'seq') n.items.forEach((x, k) => scan(x, p.concat(k), match));
           };
           const obj = (t: string): boolean => (kind === 'network' ? t === id : iface === undefined ? t === id || t.split(':')[0] === id : t === `${id}:${iface}`);
+          // the rulesets' rows: s-host and d-host name an object (kept as a link); ingress, egress, network-interface an interface of their own device
+          for (const rs of ['communication_matrix', 'nat_rules']) {
+            const rl = dn.kind === 'map' ? dn.entries.get(rs) : undefined;
+            if (!rl || rl.value.kind !== 'seq') continue;
+            rl.value.items.forEach((rn, k) => {
+              if (rn.kind !== 'map') return;
+              for (const key of ['s-host', 'd-host']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, rs, k, key], obj);
+              if (kind === 'device' && own && iface !== undefined) for (const key of ['ingress', 'egress', 'network-interface']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, rs, k, key], (t) => t === iface);
+            });
+          }
+          const pol = dn.kind === 'map' ? dn.entries.get('policy') : undefined;
+          if (!pol || pol.value.kind !== 'map') return;
+          // a filter group's bindings: an interface of its own device
+          const fg = pol.value.entries.get('filter_groups');
+          if (kind === 'device' && own && iface !== undefined && fg && fg.value.kind === 'seq')
+            fg.value.items.forEach((gn, k) => {
+              const bl = gn.kind === 'map' ? gn.entries.get('bind') : undefined;
+              if (bl && bl.value.kind === 'seq') bl.value.items.forEach((bn, j) => bn.kind === 'map' && scan((bn.entries.get('at') || { value: undefined }).value, ['devices', di, 'policy', 'filter_groups', k, 'bind', j, 'at'], (t) => t === iface));
+            });
           const rules = pol.value.entries.get('rules');
           if (rules && rules.value.kind === 'seq') {
             rules.value.items.forEach((rn, k) => {
@@ -3242,9 +3751,10 @@ export class ModelDoc {
       const last = p[p.length - 1];
       const inExpectation = (p[0] === 'expectations' && (last === 'from' || last === 'to' || last === 'boundary' || p[p.length - 2] === 'failure' || last === 'failure')) || (p[0] === 'experiments' && (last === 'target' || last === 'to'));
       // a network policy: an object (device, device:interface, network) in source or destination; an interface of its own device in in, out or a zone
-      const inPolicy = p[0] === 'devices' && p[2] === 'policy';
+      const inPolicy = p[0] === 'devices' && (p[2] === 'policy' || p[2] === 'communication_matrix' || p[2] === 'nat_rules');
       const polKey = inPolicy ? String(typeof last === 'number' ? p[p.length - 2] : last) : '';
-      if (inPolicy && (polKey === 'source' || polKey === 'destination')) {
+      if (inPolicy && polKey === 'relation') nt = newId;
+      else if (inPolicy && (polKey === 'source' || polKey === 'destination' || polKey === 's-host' || polKey === 'd-host')) {
         const c = t.indexOf(':');
         if (c < 0) nt = t === oldId ? newId : t;
         else nt = (t.slice(0, c) === oldId ? newId : t.slice(0, c)) + ':' + (oldIf !== undefined && t.slice(c + 1) === oldIf ? (newIf as string) : t.slice(c + 1));
@@ -3478,6 +3988,11 @@ export class ModelDoc {
   /** Add a physical interface to a device; returns its index in the `interfaces` list. */
   addInterface(devIndex: number, fields: Array<[string, YNode]> = [], base = 'eth0'): number {
     return this.change('Add interface', () => this.newIface(devIndex, 'interfaces', fields, base));
+  }
+
+  /** Add an opaque port (no network stack) to a device; returns its index in the `interfaces` list. */
+  addOpaquePort(devIndex: number): number {
+    return this.addInterface(devIndex, [['stack', strNode('opaque')]], 'p1');
   }
 
   /**
@@ -3823,4 +4338,4 @@ export function ifaceSchemaKind(path: Path): 'interface' | 'logical' | undefined
 }
 
 /** What deviceModelPlan changes. */
-export type DeviceModelKey = 'type' | 'mode' | 'purpose' | 'implementation';
+export type DeviceModelKey = 'type' | 'mode' | 'purpose' | 'implementation' | 'unmanaged';

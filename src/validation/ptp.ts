@@ -18,7 +18,7 @@
  * can't have is an error, never another function.
  */
 import { capabilities } from '../model/capabilities';
-import { parseClockOffset, parseDrift, PTP_RANGES } from '../model/ptp';
+import { PTP_PROFILES, PTP_RANGES, PTP_RANGES_ANY, parseClockOffset, parseDrift, ptpMode } from '../model/ptp';
 import { Model, ifaceKey } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { Ctx, get } from './reader';
@@ -36,6 +36,10 @@ export function checkPtp(c: Ctx, model: Model, all: ServiceNodes[]): void {
     const clock = v.clock as string | undefined;
     const ifs = Array.isArray(v.interfaces) ? (v.interfaces as string[]) : [];
     const caps = capabilities(d);
+    const mode = ptpMode(v);
+    const profile = PTP_PROFILES.find((x) => x.id === mode.profile) as (typeof PTP_PROFILES)[number];
+    if (profile.transports.indexOf(mode.transport) < 0) c.error(at('transport'), path + '.transport', `the profile ${profile.id} runs over ${profile.transports.join(' or ')}, not ${mode.transport}: choose one, or another profile`);
+    if (profile.delays.indexOf(mode.delay) < 0) c.error(at('delay_mechanism'), path + '.delay_mechanism', `the profile ${profile.id} measures the path ${profile.delays.join(' or ')}, not ${mode.delay}: choose one, or another profile`);
     if (clock === 'transparent') {
       if (!caps.l2Forward) c.error(at('clock'), path + '.clock', `"${d.id}" bridges nothing: a transparent clock corrects the frames a switch forwards — choose ordinary or boundary`);
       for (const id of ifs) {
@@ -54,16 +58,18 @@ export function checkPtp(c: Ctx, model: Model, all: ServiceNodes[]): void {
         const i = model.index.interfaces.get(ifaceKey(d.id, id));
         if (!i) continue;
         // UDP/IPv4: its PTP port sends from an IPv4 address of its own (configured, or a DHCP lease)
-        if (!i.dhcp && !i.addresses.some((a) => a.indexOf(':') < 0)) c.error(at('interfaces'), path + '.interfaces', `${id} has no IPv4 address: the profile carries PTP over UDP/IPv4 — give it an address, or name an interface that has one`);
+        if (mode.transport === 'udp6' && i.ipv6 === undefined && !i.addresses.some((a) => a.indexOf(':') >= 0)) c.error(at('interfaces'), path + '.interfaces', `${id} has no IPv6 address: its transport is UDP/IPv6 — give it an address, or name an interface that has one`);
+        if (mode.transport === 'udp4' && !i.dhcp && !i.addresses.some((a) => a.indexOf(':') < 0)) c.error(at('interfaces'), path + '.interfaces', `${id} has no IPv4 address: the profile carries PTP over UDP/IPv4 — give it an address, or name an interface that has one`);
       }
     }
     const pow = (k: string, ok: readonly number[], what: string): void => {
       const x = v[k];
       if (typeof x === 'number' && ok.indexOf(x) < 0) c.error(at(k), `${path}.${k}`, `the ${what} is one of ${ok.map((s) => s / 1000 + ' s').join(', ')} in this profile`);
     };
-    pow('announce_interval', PTP_RANGES.announce, 'Announce interval');
-    pow('sync_interval', PTP_RANGES.sync, 'Sync interval');
-    pow('delay_req_interval', PTP_RANGES.delayReq, 'Delay request interval');
+    const ranges = mode.profile === PTP_PROFILES[0].id ? PTP_RANGES : PTP_RANGES_ANY;
+    pow('announce_interval', ranges.announce, 'Announce interval');
+    pow('sync_interval', ranges.sync, 'Sync interval');
+    pow('delay_req_interval', ranges.delayReq, 'Delay request interval');
     if (typeof v.clock_offset === 'string' && parseClockOffset(v.clock_offset as string) === null) c.error(at('clock_offset'), path + '.clock_offset', `"${v.clock_offset}" is not an offset: write it with its sign and unit (+250us, -3ms, 0)`);
     if (typeof v.drift === 'string' && parseDrift(v.drift as string) === null) c.error(at('drift'), path + '.drift', `"${v.drift}" is not a drift: write it in ppm (20ppm, -5ppm), at most ±1000 ppm`);
     if (v.role === 'receiver_only' && typeof v.clock_class === 'number' && (v.clock_class as number) !== 255) c.error(at('clock_class'), path + '.clock_class', 'a receiver-only clock announces clock class 255: delete "clock_class" (it never becomes a time source)');

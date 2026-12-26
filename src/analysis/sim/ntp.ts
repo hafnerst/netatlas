@@ -39,8 +39,11 @@
 import { compareAddr, formatAddr } from '../ipmath';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { addressHolders } from '../names';
+import { ntpSource, ntpUpstreams, usesNts } from '../service-clients';
+import { Relation } from '../../model/types';
+import { upstreamOf } from '../relation-profile';
 import { durationText } from './params';
-import { ProtocolSim } from './protocols';
+import { ProtocolSim, Sess } from './protocols';
 import { GridTable, SessionStatus } from './types';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -71,14 +74,17 @@ const USABLE_STRATUM = 14;
 
 export class NtpSim {
   readonly devs = new Map<string, NtpState>();
+  /** the NTS key exchanges that were answered: "client|server|address" (a client keeps its keys until it is powered off) */
+  private readonly keys = new Set<string>();
 
   constructor(private P: ProtocolSim) {
     P.shared.set('ntp', this);
     for (const d of P.m.devices.slice().sort((x, y) => cmp(x.id, y.id))) {
       const s = d.appServices ? d.appServices.get('ntp') : undefined;
-      if (!s) continue;
-      const ups = Array.isArray(s.values.upstreams) ? (s.values.upstreams as string[]) : [];
-      this.devs.set(d.id, { dev: d.id, own: typeof s.values.stratum === 'number' ? (s.values.stratum as number) : undefined, upstreams: ups.map((a) => ({ addr: a, dev: this.owner(d.id, a) })), gen: 0 });
+      // (its service's upstreams and the servers its device settings name: service-clients.ts)
+      const ups = ntpUpstreams(P.m, d.id);
+      if (!s && !ups.length) continue;
+      this.devs.set(d.id, { dev: d.id, own: s && typeof s.values.stratum === 'number' ? (s.values.stratum as number) : undefined, upstreams: ups.map((a) => ({ addr: a, dev: this.owner(d.id, a) })), gen: 0 });
     }
     P.handlers.set('ntp', (dev, _l3, msg, pkt) => {
       const d = (msg.data || {}) as { from?: string; stratum?: number };
@@ -89,6 +95,7 @@ export class NtpSim {
     P.deviceHooks.push((dev, up) => {
       const st = this.devs.get(dev);
       if (!st || up) return;
+      for (const k of Array.from(this.keys)) if (k.indexOf(dev + '|') === 0) this.keys.delete(k);
       // powered off: no source, and nothing of what its upstreams said (it starts over when it boots)
       for (const u of st.upstreams) {
         u.last = undefined;
@@ -98,12 +105,31 @@ export class NtpSim {
     });
   }
 
+  private static keyOf(client: string, server: string, rel: Relation): string {
+    return `${client}|${server}|${upstreamOf(rel) || ''}`;
+  }
+
+  /** Does a client ask this server by NTS, and has no answer of its key exchange yet? */
+  waitsForKeys(client: string, server: string, rel: Relation): boolean {
+    const up = upstreamOf(rel);
+    return up !== undefined && usesNts(this.P.m, client, up) && !this.keys.has(NtpSim.keyOf(client, server, rel));
+  }
+
+  /** A client's key exchange was answered: its NTP sessions that waited for it (each asks at once). */
+  keyed(client: string, server: string, rel: Relation): Sess[] {
+    const k = NtpSim.keyOf(client, server, rel);
+    if (this.keys.has(k)) return [];
+    this.keys.add(k);
+    this.P.e.note('state', 'nts-ke', client, server, 'keys received', 'keyed', `${client} has the keys of ${server}: it asks for the time now`);
+    return Array.from(this.P.sessions.values()).filter((s) => s.profile.id === 'ntp' && s.dev === client && s.peer === server && NtpSim.keyOf(client, server, s.rel) === k);
+  }
+
   /** The device an upstream address is: its only holder, else the one the client's traffic reaches (null: none, or it can't be told). */
   private owner(client: string, addr: string): string | null {
     const a = parseAddress(addr);
     const hs = addressHolders(this.P.m, addr);
     if (!a || !hs.length) return null;
-    return hs.length === 1 ? hs[0] : this.P.e.ownerSeenFrom(client, '', a as IpAddr);
+    return hs.length === 1 ? hs[0] : this.P.e.ownerSeenFrom(client, (ntpSource(this.P.m, client) || {}).vrf || '', a as IpAddr);
   }
 
   /** A device's stratum as it knows it now: its own, one more than its source's last response said, else 16 (unsynchronized); 16 while it is off. */

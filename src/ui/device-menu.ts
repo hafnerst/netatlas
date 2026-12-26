@@ -25,6 +25,8 @@ export interface DeviceMenuHost {
   tracePath(device: string): void;
   /** open the Device view (a read-only pop-up of the device and its neighbours) */
   deviceView(device: string): void;
+  /** export the device's configuration (a dialog names what blocks it or is left out) */
+  exportConfig(device: string): void;
   /** open the device's Edit form with the section unfolded and focused */
   edit(device: string): void;
   /** put the focus back on the diagram */
@@ -118,6 +120,11 @@ export class DeviceMenu {
         for (const x of SIDES) item(cap(x), 'menuitemcheckbox', () => this.edge(x), st.edges.indexOf(x) >= 0);
       }
     }
+    item('Export device configuration…', 'menuitem', () => {
+      const d = this.device;
+      this.close(false);
+      this.host.exportConfig(d);
+    });
     item('Edit…', 'menuitem', () => {
       const d = this.device;
       this.close(false);

@@ -234,8 +234,9 @@ test('a publisher with a count disconnects once its publications are acknowledge
 devices:
   - id: fw
     type: firewall
-    simulation: {default_action: drop}
+    simulation: {deny_action: drop}
     interfaces: [{id: in, ip: 10.1.0.1/24}, {id: out, ip: 10.2.0.1/24}]
+    policy: {enabled: true, default_action: deny}
   - id: broker
     type: server
     services: {mqtt_broker: {}}

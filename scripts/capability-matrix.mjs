@@ -38,6 +38,7 @@ function rows() {
     }
     out.push([modes.length ? `${t.label} · ${modes[0].label}` : t.label, { type: t.id }]);
     for (const m of modes.slice(1)) out.push([`${t.label} · ${m.label}`, { type: t.id, mode: m.id }]);
+    if (t.id === 'switch') out.push([`${t.label} · Unmanaged`, { type: t.id, unmanaged: true }]);
     if (Cap.layer3Option(t.id)) out.push([`${t.label} · Supports Layer 3`, { type: t.id, layer3: true }]);
   }
   return out;

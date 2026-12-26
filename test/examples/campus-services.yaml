@@ -8,10 +8,10 @@
 # and one CNAME (www). The PCs send test traffic by host name: each resolves
 # it first (DNS), then connects.
 #
-# The access switch acc is a Layer 2 switch with two uplinks to core: the
-# second one costs more (stp_cost), so the spanning tree blocks it; its
-# host ports are edge ports with BPDU guard (a switch plugged in there
-# would be shut down).
+# The access switch acc is a Layer 2 switch with two uplinks to core: they
+# cost the same and the second one has the higher port ID, so the spanning
+# tree blocks it; its host ports are edge ports with BPDU guard (settings
+# of the port: a switch plugged in there would be shut down).
 #
 # Simulate ▾ → Start simulation…: watch the clients' DORA (DHCPDISCOVER,
 # OFFER, REQUEST, ACK) at the start, in parallel, pc2's through the relay;
@@ -41,13 +41,13 @@ devices:
     type: switch
     role: access
     igmp_mld_snooping: {10: enabled, 20: enabled}
-    simulation: {stp_mode: rstp}
+    settings: {l2: {stp_mode: rstp}}
     interfaces:
       - {id: u1, vlans: [10, 20]}
-      - {id: u2, vlans: [10, 20], simulation: {stp_cost: 200000}}
-      - {id: p1, vlans: 10, simulation: {stp_edge: on, stp_bpdu_guard: on}}
-      - {id: p2, vlans: 20, simulation: {stp_edge: on, stp_bpdu_guard: on}}
-      - {id: p3, vlans: 10, simulation: {stp_edge: on, stp_bpdu_guard: on}}
+      - {id: u2, vlans: [10, 20]}
+      - {id: p1, vlans: 10, settings: {l2: {portfast: true, bpdu_guard: true}}}
+      - {id: p2, vlans: 20, settings: {l2: {portfast: true, bpdu_guard: true}}}
+      - {id: p3, vlans: 10, settings: {l2: {portfast: true, bpdu_guard: true}}}
   - id: srv
     type: server
     label: srv (DHCP, DNS)

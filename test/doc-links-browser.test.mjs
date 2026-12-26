@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, jsLiteral } from './helpers.mjs';
+import { root, jsLiteral, OPEN_CATEGORIES } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -110,7 +110,7 @@ for (const theme of ['light', 'dark']) {
       assert.deepEqual((await page.eval(`window.__opened`))[1], [W + 'b', '_blank', 'noopener,noreferrer']);
       assert.equal(await menu(), null);
       // an empty link field: a click shows the model's links, the most used first; Arrow Down and Enter choose one
-      await page.eval(`netatlas.select('device:c'), netatlas.showTab('edit'), true`);
+      await page.eval(`${OPEN_CATEGORIES}, netatlas.select('device:c'), netatlas.showTab('edit'), true`);
       await page.settle(150);
       await page.click('#side-body input[data-t="doc-link"]');
       const sug = await page.eval(`Array.from(document.querySelectorAll('#side-body .doc-suggest [role="option"]')).map((o) => o.title)`);

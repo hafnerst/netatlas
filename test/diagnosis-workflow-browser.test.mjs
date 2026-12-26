@@ -16,7 +16,7 @@ import { openPage } from '../scripts/cdp.mjs';
 const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 
-// pc's application asks srv/web over TCP 80; fw rejects it (rule 1) with a RST carrying srv's address
+// pc's application asks srv/web over TCP 80; fw rejects it (row cm-1, REJECT) with a RST carrying srv's address
 const APP = `netatlas: 1
 title: Diagnosis workflow
 devices:
@@ -28,12 +28,11 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
-    simulation: {default_action: reject}
-    policy:
-      default: permit
-      rules:
-        - {action: deny, proto: tcp, dport: 80}
-        - {action: permit, proto: icmp}
+    simulation: {deny_action: reject}
+    policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "80", p-type: TCP, dir: UNI, action: REJECT, ingress: ANY, egress: ANY, description: no web, filter-group: all, source: test}
+      - {id: cm-2, s-host: ANY, s-ip: ANY, d-host: ANY, d-ip: ANY, p-type: ICMP, p-option-type: ANY, p-option-code: ANY, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: ping, filter-group: all, source: test}
   - id: srv
     type: server
     interfaces: [{id: eth0, ip: 10.0.2.10/24}]
@@ -85,18 +84,18 @@ test('an application’s own run: diagnosed and compared as that run; its rule a
     const rt = await page.eval(`(() => { const e = document.getElementById('diag-runtime'); return [e.getAttribute('data-completed'), e.getAttribute('data-outcome'), e.getAttribute('data-cause'), document.getElementById('diag-state').textContent]; })()`);
     assert.deepEqual(rt, ['true', 'failed', 'established', '✕ Blocked']);
     const text = await page.eval(`document.getElementById('diag-blockers').textContent`);
-    assert.match(text, /fw refused the connection: its policy rejected it \(rule 1/i);
+    assert.match(text, /fw refused the connection: its policy rejected it \(cm-1: REJECT TCP ANY → ANY dport 80/i);
     assert.ok(!/nothing listens/.test(text));
-    // the rule, with the keyboard: in place, rule 1 marked; Escape closes it and the focus is back on the link
+    // the row, with the keyboard: in place, row 1 (cm-1) marked; Escape closes it and the focus is back on the link
     const s1 = await page.eval(STATE);
-    await page.eval(`document.querySelector('#diag [data-diag-ref="policy:fw:1"]').focus(), true`);
+    await page.eval(`document.querySelector('#diag [data-diag-ref="policy:fw:cm-1"]').focus(), true`);
     await page.key('Enter', 'Enter', 13);
     await page.settle(150);
     const rule = await page.eval(`(() => { const b = document.getElementById('diag-rule'); return b ? { focus: document.activeElement === b, on: Array.from(b.querySelectorAll('li[aria-current="true"]')).map((x) => x.getAttribute('data-rule')), rows: b.querySelectorAll('li[data-rule]').length } : null; })()`);
-    assert.deepEqual(rule, { focus: true, on: ['1'], rows: 3 }, 'rule 1 of 2 and the default, rule 1 marked');
+    assert.deepEqual(rule, { focus: true, on: ['1'], rows: 3 }, 'row 1 of 2 and the default, row 1 (cm-1) marked');
     await page.key('Escape', 'Escape', 27);
     await page.settle(100);
-    assert.equal(await page.eval(`document.activeElement.getAttribute('data-diag-ref')`), 'policy:fw:1', 'the focus is back on the link');
+    assert.equal(await page.eval(`document.activeElement.getAttribute('data-diag-ref')`), 'policy:fw:cm-1', 'the focus is back on the link');
     // the decision's line: the packet it dropped, in the inspector; Escape returns to the link
     const ev = await page.eval(`(() => { const b = document.querySelector('#diag [data-diag-ref^="event:"]'); b.focus(); return b.getAttribute('data-diag-ref'); })()`);
     await page.key('Enter', 'Enter', 13);

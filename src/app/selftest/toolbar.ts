@@ -40,7 +40,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     );
     check(
       'New, Open, Save, Save as, Close and the examples are grouped in the File menu and nowhere else in the toolbar',
-      !!menu && menu.hidden && menuBtn!.getAttribute('aria-expanded') === 'false' && ['#btn-new', '#open', '#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-allow-edit', '#btn-close', '#btn-examples', '#menu-examples'].every((x) => !!q('#main-menu ' + x)) && !q('#btn-download') && !q('#examples') && !q(bar + ' select') &&
+      !!menu && menu.hidden && menuBtn!.getAttribute('aria-expanded') === 'false' && ['#btn-new', '#open', '#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-allow-edit', '#btn-compare-model', '#btn-close', '#btn-examples', '#menu-examples'].every((x) => !!q('#main-menu ' + x)) && !q('#btn-download') && !q('#examples') && !q(bar + ' select') &&
         doc.querySelectorAll(bar + ' > button, ' + bar + ' > .btn-group > button').length === 2,
       String(doc.querySelectorAll(bar + ' > button, ' + bar + ' > .btn-group > button').length),
     );
@@ -49,12 +49,12 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     const mr = menu!.getBoundingClientRect();
     const labels = textsOf('#main-menu > button .mi-label');
     check(
-      'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Copy link to this model, Copy view-only link, Allow editing, Close model, then "Open example" (a submenu); without a model only New and Open are available',
+      'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Copy link to this model, Copy view-only link, Allow editing, Compare with model…, Close model, then "Open example" (a submenu); without a model only New and Open are available',
       !menu!.hidden && menuBtn!.getAttribute('aria-expanded') === 'true' && mr.height > 100 && mr.top >= menuBtn!.getBoundingClientRect().bottom - 1 &&
-        labels.join('|') === 'New model|Open model…|Save model|Save model as…|Copy link to this model|Copy view-only link|Allow editing|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
-        entries.length === 9 + EXAMPLES.length && (q('#btn-allow-edit') as HTMLButtonElement).disabled && ['#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
-        q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-copy-link') && q('#btn-copy-link')!.nextElementSibling === q('#btn-copy-view-link') && q('#btn-copy-view-link')!.nextElementSibling === q('#btn-allow-edit') && q('#btn-allow-edit')!.nextElementSibling === q('#btn-close') &&
-        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 12 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
+        labels.join('|') === 'New model|Open model…|Save model|Save model as…|Copy link to this model|Copy view-only link|Allow editing|Compare with model…|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
+        entries.length === 10 + EXAMPLES.length && (q('#btn-allow-edit') as HTMLButtonElement).disabled && ['#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-compare-model', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
+        q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-copy-link') && q('#btn-copy-link')!.nextElementSibling === q('#btn-copy-view-link') && q('#btn-copy-view-link')!.nextElementSibling === q('#btn-allow-edit') && q('#btn-allow-edit')!.nextElementSibling === q('#btn-compare-model') && q('#btn-compare-model')!.nextElementSibling === q('#btn-close') &&
+        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 13 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
       entries.join(' | '),
     );
     menuBtn!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -72,7 +72,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     {
       const exBtn = q('#export-btn') as HTMLButtonElement;
       const exMenu = q('#export-menu') as HTMLElement;
-      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report-formats', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan-formats', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
+      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report-formats', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan-formats', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports', '#btn-export-device-config'].map((x) => q(x) as HTMLButtonElement);
       // the two documents with two formats each: an entry with a submenu (HTML…, PDF…), built as File → Open example
       const subs = [['#btn-export-report-formats', '#menu-export-report', 'Design report'], ['#btn-export-cableplan-formats', '#menu-export-cableplan', 'Cable and port plan']].map(([e, m, l]) => ({ entry: q(e) as HTMLButtonElement, menu: q(m) as HTMLElement, label: l }));
       const subLabels = subs.map((s) => textsOf('#' + s.menu.id + ' .mi-label').join('|'));
@@ -81,9 +81,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       const open = !exMenu.hidden && exBtn.getAttribute('aria-expanded') === 'true';
       const direct = (Array.prototype.filter.call(exMenu.children, (c: Element) => c.tagName === 'BUTTON') as HTMLElement[]).map((c) => (c.querySelector('.mi-label') as HTMLElement).textContent);
       check(
-        'an Export menu sits next to File, built like it, with seven entries: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report ▸" and "Cable and port plan ▸" (each a submenu with "HTML…" and "PDF…", marked up as File → Open example), "Cable list (CSV)…" and "Port list (CSV)…"; all disabled while there is no diagram, with the reason',
+        'an Export menu sits next to File, built like it, with eight entries: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report ▸" and "Cable and port plan ▸" (each a submenu with "HTML…" and "PDF…", marked up as File → Open example), "Cable list (CSV)…", "Port list (CSV)…" and "Device configuration (YAML)…" (the selected device’s); all disabled while there is no diagram, with the reason',
         !!exBtn && (q('#menu-btn') as HTMLElement).parentElement!.nextElementSibling === exBtn.parentElement && /^Export/.test((exBtn.textContent || '').trim()) && exBtn.className === (q('#menu-btn') as HTMLElement).className.replace(' active', '') + ' active' &&
-          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report|Cable and port plan|Cable list (CSV)…|Port list (CSV)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
+          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report|Cable and port plan|Cable list (CSV)…|Port list (CSV)…|Device configuration (YAML)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
           ariaOk && subLabels.join(' / ') === 'HTML…|PDF… / HTML…|PDF…' && exMenu.querySelectorAll('[aria-haspopup]').length === 2 && subs.every((s) => s.menu.hidden) && !q('#btn-export-as') && !q('#export-formats') &&
           !q('#save-svg') && !/Save SVG/.test((q('main') as HTMLElement).textContent || '') && !/Save SVG/.test((q('header.topbar') as HTMLElement).textContent || ''),
         `${open} ${direct.join('|')} ${ariaOk} ${subLabels.join(' / ')} disabled=${formats.map((b) => b.disabled).join()}`,
@@ -731,9 +731,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       const card = (id: string): string => `#side-body details.card[data-iface="${id}"]`;
       const sw = (id: string): HTMLElement => q(card(id) + ' [data-act="dhcp"]') as HTMLElement;
       const modal = (): string => (q('#modal[open]') || { textContent: '' }).textContent || '';
-      const sections = textsOf('#side-body .inspector > section.sub h4');
+      const sections = textsOf('#side-body [data-group="ifaces"] section.sub h4, #side-body [data-group="dns"] section.sub h4');
       check(
-        'every physical and logical interface except a loopback has a DHCP switch beside its addresses, off by default; DNS names follow the interface sections',
+        'every physical and logical interface except a loopback has a DHCP switch beside its addresses, off by default; DNS names (in Services) follow the interface sections',
         (Array.prototype.map.call(doc.querySelectorAll('#side-body details.card > .field[data-dhcp] > label + [data-act="dhcp"]'), (b: Element) => (b.closest('details.card') as Element).getAttribute('data-iface')) as string[]).join() === 'eth0,eth1,eth2,vlan30' &&
           !q(card('lo0') + ' [data-act="dhcp"]') && !!q(card('lo0') + ' .field input.append') && !(q(card('lo0') + ' .field input.append') as HTMLInputElement).disabled &&
           Array.prototype.every.call(doc.querySelectorAll('#side-body [data-act="dhcp"]'), (b: Element) => b.getAttribute('aria-checked') === 'false' && b.getAttribute('role') === 'switch') &&

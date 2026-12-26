@@ -358,7 +358,7 @@ export class TablePanels {
     t.appendChild(el(this.doc, 'caption', {}, [`Session table of ${p.dev}`]));
     t.appendChild(this.head(cols));
     const tb = el(this.doc, 'tbody');
-    if (!d.rows.length) tb.appendChild(el(this.doc, 'tr', {}, [el(this.doc, 'td', { colspan: String(cols.length), class: 'muted' }, ['No session: the model’s relations pass without one; traffic its allow list permits opens one.'])]));
+    if (!d.rows.length) tb.appendChild(el(this.doc, 'tr', {}, [el(this.doc, 'td', { colspan: String(cols.length), class: 'muted' }, ['No session: traffic a row permits opens one; a firewall whose policy is not evaluated keeps none.'])]));
     for (const r of d.rows) {
       tb.appendChild(
         el(this.doc, 'tr', { 'data-state': r.state }, [

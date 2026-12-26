@@ -65,7 +65,20 @@ export interface Capabilities {
   needsPortPairs: boolean;
   /** may have management interfaces kept out of the data path */
   managementInterfaces: boolean;
-  /** a firewall's policy (default action, sessions, allow list) */
+  /**
+   * the device class of the settings catalog (model/settings-catalog.ts); null: no catalog settings (a host's
+   * hardening is its operating system's). `appliance_l3` (a VPN gateway, a load balancer) holds what a firewall holds:
+   * the management settings and the Layer 3 ones; `appliance` (an access point, an IDS/IPS, a Security gateway) the
+   * management settings only
+   */
+  settingsClass: 'l2switch' | 'l3switch' | 'router' | 'firewall' | 'appliance_l3' | 'appliance' | null;
+  /**
+   * which ports may hold port settings and port profiles: all, or the management interfaces (`management:`) only — an
+   * IDS/IPS's inspected ports and a Security gateway's domain ports speak no protocol of the device itself, and LLDP or
+   * CDP there would tell one domain about the other
+   */
+  settingsPorts: 'all' | 'management';
+  /** a firewall's policy (its communication matrix, sessions; without one: not evaluated) */
   firewallPolicy: boolean;
   /** an IDS/IPS's inspection (latency, fail open / closed) */
   inspection: boolean;
@@ -77,6 +90,11 @@ export interface Capabilities {
   networkServices: boolean;
   /** runs the spanning tree and the switches' features (MAC table, IGMP snooping, storm control) */
   switchFeatures: boolean;
+  /**
+   * an unmanaged switch: a learning bridge that is not VLAN-aware — its ports carry no VLAN configuration, a frame
+   * leaves as it came (untagged stays untagged, a tag is kept), it runs no spanning tree (BPDUs pass it as frames)
+   */
+  vlanUnaware: boolean;
   /**
    * may pass illustrative data between explicitly grouped opaque ports
    * (`opaque_transit:`, model/interconnect.ts): a System as a fabric
@@ -114,12 +132,15 @@ const NONE: Capabilities = {
   loadBalancing: false,
   needsPortPairs: false,
   managementInterfaces: false,
+  settingsClass: null,
+  settingsPorts: 'all',
   firewallPolicy: false,
   inspection: false,
   monitoring: false,
   serviceHost: false,
   networkServices: false,
   switchFeatures: false,
+  vlanUnaware: false,
   opaqueTransit: false,
   opaqueConvert: false,
 };
@@ -128,6 +149,8 @@ const NONE: Capabilities = {
 export interface DeviceLike {
   type: string;
   layer3?: boolean;
+  /** an unmanaged switch (`unmanaged: true`) */
+  unmanaged?: boolean;
   mode?: string;
   purpose?: string;
   separation?: { implementation?: string };
@@ -157,23 +180,25 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
   const mode = modeOf(d);
   switch (t.behaviour) {
     case 'router':
-      return d.wireless ? { ...ROUTER, wirelessAccess: true } : { ...ROUTER };
+      return d.wireless ? { ...ROUTER, wirelessAccess: true, settingsClass: 'router' } : { ...ROUTER, settingsClass: 'router' };
     case 'switch':
+      // an unmanaged switch: bridges, VLAN-unaware; no IP stack, no configuration, no switch protocols
+      if (d.unmanaged) return { l2Forward: true, l2Transit: true, vlanUnaware: true };
       // a Layer 2 switch has a management address and static routes, and routes nothing; "Supports Layer 3" makes it route
-      return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true };
+      return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true, settingsClass: 'l3switch' } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true, managementInterfaces: true, settingsClass: 'l2switch' };
     case 'firewall':
       return mode === 'transparent'
-        ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true }
-        : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true };
+        ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true, settingsClass: 'firewall' }
+        : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true, settingsClass: 'firewall' };
     case 'access_point':
       // (its management address may have its default gateway, as a Layer 2 switch's may: it routes nothing)
-      return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true };
+      return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true, settingsClass: 'appliance' };
     case 'load_balancer':
-      return { ...ROUTER, sessionBreak: true, loadBalancing: true };
+      return { ...ROUTER, sessionBreak: true, loadBalancing: true, settingsClass: 'appliance_l3' };
     case 'ids_ips':
-      return mode === 'passive' ? { passiveCopy: true, inspection: true, managementInterfaces: true } : { inline: true, l2Transit: true, needsPortPairs: true, inspection: true, managementInterfaces: true };
+      return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
     case 'vpn_gateway':
-      return { ...ROUTER, vpnTermination: true, vpnOnlyTransit: true };
+      return { ...ROUTER, vpnTermination: true, vpnOnlyTransit: true, settingsClass: 'appliance_l3' };
     case 'security_gateway':
       return separationCaps(d);
     case 'host':
@@ -200,7 +225,7 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
 /** A Security gateway: what crosses is only what its Domain separation permits, the way its implementation does it. */
 function separationCaps(d: DeviceLike): Partial<Capabilities> {
   const impl = d.separation && d.separation.implementation;
-  const base: Partial<Capabilities> = { securityGateway: true, policy: true, managementInterfaces: true, ipStack: true };
+  const base: Partial<Capabilities> = { securityGateway: true, policy: true, managementInterfaces: true, ipStack: true, settingsClass: 'appliance', settingsPorts: 'management' };
   if (impl === 'filtering_bridge') return { ...base, separation: impl, l2Forward: true, l2Transit: true, routingTable: true };
   if (impl === 'filtering_router') return { ...base, separation: impl, l3Forward: true, routingTable: true };
   if (impl === 'protocol_break') return { ...base, separation: impl, sessionBreak: true, routingTable: true };
@@ -249,6 +274,15 @@ export function deviceRoutingRole(d: DeviceLike): RoutingRole | null {
 /** Does the device route (a Layer 3+ device, a Layer 3 switch included)? */
 export function isLayer3Device(d: DeviceLike): boolean {
   return capabilities(d).l3Forward;
+}
+
+/**
+ * May the device hold NAT rules (`nat_rules`)? A device that routes, except a Security gateway (its Domain separation is
+ * its policy). Validation refuses the key elsewhere, and the Inspector offers the NAT rules exactly here.
+ */
+export function natRulesApply(d: DeviceLike): boolean {
+  const c = capabilities(d);
+  return c.l3Forward && !c.securityGateway;
 }
 
 /** Is the device a Layer 2 switch: a switch's features without routing? */
@@ -305,6 +339,11 @@ export function deviceTier(d: DeviceLike & { role?: string }): number {
 
 /** the role ids, for lists */
 export const ROLE_IDS: readonly string[] = ROLES.map((r) => r.id);
+
+/** May a device of this type say `unmanaged: true` (a switch)? */
+export function unmanagedOption(type: string): boolean {
+  return capabilities({ type }).switchFeatures;
+}
 
 /** Does "Supports Layer 3" (`layer3:`) change what a device of this type does (a switch, a VM)? */
 export function layer3Option(type: string): boolean {

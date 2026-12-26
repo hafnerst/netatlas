@@ -28,7 +28,8 @@
  *                 configured for (analysis/timing.ts): a PTP source path,
  *                 an NTP source chain to a modeled reference;
  *   syslog, AAA   the senders of a syslog collector, the clients of an AAA
- *                 server (the services' own lists).
+ *                 server: the services' own lists and the devices whose
+ *                 settings name them (service-clients.ts), each once.
  *
  * A dependency is evaluated by communication checks (the source to the
  * provider's service): available, unavailable, or not determinable. Under a
@@ -48,8 +49,9 @@ import { RoutingCtx } from './routing';
 import { segmentInfo, segmentOf } from './scope';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { formatAddr, inPrefix } from './ipmath';
+import { ClientService, aaaProtocol, collectorAt, managementEnds, ntpUpstreams, serviceClients } from './service-clients';
 import { timingSource } from './timing';
-import { pathRefs } from './trace';
+import { Hop, pathRefs } from './trace';
 
 export type DepKind = 'application' | 'mqtt' | 'dns' | 'dhcp' | 'timing' | 'syslog' | 'aaa';
 
@@ -94,6 +96,18 @@ export interface ServiceDependency {
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * What a client asks a server: the server's service, from the client. A Security gateway or an IDS/IPS that names the
+ * server in its settings asks the address named there, from its management interface (service-clients.ts).
+ */
+function serviceRequest(model: Model, client: string, service: Exclude<ClientService, 'ntp'>, server: string): CommRequest {
+  const m = managementEnds(model, client, service, server);
+  if (!m) return { from: client, to: `${server}/${service}` };
+  const log = collectorAt(model, server);
+  const at = service === 'aaa' ? (aaaProtocol(model, server) === 'tacacs' ? 'tcp/49' : 'udp/1812') : log ? `${log.proto}/${log.port}` : 'udp/514';
+  return { from: m.iface !== undefined ? `${client}:${m.iface}` : client, to: m.address, service: at };
+}
+
 /** Every dependency the model configures, sorted by kind and consumer. */
 export function serviceDependencies(model: Model): ServiceDependency[] {
   const out: ServiceDependency[] = [];
@@ -131,23 +145,18 @@ export function serviceDependencies(model: Model): ServiceDependency[] {
     // timing: a PTP clock's or an NTP client's source path
     const svc = d.appServices;
     const ptp = svc ? svc.get('ptp') : undefined;
-    const ntp = svc ? svc.get('ntp') : undefined;
     // (a clock that may become the grandmaster is a source, not a dependant: only receivers and boundary clocks depend)
     const ptpOrdinary = !!ptp && (ptp.values.clock === 'boundary' || (ptp.values.clock === 'ordinary' && ptp.values.role === 'receiver_only'));
-    const ntpUp = !!ntp && Array.isArray(ntp.values.upstreams) && (ntp.values.upstreams as string[]).length > 0;
+    const ntpUp = ntpUpstreams(model, d.id).length > 0;
     // (each method it is configured for is a dependency of its own: NTP is never hidden behind PTP, no precedence between them is inferred)
     if (ptpOrdinary) out.push({ key: `timing-ptp:${d.id}`, kind: 'timing', method: 'ptp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by PTP`, options: [{ text: 'a compatible PTP source' }], consequence: `${d.id} has no compatible PTP source path: its clock is not disciplined by PTP (holdover is not modeled)` });
     if (ntpUp) out.push({ key: `timing-ntp:${d.id}`, kind: 'timing', method: 'ntp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by NTP`, options: [{ text: 'its NTP upstreams' }], consequence: `${d.id} has no valid NTP source chain: its clock is not disciplined by NTP` });
-    // syslog senders, AAA clients (the services' own lists)
-    const log = svc ? svc.get('syslog') : undefined;
-    for (const s of log && Array.isArray(log.values.senders) ? (log.values.senders as string[]) : []) {
-      if (!model.index.devices.has(s)) continue;
-      out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: { from: s, to: `${d.id}/syslog` }, text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
+    // syslog senders, AAA clients (service-clients.ts)
+    for (const { client: s } of serviceClients(model, d.id, 'syslog')) {
+      out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'syslog', d.id), text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
     }
-    const aaa = svc ? svc.get('aaa') : undefined;
-    for (const s of aaa && Array.isArray(aaa.values.clients) ? (aaa.values.clients as string[]) : []) {
-      if (!model.index.devices.has(s)) continue;
-      out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: { from: s, to: `${d.id}/aaa` }, text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
+    for (const { client: s } of serviceClients(model, d.id, 'aaa')) {
+      out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'aaa', d.id), text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
     }
   }
   const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'syslog', 'aaa'];
@@ -220,6 +229,21 @@ export interface DepState {
   way?: string;
   /** the consumer itself is down in this state */
   consumerDown?: boolean;
+  /** where the way that meets it is not drawn in the model: the interface without a cable, and the trace's note about it */
+  undrawn?: Array<{ iface: string; text: string }>;
+}
+
+/** The hops of a check's paths (what it needs first included) whose way is not drawn, each interface once. */
+function undrawnOf(c: CommCheck): Array<{ iface: string; text: string }> {
+  const out = new Map<string, { iface: string; text: string }>();
+  const walk = (hops: Hop[]): void => {
+    for (const h of hops) {
+      if (h.undrawn && !out.has(h.undrawn.text)) out.set(h.undrawn.text, h.undrawn);
+      if (h.underlay) walk(h.underlay.hops);
+    }
+  };
+  for (const x of [c, ...c.legs.map((g) => g.check)]) for (const p of x.trace ? x.trace.paths : []) walk(p.hops);
+  return Array.from(out.values());
 }
 
 /**
@@ -261,7 +285,12 @@ export function evaluateDependency(model: Model, dep: ServiceDependency, ctx: Ro
     // (what it needs first: a host name's DNS query, and the objects of every layer)
     for (const g of c.legs) if (g.check.trace) for (const p of g.check.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
     for (const l of c.layers) for (const r of l.refs) refs.add(r);
-    if (c.verdict === 'satisfied') return { verdict: 'satisfied', via: k, text: `${o.text}: ${c.headline}`, refs, way: `${k}|${c.trace && c.trace.paths[0] ? c.trace.paths[0].hops.map((h) => h.device + (h.l2.length ? '(' + h.l2.join(',') + ')' : '')).join('>') : ''}` };
+    if (c.verdict === 'satisfied') {
+      const st: DepState = { verdict: 'satisfied', via: k, text: `${o.text}: ${c.headline}`, refs, way: `${k}|${c.trace && c.trace.paths[0] ? c.trace.paths[0].hops.map((h) => h.device + (h.l2.length ? '(' + h.l2.join(',') + ')' : '')).join('>') : ''}` };
+      const undrawn = undrawnOf(c);
+      if (undrawn.length) st.undrawn = undrawn;
+      return st;
+    }
     outcomes.push({ v: c.verdict, text: `${o.text}: ${c.headline}` });
   }
   const pick = (v: Verdict): { v: Verdict; text: string } | undefined => outcomes.find((x) => x.v === v);

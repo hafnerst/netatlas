@@ -14,6 +14,8 @@ export interface DialogOpts {
   closeButton?: boolean;
   /** the element (a selector inside the body) that gets the focus instead of the primary button */
   focus?: string;
+  /** asked when Esc is pressed: false keeps the dialog open (a dialog with a draft asks first, or closes an inner panel) */
+  confirmCancel?: () => boolean;
   /** the manual chapter (its id) of this dialog: a "Help" button in the title row opens it over the dialog */
   help?: string;
 }
@@ -72,6 +74,7 @@ export function showDialog(doc: Document, opts: DialogOpts): Promise<string> {
     };
     const onCancel = (e: Event): void => {
       e.preventDefault();
+      if (opts.confirmCancel && !opts.confirmCancel()) return;
       done('cancel');
     };
     const onDone = (e: Event): void => done(String((e as CustomEvent).detail));

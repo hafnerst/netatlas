@@ -5,8 +5,10 @@ import { CATEGORIES, Category, DIRECTIONS, DUPLEXES, Duplex, Device, Direction, 
 import { CLASS_ROLES, CLASS_TEXT, IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_TOPOLOGIES, opaqueIndex, receives, sends } from '../model/interconnect';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
-import { DEVICE_TYPE_IDS, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint } from '../model/device-types';
-import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3 } from '../model/capabilities';
+import { DEVICE_TYPE_IDS, deviceTypeInText, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint, withArticle } from '../model/device-types';
+import { checkRoutingSettings } from './routing-settings';
+import { checkPortKeys, readPortKeys, readVni, readVrfs } from './ports-vrfs';
+import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3, unmanagedOption } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { YMap, YNode, YSeq, YamlError, YamlLimits, parseYaml } from '../yaml/parse';
@@ -15,10 +17,12 @@ import { readParts, readSplit } from './cable-parts';
 import type { PartsBudget } from './cable-parts';
 import { readDemands } from './demands';
 import { readExpectations, readFailureDomains } from './expectations';
+import { checkRelationSecrets, readDeviceSettings, readSettingsTop, withVendorKeys } from './settings';
 import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
 import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } from './netservices';
 import { readVlanRanges, vlanTextOf } from './vlans';
+import { UNMANAGED_PORT_KEYS } from '../model/unmanaged';
 import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
 import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, endpointHint, get, isNull, kindOf, scalarText, suggest } from './reader';
@@ -30,6 +34,7 @@ import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
 import { ipConfigured } from '../model/ipv6';
 import { PolicyNodes, checkNetPolicies, readNetPolicy } from './policy';
+import { readHosts } from './hosts';
 import { readExperiments } from './experiments';
 import { readViews } from './views';
 import { readLogicalSide, readPortSides, readSide } from './port-sides';
@@ -304,7 +309,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   }
 
   // the objects' simulation: blocks, checked against the whole model at the end
-  const simBlocks: Array<{ kind: 'iface' | 'network' | 'relation'; ref: string; block: SimBlock }> = [];
+  const simBlocks: Array<{ kind: 'network' | 'relation'; ref: string; block: SimBlock }> = [];
   // the servers' DHCP and DNS services, checked against the whole model at the end
   const svcNodes: NetServiceNodes[] = [];
   const svcBlocks: ServiceNodes[] = [];
@@ -323,7 +328,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
   /** "device:iface" -> where the interface is declared, e.g. "devices.r1.logical_interfaces[1]" */
   const ifacePaths = new Map<string, string>();
   /** canonical address -> first "device:iface" using it */
-  const addrOwner = new Map<string, { where: string; node: YNode }>();
+  const addrOwner = new Map<string, { where: string; node: YNode; anycast: boolean }>();
+  const isTrue = (n: YNode | undefined): boolean => !!n && n.kind === 'scalar' && n.value === true;
   /** "device:iface" -> the node of a virtual interface's "vlan" */
   const vlanNodes = new Map<string, YNode>();
   /** DNS name key -> the device that configures it first */
@@ -339,7 +345,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `devices[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, DEVICE_KEYS, path, ATTRS_HINT, {}, 'device');
+    r.keys(m, withVendorKeys(m, DEVICE_KEYS), path, ATTRS_HINT, {}, 'device');
     const id = r.id(m, path);
     if (!id) return;
     const dpath = `devices.${id}`;
@@ -362,13 +368,25 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const layer3 = r.bool(l3Node, dpath + '.layer3');
     const l3Type = layer3Option(dtype);
     if (layer3 !== undefined && !l3Type) {
-      c.error(l3Node as YNode, dpath + '.layer3', `layer3 is for switches and VMs (a switch or a VM routes with layer3: true); "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dtype) || dtype}`}, whose layer follows from its type`);
+      c.error(l3Node as YNode, dpath + '.layer3', `layer3 is for switches and VMs (a switch or a VM routes with layer3: true); "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(dtype) || dtype)}, whose layer follows from its type`);
+    }
+    // unmanaged: a switch without an IP stack, configuration or VLANs (a VLAN-unaware learning bridge); never with layer3
+    const umNode = get(m, 'unmanaged');
+    const unmanagedV = r.bool(umNode, dpath + '.unmanaged');
+    const unmanaged = unmanagedV === true && unmanagedOption(dtype);
+    if (unmanagedV !== undefined && !unmanagedOption(dtype)) {
+      c.error(umNode as YNode, dpath + '.unmanaged', `unmanaged is for switches; "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(dtype) || dtype)}: delete "unmanaged"`);
+    }
+    if (unmanaged && layer3 === true) {
+      c.error(l3Node as YNode, dpath + '.layer3', `"${id}" is an unmanaged switch: it routes nothing — delete "layer3" or "unmanaged"`);
     }
     const dev: Device = {
       id,
       label: r.field(m, 'label', dpath, L.maxLabel) || id,
+      hostname: readHostname(r, c, m, dpath),
       type: dtype,
-      layer3: l3Type && layer3 === true ? true : undefined,
+      layer3: l3Type && layer3 === true && !unmanaged ? true : undefined,
+      unmanaged: unmanaged ? true : undefined,
       simulation: undefined,
       group: group !== undefined && groupMap.has(group) ? group : undefined,
       tier,
@@ -413,7 +431,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       if (isLayer2Switch(dev)) {
         c.error(protoNode as YNode, dpath + '.protocols', `"${id}" is a Layer 2 switch: it runs no routing protocols (set layer3: true to make it a Layer 3 switch)`);
       } else if (!capabilities(dev).routingProtocols) {
-        const what = dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dev.type) || dev.type} (${dev.type}${dev.mode ? ', ' + dev.mode : ''}${dev.purpose ? ', ' + dev.purpose : ''})`;
+        const what = dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `${withArticle(deviceTypeLabel(dev.type) || dev.type)} (${dev.type}${dev.mode ? ', ' + dev.mode : ''}${dev.purpose ? ', ' + dev.purpose : ''})`;
         c.error(protoNode as YNode, dpath + '.protocols', `"${id}" is ${what}: only Layer 3+ devices (${ROUTING_PROTOCOL_TYPES.join(', ')}; a switch or VM with layer3: true; a System that is a Layer 3 forwarder) run routing protocols`);
       } else dev.services = readServices(r, c, protoNode as YNode, dpath + '.protocols', services, 'device', id, svcRids);
     }
@@ -448,7 +466,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         im = { kind: 'map', entries: new Map([['id', { key: 'id', keyLine: inode.line, value: inode }]]), line: inode.line, col: inode.col };
       } else im = r.map(inode, ipath);
       if (!im) return null;
-      r.keys(im, SCHEMA[where], ipath, ATTRS_HINT, {}, 'interface');
+      r.keys(im, withVendorKeys(im, SCHEMA[where]), ipath, ATTRS_HINT, {}, 'interface');
       const iid = r.id(im, ipath, IFACE_RE, 'interface id');
       if (!iid) return null;
       const key = ifaceKey(id, iid);
@@ -561,8 +579,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
         seenHere.add(k2);
         if (!ownAddrs.has(k2)) ownAddrs.set(k2, iid);
         const owner = addrOwner.get(k2);
-        if (owner) c.warn(an, `${ipath}.ip[${j}]`, `address ${a.split('/')[0]} is also assigned to ${owner.where}`);
-        else addrOwner.set(k2, { where: key, node: an });
+        // (an anycast gateway: every device has the address, and says so)
+        const any = isTrue(get(im, 'anycast'));
+        if (owner && !(any && owner.anycast)) {
+          const silent = any ? owner.where : key;
+          c.warn(an, `${ipath}.ip[${j}]`, `address ${a.split('/')[0]} is also assigned to ${owner.where}${any || owner.anycast ? `, and ${silent} doesn't say that it is an anycast gateway (anycast: true)` : ''}`);
+        }
+        if (!owner) addrOwner.set(k2, { where: key, node: an, anycast: any });
       });
       if (dhcp && isLoop) {
         // an address of the device itself is always configured; the flag is reported, not dropped
@@ -592,6 +615,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         vrf: r.field(im, 'vrf', ipath, 100),
         mac: r.field(im, 'mac', ipath, 40),
         mtu: r.int(get(im, 'mtu'), ipath + '.mtu', 68, 65535, 'MTU'),
+        adminState: readAdminState(r, c, im, ipath),
         vlans: [],
         members: [],
         services: [],
@@ -618,14 +642,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
         if (deviceRoutingRole(dev) !== 'router' || !addrs.length) c.error(relN as YNode, ipath + '.dhcp_relay', `a DHCP relay is a routed interface's (a router's, a Layer 3 switch's …) with an address; "${iid}" of "${id}" ${deviceRoutingRole(dev) !== 'router' ? 'is on a device that does not route' : 'has no address'}`);
         else if (list.length) iface.dhcpRelay = list;
       }
-      // its simulation attributes (a port's spanning tree settings, an interface's ARP timeout …)
-      const sb = readSimBlock(r, c, get(im, 'simulation'), ipath + '.simulation', 'interface');
-      if (sb) {
-        iface.simulation = sb.values;
-        simBlocks.push({ kind: 'iface', ref: ifaceKey(id, iid), block: sb });
-      }
-      // (its IGMP version: the interface's, else the device's)
-      const igmpVer = (sb && sb.values.get('igmp-version')) || (dev.simulation && dev.simulation.get('igmp-version'));
+      // (its IGMP version is the device's)
+      const igmpVer = dev.simulation && dev.simulation.get('igmp-version');
       const mn = get(im, 'multicast');
       if (!isNull(mn)) iface.multicast = readMulticast(r, c, mn as YNode, ipath + '.multicast', iid, addrs.length > 0, igmpVer === 'v2');
       // a port's (or an aggregate's) layer 2: its VLANs (access or trunk), a trunk's native VLAN, or routed
@@ -701,6 +719,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
           else destinations.push({ iface, node, path: `${ipath}.destination` });
         }
       }
+      readPortKeys(r, c, im, ipath, iface, dev);
       interfaces.set(key, iface);
       ifaceAddrNodes.set(key, addrsAt);
       ifacePaths.set(key, ipath);
@@ -718,6 +737,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     dev.opaqueTransit = readOpaqueTransit(r, c, m, dpath, dev);
     dev.dnsNames = readDnsNames(r, c, m, dpath, dev, dnsOwner);
     dev.routes = readRoutes(r, c, m, dpath, dev, routeNodes);
+    readVrfs(r, c, m, dpath, dev);
     const pol = readNetPolicy(r, c, m, dpath, dev, policyNodes);
     if (pol) dev.policy = pol;
     // the router IDs: the device's (shared by its protocols) and a protocol's own; applicable only with a protocol that uses one
@@ -746,6 +766,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       portNodes.set(k, { node: ifaceNodes.get(k) as YMap, path: ifacePaths.get(k) as string });
     }
     portRules(c, dev, portNodes, memberOf);
+    if (dev.unmanaged) unmanagedRules(c, m, dpath, dev, portNodes);
     checkSnoopingVlans(c, m, dpath, dev);
     if (isLayer2Switch(dev)) layer2SwitchRules(c, m, dpath, dev);
     for (const s of dev.services) {
@@ -776,6 +797,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     }
     devices.push(dev);
   });
+  checkHostnames(c, devices, devNodes);
   const deviceMap = new Map(devices.map((d) => [d.id, d] as [string, Device]));
   // guests and their hosts, virtual switches, container networks (the bridge networks' interfaces are added to their hosts)
   checkVirtual(c, { devices, devIndex: deviceMap, interfaces, ifaceNodes, ifacePaths, devNodes, virt: virtNodes });
@@ -997,11 +1019,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
     }
     const nsb = readSimBlock(r, c, get(m, 'simulation'), npath + '.simulation', 'vlan');
     if (nsb) simBlocks.push({ kind: 'network', ref: id, block: nsb });
+    const vlan = r.vlanId(get(m, 'vlan'), npath + '.vlan');
     networks.push({
       id,
       label: r.field(m, 'label', npath, L.maxLabel) || id,
       cidr,
-      vlan: r.vlanId(get(m, 'vlan'), npath + '.vlan'),
+      vlan,
+      ...readVni(r, c, m, npath, vlan),
       simulation: nsb ? nsb.values : undefined,
       description: r.field(m, 'description', npath, L.maxDescription),
       doc: r.doc(m, npath),
@@ -1160,6 +1184,11 @@ function build(root: YNode | null, c: Ctx): Model | null {
 
   // a Layer 2 switch is no endpoint of a routing, first-hop redundancy, BFD, LDP or PIM relation, nor of a tunnel or overlay
   for (const rel of relations) {
+    // an unmanaged switch speaks no protocol at all (it passes the BPDUs of others, and sends none)
+    for (const d of relationDevices(rel)) {
+      const dev = deviceMap.get(d);
+      if (dev && dev.unmanaged) c.error(relNodes.get(rel.id) as YMap, `relations.${rel.id}.endpoints`, `"${d}" is an unmanaged switch: it can't be an endpoint of ${lookupProtocol(protocols, rel.protocol).label} (it speaks no protocol) — name the device behind it, or delete the relation`);
+    }
     const base = protocolBase(protocols, rel.protocol);
     const l3 = relationNeedsLayer3(base, rel.category);
     if (!l3) continue;
@@ -1314,11 +1343,20 @@ function build(root: YNode | null, c: Ctx): Model | null {
     checks: checkSettings,
     demands: [],
     failureDomains: [],
+    configProfiles: [],
+    portProfiles: [],
+    customSettings: [],
+    roles: [],
+    hosts: [],
     expectations: [],
     experiments: [],
     views: [],
     index,
   };
+  readSettingsTop(r, c, top, model);
+  readDeviceSettings(r, c, top, model);
+  readHosts(r, c, top, model);
+  checkRelationSecrets(r, c, top, model);
   model.demands = readDemands(r, c, top, model);
   model.failureDomains = readFailureDomains(r, c, top, model);
   model.expectations = readExpectations(r, c, top, model, model.failureDomains);
@@ -1330,6 +1368,9 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkNetServices(c, model, svcNodes);
   // the network policies' interfaces, zones and objects
   checkNetPolicies(c, model, policyNodes);
+  // the routing parameters that name an interface, an area or a peer's address
+  checkRoutingSettings(c, model, top);
+  checkPortKeys(c, model, top);
   // the services' references, the Wi-Fi networks against the uplinks, the wireless connections, the controllers
   checkServices(c, model, svcBlocks, linkNodes);
   checkApplications(c, model, svcBlocks.map((b) => b.apps).filter((x): x is AppNodes => !!x));
@@ -1424,6 +1465,11 @@ function build(root: YNode | null, c: Ctx): Model | null {
       } else if (kind === 'group') {
         const n = groupNodes.get(id);
         if (n) base = { node: n, path: `groups.${id}` };
+      } else if (kind === 'host') {
+        // an entry of the host list, by its name
+        const l = get(top, 'hosts');
+        const i = l && l.kind === 'seq' ? l.items.findIndex((x) => x.kind === 'map' && scalarText(get(x, 'name') as YNode) === id) : -1;
+        if (l && l.kind === 'seq' && i >= 0) base = { node: l.items[i], path: `hosts[${i}]` };
       }
       if (!base) return null;
       if (!field) return base;
@@ -1500,7 +1546,7 @@ function readPortVlans(r: Reader, c: Ctx, im: YMap, ipath: string, iface: Interf
   const routed = r.bool(rn, ipath + '.routed');
   if (routed === true) {
     if (!capabilities(dev).switchFeatures) {
-      const why = deviceRoutingRole(dev) === 'router' ? `a ${deviceTypeLabel(dev.type) || dev.type}'s port without VLANs is routed anyway — delete "routed"` : `a ${dev.type === NO_DEVICE_TYPE ? 'device without a type' : (deviceTypeLabel(dev.type) || dev.type).toLowerCase()} routes nothing`;
+      const why = deviceRoutingRole(dev) === 'router' ? `${withArticle(deviceTypeLabel(dev.type) || dev.type)}'s port without VLANs is routed anyway — delete "routed"` : `${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeInText(dev.type))} routes nothing`;
       c.error(rn as YNode, ipath + '.routed', `"routed" is a Layer 3 switch's setting for a port: ${why}`);
     } else if (!dev.layer3) {
       c.error(rn as YNode, ipath + '.routed', `"${dev.id}" is a Layer 2 switch: its ports are switch ports (they need VLANs); set layer3: true on it to make a routed port`);
@@ -1538,7 +1584,10 @@ function portRules(c: Ctx, dev: Device, nodes: Map<string, { node: YMap; path: s
       }
     }
     const cfg = lag || i;
-    if (capabilities(dev).switchFeatures && !lag && !configured(i)) {
+    const oob = dev.management.indexOf(i.id) >= 0;
+    if (oob && (i.vlans.length || i.routed || i.voiceVlan !== undefined)) c.error(a.node, a.path + '.vlans', `"${i.id}" is a management interface, kept apart from the switched ports: it has no VLANs — delete them, or take it out of "management"`);
+    else if (oob && lag) c.error(a.node, a.path, `"${i.id}" is a management interface and a member of the aggregate "${lag.id}": take it out of one of them`);
+    if (capabilities(dev).switchFeatures && !lag && !oob && !configured(i)) {
       c.error(a.node, a.path + '.vlans', `"${i.id}" of switch "${dev.id}" needs its VLANs: one VLAN (an access port) or several (a trunk)${dev.layer3 ? ', or "routed: true" for a routed port' : ''}`, { key: 'vlans' });
     }
     if (cfg.vlans.length && ipConfigured(i)) {
@@ -1554,6 +1603,36 @@ function portRules(c: Ctx, dev: Device, nodes: Map<string, { node: YMap; path: s
     if (capabilities(dev).switchFeatures && !configured(g)) c.error(a.node, a.path + '.vlans', `aggregate "${g.id}" of switch "${dev.id}" needs its VLANs (its members ${g.members.join(', ')} take them): one VLAN (access) or several (a trunk)${dev.layer3 ? ', or "routed: true"' : ''}`, { key: 'vlans' });
     if (g.vlans.length && (g.addresses.length || g.dhcp)) c.error(get(a.node, g.dhcp ? 'ipv4' : 'ip') as YNode, `${a.path}.${g.dhcp ? 'ipv4' : 'ip'}`, `aggregate "${g.id}" is a switch port (VLANs ${vlanTextOf(g.vlans)}): it has no address of its own — put it on the VLAN interface of its VLAN`);
   }
+}
+
+/**
+ * An unmanaged switch (`unmanaged: true`): what it can't have that no other rule refuses — VLANs and addresses on its
+ * ports and their configuration, logical interfaces, services, DNS. (Routes, protocols, policy, rulesets, snooping,
+ * settings, profiles, users and management are refused by their own rules, from its capabilities.)
+ */
+/** Refused by rules of their own: the VLAN rules (native, routed) and validation/settings.ts. */
+const OWN_PORT_RULES = ['native', 'routed', 'profiles', 'settings'];
+function unmanagedRules(c: Ctx, m: YMap, dpath: string, dev: Device, nodes: Map<string, { node: YMap; path: string }>): void {
+  const who = `"${dev.id}" is an unmanaged switch`;
+  for (const i of dev.interfaces) {
+    const a = nodes.get(ifaceKey(dev.id, i.id));
+    if (!a || !a.node) continue;
+    for (const k of UNMANAGED_PORT_KEYS) {
+      if (OWN_PORT_RULES.indexOf(k) >= 0) continue;
+      const n = get(a.node, k);
+      if (isNull(n)) continue;
+      const why = k === 'vlans' ? 'it is not VLAN-aware (a frame leaves as it came: untagged, or with its tag)' : k === 'admin_state' ? 'it has no configuration: its ports are always up' : 'its ports have no IP configuration';
+      c.error(n as YNode, `${a.path}.${k}`, `${who}: ${why} — delete "${k}" on ${i.id}`);
+    }
+  }
+  const one = (k: string, why: string): void => {
+    const n = get(m, k);
+    if (!isNull(n)) c.error(n as YNode, `${dpath}.${k}`, `${who}: ${why} — delete "${k}"`);
+  };
+  one('logical_interfaces', 'it has no VLAN interfaces, aggregates, loopbacks or tunnels');
+  one('services', 'it runs no services');
+  one('dns_names', 'it has no address to name');
+  one('dns_servers', 'it asks no DNS server');
 }
 
 /**
@@ -1775,7 +1854,9 @@ function layer2SwitchRules(c: Ctx, m: YMap, dpath: string, dev: Device): void {
   const ridNode = get(m, 'router_id');
   if (ridNode && !isNull(ridNode)) c.error(ridNode as YNode, dpath + '.router_id', `"${dev.id}" is a Layer 2 switch: it has no router ID (${fix})`);
   const all = deviceInterfaces(dev);
-  const addressed = all.filter((i) => ipConfigured(i));
+  // (an out-of-band port, listed under "management", is a host's port of its own: any address and VRF)
+  const oob = (i: Interface): boolean => dev.management.indexOf(i.id) >= 0;
+  const addressed = all.filter((i) => ipConfigured(i) && !oob(i));
   const mgmt = addressed[0];
   for (const i of addressed.slice(1)) {
     const at = nodeOf(i);
@@ -1785,11 +1866,11 @@ function layer2SwitchRules(c: Ctx, m: YMap, dpath: string, dev: Device): void {
     const at = nodeOf(i);
     if (i.type === 'tunnel') c.error(at.node, at.path, `"${dev.id}" is a Layer 2 switch: tunnel interface ${i.id} needs routing (${fix})`);
     if (i.services.length) c.error(at.node, at.path + '.protocols', `"${dev.id}" is a Layer 2 switch: ${i.id} can't be a member of a ${i.services.map((s) => s.id.toUpperCase()).join(', ')} group (${fix})`);
-    if (i.vrf !== undefined && i !== mgmt) c.error(at.node, at.path + '.vrf', `"${dev.id}" is a Layer 2 switch: only its management interface may be in a VRF (VRF ${i.vrf} on ${i.id}; ${fix})`);
+    if (i.vrf !== undefined && i !== mgmt && !oob(i)) c.error(at.node, at.path + '.vrf', `"${dev.id}" is a Layer 2 switch: only its management interface may be in a VRF (VRF ${i.vrf} on ${i.id}; ${fix})`);
   }
   const mvrf = mgmt ? mgmt.vrf : undefined;
   dev.routes.forEach((rt) => {
-    if (rt.vrf === undefined || rt.vrf === mvrf) return;
+    if (rt.vrf === undefined || rt.vrf === mvrf || all.some((i) => oob(i) && i.vrf === rt.vrf)) return;
     c.error(m, `${dpath}.routes[${rt.index}].vrf`, `"${dev.id}" is a Layer 2 switch: its routes are for management, in ${mvrf ? 'VRF ' + mvrf + ' or ' : ''}the default table (VRF ${rt.vrf}; ${fix})`);
   });
 }
@@ -1899,7 +1980,7 @@ function readServices(
         const allowed = own.map((p) => p.key).concat(scope === 'device' && def.routerId !== 'none' ? [ROUTER_ID_KEY] : [], policyKeys);
         const where: { [k: string]: string } = {};
         for (const p of def.params) {
-          if (p.scope === scope) continue;
+          if (p.scope === scope || where[p.key] !== undefined) continue;
           where[p.key] = p.scope === 'interface' ? `${p.label} is set per interface, in the interface's protocols:` : p.scope === 'endpoint' ? `${p.label} is set on ${def.label} relations, in their attrs (per device: ${p.key}: {${device}: …})` : `${p.label} is set on the device, in its protocols:`;
         }
         if (scope === 'interface' || def.routerId === 'none') where[ROUTER_ID_KEY] = `${def.label} uses no router ID`;
@@ -2082,7 +2163,7 @@ function readOpaqueTransit(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Devic
   const node = get(m, 'opaque_transit');
   if (isNull(node)) return [];
   if (!capabilities(dev).opaqueTransit) {
-    c.error(node as YNode, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub) or an equipment device (a PDU, a breakout box); "${dev.id}" is ${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dev.type) || dev.type}`}`);
+    c.error(node as YNode, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub) or an equipment device (a PDU, a breakout box); "${dev.id}" is ${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(dev.type) || dev.type)}`);
     return [];
   }
   const own = new Set(dev.opaquePorts.map((p) => p.id));
@@ -2365,4 +2446,41 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
     }
   }
   return out;
+}
+
+/** A hostname (`hostname:`): DNS labels of letters, digits and hyphens (no leading or trailing hyphen), dots between them, 253 characters at most. */
+export const HOSTNAME_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+/** A device's `hostname` as written (an error and none when it is not a DNS-style name). */
+function readHostname(r: Reader, c: Ctx, m: YMap, dpath: string): string | undefined {
+  const t = r.field(m, 'hostname', dpath, 253);
+  if (t === undefined) return undefined;
+  const v = t.trim();
+  if (!HOSTNAME_RE.test(v)) {
+    c.error(get(m, 'hostname') as YNode, dpath + '.hostname', `"${v}" is no hostname: use letters, digits and hyphens, with dots between its labels (each at most 63 characters, none starting or ending with a hyphen)`);
+    return undefined;
+  }
+  return v;
+}
+
+/** An interface's `admin_state`: up or down; anything else is an error and none (never read as up). */
+function readAdminState(r: Reader, c: Ctx, im: YMap, ipath: string): 'up' | 'down' | undefined {
+  const v = r.field(im, 'admin_state', ipath, 10);
+  if (v === undefined) return undefined;
+  if (v === 'up' || v === 'down') return v;
+  c.error(get(im, 'admin_state') as YNode, ipath + '.admin_state', `"${v}" is no administrative state: use up or down (not written: not stated)`);
+  return undefined;
+}
+
+/** Two devices with the same hostname (compared without case) are a warning on the later one: a hostname names one device. */
+function checkHostnames(c: Ctx, devices: Device[], devNodes: Map<string, { node: YMap; path: string }>): void {
+  const seen = new Map<string, string>();
+  for (const d of devices) {
+    if (d.hostname === undefined) continue;
+    const k = d.hostname.toLowerCase();
+    const first = seen.get(k);
+    const n = devNodes.get(d.id);
+    if (first !== undefined && n) c.warn(get(n.node, 'hostname') as YNode, n.path + '.hostname', `hostname "${d.hostname}" is also the hostname of "${first}"; a hostname names one device`);
+    else seen.set(k, d.id);
+  }
 }

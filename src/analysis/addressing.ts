@@ -646,6 +646,8 @@ function scopedDuplicates(model: Model, list: Array<{ vrf: string; addr: IpAddr;
   for (const v of list) {
     if (v.owners.length < 2) continue;
     const owners = sortO(v.owners);
+    // (an anycast gateway: every holder says that the others have the address too)
+    if (owners.every((o) => !!(model.index.interfaces.get(ifaceKey(o.device, o.iface)) || { anycast: undefined }).anycast)) continue;
     const text = formatAddr(v.addr);
     if (isLinkLocal(v.addr.bytes, v.addr.version)) {
       // a link-local address is unique only on its link: the owners on one segment conflict

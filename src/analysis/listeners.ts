@@ -10,6 +10,8 @@
  */
 import { appProfile } from '../model/applications';
 import { capabilities } from '../model/capabilities';
+import { ptpMode } from '../model/ptp';
+import { SYSLOG_PORTS } from '../model/settings-catalog';
 import { Device, Model, TRANSFER_PROFILES, relationDevices } from '../model/types';
 import { isContainer } from '../model/virtual';
 import { PortRule, parsePorts, portsMatch } from './ports';
@@ -32,6 +34,15 @@ export interface Listener {
 /** The conventional port of the MQTT broker service (IANA: 1883 without TLS). */
 export const MQTT_PORT = 1883;
 
+/** The port of the NTS key exchange (RFC 8915). */
+export const NTS_PORT = 4460;
+
+/** What a syslog collector's service listens on: its transport and port, or their defaults (TLS is a TCP connection). */
+export function syslogListener(v: { [key: string]: unknown }): { transport: 'udp' | 'tcp' | 'tls'; proto: 'udp' | 'tcp'; port: number } {
+  const transport = v.transport === 'tcp' || v.transport === 'tls' ? v.transport : 'udp';
+  return { transport, proto: transport === 'udp' ? 'udp' : 'tcp', port: typeof v.port === 'number' ? v.port : SYSLOG_PORTS[transport] };
+}
+
 /** The ports a device's services listen on (all addresses). */
 export function serviceListeners(d: Device | undefined): Listener[] {
   const out: Listener[] = [];
@@ -41,11 +52,16 @@ export function serviceListeners(d: Device | undefined): Listener[] {
   };
   const s = d.appServices;
   if (s) {
-    if (s.has('ntp')) add('udp', 123, 'NTP');
+    const ntp = s.get('ntp');
+    if (ntp) add('udp', 123, 'NTP');
+    if (ntp && ntp.values.nts === true) add('tcp', NTS_PORT, 'NTS key exchange');
     const aaa = s.get('aaa');
     if (aaa) aaa.values.protocol === 'tacacs' ? add('tcp', 49, 'AAA') : add('udp', 1812, 'AAA');
     const log = s.get('syslog');
-    if (log) add(log.values.transport === 'tcp' ? 'tcp' : 'udp', typeof log.values.port === 'number' ? (log.values.port as number) : 514, 'Syslog collector');
+    if (log) {
+      const at = syslogListener(log.values);
+      add(at.proto, at.port, 'Syslog collector');
+    }
     const px = s.get('proxy');
     if (px && typeof px.values.listener === 'number') add('tcp', px.values.listener as number, 'Proxy');
     const lb = s.get('load_balancing');
@@ -56,7 +72,7 @@ export function serviceListeners(d: Device | undefined): Listener[] {
     const mq = s.get('mqtt_broker');
     if (mq) add('tcp', typeof mq.values.port === 'number' ? (mq.values.port as number) : MQTT_PORT, 'MQTT broker');
     const ptp = s.get('ptp');
-    if (ptp) {
+    if (ptp && ptpMode(ptp.values).transport !== 'ethernet') {
       add('udp', 319, 'PTP (event messages)');
       add('udp', 320, 'PTP (general messages)');
     }
@@ -99,6 +115,7 @@ export interface NamedService {
 
 const SERVICE_IDS: Array<[string, string]> = [
   ['NTP', 'ntp'],
+  ['NTS key exchange', 'nts-ke'],
   ['AAA', 'aaa'],
   ['Syslog collector', 'syslog'],
   ['Proxy', 'proxy'],

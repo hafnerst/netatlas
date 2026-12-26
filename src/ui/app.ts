@@ -12,7 +12,9 @@ import { Pt } from '../layout/geometry';
 import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
-import { Device, Endpoint, Model } from '../model/types';
+import { Endpoint, Model, deviceInterfaces } from '../model/types';
+import { autoIpv6 } from '../model/ipv6';
+import type { RoutingCtx } from '../analysis/routing';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
 import { CableMenu } from './cable-menu';
 import { DeviceMenu } from './device-menu';
@@ -39,9 +41,21 @@ import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
 import { svgToVectors } from './vector-walk';
 import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
+import { exportDevice } from '../analysis/device-config';
+import { deviceConfigYaml } from '../editor/device-config-yaml';
+import { deviceConfigDialog } from './device-config-dialog';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
+import { openRulesetEditor } from './ruleset-editor';
+import { exchangePanel } from './ruleset-exchange';
+import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
+import { HostDraft } from '../model/host-draft';
+import { modelAddresses } from '../model/host-picks';
+import { hostModelInfo, ipsecPlaces, rulesetCtx } from '../model/ruleset-ctx';
+import { CellNames, cellSuggestions } from '../model/rule-suggest';
+import { GridRow } from '../model/grid-draft';
+import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
@@ -50,9 +64,10 @@ import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
+import { rowConnectionTexts } from '../analysis/row-connection-text';
 import { DRAWIO_MIME, DrawioModelResult, drawioModelFile } from '../diagram/drawio';
 import { Session, View } from '../diagram/session';
-import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
+import { SelectionContext, attachedRefs, refExists, search, selectionContext, splitRef } from '../model/queries';
 import { sortedByName } from '../model/order';
 import { lookupProtocol, normalizeProtocol } from '../model/protocols';
 import { hostOf, isGuest, machineOf } from '../model/virtual';
@@ -66,10 +81,15 @@ import { TraceForm, TraceRun, traceSummary, traceVerdict } from './trace';
 import { portL2 } from '../model/derive';
 import { ExecScope, communicationScope, dependencyScope, domainScope, entireScope, groupScope, vlanScope } from '../analysis/exec-scope';
 import { scopeChooser } from './scope-ui';
-import { bulkBody } from './bulk-ui';
-import { planPortEdit } from '../model/bulk-ports';
+import { PORT_MARKS_ID, drawPortMarks } from './ports-dialog';
+import { profileUsers } from '../editor/settings-doc';
+import { starterTemplate } from '../editor/starter-doc';
+import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
+import { SheetId, renderConfigWindow } from './config-window';
 import { browseBody } from './browse-ui';
 import { collapsedGroup } from '../model/collapse';
+import { AutoController } from './auto-controller';
+import { isAutoRef } from '../diagram/session';
 import { viewsBody } from './views-ui';
 import { SavedView, viewSummary } from '../model/views';
 import { applyViewState, viewFocus } from '../diagram/saved-view';
@@ -83,6 +103,7 @@ import { modelFingerprint } from '../model/fingerprint';
 import { ContextBarState } from './analysis-ui';
 import { FailureResult, failureRefs } from '../analysis/failure';
 import { focusWindowBody } from './focus-window';
+import { COMPARE_WINDOW, CompareModels } from './compare-models';
 import { ToolWindowOpts, ToolWindows } from './toolwindow';
 import { SimulationMode } from './simulation-mode';
 import { SimController, SimStartOptions } from './sim-controller';
@@ -90,7 +111,7 @@ import { protocolPicker } from './sim-protocols-ui';
 import { sendersPicker } from './sim-senders-ui';
 import { paramEditor } from './sim-params-ui';
 import { ParamValue, readStoredParams } from '../analysis/sim/params';
-import { protocolEntriesOf } from '../analysis/sim/simulation';
+import { Simulation, protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
 import { Region, RegionTabs } from './region-tabs';
@@ -185,6 +206,8 @@ export class App {
   private example: number | null = null;
   /** the name of the copy last downloaded by Save model as… (the browser couldn't write a chosen file) */
   private copyName: string | null = null;
+  /** the automatic connections: their cards, lists and edits (ui/auto-controller.ts) */
+  readonly auto: AutoController;
   /** a connection being drawn in the diagram: its first endpoint and where the pointer is */
   private conn: { view: View; first: Endpoint; ref: string; at: Pt | null } | null = null;
   /** Light or Dark (the default); switching repaints in place (state, selection, zoom and layout are kept) */
@@ -195,6 +218,35 @@ export class App {
     this.an = new AnalyzeController(this.analyzeHost());
     this.ex = new ExperimentsController(this.experimentsHost());
     this.arr = new ArrangeController(this.arrangeHost());
+    this.auto = new AutoController({
+      doc,
+      session: () => this.session,
+      mdoc: () => this.mdoc,
+      lock: () => this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+      dialog: (o) => this.dialog(o),
+      toast: (t) => this.toast(t),
+      guarded: (run) => this.guarded(run),
+      afterEdit: (note) => this.afterEdit(note),
+      select: (ref, reveal) => this.select(ref, reveal),
+      openField: (ref, field) => this.openField(ref, field),
+      showLogical: (ref) => {
+        if (this.session && this.session.state.view !== 'logical') this.setView('logical');
+        this.select(ref, true);
+      },
+      addServer: (device, s) => this.editor.addServer(device, s),
+    });
+    this.compare = new CompareModels({
+      doc: this.doc,
+      open: () => (this.mdoc && this.session ? { result: this.mdoc.result, fileName: this.mdoc.fileName } : null),
+      appVersion: () => this.appVersion(),
+      toolWindow: () => this.toolWindow(),
+      openWindow: (o) => this.openWindow(o),
+      replaceWindowBody: (b) => this.replaceWindowBody(b),
+      dialog: (o) => this.dialog(o),
+      toast: (t) => this.toast(t),
+      has: (ref) => !!this.session && refExists(this.session.model, ref),
+      show: (ref) => this.showObject(ref),
+    });
     const tasks = this.taskHost();
     this.onoff = new OneViewTask({
       ...tasks,
@@ -207,7 +259,12 @@ export class App {
       editLock: () => this.editLock(),
       simCtl: () => this.simCtl,
       workspace: () => this.workspace(),
-      revealPolicy: (dev, rule) => this.editor.revealPolicy(dev, rule),
+      revealPolicy: (dev, rule) => {
+        const ok = this.editor.revealPolicy(dev, rule);
+        // a decision by a row: the ruleset editor opens on that row (the default action stays in the Inspector card)
+        if (ok && rule !== 'default') void this.openRulesetEditor(rule.indexOf('nat-') === 0 ? 'nat_rules' : 'communication_matrix', dev, rule);
+        return ok;
+      },
       renderSide: () => this.renderSide(),
       applyHighlight: () => this.applyHighlight(),
       updateChrome: () => this.updateChrome(),
@@ -233,16 +290,38 @@ export class App {
       placeHint: (anchor) => this.placeHint(anchor),
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
+      openRulesets: (kind, device) => void this.openRulesetEditor(kind, device),
       openDoc: (href) => this.openDocLink(href),
       deviceView: (id) => this.openDeviceView(id),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
+      portsChosen: (device, ports) => {
+        this.pickedPorts = { device, ports };
+        drawPortMarks(this.viewport, this.doc, device, ports);
+      },
+      guarded: (run) => this.guarded(run),
+      undo: () => this.undo(),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
+      proposalCtx: () => this.proposalCtx(),
+      connections: (device) => this.auto.category(device),
     }, () => this.mdoc);
     this.wire();
     this.fillExamples();
     this.updateThemeButton();
     this.updateChrome();
+  }
+
+  /**
+   * Where Propose rows from relations… traces: when a host of the model takes its address at runtime (DHCP, SLAAC),
+   * a private simulation of the model run for 60 s (deterministic; nothing of it is kept or shown), so those
+   * addresses are known; else the configured model (null).
+   */
+  private proposalCtx(): { ctx: RoutingCtx; text: string } | null {
+    const m = this.mdoc ? this.mdoc.result.model : null;
+    if (!m || !m.devices.some((d) => deviceInterfaces(d).some((i) => i.dhcp || autoIpv6(i.ipv6)))) return null;
+    const s = new Simulation(m);
+    s.runTo(60000);
+    return { ctx: s.snapshot().ctx, text: 'Traced in a private simulation of the model after 60 s, so the addresses hosts take at runtime are known (nothing of it is kept).' };
   }
 
   // ---------------------------------------------------------------- theme
@@ -862,7 +941,7 @@ export class App {
       // a device's Simulation settings (the edit allowed during a simulation, or its undo) apply there at once
       if (this.simCtl && model) this.simCtl.modelChanged(model);
       // keep the diagram selection in step with the editor (a set of objects stays while its primary is the editor's)
-      if (this.session && !(this.session.state.multi.length && this.editor.selectedRef() === this.session.state.selected)) this.session.select(this.editor.selectedRef());
+      if (this.session && !this.auto.selected().length && !(this.session.state.multi.length && this.editor.selectedRef() === this.session.state.selected)) this.session.select(this.editor.selectedRef());
       this.render();
       // an open Analyze window shows its result as computed, marked outdated when the edit concerns it (Refresh computes it again)
       if (model) this.refreshWindow();
@@ -1394,6 +1473,7 @@ export class App {
     }
     this.syncDocGhost();
     drawNoteMarks(this.viewport, this.doc, this.session ? this.session.model : null);
+    drawPortMarks(this.viewport, this.doc, this.pickedPorts.device, this.pickedPorts.ports);
     this.markPart();
   }
 
@@ -1421,9 +1501,17 @@ export class App {
     this.$('tooltip').hidden = true;
     this.showTab('edit');
     const inp = Array.prototype.find.call(this.$('side-body').querySelectorAll('[data-doc-list] input[data-t="doc-link"]'), (i: HTMLInputElement) => i.value === '') as HTMLInputElement | undefined;
-    if (!inp) return;
-    inp.focus();
-    if (typeof inp.scrollIntoView === 'function') inp.scrollIntoView({ block: 'nearest' });
+    if (inp) this.focusInForm(inp);
+  }
+
+  /**
+   * The keyboard in a control of the Edit form: a closed fold refuses the focus silently, so the folds around the
+   * control open first. They stay open on the next render, as if the person had opened them: they asked for the field.
+   */
+  private focusInForm(control: HTMLElement, block: ScrollLogicalPosition = 'nearest'): void {
+    for (let f = control.closest('details'); f; f = f.parentElement ? f.parentElement.closest('details') : null) f.open = true;
+    control.focus();
+    if (typeof control.scrollIntoView === 'function') control.scrollIntoView({ block });
   }
 
   /** Select from the diagram, search or details links. */
@@ -1445,7 +1533,9 @@ export class App {
   /** The session's selection changed: the Inspector, the highlight, the lists and the commands follow it. */
   private selectionShown(chosen: boolean, detail: SelDetail | null = null): void {
     if (!this.session) return;
-    this.editor.selectRef(this.session.state.selected);
+    const sel = this.session.state.selected;
+    // (an automatic connection is no entry of the file: the editor has nothing selected, its card is shown instead)
+    this.editor.selectRef(sel && isAutoRef(sel) ? null : sel);
     this.editor.setDetail(this.session.state.selected ? detail : null);
     if (chosen && this.session.state.selected && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
     this.applyHighlight();
@@ -1453,6 +1543,17 @@ export class App {
     this.renderSide();
     this.updateChrome();
     if (this.simCtl) this.simCtl.selectionChanged();
+  }
+
+  /** Select an object and open one field of its form, with the focus in it (an automatic connection's Go to setting). */
+  private openField(ref: string, field: string): void {
+    this.tab = 'edit';
+    this.editor.openSetting(field);
+    this.select(ref, false, { field, value: '' });
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
+    const mark = this.$('side-body').querySelector('.sel-mark');
+    const c = mark && !mark.classList.contains('insp-head') ? (mark.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not([tabindex="-1"])') as HTMLElement | null) : null;
+    if (c) c.focus();
   }
 
   /** Shift/Ctrl+click on a movable object in the diagram: it joins the selection, or leaves it. */
@@ -1711,13 +1812,16 @@ export class App {
     }
     if (this.tabOverflow) this.tabOverflow.layout(this.tab);
     // several objects selected in the diagram: the Edit tab shows their card instead of a form
-    this.editor.multi = s ? s.state.multi : [];
+    const autoSel = this.auto.selected();
+    this.editor.multi = s && !autoSel.length ? s.state.multi : [];
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
+    else if ((this.tab === 'edit' || this.tab === 'details') && autoSel.length && this.auto.renderCard(body)) { /* its card, in place of a form */ }
     // the notice and the read-only form only while a simulation runs
     else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly)) this.renderLockedEdit(body);
     else if (this.tab === 'edit') {
       this.editor.renderInspector(body);
+      this.auto.markMatches(body, this.editor.multi.length ? null : this.editor.selectedRef());
       this.markPart();
     } else if (this.tab === 'yaml') this.renderYaml(body);
     else if (!s) mount(body, { tag: 'p', attrs: { class: 'muted' }, children: [], text: 'Nothing to show: the model has too many errors to be drawn. See Problems.' });
@@ -1736,8 +1840,11 @@ export class App {
           },
         ]);
       }
-    } else if (this.tab === 'legend') mount(body, legendFor(s.viewModel(), s.state.view, s.state.hiddenProtocols, !!this.simulation));
-    else mount(body, relationList(s.model, this.selectionContext()));
+    } else if (this.tab === 'legend') mount(body, legendFor(s.viewModel(), s.state.view, s.state.hiddenProtocols, !!this.simulation, s.autoLines().length > 0));
+    else {
+      mount(body, relationList(s.model, this.selectionContext()));
+      this.auto.renderList(body);
+    }
     restoreFocus(this.doc, focus);
   }
 
@@ -2093,10 +2200,15 @@ export class App {
     // the field the issue is about takes the focus (its message is shown at it), when it is an editable field
     const at = d.issuePath(is);
     if (at && at.length) {
-      const field = this.$('side-body').querySelector(`[data-p='${JSON.stringify(at)}']`) as HTMLElement | null;
-      if (field && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName) && !(field as HTMLInputElement).disabled) {
-        field.focus();
-        if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'nearest' });
+      // (compared as text, never put into a selector: a key of the file may hold quotes)
+      const key = JSON.stringify(at);
+      const find = (sel: string): HTMLElement | null => (Array.prototype.find.call(this.$('side-body').querySelectorAll(sel), (e: Element) => e.getAttribute('data-p') === key) as HTMLElement | undefined) || null;
+      const field = find('[data-p]');
+      if (field && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName) && !(field as HTMLInputElement).disabled) this.focusInForm(field);
+      else {
+        // a list that lacks an entry has no field: the button that adds one
+        const add = find('button[data-act="add-svc-item"]') as HTMLButtonElement | null;
+        if (add && !add.disabled) this.focusInForm(add);
       }
     }
   }
@@ -2239,7 +2351,8 @@ export class App {
         m ? el(this.doc, 'span', { class: 'st-note' }, [m.title]) : '',
       ].filter((p) => p !== '');
       parts.forEach((p, i) => {
-        if (i) rest.appendChild(this.doc.createTextNode(' · '));
+        // the separator is an element, so the CSS can drop it together with the part it belongs to (UX2 R2-18)
+        if (i) rest.appendChild(el(this.doc, 'span', { class: 'st-sep', 'aria-hidden': 'true' }, [' · ']));
         rest.appendChild(typeof p === 'string' ? this.doc.createTextNode(p) : p);
       });
       rest.title = rest.textContent || '';
@@ -2255,6 +2368,7 @@ export class App {
       ['opt-groups', s ? s.state.showGroups : true],
       ['opt-networks', s ? s.state.showNetworks : true],
       ['opt-routes', s ? s.state.showRoutes : true],
+      ['opt-auto', s ? s.state.showAuto : true],
     ];
     for (const [id, v] of opts) {
       const cb = this.$(id) as HTMLInputElement;
@@ -3002,6 +3116,138 @@ export class App {
     }
   }
 
+  /**
+   * A hidden entry point of the ruleset editor (PR 4 wires the Inspector's "Configure entries…" to it): the device's
+   * `communication_matrix` or `nat_rules` in the full-window editor. Resolves 'applied', 'cancelled' or a reason it did not open.
+   */
+  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string): Promise<string> {
+    const md = this.mdoc;
+    const model = this.session ? this.session.model : null;
+    if (!md || !model) return 'no model';
+    const di = model.devices.findIndex((d) => d.id === deviceId);
+    if (di < 0) return 'no such device';
+    const dev = model.devices[di];
+    const spec = feature === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
+    const path = ['devices', di, feature];
+    const elsewhere = md.rulesetIds().slice();
+    // the rows of one list as the draft takes them; a row with no id, or the second row with one id, gets a new one in the draft
+    // (the editor shows it as a change); the list's own ids leave `elsewhere` (ids are unique per model, so the others' stay)
+    const draftRows = (): GridRow[] => {
+      const own = md.rowsAt(path);
+      const idOf = (r: Array<[string, string]>): string => (r.find(([k]) => k === 'id') || ['', ''])[1];
+      for (const id of own.map(idOf).filter((x) => x)) {
+        const at = elsewhere.indexOf(id);
+        if (at >= 0) elsewhere.splice(at, 1);
+      }
+      const seen = new Set<string>();
+      const missing = own.filter((r) => {
+        const id = idOf(r);
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          return false;
+        }
+        return true;
+      }).length;
+      const fresh = nextIds(feature, md.rulesetIds().concat(Array.from(seen)), missing);
+      const used = new Set<string>();
+      let f = 0;
+      return own.map((r) => {
+        let id = idOf(r);
+        if (!id || used.has(id)) id = fresh[f++];
+        used.add(id);
+        const cells: { [c: string]: string } = {};
+        for (const [k, v] of r) if (k !== 'id') cells[k] = v;
+        return { id, cells };
+      });
+    };
+    const rows = draftRows();
+    const toEntries = (r: GridRow): Array<[string, string]> => {
+      // the model keeps the CONTRACT's key order; the editor's display order (the column groups) is only how it shows them
+      const ids = columnIds(feature);
+      const out: Array<[string, string]> = [['id', r.id]];
+      for (const c of ids) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
+      for (const k of Object.keys(r.cells)) if (ids.indexOf(k) < 0) out.push([k, r.cells[k]]);
+      return out;
+    };
+    const ifaces = dev.interfaces.concat(dev.logical);
+    const pol = dev.policy;
+    const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
+    const version = md.version;
+    const names: CellNames = {
+      devices: model.devices.map((d) => d.id),
+      networks: model.networks,
+      interfaces: ifaces.map((i) => i.id),
+      zones: pol ? pol.zones.map((z) => z.name) : [],
+      groups: pol ? pol.filterGroups.map((g) => g.name) : [],
+      ipsec: ipsecPlaces(dev),
+    };
+    const suggest = (col: { id: string; kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
+      const f2 = filter.trim().toLowerCase();
+      return cellSuggestions(col, names).filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
+    };
+    const res = await openRulesetEditor({
+      doc: this.doc,
+      spec,
+      device: dev.id,
+      stateText: state,
+      rows,
+      focusId,
+      elsewhere,
+      ctx: rulesetCtx(model, dev),
+      connections: feature === 'communication_matrix' ? this.auto.rowConnections(dev.id, () => md.rowsAt(path).map((r) => ({ id: (r.find(([k]) => k === 'id') || ['', ''])[1], cells: Object.fromEntries(r.filter(([k]) => k !== 'id')) }))) : undefined,
+      hostDraft: (rules) => new HostDraft(rules, md.hosts(), md.otherRulesets(path), hostModelInfo(model)),
+      modelAddresses: () => modelAddresses(model),
+      applyAll: (out, hd, label, relationsFor) => {
+        const r = hd.result();
+        const before = md.version;
+        try {
+          const why = md.applyRuleset({ path, rows: out.map(toEntries), hosts: r.hosts, others: r.others }, label);
+          if (why) return why;
+          // the relations of the marked rows, in the same undo step (when the rows changed anything)
+          if (relationsFor.length) this.auto.createForRows(dev.id, out.filter((x) => relationsFor.indexOf(x.id) >= 0), md.version !== before ? md.undoTop() : undefined);
+        } catch (e) {
+          this.refusedEdit(e);
+          return 'The model refused the change';
+        }
+        this.afterEdit();
+        return null;
+      },
+      readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+      version,
+      currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
+      suggest: suggest as never,
+      groups: dev.policy ? dev.policy.filterGroups : [],
+      dialog: (o) => this.dialog(o),
+      // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
+      exchange: {
+        panel: (which, selectedIds, close, review) =>
+          exchangePanel(
+            {
+              doc: this.doc,
+              kind: feature,
+              device: dev.id,
+              rows: () => md.rowsAt(path).map((r) => Object.fromEntries(r) as RulesetRow),
+              readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+              write: (out, label) => {
+                const ids = columnIds(feature);
+                md.replaceRows(path, out.map((r) => [['id', r.id || ''] as [string, string]].concat(ids.filter((c) => r[c]).map((c) => [c, String(r[c])] as [string, string]), Object.keys(r).filter((k) => k !== 'id' && ids.indexOf(k) < 0 && r[k]).map((k) => [k, String(r[k])] as [string, string]))), label);
+                this.afterEdit();
+              },
+              newIds: (n) => nextIds(feature, md.rulesetIds(), n),
+              ...(feature === 'communication_matrix' ? { connections: () => rowConnectionTexts(model, dev.id, md.rowsAt(path).map((r) => Object.fromEntries(r) as RulesetRow)) } : {}),
+            },
+            which,
+            selectedIds,
+            close,
+            review,
+          ),
+      },
+    });
+    // an import wrote new rows into the model: the editor opens again over them
+    if (res === 'reload') return this.openRulesetEditor(feature, deviceId);
+    return res;
+  }
+
   toast(msg: string): void {
     showToast(this.doc, msg);
   }
@@ -3418,7 +3664,7 @@ export class App {
     if (!sel || sel.indexOf('device:') !== 0) return 'Select a device first';
     const d = s.model.index.devices.get(sel.slice(7));
     if (!d) return 'Select a device first';
-    if (isLayer2Switch(d)) return `Requires Layer 3: ${d.id} is a Layer 2 switch (tick Supports Layer 3 in its Edit tab first)`;
+    if (isLayer2Switch(d)) return `Requires Layer 3: ${d.id} is a Layer 2 switch (make it a Layer 3 switch in its Edit tab first)`;
     if (!capabilities(d).routingProtocols) return `${d.id} is not a Layer 3+ device: only ${ROUTING_PROTOCOL_TYPES.map((t) => deviceTypeInText(t, true)).join(', ')}, Layer 3 switches and VMs, and Layer 3 forwarder Systems run routing protocols`;
     return '';
   }
@@ -3428,11 +3674,9 @@ export class App {
     if (this.protocolTargetBlocked()) return;
     this.tab = 'edit';
     this.renderSide();
-    const sel = this.doc.querySelector('#side-body select[data-t="enable-service"]') as HTMLSelectElement | null;
-    if (sel) {
-      if (typeof sel.scrollIntoView === 'function') sel.scrollIntoView({ block: 'center' });
-      sel.focus();
-    }
+    // the first protocol that is off (above six they are in a fold, which opens)
+    const off = this.doc.querySelector('#side-body [data-off-rows="protocols"] [role="switch"]') as HTMLElement | null;
+    if (off) this.focusInForm(off, 'center');
   }
 
   /** The selected interface's entry in the document (path and kind), or why there is none. */
@@ -4186,6 +4430,9 @@ export class App {
       case 'views':
         this.renderViews();
         break;
+      case COMPARE_WINDOW:
+        this.compare.refresh();
+        break;
     }
   }
 
@@ -4534,9 +4781,9 @@ export class App {
     }
   }
 
-  // ------------------------------------------------------------ bulk port edits
+  // ------------------------------------------------------------ several ports at once
 
-  /** The device a bulk port edit works on: the selected device, or the device of the selected interface. */
+  /** The device Edit several ports works on: the selected device, or the device of the selected interface. */
   bulkTarget(): string | null {
     const s = this.session;
     const sel = s ? s.state.selected : null;
@@ -4544,32 +4791,74 @@ export class App {
     const [kind, id] = splitRef(sel);
     const dev = kind === 'device' ? id : kind === 'iface' ? id.split(':')[0] : '';
     const d = dev ? s.model.index.devices.get(dev) : undefined;
-    return d && d.interfaces.some((i) => !i.routed) ? d.id : null;
+    return d && d.interfaces.length && !d.unmanaged ? d.id : null;
   }
 
-  /** Bulk edit ports…: one VLAN change on several ports, previewed, applied as one undo step. */
+  /** The device Export → Device configuration (YAML)… exports: the selected device, or the device of a selected port. */
+  configTarget(): string | null {
+    const s = this.session;
+    const sel = s ? s.state.selected : null;
+    if (!s || !sel) return null;
+    const [kind, id] = splitRef(sel);
+    const dev = kind === 'device' ? id : kind === 'iface' ? id.split(':')[0] : '';
+    return dev && s.model.index.devices.has(dev) ? dev : null;
+  }
+
+  /** Why a device has no configuration to export (an unmanaged switch), or '' when it has one. */
+  configRefusal(device: string | null): string {
+    const d = device && this.session ? this.session.model.index.devices.get(device) : undefined;
+    return d && d.unmanaged ? `${d.id} is an unmanaged switch: it has no configuration` : '';
+  }
+
+  /** Edit several ports…: one dialog for its ports (ui/ports-dialog.ts). */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;
+    if (!s || !this.mdoc || this.editLock() || !dev || !s.model.index.devices.has(dev)) return false;
+    // (from Analyze or Experiments: back to editing first, where the Inspector is)
+    if (this.ws !== 'edit') {
+      void this.exitWorkspace().then((left) => left && this.ws === 'edit' && this.openBulkPorts(dev));
+      return true;
+    }
+    // (a selected port of the device is taken into the dialog's choice)
+    if (this.editor.selectedRef() !== `device:${dev}` && (this.editor.selectedRef() || '').indexOf(`iface:${dev}:`) !== 0) this.select(`device:${dev}`);
+    this.showTab('edit');
+    void this.editor.editPorts(dev);
+    return true;
+  }
+
+  /** The ports chosen in Edit several ports, marked on their device in the diagram. */
+  private pickedPorts: { device: string; ports: string[] } = { device: '', ports: [] };
+
+  /** Find → Configuration profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
+  openProfiles(sheet: SheetId = 'profiles'): boolean {
     const d = this.mdoc;
-    const device = dev && s ? s.model.index.devices.get(dev) : undefined;
-    if (!s || !d || !device) return false;
-    const devIndex = s.model.devices.indexOf(device);
-    const body = bulkBody(this.doc, device, this.editLock(), {
-      plan: (ports, op) => planPortEdit((this.session as Session).model.index.devices.get(device.id) as Device, ports, op),
-      apply: (ports, op) => {
-        const rows = planPortEdit((this.session as Session).model.index.devices.get(device.id) as Device, ports, op);
-        const n = rows.filter((r) => r.write).length;
-        try {
-          d.applyPortPlan(devIndex, rows, `Edit ${n} port${n === 1 ? '' : 's'} of ${device.id}`);
-        } catch (e) {
-          this.refusedEdit(e);
-          return;
-        }
-        this.afterEdit(`${n} port${n === 1 ? '' : 's'} of ${device.id} changed (Ctrl+Z undoes all of it).`);
-        this.closeToolWindow();
-      },
-    });
-    this.openWindow({ id: 'bulk', title: `Bulk edit ports of ${device.id}`, body, width: 640, height: 620, focus: '#bulk-op' });
+    if (!this.session || !d) return false;
+    const guard = <T>(fallback: T, f: () => T): T => {
+      try {
+        return f();
+      } catch (e) {
+        this.refusedEdit(e);
+        return fallback;
+      }
+    };
+    const body = renderConfigWindow({
+      select: (id) => this.select('device:' + id, true),
+      doc: this.doc,
+      model: () => (this.mdoc && this.mdoc.result.model) || null,
+      readOnly: () => this.editLock(),
+      add: (kind, label, starter) => guard('', () => d.addProfile(kind, label, starter ? starterTemplate(STARTER_PROFILES.find((x) => x.id === starter) as StarterProfile) : undefined)),
+      duplicate: (kind, id) => guard('', () => d.duplicateProfile(kind, id)),
+      rename: (kind, id, to) => guard(false, () => d.renameProfile(kind, id, to)),
+      remove: (kind, id) => guard([] as string[], () => d.removeProfile(kind, id)),
+      setSetting: (kind, id, sid, value) => guard(false, () => d.setSetting({ profile: kind, id }, sid, value)),
+      preview: (kind, id, targets) => d.applyProfilePreview(kind, id, targets),
+      apply: (kind, id, targets) => guard(0, () => d.applyProfile(kind, id, targets)),
+      users: (kind, id) => (d.result.model ? profileUsers(d.result.model, kind, id) : []),
+      setRole: (id, role) => guard(false, () => d.setRole(id, role)),
+      setUser: (t, name, user) => guard(false, () => d.setUser(t, name, user)),
+      say: (note) => this.afterEdit(note),
+    }, sheet);
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: sheet === 'profiles' ? '[data-pv-add]' : `[data-cw-sheet="${sheet}"]` });
     return true;
   }
 
@@ -4644,6 +4933,53 @@ export class App {
     this.renderOutline();
     this.updateChrome();
     return true;
+  }
+
+  // ------------------------------------------------------------ compare with another model
+
+  /** File → Compare with model…: the window and its content (ui/compare-models.ts). */
+  readonly compare: CompareModels;
+
+  /** Choose the other file (the browser's file input: the page never gets write access to it). */
+  compareWithModel(): void {
+    this.openMenu(null);
+    if (this.session) this.$<HTMLInputElement>('file-compare').click();
+  }
+
+  /** Select an object and bring it into view, in the diagram that draws it; says so when a filter or a focus hides it. */
+  private showObject(ref: string): void {
+    const s = this.session;
+    if (!s) return;
+    if (this.regionTabs) this.regionTabs.reveal('diagram');
+    const kind = splitRef(ref)[0];
+    const drawn = (): boolean => Array.prototype.some.call(this.viewport.querySelectorAll('[data-ref]'), (e: Element) => e.getAttribute('data-ref') === ref || (kind === 'relation' && e.getAttribute('data-ref') === 'hub:' + splitRef(ref)[1]));
+    const home = kind === 'link' || kind === 'interconnect' ? 'physical' : kind === 'relation' || kind === 'network' ? 'logical' : null;
+    if (!drawn() && home && s.state.view !== home) this.setView(home);
+    this.select(ref, true);
+    this.clearOfWindow(ref);
+    if (!drawn()) this.toast('It is selected, but the diagram doesn’t show it now (the view, a filter, a focus or a collapsed group).');
+  }
+
+  /** Pan (never zoom) an object out from under a floating tool window, to the middle of the largest free part of the diagram. */
+  private clearOfWindow(ref: string): void {
+    const win = this.doc.getElementById('toolwin');
+    const mark = Array.prototype.find.call(this.viewport.querySelectorAll('[data-ref]'), (e: Element) => e.getAttribute('data-ref') === ref) as Element | undefined;
+    if (!win || win.hidden || !mark) return;
+    const w = win.getBoundingClientRect();
+    const c = this.svg.getBoundingClientRect();
+    const r = mark.getBoundingClientRect();
+    if (r.right <= w.left || r.left >= w.right || r.bottom <= w.top || r.top >= w.bottom) return;
+    const free = [
+      { x: c.left, y: c.top, w: w.left - c.left, h: c.height },
+      { x: w.right, y: c.top, w: c.right - w.right, h: c.height },
+      { x: c.left, y: c.top, w: c.width, h: w.top - c.top },
+      { x: c.left, y: w.bottom, w: c.width, h: c.bottom - w.bottom },
+    ].filter((f) => f.w >= 80 && f.h >= 60);
+    if (!free.length) return;
+    const best = free.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p));
+    this.zoom.tx += best.x + best.w / 2 - (r.left + r.width / 2);
+    this.zoom.ty += best.y + best.h / 2 - (r.top + r.height / 2);
+    this.applyZoom();
   }
 
   // ------------------------------------------------------------ saved views
@@ -5361,6 +5697,12 @@ export class App {
       if (f) void this.loadFile(f);
       fileInput.value = '';
     });
+    const compareInput = this.$<HTMLInputElement>('file-compare');
+    compareInput.addEventListener('change', () => {
+      const f = compareInput.files && compareInput.files[0];
+      if (f) void this.compare.compareFile(f);
+      compareInput.value = '';
+    });
     this.$('menu-examples').addEventListener('click', async (e) => {
       const t = (e.target as Element).closest('[data-example]');
       if (t && (await this.confirmDiscard('Loading an example'))) this.loadExample(Number(t.getAttribute('data-example')));
@@ -5474,6 +5816,7 @@ export class App {
     opt('opt-groups', (v) => this.session && (this.session.state.showGroups = v));
     opt('opt-networks', (v) => this.session && (this.session.state.showNetworks = v));
     opt('opt-routes', (v) => this.session && (this.session.state.showRoutes = v));
+    opt('opt-auto', (v) => this.session && (this.session.state.showAuto = v));
     // IP / non-IP: at least one stays on (switching the last one off switches the other one back on)
     for (const [id, other] of [['opt-ip', 'opt-nonip'], ['opt-nonip', 'opt-ip']]) {
       this.$<HTMLInputElement>(id).addEventListener('change', (e) => {
@@ -6155,7 +6498,7 @@ export class App {
         this.select('link:' + id);
         this.showTab('edit');
         const b = this.$('side-body').querySelector('[data-group="parts"] button, [data-group="parts"] select') as HTMLElement | null;
-        if (b) b.focus();
+        if (b) this.focusInForm(b);
       },
       restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
     });
@@ -6227,6 +6570,7 @@ export class App {
         this.comm.from(id);
       },
       deviceView: (id) => this.openDeviceView(id),
+      exportConfig: (id) => void this.exportDeviceConfig(id),
       edit: (id) => {
         this.select('device:' + id);
         this.editor.revealPlacement();
@@ -6553,6 +6897,9 @@ export class App {
           drag.set = set;
           drag.w0 = w;
         }
+      } else if ((e.shiftKey || e.ctrlKey || e.metaKey) && ref && isAutoRef(ref) && this.ws === 'edit') {
+        // an automatic connection: it joins the selection of such lines, or leaves it (Keep n as relations)
+        drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, toggle: true };
       } else if (editing && e.shiftKey) {
         // Shift+drag where no object can move: a selection rectangle (with Ctrl/Cmd it adds to the selection)
         drag = { mode: 'rect', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, add: e.ctrlKey || e.metaKey };
@@ -6838,7 +7185,11 @@ export class App {
     let ref = target.getAttribute('data-ref') as string;
     if (ref.indexOf('hub:') === 0) ref = 'relation:' + ref.slice(4);
     this.markAttached(ref);
-    const lines = tooltipFor(s.model, ref);
+    const lines = isAutoRef(ref) ? this.auto.tooltip(ref) : tooltipFor(s.model, ref);
+    if (ref.indexOf('relation:') === 0) {
+      const same = this.auto.matches(ref.slice(9));
+      if (same) lines.push(same);
+    }
     if (this.errorRefs.has(ref)) lines.push('⚠ has validation errors — see the Edit tab');
     if (target.classList.contains('conn-ok')) lines.push('Right-click: connect here');
     else if (target.classList.contains('conn-no')) lines.push('Can’t be connected to the first endpoint');
@@ -6933,6 +7284,9 @@ export class App {
     // … nor the notes' marks
     const noteMarks = clone.querySelector('#' + NOTES_ID);
     if (noteMarks) noteMarks.remove();
+    // … nor the ports chosen in Edit several ports
+    const portMarks = clone.querySelector('#' + PORT_MARKS_ID);
+    if (portMarks) portMarks.remove();
     const marked = clone.querySelectorAll('.conn-start, .conn-source, .conn-ok, .conn-no, .hover-hl, .sim-tx, .sim-rx');
     for (let i = 0; i < marked.length; i++) marked[i].classList.remove('conn-start', 'conn-source', 'conn-ok', 'conn-no', 'hover-hl', 'sim-tx', 'sim-rx');
     // … and so is what the pointer is on
@@ -7154,7 +7508,7 @@ export class App {
   drawioFile(): DrawioModelResult | null {
     if (!this.session) return null;
     const model = this.session.model;
-    return drawioModelFile(model, this.appVersion(), (ref) => tooltipFor(model, ref));
+    return drawioModelFile(model, this.appVersion(), (ref) => tooltipFor(model, ref), this.session.state.showAuto);
   }
 
   /**
@@ -7235,6 +7589,8 @@ export class App {
     if (!this.session) return [];
     const model = this.session.model;
     const out: ReportDiagram[] = [];
+    // the switch of the window's view: every diagram of the report follows it
+    const auto = this.session.state.showAuto;
     const draw = (title: string, s: Session, caption?: string, note?: string): void => {
       try {
         const p = this.documentPicture(s);
@@ -7246,11 +7602,13 @@ export class App {
     for (const v of ['physical', 'logical'] as View[]) {
       const s = new Session(model);
       s.setView(v);
+      s.state.showAuto = auto;
       draw(v === 'physical' ? 'Physical' : 'Logical', s, v === 'physical' ? 'Devices, cables and locations.' : 'Networks, routing and the relations between devices.');
     }
     for (const v of reportViews(model)) {
       const s = new Session(model);
       applyViewState(s, v);
+      s.state.showAuto = auto;
       const f = viewFocus(model, v);
       const note = f && !s.setFocus(f.ref, f.hops, f.context) ? `its focus on ${(v.focus as { target: string }).target} can’t be shown: drawn without it` : undefined;
       const title = `${v.view === 'logical' ? 'Logical' : 'Physical'} · ${v.name}`;
@@ -7266,8 +7624,24 @@ export class App {
   designReport(format: 'html' | 'pdf' = 'html'): { html: string; lost: string[] } | { pdf: Uint8Array; lost: string[] } | null {
     if (!this.session || !this.mdoc) return null;
     const d = this.mdoc;
-    const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
+    const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams(), autoConnections: this.session.state.showAuto };
     return format === 'pdf' ? designReportPdf(input) : designReportHtml(input);
+  }
+
+  /**
+   * Export device configuration… (the device's right-click menu): its configuration as a standalone YAML file
+   * (docs/DEVICE-CONFIG.md). The dialog lists what blocks it and what the file leaves out; nothing is downloaded
+   * while anything blocks.
+   */
+  async exportDeviceConfig(id: string): Promise<boolean> {
+    if (!this.session || !this.mdoc) return false;
+    const res = exportDevice(this.session.model, this.mdoc.errors, id);
+    const name = `${pictureBaseName(this.mdoc.fileName)}-${safeFileNamePart(id)}-device-config.yaml`;
+    const pick = await this.dialog(deviceConfigDialog(this.doc, res, name));
+    if (pick !== 'download' || !res.config) return false;
+    downloadText(this.doc, deviceConfigYaml(res.config), name, 'application/yaml');
+    this.toast(`Exported “${name}”${res.notRepresented.length ? `: ${res.notRepresented.length} item${res.notRepresented.length === 1 ? ' is' : 's are'} not in it (listed under not_represented)` : ''}.`);
+    return true;
   }
 
   /**

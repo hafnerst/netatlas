@@ -3,10 +3,12 @@
  * a typed reader over the parsed YAML tree that reports problems with the
  * node they concern. validate.ts holds the rules of the format itself.
  */
+import { prefixText } from '../analysis/ipmath';
+import { hasHostBits, parsePrefix } from '../model/ip';
 import { Attrs, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { MAX_DOCS, docUrlProblem } from '../model/doc-link';
-import { formerNow } from '../yaml/schema';
+import { formerOf } from '../yaml/schema';
 
 export interface Issue {
   /** error and warning: the format's rules (validate.ts); a consistency check (analysis/checks.ts) may also report info */
@@ -20,6 +22,8 @@ export interface Issue {
   node?: YNode;
   /** the key concerned, when the issue is about a key of `node` (missing / unknown key) */
   key?: string;
+  /** a kind the interface acts on: 'removed-key' (the key `key` of `node` can simply be deleted) */
+  code?: 'removed-key';
   /** set for a finding of a consistency check: its id (analysis/checks.ts) */
   check?: string;
   /** a check finding: every object it concerns, as refs ("link:x", "route:d:0" …) */
@@ -70,6 +74,7 @@ export class TooManyErrors extends Error {}
 export interface At {
   key?: string;
   line?: number;
+  code?: Issue['code'];
 }
 
 export class Ctx {
@@ -81,6 +86,7 @@ export class Ctx {
   private mk(severity: Issue['severity'], node: YNode, path: string, message: string, at: At): Issue {
     const is: Issue = { severity, line: at.line !== undefined ? at.line : node.line, path, message, node };
     if (at.key !== undefined) is.key = at.key;
+    if (at.code !== undefined) is.code = at.code;
     return is;
   }
   error(node: YNode, path: string, message: string, at: At = {}): void {
@@ -135,7 +141,7 @@ export function suggest(name: string, candidates: Iterable<string>, listIfFew = 
 }
 
 /** Where an unknown key is: the kinds of mapping that have removed keys (FORMER) or common slips (ALIASES). */
-export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint';
+export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint' | 'policy' | 'nat' | 'wireless_controller';
 
 /**
  * Slips with a known meaning: a key that other formats or the other sections use for what NetAtlas
@@ -203,8 +209,8 @@ export function scalarText(n: YNode): string | undefined {
   return n.quoted ? String(n.value) : n.raw;
 }
 
-/** An unknown key's message lists the place's keys up to this many (an interface has 21: its keys stay listed). */
-const KNOWN_LISTED = 21;
+/** An unknown key's message lists the place's keys up to this many (an interface has 26: its keys stay listed). */
+const KNOWN_LISTED = 26;
 
 export class Reader {
   constructor(private readonly c: Ctx) {}
@@ -229,14 +235,19 @@ export class Reader {
   }
 
   /**
-   * Unknown keys are errors. What it says instead: `where` (a place's own hints), else what replaced the key
+   * Unknown keys are errors, except a removed key that is only ignored (FORMER with severity 'warn': a warning, code `removed-key`). What it says instead: `where` (a place's own hints), else what replaced the key
    * (FORMER, for `scope`), else the key of the same meaning (ALIASES), else the closest known key.
    */
   keys(m: YMap, allowed: string[], path: string, hint = '', where: { [key: string]: string } = {}, scope?: KeyScope): void {
     m.entries.forEach((e, k) => {
       if (allowed.indexOf(k) >= 0) return;
       const own = Object.prototype.hasOwnProperty;
-      const former = scope ? formerNow(scope, 'key', k) : undefined;
+      const gone = scope ? formerOf(scope, 'key', k) : undefined;
+      if (gone && gone.severity === 'warn') {
+        this.c.warn(m, path ? path + '.' + k : k, `"${k}" is no longer used and is ignored: delete it (${gone.now})`, { key: k, line: e.keyLine, code: 'removed-key' });
+        return;
+      }
+      const former = gone ? gone.now : undefined;
       const alias = scope && own.call(ALIASES, scope) && own.call(ALIASES[scope], k) ? ALIASES[scope][k] : undefined;
       const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, KNOWN_LISTED) + hint;
       this.c.error(m, path ? path + '.' + k : k, `unknown key "${k}"${instead}`, { key: k, line: e.keyLine });
@@ -396,3 +407,20 @@ export class Reader {
   }
 }
 
+/**
+ * A list of allowed networks (each a valid prefix, as written) as the model holds it: the networks, each once. One
+ * written with host bits set is reported to `warn` and held as its network, so nothing exports an address of it in its
+ * place; the file stays as written.
+ */
+export function allowedNetworks(written: readonly string[], warn: (message: string, k: number) => void): string[] {
+  const out = new Map<string, string>();
+  written.forEach((t, k) => {
+    const p = parsePrefix(t);
+    if (!p) return;
+    const net = prefixText(p);
+    const host = hasHostBits(p);
+    if (host) warn(`${t} has bits set beyond /${p.prefix}: write the network, ${net}`, k);
+    if (!out.has(net)) out.set(net, host ? net : t);
+  });
+  return Array.from(out.values());
+}

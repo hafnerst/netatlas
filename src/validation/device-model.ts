@@ -17,6 +17,8 @@ import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, get, isNull, suggest } from './reader';
 import { readSvcSim } from './virtual';
+import { checkVpnParams, readVpnParams } from './vpn';
+import { VPN_BLOCKS, VpnBlock } from '../model/vpn-params';
 import { parsePortList, portInList } from '../model/port-spec';
 import { SvcDef, serviceDef, serviceEligibility, isBuiltIn } from '../model/service-registry';
 
@@ -187,6 +189,14 @@ function readVpn(r: Reader, c: Ctx, n: YNode, path: string, dev: Device, nodes: 
   if (tech === undefined) c.error(m, path + '.technology', `the VPN gateway needs its technology: ${VPN_TECHNOLOGIES.map((x) => x.id).join(', ')}`, { key: 'technology' });
   else if (!VPN_TECHNOLOGIES.some((x) => x.id === tech)) c.error(get(m, 'technology') as YNode, path + '.technology', `"${tech}" is not a supported VPN technology${suggest(tech, VPN_TECHNOLOGIES.map((x) => x.id))}: use ${VPN_TECHNOLOGIES.map((x) => x.id).join(', ')}`);
   else v.technology = tech;
+  const second = r.field(m, 'second_technology', path, 30);
+  if (second !== undefined) {
+    const at = get(m, 'second_technology') as YNode;
+    if (VPN_BLOCKS.indexOf(second as VpnBlock) < 0) c.error(at, path + '.second_technology', `"${second}" can't be the second technology: use ${VPN_BLOCKS.join(' or ')}`);
+    else if (second === v.technology) c.error(at, path + '.second_technology', `${second} is its technology already: delete "second_technology"`);
+    else if (v.technology !== undefined && VPN_BLOCKS.indexOf(v.technology as VpnBlock) < 0) c.error(at, path + '.second_technology', `a second technology goes beside ${VPN_BLOCKS.join(' or ')}, not ${v.technology}`);
+    else v.secondTechnology = second;
+  }
   const strs = (key: string): string[] => r.list(get(m, key), `${path}.${key}`, true).map((x, k) => r.str(x, `${path}.${key}[${k}]`, 200)).filter((x): x is string => x !== undefined);
   v.tunnels = strs('tunnels');
   v.protected = strs('protected');
@@ -207,6 +217,7 @@ function readVpn(r: Reader, c: Ctx, n: YNode, path: string, dev: Device, nodes: 
     only('tunnels', 'site_to_site');
   }
   if (!v.protected.length && v.operation) c.error(m, path + '.protected', `the VPN gateway needs its protected networks: the networks behind it its tunnels reach (network ids or prefixes)`, { key: 'protected' });
+  readVpnParams(r, c, m, path, v);
   dev.vpn = v;
 }
 
@@ -407,7 +418,7 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
   if (caps.needsPortPairs && !dev.portPairs.length) c.error(nodes.map, p + '.port_pairs', `"${dev.id}" passes traffic only between paired ports: write its port_pairs (e.g. [{a: eth0, b: eth1}])`, { key: 'port_pairs' });
   // management interfaces
   if (nodes.managementNode) {
-    if (!caps.managementInterfaces) c.error(nodes.managementNode, p + '.management', `management interfaces are kept apart from the data path on a transparent firewall, an IDS/IPS or a Security gateway; "${dev.id}" doesn't separate them — delete "management"`);
+    if (!caps.managementInterfaces) c.error(nodes.managementNode, p + '.management', `management interfaces are kept apart from the data path on a transparent firewall, an IDS/IPS, a Security gateway or a Layer 2 switch; "${dev.id}" doesn't separate them — delete "management"`);
     dev.management.forEach((id, k) => {
       if (!ifaceOf(id)) c.error(nodes.managementNode as YNode, `${p}.management[${k}]`, `"${dev.id}" has no interface "${id}"`);
     });
@@ -436,6 +447,7 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
       if (!networks.some((n) => n.id === x) && !parsePrefix(x)) c.error(get(nodes.vpnNode!, 'protected') as YNode, `${vp}.protected[${k}]`, `"${x}" is neither a network of the model nor a prefix${suggest(x, networks.map((n) => n.id))}`);
     });
   }
+  if (v && nodes.vpnNode) checkVpnParams(c, nodes.vpnNode, p + '.services.vpn', dev, ifaceOf);
   // the separation's references
   const s = dev.separation;
   if (s && nodes.separationNode) {

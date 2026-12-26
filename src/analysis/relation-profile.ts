@@ -5,14 +5,32 @@
  */
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { SimProfile, customProfile, simProfile } from '../model/sim-profiles';
-import { Model, Relation } from '../model/types';
+import { Model, Relation, relationDevices } from '../model/types';
 
-/** The attribute a made-up service relation carries when its service listens on another transport or port than its protocol's default. */
+/**
+ * The attribute that says which transport and port a service relation's server listens on, when they are not its
+ * protocol's ("TCP 6514" for a syslog collector): on the relations made up from a service (implied.ts), and on one kept
+ * or created from them.
+ */
 export const SERVICE_PROTO_ATTR = 'service-proto';
+/** The attribute that says which exact address an NTP client asks (its configured upstream). */
+export const UPSTREAM_ATTR = 'upstream';
 
-/** The transport a made-up service relation uses ("TCP 49", "UDP 6514"), when it is not its protocol's default; else undefined. */
+/** "TCP 49", "UDP 5246/5247": a transport and its ports (1-65535), else undefined. */
+function transportText(t: string): string | undefined {
+  const m = /^(?:TCP|UDP) ([0-9]{1,5}(?:\/[0-9]{1,5}){0,15})$/.exec(t);
+  return m && m[1].split('/').every((x) => Number(x) >= 1 && Number(x) <= 65535) ? t : undefined;
+}
+
+/** The transport a service relation states ("TCP 49", "UDP 6514"), when it is not its protocol's default; else undefined. */
 export function serviceProtoOf(r: Relation): string | undefined {
   const a = r.attrs.find(([k]) => k === SERVICE_PROTO_ATTR);
+  return a ? transportText(a[1]) : undefined;
+}
+
+/** The address an NTP upstream relation asks (its configured upstream), or undefined for any other relation. */
+export function upstreamOf(r: Relation): string | undefined {
+  const a = r.attrs.find(([k]) => k === UPSTREAM_ATTR);
   return a ? a[1] : undefined;
 }
 
@@ -36,7 +54,9 @@ export function relationProfile(m: Model, r: Relation): SimProfile {
     return own ? { ...p, proto: own } : p;
   }
   const def = lookupProtocol(m.protocols, r.protocol, r.category);
-  return customProfile('custom:' + base, def.label);
+  const custom = customProfile('custom:' + base, def.label);
+  const own = serviceProtoOf(r);
+  return own ? { ...custom, proto: own } : custom;
 }
 
 /** The transport of a profile ("TCP 443", "UDP 2055 / 4739", "IP 89"): its protocol and its ports. */
@@ -49,4 +69,19 @@ export function profileTransport(proto: string): { proto: 'tcp' | 'udp' | 'other
   }
   const ip = /\bIP(?: protocol)?\s+([0-9]{1,3})/.exec(proto);
   return { proto: 'other', ports: [], num: ip ? Number(ip[1]) : 0 };
+}
+
+/**
+ * The servers of a device's own service relations (it is a client in them), in the order of the relations' ids: a load
+ * balancer's pool when it has no backends written, a proxy's upstreams. The simulation and the Edit form both read them here.
+ */
+export function ownServers(m: Model, dev: string): Array<{ relation: Relation; server: string }> {
+  const out: Array<{ relation: Relation; server: string }> = [];
+  for (const relation of m.relations.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const devs = relationDevices(relation);
+    if (devs.length < 2 || devs[devs.length - 1] === dev || devs.indexOf(dev) < 0) continue;
+    const { behaviour } = relationProfile(m, relation);
+    if (behaviour === 'service' || behaviour === 'custom') out.push({ relation, server: devs[devs.length - 1] });
+  }
+  return out;
 }

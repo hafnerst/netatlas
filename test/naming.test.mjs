@@ -19,6 +19,7 @@ test('the registry: "VPN gateway" / "VPN gateways", the identifier vpn_gateway; 
   for (const d of DT.DEVICE_TYPES) for (const w of d.label.split(' ').slice(1)) assert.ok(w === w.toLowerCase() || /^[A-Z0-9/]{2,}$/.test(w) || /^\d/.test(w), `${d.label}: "${w}"`);
   assert.deepEqual(['vpn_gateway', 'load_balancer', 'ids_ips', 'ap', 'vm'].map((x) => DT.deviceTypeInText(x, true)), ['VPN gateways', 'load balancers', 'IDS/IPS', 'access points', 'virtual machines']);
   assert.equal(DT.deviceTypeInText('vpn_gateway'), 'VPN gateway');
+  assert.deepEqual(['ids_ips', 'ap', 'io_module', 'router', 'vpn_gateway', 'ups'].map((x) => DT.withArticle(DT.deviceTypeLabel(x) || x)), ['an IDS/IPS', 'an Access point', 'an I/O module', 'a Router', 'a VPN gateway', 'a ups']);
 });
 
 test('nothing shows "VPN Gateway": not the code, the manual, the documentation or the examples', () => {

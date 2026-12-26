@@ -245,7 +245,7 @@ export interface DiagRuleView {
   /** the evidence link that opened it (focus goes back to it) */
   ref: string;
   device: string;
-  /** "default deny, stateful" or a firewall's implicit policy in words */
+  /** "default action deny, stateful", or why it is not evaluated */
   summary: string;
   rows: Array<{ n: number; text: string; on: boolean }>;
   /** the default action's line, and whether it decided */
@@ -324,7 +324,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
       list: 'trace-ends',
       autocomplete: 'off',
       spellcheck: 'false',
-      placeholder: id === 'to' ? 'device, address, app or host name' : 'device, address or app',
+      placeholder: id === 'to' ? 'device, address or host' : 'device, address or app',
       'aria-describedby': 'trace-' + id + '-bind',
       'data-t': 'trace',
       'data-p': id,
@@ -381,7 +381,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
   back.addEventListener('change', () => act.input('back', back.checked));
   adv.appendChild(el(doc, 'div', { class: 'tf-check' }, [back, el(doc, 'label', { for: 'trace-back' }, ['Return direction too (reverse routing and path symmetry)'])]));
   f.appendChild(adv);
-  const go = el(doc, 'button', { type: 'submit', class: 'primary', id: 'trace-go' }, ['Check communication']);
+  const go = el(doc, 'button', { type: 'submit', class: 'primary', id: 'trace-go' }, ['Trace path']);
   const swap = el(doc, 'button', { type: 'button', class: 'mini tf-swap', id: 'trace-swap', title: 'Swap source and destination', 'aria-label': 'Swap source and destination' }, ['⇅ Swap']);
   swap.addEventListener('click', () => act.swap());
   const actions = el(doc, 'div', { class: 'tf-actions' }, [go, swap]);
@@ -949,14 +949,14 @@ export function commEvidence(doc: Document, run: TraceRun, key: string, view: Tr
     if (rv.current) box.appendChild(el(doc, 'p', { class: 'small', 'data-current': 'differs' }, [rv.current]));
     if (rv.missing) box.appendChild(el(doc, 'p', { class: 'small' }, [rv.missing]));
     const ol = el(doc, 'ol', { class: 'diag-rules small' });
-    for (const r of rv.rows) ol.appendChild(el(doc, 'li', { 'data-rule': String(r.n), ...(r.on ? { class: 'sel-mark', 'aria-current': 'true' } : {}) }, [`Rule ${r.n}: ${r.text}`, r.on ? el(doc, 'strong', {}, [' — decided here']) : '']));
+    for (const r of rv.rows) ol.appendChild(el(doc, 'li', { 'data-rule': String(r.n), ...(r.on ? { class: 'sel-mark', 'aria-current': 'true' } : {}) }, [`${r.n}. ${r.text}`, r.on ? el(doc, 'strong', {}, [' — decided here']) : '']));
     if (rv.def) ol.appendChild(el(doc, 'li', { 'data-rule': 'default', ...(rv.def.on ? { class: 'sel-mark', 'aria-current': 'true' } : {}) }, [rv.def.text, rv.def.on ? el(doc, 'strong', {}, [' — decided here']) : '']));
     if (ol.childNodes.length) box.appendChild(ol);
     return {
       ...base,
       kind: 'Policy decision',
-      title: `${rv.device} · Network policy`,
-      explanation: [el(doc, 'p', { class: 'small' }, [rv.missing ? 'The decision named by the evidence can’t be shown.' : 'The rules in order as they were when this was diagnosed (first match wins); the one that decided is marked. Read-only: the configuration is edited in the Inspector.'])],
+      title: `${rv.device} · ACL / firewall policy`,
+      explanation: [el(doc, 'p', { class: 'small' }, [rv.missing ? 'The decision named by the evidence can’t be shown.' : 'The rows in order as they were when this was diagnosed (the first that decides wins); the one that decided is marked. Read-only: the configuration is edited in the Inspector.'])],
       evidence: [box],
       objects: [{ ref: 'device:' + rv.device, label: rv.device }],
       next: [],

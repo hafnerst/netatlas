@@ -9,7 +9,8 @@
 import { IpAddr, parseAddress } from '../model/ip';
 import { deviceRoutingRole } from '../model/capabilities';
 import { protocolBase } from '../model/protocols';
-import { serviceOf } from '../model/services';
+import { TRACK_DECREMENT, serviceOf } from '../model/services';
+import { relParam } from './routing';
 import { Interface, Model, Relation, ServiceConfig, deviceInterfaces, relationDevices } from '../model/types';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -26,6 +27,47 @@ export interface VirtualGateway {
   text: string;
   group?: number;
   priority?: number;
+  /** its authentication (VRRPv2, HSRP, GLBP: `auth` and `auth-key`) as "mode|key reference"; none: none */
+  auth?: string;
+  /** the interface it tracks (`track`) and what its priority drops by while that is down */
+  track?: string;
+  trackDecrement?: number;
+  /** does it take over from a member that has a lower priority now (`fhrpPreempts`)? */
+  preempt?: boolean;
+}
+
+/**
+ * The relation of a first-hop group's member: the one that names its interface, else one that names the device as a whole
+ * (never another interface's group's).
+ */
+export function fhrpRelation(model: Model, device: string, iface: string, service: string): Relation | undefined {
+  const rels = model.relations.filter((r) => protocolBase(model.protocols, r.protocol) === service && relationDevices(r).indexOf(device) >= 0);
+  return rels.find((r) => r.endpoints.some((e) => e.device === device && e.iface === iface)) || rels.find((r) => r.endpoints.some((e) => e.device === device && e.iface === undefined));
+}
+
+/** Does a member preempt: as its group's relation writes it, else VRRP does and the others don't. */
+export function fhrpPreempts(rel: Relation | undefined, device: string, service: string): boolean {
+  const pre = rel ? relParam(rel, 'preempt', device) : undefined;
+  return pre !== undefined ? pre !== 'false' : service === 'vrrp';
+}
+
+/** A member's `track` and `track_decrement` as written. */
+export function fhrpTrack(values: ReadonlyMap<string, string>): { iface: string; decrement: number } | undefined {
+  const iface = (values.get('track') || '').trim();
+  return iface === '' ? undefined : { iface, decrement: Number(values.get('track_decrement') || TRACK_DECREMENT) };
+}
+
+/** A priority while the tracked interface is down: the election of the path trace and the simulation alike. */
+export const trackedPriority = (service: string, priority: number, decrement: number): number => Math.max(service === 'vrrp' || service === 'carp' ? 1 : 0, priority - decrement);
+
+/**
+ * An FHRP member's authentication, as both elections compare it (fhrpAuth): "mode|key reference", undefined for none.
+ * Members whose authentication differs discard each other's advertisements (RFC 2338 §7.1), so each side elects its own
+ * master — the static election (trace.ts vipActives) and the simulation's (sim/proto-other.ts installFhrp) alike.
+ */
+export function fhrpAuth(values: ReadonlyMap<string, string>): string | undefined {
+  const mode = (values.get('auth') || 'none').trim();
+  return mode === 'none' ? undefined : `${mode}|${(values.get('auth-key') || '').trim()}`;
 }
 
 /** The interface parameters that hold a virtual gateway address. */
@@ -60,6 +102,14 @@ export function virtualGateways(model: Model): VirtualGateway[] {
           const vg: VirtualGateway = { service: s.id, device: d.id, iface: i.id, key, address: a, text: t };
           if (g !== undefined) vg.group = Number(g);
           if (p !== undefined) vg.priority = Number(p);
+          const au = fhrpAuth(s.values);
+          if (au !== undefined) vg.auth = au;
+          const tr = fhrpTrack(s.values);
+          if (tr) {
+            vg.track = tr.iface;
+            vg.trackDecrement = tr.decrement;
+          }
+          vg.preempt = fhrpPreempts(fhrpRelation(model, d.id, i.id, s.id), d.id, s.id);
           out.push(vg);
         }
       }

@@ -63,6 +63,7 @@
  */
 import { IpAddr, parseAddress } from '../../model/ip';
 import { relationDevices } from '../../model/types';
+import { PolicyFlow, notEvaluated, policyDecision, policyKind } from '../policy';
 import { compareAddr, formatAddr } from '../ipmath';
 import { lookup } from '../routing';
 import { tunnelRelation } from '../trace';
@@ -1285,7 +1286,7 @@ export class Multicast {
     const mode = this.snoopMode(sd.id, vlan);
     const unregistered = this.unregisteredPolicy(sd.id, vlan);
     if (mode !== 'enabled') {
-      if (mode === 'unset' && !isLinkLocalGroup(p.dst)) this.snoopNote(`snoopunset|${sd.id}|${vlan}`, 'note', sd.id, `${sd.id} floods ${frame.msg.label} to ${formatAddr(p.dst)} in ${vlanName(vlan)}: its IGMP / MLD snooping is not configured there (a configuration error: choose enabled or disabled)`, t, frame.msg);
+      if (mode === 'unset' && !isLinkLocalGroup(p.dst)) this.snoopNote(`snoopunset|${sd.id}|${vlan}`, 'note', sd.id, `${sd.id} floods ${frame.msg.label} to ${formatAddr(p.dst)} in ${vlanName(vlan)}: its IGMP / MLD snooping is not configured there (choose enabled or disabled: the switch’s own default is not known)`, t, frame.msg);
       return { ports: null, members: new Map(), routers: new Map(), kind: isLinkLocalGroup(p.dst) ? 'linklocal' : 'off', mode, unregistered };
     }
     const st = this.snoopState(sd.id, vlan);
@@ -1754,6 +1755,55 @@ export class Multicast {
     this.e.recordMc(f, { dev, t: this.e.now, layer: 'l3', vlan: 0, group: formatAddr(pkt.dst), ingress: l3.id, mode: this.mcRouter(dev) ? 'Layer 3 multicast routing (PIM)' : 'Layer 3: it routes no multicast', ports, text });
   }
 
+  /**
+   * A firewall's decision on routed multicast, dropped (and said) when denied: with an enabled policy its rows decide
+   * (analysis/policy.ts; multicast_passthrough is not used), else its multicast passthrough setting as before.
+   */
+  private fwMcDenied(dev: string, l3: L3Iface, pkt: Pkt, routes = true): boolean {
+    const g = formatAddr(pkt.dst);
+    const s = formatAddr(pkt.src);
+    const d = this.P.m.index.devices.get(dev);
+    if (d && policyKind(this.P.m, d) === 'explicit') {
+      const l4 = pkt.l4;
+      const proto = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
+      const flow: PolicyFlow = { src: pkt.src, dst: pkt.dst, proto, inIface: l3.id };
+      if (l4 && l4.num !== undefined) flow.num = l4.num;
+      if (l4 && (proto === 'tcp' || proto === 'udp')) {
+        flow.sport = l4.sport;
+        flow.dport = l4.dport;
+      }
+      const dec = policyDecision(this.P.m, d, flow);
+      if (dec && notEvaluated(dec)) {
+        if (routes) this.mcUnevaluated(dev, pkt, dec.text);
+        return false;
+      }
+      if (!dec || dec.permit) return false;
+      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${dec.text}`);
+      return true;
+    }
+    if (this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) === 'on') {
+      // (passed by its passthrough setting, its policy not stated: not evaluated, marked as the unicast filter marks it)
+      const pd = d ? policyDecision(this.P.m, d, { src: pkt.src, dst: pkt.dst, proto: 'udp', inIface: l3.id }) : null;
+      if (routes && pd && notEvaluated(pd)) this.mcUnevaluated(dev, pkt, pd.text);
+      return false;
+    }
+    this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
+    return true;
+  }
+
+  /** (source, group) flows a firewall passed unevaluated, said once each */
+  private mcUnevalSaid = new Set<string>();
+
+  /** Routed multicast a firewall passes without evaluating its policy: marked on the message, said once per source and group. */
+  private mcUnevaluated(dev: string, pkt: Pkt, why: string): void {
+    const marks = pkt.msg.unevaluated || [];
+    if (marks.indexOf(dev) < 0) pkt.msg.unevaluated = marks.concat(dev);
+    const k = `${dev}|${formatAddr(pkt.src)}|${formatAddr(pkt.dst)}`;
+    if (this.mcUnevalSaid.has(k)) return;
+    if (this.mcUnevalSaid.size < 10000) this.mcUnevalSaid.add(k);
+    this.e.note('route', pkt.msg.protocol, dev, '', 'not evaluated', '', `${dev} routes multicast for ${formatAddr(pkt.dst)} from ${formatAddr(pkt.src)} (${pkt.msg.label}) unevaluated: ${why}`);
+  }
+
   mroute(dev: string, l3: L3Iface, pkt: Pkt): boolean {
     if (!isMulticastIp(pkt.dst) || isLinkLocalGroup(pkt.dst)) return false;
     if (pkt.msg.protocol === 'igmp' || pkt.msg.protocol === 'pim') return false;
@@ -1763,14 +1813,11 @@ export class Multicast {
     if (!this.mcRouter(dev)) {
       // a group its own interface joined as a host (a PTP port): it takes it, and routes it nowhere (no note: nothing is lost)
       if (this.isMember(dev, l3.id, g)) return true;
-      if (sd.caps.firewallPolicy && this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) !== 'on') this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
+      if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt, false)) return true;
       else this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
       return true;
     }
-    if (sd.caps.firewallPolicy && this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) !== 'on') {
-      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
-      return true;
-    }
+    if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt)) return true;
     if (pkt.ttl <= 1) {
       this.dropL3(`ttl1|${dev}|${s}|${g}`, dev, l3, pkt, `${dev} does not route ${pkt.msg.label} from ${s}: its TTL is 1`);
       return true;
@@ -2427,7 +2474,7 @@ export class Multicast {
     if (rp.length) notes.push(`Snooping enabled in VLAN ${vlanRangesShown(rp, true)}: a group goes to its member ports and the router ports; a group without members (unregistered) to the router ports only — none there, nowhere (unregistered_multicast: router-ports, RFC 4541 §2.1.2).`);
     if (fl.length) notes.push(`Snooping enabled in VLAN ${vlanRangesShown(fl, true)}: a group goes to its member ports and the router ports; a group without members is flooded to every port (unregistered_multicast: flood).`);
     if (dis.length) notes.push(`Snooping disabled in VLAN ${vlanRangesShown(dis, true)}: multicast is flooded to every port of the VLAN.`);
-    if (unset.length) notes.push(`Not configured in VLAN ${vlanRangesShown(unset, true)}: a configuration error (choose enabled or disabled); flooded meanwhile.`);
+    if (unset.length) notes.push(`Not configured in VLAN ${vlanRangesShown(unset, true)}: choose enabled or disabled (the switch’s own default is not known); flooded meanwhile.`);
     notes.push('Reports and leaves go to the router ports only; link-local groups (224.0.0.0/24, ff02::/16: queries, routing protocols) are flooded.');
     const sd = this.P.sd(dev);
     // its role in each VLAN with snooping enabled, as its badges on the diagram say (Show querier election has the timers)

@@ -11,35 +11,39 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
   group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
-  device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
+  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'unmanaged', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'vrfs', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users'],
   /** a device's services (its `services:`): a DHCP server, a DNS server, the Hypervisor and the Container engine; a VPN gateway's VPN gateway, a Security gateway's Domain separation */
   netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
   wirelessNetwork: ['id', 'ssid', 'vlan', 'untagged', 'radio', 'security', 'passphrase', 'forwarding'],
-  ntp: ['stratum', 'upstreams'],
+  ntp: ['stratum', 'upstreams', 'allowed_networks', 'listen', 'nts'],
   aaa: ['protocol', 'secret', 'clients'],
   syslog: ['port', 'transport', 'senders'],
   monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
   proxy: ['mode', 'listener', 'upstream', 'upstream_port'],
   load_balancing: ['virtual_address', 'port', 'backends', 'algorithm', 'snat'],
-  nat: ['inside', 'outside', 'rules'],
-  natRule: ['type', 'source', 'to', 'port', 'to_port', 'protocol'],
-  wireless_controller: ['aps'],
+  nat: ['enabled'],
+  wireless_controller: [],
   storage: ['protocols'],
   mqtt_broker: ['port', 'retry_interval'],
-  ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'clock_offset', 'drift', 'timestamping'],
+  ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'transport', 'delay_mechanism', 'clock_step', 'clock_offset', 'drift', 'timestamping'],
   /** an application instance: an entry of `services.applications` (the order of model/applications.ts APP_PARAMS) */
   application: ['id', 'name', 'profile', 'port', 'peer', 'broker', 'client_id', 'publish', 'subscribe', 'qos', 'interval', 'count', 'start', 'payload_size', 'request_size', 'response_size', 'response_delay', 'timeout', 'retries', 'ip_version', 'keepalive', 'retry_interval', 'bind', 'description'],
   inspection: ['block'],
   /** two ports a device passes traffic between: an entry of `port_pairs` */
   portPair: ['a', 'b', 'direction', 'copy'],
   /** a VPN gateway's VPN gateway function (`services.vpn`) */
-  vpn: ['operation', 'technology', 'tunnels', 'listener', 'pool', 'protected'],
+  vpn: ['operation', 'technology', 'second_technology', 'tunnels', 'listener', 'pool', 'protected', 'wireguard', 'ipsec'],
+  /** its configuration parameters (model/vpn-params.ts): WireGuard's, IPsec's, and a peer of each */
+  vpnWireguard: ['private_key', 'address', 'tunnel', 'listen_port', 'peers'],
+  vpnWireguardPeer: ['name', 'public_key', 'preshared_key', 'endpoint', 'allowed_ips', 'keepalive'],
+  vpnIpsec: ['peers'],
+  vpnIpsecPeer: ['name', 'tunnel', 'ike_version', 'local', 'remote', 'auth', 'psk', 'certificate', 'ca', 'revocation', 'local_id', 'remote_id', 'local_subnets', 'remote_subnets', 'encryption', 'integrity', 'dh_group', 'esp_encryption', 'esp_integrity', 'pfs', 'initiate', 'dpd_interval', 'dpd_retries', 'dpd_action', 'ike_lifetime', 'ipsec_lifetime'],
   /** a Security gateway's Domain separation (`services.separation`) */
   separation: ['implementation', 'domains', 'directions', 'rules', 'profiles', 'simulation'],
   /** a security domain: an entry of `services.separation.domains` */
@@ -68,18 +72,27 @@ export const SCHEMA = {
   published: ['host_ip', 'host_port', 'port', 'protocol'],
   dhcpService: ['scopes'],
   /** a DHCP scope: an entry of `services.dhcp.scopes` */
-  dhcpScope: ['network', 'range', 'gateway', 'dns', 'lease', 'exclude', 'reservations', 'domain', 'simulation'],
+  /** one VRF of a device's `vrfs` */
+  vrf: ['name', 'vni', 'rd', 'import', 'export'],
+  dhcpScope: ['network', 'range', 'gateway', 'dns', 'ntp', 'lease', 'exclude', 'reservations', 'domain', 'simulation'],
   dhcpReservation: ['mac', 'ip'],
   dnsService: ['listen', 'zones', 'reverse_zones', 'forwarders'],
   /** a DNS zone: an entry of `services.dns.zones` */
   dnsZone: ['name', 'records', 'simulation'],
   dnsRecord: ['name', 'type', 'value'],
   /** a physical interface (a port): an entry of a device's `interfaces` */
-  interface: ['id', 'label', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
+  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
+  configProfile: ['id', 'label', 'description', 'settings', 'users'],
+  portProfile: ['id', 'label', 'description', 'settings'],
+  ruleHost: ['name', 'ip', 'aliases', 'description'],
+  customSetting: ['id', 'label', 'description', 'scope', 'type', 'values', 'min', 'max', 'applies'],
+  role: ['id', 'label', 'description', 'base', 'add', 'remove', 'vendor_hints'],
+  localUser: ['name', 'role', 'auth', 'secret', 'secret_form', 'ssh_keys', 'full_name'],
   /** a System's opaque transit group: an entry of its `opaque_transit` */
   opaqueTransit: ['ports'],
   /** a loopback, virtual or tunnel interface: an entry of a device's `logical_interfaces` */
-  logical: ['id', 'type', 'label', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
+  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'vtep_source', 'anycast', 'publish', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** a router interface's IPv6 router advertisements (`ipv6_ra:`) */
   ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
   /** an interface's `multicast:` block, a group it joins written as a mapping, a stream it sends */
@@ -99,9 +112,15 @@ export const SCHEMA = {
   expAction: ['id', 'at', 'after', 'do', 'target', 'to', 'service', 'group', 'count', 'interval', 'port', 'size', 'for'],
   expObserve: ['id', 'at', 'after', 'within', 'of', 'target', 'to', 'service', 'group', 'family', 'protocol', 'topic', 'min', 'expect'],
   /** a device's network policy (`policy:`, model/net-policy.ts), its rules and zones */
-  netPolicy: ['default', 'stateful', 'zones', 'rules'],
-  policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
+  netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'],
   policyZone: ['name', 'interfaces'],
+  /** a rule group of a policy (`filter_groups`) and where it applies */
+  filterGroup: ['name', 'kind', 'default_action', 'bind'],
+  filterBind: ['at', 'dir'],
+  /** a row of a device's `communication_matrix` (model/ruleset.ts: id, the contract's columns, relation) */
+  cmRow: ['id', 's-host', 's-ip', 's-port', 'd-host', 'd-ip', 'd-port', 'p-type', 'p-option-type', 'p-option-code', 'dir', 'action', 'ingress', 'egress', 'description', 'priority', 'filter-group', 'bandwith', 'max-latency', 'source', 'Comment', 'relation'],
+  /** a row of a device's `nat_rules` */
+  natRow: ['id', 'nat-type', 's-host', 'd-host', 'nat-ip', 'translation-ip', 'p-type', 'nat-port', 'translation-port', 'network-interface', 'Comment', 'relation'],
   link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'parts', 'description', 'doc', 'attrs'],
   /** the split that ends a point-to-point interconnect's `parts` (model/cable-parts.ts), and one of its legs */
   cableSplit: ['split', 'label', 'description', 'attrs', 'legs'],
@@ -110,7 +129,7 @@ export const SCHEMA = {
   cablePart: ['connector', 'segment', 'adapter', 'converter', 'label', 'length', 'speed', 'description', 'attrs'],
   /** one end of a link written as a mapping */
   linkEnd: ['device', 'interface', 'speed', 'duplex'],
-  network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
+  network: ['id', 'label', 'cidr', 'vlan', 'vni', 'route_target', 'simulation', 'description', 'doc', 'attrs'],
   relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
   /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts): data, a signal or power (`class`) */
   interconnect: ['id', 'label', 'class', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'parts', 'description', 'doc', 'attrs'],
@@ -141,16 +160,19 @@ export type SchemaKind = keyof typeof SCHEMA;
  * "Upgrading" notes of CHANGELOG.md; the model format stays `netatlas: 1`, with no conversion of old files.
  *
  *   scope  where the key is: 'top', 'device', 'interface' (also logical interfaces), 'linkEnd', 'relation',
- *          'relEndpoint', or the device's 'type' value ('deviceType')
+ *          'relEndpoint', a device's simulation attributes ('simulation'), its `policy` ('policy'), its NAT
+ *          service ('nat'), its Wireless controller ('wireless_controller'), or the device's 'type' value ('deviceType')
  *   since  the release whose CHANGELOG section describes the removal
  *   now    what to write instead (shown in parentheses after the unknown key or type)
+ *   severity  'warn': the key loads with a warning that says to delete it, and its value is ignored; an error otherwise
  */
 export interface Former {
-  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType';
+  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType' | 'simulation' | 'policy' | 'nat' | 'wireless_controller';
   kind: 'key' | 'value';
   old: string;
   now: string;
   since: string;
+  severity?: 'warn';
 }
 
 const PORT_VLANS = 'a port\'s VLANs are configured on the port: "vlans" on the device\'s interface';
@@ -160,6 +182,7 @@ export const FORMER: Former[] = [
   { scope: 'top', kind: 'key', old: 'risk_groups', since: '0.1.3', now: 'risk groups are gone, shared failures are modeled under "failure_domains:": delete this section' },
   { scope: 'device', kind: 'key', old: 'asn', since: '0.1.3', now: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' },
   { scope: 'interface', kind: 'key', old: 'dhcp', since: '0.1.4', now: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' },
+  { scope: 'interface', kind: 'key', old: 'simulation', since: '0.1.13', severity: 'warn', now: 'the simulation attributes are the whole device\'s: write them in its own "simulation:"; stp_cost, stp_port_priority and stp_root_guard are the port\'s device settings l2.stp_cost, l2.stp_port_priority and l2.root_guard; flapping and stp have no replacement' },
   { scope: 'linkEnd', kind: 'key', old: 'mode', since: '0.1.3', now: PORT_VLANS + ' (one VLAN: access; several: trunk)' },
   { scope: 'linkEnd', kind: 'key', old: 'untagged', since: '0.1.3', now: 'a port\'s VLANs are configured on the port: "vlans" (an access port\'s VLAN) and "native" (a trunk\'s untagged VLAN) on the device\'s interface' },
   { scope: 'linkEnd', kind: 'key', old: 'tagged', since: '0.1.3', now: PORT_VLANS },
@@ -171,10 +194,23 @@ export const FORMER: Former[] = [
   { scope: 'relEndpoint', kind: 'key', old: 'address', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
   { scope: 'relEndpoint', kind: 'key', old: 'attrs', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
   { scope: 'deviceType', kind: 'value', old: 'separation_gateway', since: '0.1.3', now: 'renamed "security_gateway" in 0.1.3' },
+  { scope: 'simulation', kind: 'key', old: 'default_action', since: '0.1.13', now: 'renamed "deny_action" (drop or reject: how a firewall answers what its policy denies); default_action is now the policy\'s allow or deny' },
+  { scope: 'policy', kind: 'key', old: 'default', since: '0.1.13', now: 'write default_action: allow or deny (permit is allow)' },
+  { scope: 'policy', kind: 'key', old: 'rules', since: '0.1.13', now: 'the rules are rows of the device\'s communication_matrix (each with its id, s-ip, d-ip, ports, p-type, dir, action, ingress, egress, filter-group …): see FORMAT.md, Rulesets' },
+  { scope: 'nat', kind: 'key', old: 'rules', since: '0.1.13', now: 'the NAT rules are rows of the device\'s nat_rules (nat-type SNAT or DNAT, nat-ip, translation-ip, p-type, ports, network-interface): see FORMAT.md, Rulesets' },
+  { scope: 'simulation', kind: 'key', old: 'allow', since: '0.1.13', now: 'a firewall\'s allow list is gone: write a policy (enabled, default_action) with a communication_matrix row per permitted service' },
+  { scope: 'nat', kind: 'key', old: 'inside', since: '0.1.13', severity: 'warn', now: 'NetAtlas works the inside and outside interfaces out from the NAT rows' },
+  { scope: 'nat', kind: 'key', old: 'outside', since: '0.1.13', severity: 'warn', now: 'NetAtlas works the inside and outside interfaces out from the NAT rows' },
+  { scope: 'wireless_controller', kind: 'key', old: 'aps', since: '0.1.13', severity: 'warn', now: 'the access points name their controller' },
 ];
+
+/** The entry of a removed key or value (see FORMER), or undefined. */
+export function formerOf(scope: string, kind: Former['kind'], old: string): Former | undefined {
+  return FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
+}
 
 /** What replaced a removed key or value (see FORMER), or undefined. */
 export function formerNow(scope: string, kind: Former['kind'], old: string): string | undefined {
-  const f = FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
+  const f = formerOf(scope, kind, old);
   return f ? f.now : undefined;
 }

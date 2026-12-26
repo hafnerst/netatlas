@@ -155,7 +155,8 @@ export class AnalyzeController {
     const t = ANALYZE_TASKS.find((x) => x.id === this.task) as { label: string };
     const snap = this.host.readsSnapshot() ? 'a snapshot of the simulation (paused while Analyze is in front)' : 'the configured model';
     const off = this.task === 'analyze' ? ' What you turn off is a what-if only.' : '';
-    return `Analyze: ${t.label} — reads ${snap}. The model is unchanged; nothing is sent.${off}`;
+    // the task's name only when it is not the workspace's own (R2-17: "Analyze: Analyze" said it twice)
+    return `${t.label === 'Analyze' ? 'Analyze' : `Analyze: ${t.label}`} — reads ${snap}. The model is unchanged; nothing is sent.${off}`;
   }
 
   /** The diagram's marks of Analyze: the selected item's objects. */

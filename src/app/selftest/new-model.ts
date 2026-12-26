@@ -53,7 +53,7 @@ export async function newModel(ctx: SelfTestContext): Promise<void> {
   check(
     'devices have no vendor, model or management-address field (their role is a field of its own); a router has a Protocols section; its router ID and AS number appear only with a protocol that uses them',
     !!q(`#side-body [data-p='["devices",0,"role"]']`) && ['vendor', 'model', 'mgmt'].every((k) => !q(`#side-body [data-p='["devices",0,"${k}"]']`)) && !/Router ID \(loopback\)|Vendor|Management address/.test(q('#side-body')!.textContent || '') &&
-      !!q('#side-body [data-group="protocols"] select[data-t="enable-service"]') && !q(`#side-body [data-p='["devices",0,"router_id"]']`) && !q(`#side-body [data-p='["devices",0,"asn"]']`),
+      !!q('#side-body [data-group="protocols"] [data-off-rows="protocols"] [role="switch"]') && !q(`#side-body [data-p='["devices",0,"router_id"]']`) && !q(`#side-body [data-p='["devices",0,"asn"]']`),
   );
 
   click('#outline [data-act="add-entity"][data-kind="device"]');

@@ -10,7 +10,7 @@
 //     Operational; Powered off, Booting, External), its tooltip the device
 //     menu's state line, clear of every text and port, the boxes unmoved
 //     through state changes; gone at Exit.
-//   - IGMP / MLD snooping in the switch's Edit tab: a choice per VLAN (Not
+//   - IGMP / MLD snooping in the switch's Edit tab: a switch per VLAN in the VLANs table (not
 //     configured an error), written to igmp_mld_snooping.
 //   - The snooping table and the host's memberships live in the panel's
 //     status side; the thermostat's stream drawn only where it goes.
@@ -63,19 +63,29 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.theme.set('${theme}'), netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView('physical'), true`);
       await page.settle(150);
 
-      // ------------------------------------------------------------ snooping in the switch's Edit tab
-      await page.eval(`netatlas.select('device:dist', true), netatlas.showTab('edit'), true`);
+      // ------------------------------------------------------------ snooping in the switch's Edit tab (the VLANs table)
+      await page.eval(`netatlas.editor.open.add('grp|ifaces'), netatlas.editor.open.add('grp|snooping'), netatlas.select('device:dist', true), netatlas.showTab('edit'), true`);
       await page.settle(100);
-      const rows = () => page.eval(`Array.from(document.querySelectorAll('section.fgroup[data-group="snooping"] .snoop-row')).map((f) => [f.querySelector('label').textContent, f.querySelector('select').value, !!f.querySelector('.field-err')])`);
-      assert.deepEqual(await rows(), [['VLAN 10', 'enabled', false], ['VLAN 20', 'enabled', false], ['VLAN 30', 'enabled', false], ['VLAN 99', 'disabled', false]]);
-      assert.deepEqual(await page.eval(`Array.from(document.querySelector('section.fgroup[data-group="snooping"] select').options).map((o) => o.textContent)`), ['Not configured — choose', 'Enabled', 'Disabled']);
-      // not configured: an error until chosen, the check's too; choosing writes it
-      await page.eval(`(() => { const s = document.getElementById('snoop-' + document.querySelector('section.fgroup[data-group="snooping"] select').getAttribute('data-index') + '-99'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      const rows = () => page.eval(`Array.from(document.querySelectorAll('#side-body [data-vlan-row]')).map((r) => { const b = r.querySelector('[data-act="snoop"]'); return [r.getAttribute('data-vlan-row'), b.getAttribute('aria-checked'), b.getAttribute('data-state')]; })`);
+      const press = async (vlan) => {
+        const sel = `#side-body [data-vlan-row="${vlan}"] [data-act="snoop"]`;
+        await page.call((s) => { document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'instant' }); return true; }, sel);
+        await page.settle(60);
+        await page.click(sel);
+        await page.settle(150);
+      };
+      assert.deepEqual(await rows(), [['10', 'true', 'enabled'], ['20', 'true', 'enabled'], ['30', 'true', 'enabled'], ['99', 'false', 'disabled']]);
+      assert.match(await page.eval(`document.querySelector('#side-body [data-vlan-row="10"] [data-act="snoop"]').getAttribute('aria-label')`), /^IGMP \/ MLD snooping of VLAN 10: /);
+      // not stated: said in the row and warned about until chosen; choosing writes it
+      await page.eval(`netatlas.mdoc.setSnoopingVlans(netatlas.session.model.devices.findIndex((d) => d.id === 'dist'), [99], ''), netatlas.afterEdit('unstated'), true`);
       await page.settle(150);
-      assert.deepEqual((await rows()).find((r) => r[0] === 'VLAN 99'), ['VLAN 99', '', true]);
+      assert.deepEqual((await rows()).find((r) => r[0] === '99'), ['99', 'false', 'unset']);
+      assert.match(await page.eval(`document.querySelector('#side-body [data-vlan-row="99"]').textContent`), /not stated/);
       assert.match(await page.eval(`netatlas.exportText()`), /igmp_mld_snooping: \{10: enabled, 20: enabled, 30: enabled\}/);
-      await page.eval(`(() => { const s = document.querySelector('section.fgroup[data-group="snooping"] select[data-key="99"]'); s.value = 'disabled'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-      await page.settle(150);
+      // (from not stated the switch goes on, then off again)
+      await press(99);
+      assert.match(await page.eval(`netatlas.exportText()`), /igmp_mld_snooping: \{10: enabled, 20: enabled, 30: enabled, 99: enabled\}/);
+      await press(99);
       assert.match(await page.eval(`netatlas.exportText()`), /igmp_mld_snooping: \{10: enabled, 20: enabled, 30: enabled, 99: disabled\}/);
       assert.equal(await page.eval(`/snooping-not-configured/.test(document.body.textContent)`), false);
 

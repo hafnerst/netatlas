@@ -179,7 +179,7 @@ export function groupFrames(model: Model, grects: Map<string, Rect>, placer: Lab
  * `bodyH`, the icon and text are centred in the top `bodyH` of the box (the
  * rest holds the chips of its uncabled ports).
  */
-export function deviceNode(ref: string, label: string, sub: string, type: string, b: CBox, extraClass = '', bodyH = b.h, layer3?: boolean, services: Array<'dhcp' | 'dns'> = [], glyph?: string, servicesTip = ''): VNode {
+export function deviceNode(ref: string, label: string, sub: string, type: string, b: CBox, extraClass = '', bodyH = b.h, layer3?: boolean, services: Array<'dhcp' | 'dns'> = [], glyph?: string, servicesTip = '', unmanaged = false): VNode {
   const x = b.cx - b.w / 2;
   const y = b.cy - b.h / 2;
   const body = deviceBody(label, sub, 0, 0);
@@ -187,7 +187,8 @@ export function deviceNode(ref: string, label: string, sub: string, type: string
   const mid = y + bodyH / 2;
   const top = mid - body.textH / 2;
   // a switch says its layer: an own glyph for a Layer 3 switch, and a badge over the icon's lower right corner (inside the icon's column)
-  const sw = capabilities({ type, layer3 }).switchFeatures;
+  // (an unmanaged switch has no layer badge: its line says what it is)
+  const sw = capabilities({ type, layer3, unmanaged }).switchFeatures;
   const badge = sw ? layerBadge(!!layer3, x + 12 + DEVICE_ICON - BADGE_W, mid + DEVICE_ICON / 2 - BADGE_H + 5) : null;
   return h('g', { class: 'node device ' + extraClass + (sw ? (layer3 ? ' layer3' : ' layer2') : ''), 'data-ref': ref, 'data-endpoint': 'device' }, [
     servicesTip ? h('title', {}, `Services: ${servicesTip}`) : null,
@@ -639,7 +640,7 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
     if (flow.items.length) portNodes.push(...chipNodes(d.id, flow, b.cx - b.w / 2 + IFCHIP_PAD, b.cy + b.h / 2 - chipsH, 'port-chip', () => ''));
     if (items.length) portNodes.push(...entryNodes(items, b.cx - b.w / 2 + ENTRY_MARGIN, b.cy + b.h / 2 - chipsH - listH, b.w - 2 * ENTRY_MARGIN));
     const bodyH = b.h - chipsH - listH - innerH;
-    deviceNodes.push(deviceNode('device:' + d.id, d.label, [deviceTypeLine(d), serviceBadgesText(d)].filter((x) => !!x).join('\n'), d.type, b, 'type-' + cssToken(d.type) + (inner ? ' host' : ''), bodyH, d.layer3, [], glyphFor(d), serviceListText(d)));
+    deviceNodes.push(deviceNode('device:' + d.id, d.label, [deviceTypeLine(d), serviceBadgesText(d)].filter((x) => !!x).join('\n'), d.type, b, 'type-' + cssToken(d.type) + (inner ? ' host' : ''), bodyH, d.layer3, [], glyphFor(d), serviceListText(d), d.unmanaged));
     if (inner) {
       const ox = b.cx - inner.w / 2;
       const oy = b.cy - b.h / 2 + bodyH;

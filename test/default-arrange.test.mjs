@@ -24,6 +24,8 @@ function snapshot() {
       const pos = strategyPositions(view, input, 'default');
       const s = new Session(m);
       s.state.view = view;
+      // (automatic connections are drawn over the arrangement and never change it: test/auto-lines.test.mjs)
+      s.state.showAuto = false;
       const r = s.render();
       out[`${f} ${view}`] = {
         positions: Array.from(pos.entries()).sort((p, q) => (p[0] < q[0] ? -1 : 1)).map(([id, p]) => `${id} ${p.x} ${p.y}`),

@@ -178,7 +178,7 @@ test('the lease lifecycle: renew at T1 (unicast), rebind at T2 (broadcast), the 
 });
 
 test('an exhausted pool does not answer; the client retries with backoff (4, 8, 16, 32 s), pauses, and takes a link-local address when its fallback is on', () => {
-  const two = LAN('{dhcp: {scopes: [{network: lan, range: 10.0.0.100-10.0.0.100, gateway: 10.0.0.1, dns: [10.0.0.10]}]}}').replace('  - {id: r1,', '  - {id: pc2, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp, simulation: {link_local_fallback: on}}]}\n  - {id: r1,').replace('{id: p3, vlans: 1}]', '{id: p3, vlans: 1}, {id: p4, vlans: 1}]').replace('links:\n', 'links:\n  - {id: d, a: "pc2:eth0", b: "sw:p4"}\n');
+  const two = LAN('{dhcp: {scopes: [{network: lan, range: 10.0.0.100-10.0.0.100, gateway: 10.0.0.1, dns: [10.0.0.10]}]}}').replace('  - {id: r1,', '  - {id: pc2, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp}], simulation: {link_local_fallback: on}}\n  - {id: r1,').replace('{id: p3, vlans: 1}]', '{id: p3, vlans: 1}, {id: p4, vlans: 1}]').replace('links:\n', 'links:\n  - {id: d, a: "pc2:eth0", b: "sw:p4"}\n');
   const s = sim(two);
   s.runTo(70000);
   assert.equal(s.leases().filter((l) => l.kind === 'dhcp').length, 1, 'one address for two clients');
@@ -249,7 +249,10 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.2/30}, {id: out, ip: 10.20.0.1/24}]
     routes: [{prefix: 10.10.0.0/24, via: 10.0.1.1}]
-    simulation: {allow: "udp/67", default_action: drop}
+    simulation: {deny_action: drop}
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "67", p-type: UDP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: DHCP relay, filter-group: all, source: test}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}], services: {dhcp: {scopes: [{network: lan, range: 10.10.0.100-10.10.0.110, gateway: 10.10.0.1, dns: [10.20.0.10], lease: ${x.lease || '1h'}}]}}}
 links:
   - {id: a, a: "pc:eth0", b: "r1:g0"}

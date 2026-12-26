@@ -166,6 +166,14 @@ export function buildCommands(): Command[] {
       state: (app) => (app.isViewOnly() ? on('Leave view-only mode: this model can be edited again') : off('Only while the model is view only (opened from a view-only link)')),
       run: (app) => app.setViewOnly(false),
     },
+    {
+      id: 'file.compare',
+      label: 'Compare with model…',
+      group: 'File',
+      keywords: 'diff difference changes review versions before after yaml',
+      state: (app) => needDiagram(app, 'Choose another model file on this computer and list how it differs from the open model, and what that changes; the file is only read'),
+      run: (app) => app.compareWithModel(),
+    },
     { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
     // -------------------------------------------------------------- Export
     { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
@@ -177,6 +185,21 @@ export function buildCommands(): Command[] {
     { id: 'export.cableplan.pdf', label: 'Export cable and port plan (PDF)', menuLabel: 'PDF…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan pdf a4 print', state: (app) => needDiagram(app, 'Save the cable and port plan as one PDF file (A4), with the same content as the HTML plan'), run: (app) => void app.exportDocument('cableplan.pdf') },
     { id: 'export.cables.csv', label: 'Export cable list (CSV)', menuLabel: 'Cable list (CSV)…', group: 'Export', keywords: 'cabling spreadsheet labels csv', state: (app) => needDiagram(app, 'Save every cable with both ends as a CSV table (one row per cable)'), run: (app) => void app.exportDocument('cables') },
     { id: 'export.ports.csv', label: 'Export port list (CSV)', menuLabel: 'Port list (CSV)…', group: 'Export', keywords: 'interfaces spreadsheet free ports csv', state: (app) => needDiagram(app, 'Save every port, cabled or free, as a CSV table (one row per port)'), run: (app) => void app.exportDocument('ports') },
+    {
+      id: 'export.device-config',
+      label: 'Export device configuration (YAML)',
+      menuLabel: 'Device configuration (YAML)…',
+      group: 'Export',
+      keywords: 'device configuration settings yaml config file export selected device',
+      state: (app) => {
+        if (!app.session) return off(NO_MODEL);
+        const d = app.configTarget();
+        const no = app.configRefusal(d);
+        if (no) return off(no);
+        return d ? on(`Save ${d}’s configuration as a standalone YAML file (what it leaves out is listed first)`) : off('Select a device first');
+      },
+      run: (app) => { const d = app.configTarget(); if (d) void app.exportDeviceConfig(d); },
+    },
     // ---------------------------------------------------------------- Find
     {
       id: 'find.diagram',
@@ -444,16 +467,69 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openStartDialog(),
     },
     {
+      id: 'edit.keep-auto',
+      label: 'Keep all automatic connections as relations…',
+      menuLabel: 'Keep all automatic connections…',
+      group: 'Edit',
+      edits: true,
+      keywords: 'automatic implied connections settings services syslog ntp radius snmp dns relation write materialize',
+      state: (app) => {
+        if (!app.session) return off(NO_MODEL);
+        const n = app.auto.count();
+        return n ? on(`Writes ${n === 1 ? 'the connection' : `the ${n} connections`} that settings and services imply into the file as relations, after a preview (one undo step)`) : off('No automatic connections: settings and services imply none, or relations cover them');
+      },
+      run: (app) => void app.auto.keepAll(),
+    },
+    {
       id: 'edit.bulk-ports',
-      label: 'Bulk edit ports…',
+      label: 'Edit several ports…',
       group: 'Find',
-      keywords: 'bulk edit ports vlan many several access trunk native add remove batch',
+      keywords: 'bulk edit ports interfaces vlan many several access trunk native add remove batch enable disable shutdown profile',
       state: (app) => {
         if (!app.session) return off('Open or create a model first');
         if (app.editLock()) return off(app.editLock());
-        return app.bulkTarget() ? on('One VLAN change on several ports of the selected device, previewed, as one undo step') : off('Select a device with ports');
+        return app.bulkTarget() ? on('Choose ports of the selected device and change their VLANs, state or profile at once: previewed, one undo step') : off('Select a device with ports');
       },
       run: (app) => void app.openBulkPorts(),
+    },
+    {
+      id: 'edit.profiles',
+      label: 'Configuration profiles…',
+      menuLabel: 'Profiles…',
+      group: 'Find',
+      keywords: 'configuration profiles device port profile settings hardening starter template apply duplicate used by',
+      state: (app) => {
+        if (!app.session) return off('Open or create a model first');
+        return on('The model’s device profiles and port profiles: add, edit, duplicate, apply to devices or ports with a preview');
+      },
+      run: (app) => void app.openProfiles(),
+    },
+    {
+      id: 'edit.coverage',
+      label: 'Configuration coverage…',
+      menuLabel: 'Coverage…',
+      group: 'Find',
+      keywords: 'configuration coverage not stated gaps devices categories settings missing filter groups nothing',
+      state: (app) => (app.session ? on('Devices × categories: how much of each device’s configuration the model states') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('coverage'),
+    },
+    {
+      id: 'edit.compare',
+      label: 'Compare device configurations…',
+      menuLabel: 'Compare devices…',
+      group: 'Find',
+      keywords: 'compare configuration two devices differences settings side by side diff',
+      state: (app) => (app.session ? on('Two devices’ effective settings side by side, with where each value comes from') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('compare'),
+    },
+    {
+      id: 'edit.roles',
+      label: 'Roles and users…',
+      menuLabel: 'Roles and users…',
+      group: 'Find',
+      keywords: 'roles users permissions local users admin operator auditor read-only secret reference password matrix custom role',
+      state: (app) => (app.session ? on('The role permission matrix, custom roles and each device’s local users (secrets only as references)') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('roles'),
     },
     {
       id: 'find.browse',
@@ -664,6 +740,7 @@ export function buildCommands(): Command[] {
         ['opt-groups', 'Groups / Locations', 'The frames of groups and locations', false],
         ['opt-networks', 'Networks', 'Network nodes and their membership lines', true],
         ['opt-routes', 'Routes', 'Route tables and next-hop lines', true],
+        ['opt-auto', 'Automatic connections', 'Connections from settings and services', true],
 
       ] as Array<[string, string, string, boolean]>
     ).map(

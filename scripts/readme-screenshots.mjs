@@ -3,7 +3,7 @@
 // Chrome/Edge/Chromium through the DevTools protocol (scripts/cdp.mjs). Run
 // after "npm run build":
 //
-//   node scripts/readme-screenshots.mjs                         all four
+//   node scripts/readme-screenshots.mjs                         all five
 //   node scripts/readme-screenshots.mjs readme-physical.png     only these
 //
 // Each shot is cropped to the part of the window that shows its point (the

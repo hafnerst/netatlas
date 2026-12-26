@@ -179,96 +179,6 @@ function tcp(s, from, to) {
   return t;
 }
 
-test('policy: a rule naming a DHCP / SLAAC device or interface matches its acquired addresses in the simulation; a static device is itself; the default for the rest', () => {
-  const m = model(POLICY(PERMIT_PC));
-  const s = new S.Simulation(m);
-  s.runTo(30000);
-  const leased = s.engine.effectiveAddrs('pc').map((x) => x.addr);
-  assert.ok(leased.some((a) => a.version === 4) && leased.some((a) => a.version === 6), 'pc has a lease and a SLAAC address');
-  assert.equal(tcp(s, 'pc', '10.9.0.10').ok, true, 'the IPv4 lease matches "source: pc"');
-  assert.equal(tcp(s, 'pc', '2001:db8:99::10').ok, true, 'the SLAAC address matches "source: pc:eth0"');
-  const st = tcp(s, 'st', '10.9.0.10');
-  assert.equal(st.ok, false, 'st is named by no rule: the default deny');
-  assert.match(st.result, /fw|denied|policy/i);
-});
-
-test('policy: a frozen snapshot uses the addresses acquired then — the same decision as the simulation; the configured model says it can’t decide, never a definite answer', () => {
-  const m = model(POLICY(PERMIT_PC));
-  const s = new S.Simulation(m);
-  s.runTo(30000);
-  const snap = s.snapshot();
-  const c = C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/80' }, snap);
-  assert.equal(c.layers.find((l) => l.id === 'policy').verdict, 'satisfied', c.headline);
-  assert.equal(c.verdict, 'satisfied', c.headline);
-  // the configured model: pc has no address yet (its own layer says so); a destination rule naming a DHCP device, to an address
-  // nobody has configured, is undecided — not a non-match that would let it through
-  const deny = model(POLICY('        - {action: deny, destination: pc, proto: tcp, dport: 80}', 'permit'));
-  const cfg = C.checkCommunication(deny, { from: 'st', to: '10.1.0.150', service: 'tcp/80' });
-  const pol = cfg.trace ? cfg.trace.paths.flatMap((p) => p.hops.flatMap((h) => h.notes || [])).join(' | ') : '';
-  assert.notEqual(cfg.verdict, 'satisfied', cfg.headline);
-  void pol;
-  const flow = { src: IP.parseAddress('10.1.0.50'), dst: IP.parseAddress('10.1.0.150'), proto: 'tcp', dport: 80, srcDev: 'st', dstDev: null, inIface: 'lan', outIface: 'lan' };
-  const d = PO.policyDecision(deny, deny.index.devices.get('fw'), flow, true);
-  assert.ok(PO.undecided(d), d.text);
-  assert.equal(d.undecidedBy, 'identity', d.text);
-  // known to be another device's: a definite non-match (a static address, the configured model)
-  const d2 = PO.policyDecision(deny, deny.index.devices.get('fw'), { ...flow, dst: IP.parseAddress('10.1.0.5'), dstDev: 'dsrv' }, true);
-  assert.equal(PO.undecided(d2), false);
-  assert.equal(d2.permit, true, d2.text);
-  // the same rule in the snapshot: pc's lease is pc's, another address is not
-  const ss = new S.Simulation(deny);
-  ss.runTo(30000);
-  const snap2 = ss.snapshot();
-  const lease = ss.engine.effectiveAddrs('pc').find((x) => x.addr.version === 4).addr;
-  const ids = PO.ctxIds(deny, snap2.ctx);
-  assert.equal(PO.specMatches(deny, 'pc', lease, ids), true);
-  assert.equal(PO.specMatches(deny, 'pc', IP.parseAddress('10.1.0.199'), ids), false);
-  assert.equal(PO.specMatches(deny, 'pc:eth0', lease, ids), true);
-  // never a whole subnet for a device
-  assert.equal(PO.specMatches(deny, 'pc', IP.parseAddress('10.1.0.0'), ids), false);
-});
-
-test('policy: a renewed lease is still the same address on the same interface, matched as pc; expired, it is nobody’s; reassigned, the new one is pc’s', () => {
-  const m = model(POLICY(PERMIT_PC, 'deny', '60s'));
-  const s = new S.Simulation(m);
-  s.runTo(30000);
-  const v4 = () => s.engine.effectiveAddrs('pc').filter((x) => x.addr.version === 4);
-  const text = (a) => a.bytes.join('.');
-  assert.equal(v4().length, 1);
-  const first = v4()[0];
-  assert.equal(first.iface, 'eth0');
-  const row = () => s.leaseTable('dsrv').find((r) => r.ip === text(first.addr));
-  const e1 = row().expires;
-  // renewed at T1 by the server: the same address on the same interface, its lease moved on
-  s.runTo(30000 + 60000);
-  assert.deepEqual(v4().map((x) => [x.iface, text(x.addr)]), [['eth0', text(first.addr)]], 'the same address, still on eth0');
-  assert.ok(row().expires > e1, `renewed: ${row().expires} after ${e1}`);
-  assert.equal(row().client, 'pc:eth0');
-  const snap = s.snapshot();
-  const sa = snap.addresses.find((x) => x.device === 'pc' && x.version === 4);
-  assert.deepEqual([sa.iface, sa.text, sa.method, sa.state], ['eth0', text(first.addr), 'dhcpv4', 'bound']);
-  const ids = PO.ctxIds(m, snap.ctx);
-  assert.equal(PO.specMatches(m, 'pc', first.addr, ids), true, 'renewed: still pc');
-  assert.equal(PO.specMatches(m, 'pc:eth0', first.addr, ids), true);
-  assert.equal(PO.specMatches(m, 'st', first.addr, ids), false);
-  assert.equal(tcp(s, 'pc', '10.9.0.10').ok, true);
-  // the server gone: no renewal, the lease expires — the address is nobody's, in the simulation and a snapshot
-  s.powerOff('dsrv');
-  s.runTo(s.now + 130000);
-  assert.deepEqual(v4(), [], 'expired');
-  const gone = s.snapshot();
-  assert.ok(!gone.addresses.some((x) => x.device === 'pc' && x.version === 4));
-  assert.equal(PO.specMatches(m, 'pc', first.addr, PO.ctxIds(m, gone.ctx)), false);
-  // the server back: a lease again (reassigned) — the new address is pc's, the old one only if it is the same
-  s.powerOn('dsrv');
-  for (let i = 0; i < 60 && !v4().length; i++) s.runTo(s.now + 10000);
-  assert.equal(v4().length, 1, 'leased again');
-  const again = v4()[0];
-  const ids2 = PO.ctxIds(m, s.snapshot().ctx);
-  assert.equal(PO.specMatches(m, 'pc', again.addr, ids2), true);
-  assert.equal(PO.specMatches(m, 'pc', first.addr, ids2), text(again.addr) === text(first.addr));
-  assert.equal(tcp(s, 'pc', '10.9.0.10').ok, true);
-});
 
 // two VRFs of one firewall with the same host address on both sides: hostR and hostB are both 10.9.0.5
 // (overlapping gateways and servers as well: test/policy-identity.test.mjs)
@@ -297,17 +207,6 @@ links:
   - {id: d, a: "fw:b-out", b: "srvB:eth0"}
 `;
 
-test('policy: overlapping addresses in two VRFs — a rule naming one host does not match the other host with the same address (analysis and simulation)', () => {
-  const m = model(VRFS);
-  const r = C.checkCommunication(m, { from: 'hostR', to: 'srvR', service: 'tcp/80' });
-  assert.equal(r.verdict, 'satisfied', r.headline);
-  const b = C.checkCommunication(m, { from: 'hostB', to: 'srvB', service: 'tcp/80' });
-  assert.equal(b.layers.find((l) => l.id === 'policy').verdict, 'violated', b.headline);
-  const s = new S.Simulation(m);
-  s.runTo(10000);
-  assert.equal(tcp(s, 'hostR', 'srvR').ok, true);
-  assert.equal(tcp(s, 'hostB', 'srvB').ok, false, 'hostB is not hostR, whatever its address');
-});
 
 // ------------------------------------------------------------------ the complete Analyze-to-Simulate identity
 

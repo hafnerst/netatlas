@@ -1,7 +1,13 @@
 /** Validated, typed network model produced from the YAML input. */
+import type { VrfConfig } from './vrfs';
+import type { CustomRole, CustomSettingDef, LocalUser, SettingValues, SettingsProfile, VendorBlocks } from './settings-catalog';
 import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
+import type { RulesetRow } from './ruleset';
+import type { RuleHost } from './host-list';
+import type { VpnParams } from './vpn-params';
+
 import type { Experiment } from './experiments';
 import type { SavedView } from './views';
 import type { AppInstance } from './applications';
@@ -130,6 +136,10 @@ export interface TunnelEnd {
   iface?: string;
 }
 
+/** How a tunnel interface carries packets (`tunnel_mode:`). */
+export const TUNNEL_MODES = ['gre', 'ipip', 'ipsec', 'wireguard', 'vxlan'] as const;
+export type TunnelMode = (typeof TUNNEL_MODES)[number];
+
 export interface Interface {
   id: string;
   device: string;
@@ -152,12 +162,12 @@ export interface Interface {
   mac?: string;
   /** configured MTU in bytes (68–65535), when written */
   mtu?: number;
+  /** the interface's administrative state (`admin_state:`), when written; not written: not stated (never "up") */
+  adminState?: 'up' | 'down';
   /** the interface's settings of services its device enables (a VRRP group …), by service id */
   services: ServiceConfig[];
   /** the multicast groups the device joins on this interface and the streams it sends from it (the protocol simulation) */
   multicast?: MulticastConfig;
-  /** the interface's simulation attributes (its `simulation:` block), by registry key: only what it overrides */
-  simulation?: Map<string, number | string>;
   /**
    * A DHCP relay (helper address) on a routed interface: the DHCP servers
    * (their addresses) it forwards its subnet's DHCP broadcasts to, as unicast
@@ -183,6 +193,18 @@ export interface Interface {
   source?: TunnelEnd;
   /** tunnel: the remote address, device or interface */
   destination?: TunnelEnd;
+  /** tunnel: how it carries packets, when written (`tunnel_mode:`) */
+  tunnelMode?: TunnelMode;
+  /** a VXLAN tunnel endpoint (VTEP): the loopback its tunnels start from (`vtep_source:`) */
+  vtepSource?: string;
+  /** a gateway address that every device of the fabric has (`anycast: true`) */
+  anycast?: true;
+  /** a switch port's voice VLAN (`voice_vlan:`): the phone behind it tags it; configuration only */
+  voiceVlan?: number;
+  /** the largest TCP segment of the connections it routes (`tcp_mss:`), or by the path MTU; configuration only */
+  tcpMss?: number | 'pmtu';
+  /** an aggregate that runs without LACP (`lacp: static`) */
+  lacpStatic?: true;
   /** vnic: the port group (by name) on a virtual switch of its host (a VM's host, or the hypervisor itself) */
   portGroup?: string;
   /** vnic: the host's physical port it is bound to directly (passthrough / SR-IOV), instead of a port group */
@@ -206,6 +228,12 @@ export interface Interface {
   description?: string;
   attrs: Attrs;
   line: number;
+  /** its port profiles (`profiles:`), in order: a later one wins, the port's own settings over all */
+  profiles?: string[];
+  /** its own interface-scope setting values (`settings:`), by catalog id */
+  settings?: SettingValues;
+  /** x-<vendor> passthrough blocks, as written */
+  vendor?: VendorBlocks;
 }
 
 /** A port without a network stack (`stack: opaque`): USB, serial, a bus or backplane port. Nothing but its id and descriptions. */
@@ -335,6 +363,8 @@ export interface MulticastConfig {
 export interface Device {
   id: string;
   label: string;
+  /** the name the device calls itself (`hostname:`, a DNS-style name), when written; the display `label` is no hostname */
+  hostname?: string;
   type: string;
   /**
    * Its kind within the type (`kind:`, model/device-types.ts): a kind id of
@@ -365,8 +395,20 @@ export interface Device {
   applications?: AppInstance[];
   /** a Security gateway's built-in Domain separation (`services.separation`) */
   separation?: SeparationService;
-  /** its network policy (`policy:`, model/net-policy.ts): an ordered Layer 3/4 rule base of a router, Layer 3 switch or firewall */
+  /** its ACL / firewall feature (`policy:`, model/net-policy.ts): enabled, default action, zones, filter groups, and its communication matrix compiled */
   policy?: NetPolicy;
+  /** its communication matrix as written (`communication_matrix:`, model/ruleset.ts), in order */
+  commMatrix?: RulesetRow[];
+  /** its device profiles (`profiles:`, model/settings-catalog.ts), in order: a later one wins, the device's own settings over all */
+  profiles?: string[];
+  /** its own setting values (`settings:`), by catalog id; absent when none are written */
+  settings?: SettingValues;
+  /** its local users (`users:`), each with a role and a secret reference only */
+  users?: LocalUser[];
+  /** x-<vendor> passthrough blocks (`x-cisco-ios:` …), as written, never validated */
+  vendor?: VendorBlocks;
+  /** its NAT rules as written (`nat_rules:`), in order */
+  natRules?: RulesetRow[];
   /**
    * A switch that routes (`layer3: true`): a Layer 3 switch with the full
    * Layer 3+ feature set. Without it a switch is a Layer 2 switch: it
@@ -375,6 +417,12 @@ export interface Device {
    * switches have it.
    */
   layer3?: boolean;
+  /**
+   * An unmanaged switch (`unmanaged: true`): a VLAN-unaware learning bridge
+   * with no IP stack, no configuration and no switch protocols (it forwards
+   * BPDUs as frames). Only switches have it; never with `layer3`.
+   */
+  unmanaged?: boolean;
   /**
    * A switch's IGMP / MLD snooping per VLAN (`igmp_mld_snooping:`), as
    * written: a VLAN or range each, enabled or disabled (model/snooping.ts).
@@ -425,6 +473,8 @@ export interface Device {
   dnsNames: DnsName[];
   /** the DNS servers a host is configured with (`dns_servers:`, static); a DHCP client also gets them from its lease */
   dnsServers?: string[];
+  /** what it writes about its VRFs (`vrfs:`, model/vrfs.ts), in the file's order; absent when nothing is written */
+  vrfs?: VrfConfig[];
   /** a server's network services (`services:`): a DHCP server and / or a DNS server */
   netServices?: NetServices;
   /** a server's Hypervisor service (`services.hypervisor`): its virtual switches and port groups; it runs VMs */
@@ -544,6 +594,11 @@ export interface VpnService {
   pool?: string;
   /** the networks behind it that the tunnels reach (network ids or prefixes) */
   protected: string[];
+  /** the configuration parameters of its technology (`wireguard:` / `ipsec:`, model/vpn-params.ts); absent when not written */
+  params?: VpnParams;
+  /** a second technology on the same device (`second_technology:`: IPsec beside WireGuard), and its parameters */
+  secondTechnology?: string;
+  secondParams?: VpnParams;
   line: number;
 }
 
@@ -811,6 +866,8 @@ export interface DhcpScope {
   end?: string;
   gateway?: string;
   dns: string[];
+  /** the time servers it hands out (option 42), when written */
+  ntp?: string[];
   /** the lease time (ms) when written; else 1 day */
   lease?: number;
   exclude: string[];
@@ -982,6 +1039,10 @@ export interface Network {
   cidr?: string;
   /** the VLAN this IP network lives in, if any */
   vlan?: number;
+  /** the VXLAN network identifier of that VLAN (`vni:`); configuration only */
+  vni?: number;
+  /** the EVPN route target of that VNI, when it does not follow from it (`route_target:`) */
+  routeTarget?: string;
   /** the VLAN's simulation attributes (its `simulation:` block; only with a VLAN), by registry key */
   simulation?: Map<string, number | string>;
   description?: string;
@@ -1178,6 +1239,13 @@ export interface Model {
   demands: Demand[];
   /** shared-failure domains (analysis data: what-if conditions) */
   failureDomains: FailureDomain[];
+  /** device profiles (`config_profiles:`), port profiles (`port_profiles:`), custom settings and custom roles (model/settings-catalog.ts) */
+  configProfiles: SettingsProfile[];
+  portProfiles: SettingsProfile[];
+  customSettings: CustomSettingDef[];
+  roles: CustomRole[];
+  /** the host list (`hosts:`, model/host-list.ts): named addresses the rules of every device share */
+  hosts: RuleHost[];
   /** saved architecture expectations (analysis data: checked, never change the network objects) */
   expectations: Expectation[];
   /** saved experiments (`experiments:`, model/experiments.ts) */

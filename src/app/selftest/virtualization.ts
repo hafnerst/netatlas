@@ -41,11 +41,11 @@ export async function virtualization(ctx: SelfTestContext): Promise<void> {
     app.select('device:hv1');
     click('[data-tab="edit"]');
     await tick();
-    // (a service it runs: its card, with Remove; one it may run: an entry of Add service…)
+    // (a service it runs: its card, with its switch On; one it may run: a line with a switch at Off)
     const running = (id: string): boolean => !!q(`#side-body details[data-svc-card="${id}"] > summary [data-act="netsvc-off"][data-svc="${id}"]`);
-    const offers = (id: string): boolean => Array.prototype.some.call((q('#side-body select[data-t="add-service"]') as HTMLSelectElement | null)?.options || [], (o: HTMLOptionElement) => o.value === id && !o.disabled);
+    const offers = (id: string): boolean => !!q(`#side-body [data-off-rows="services"] [data-off="${id}"] [role="switch"]`);
     check(
-      'a server’s Services card: the Hypervisor card (collapsible configuration, Remove), the Container engine offered in Add service…; its guests listed with + VM',
+      'a server’s Services card: the Hypervisor card (collapsible configuration, Remove), a switch for the Container engine; its guests listed with + VM',
       running('hypervisor') && !running('container_engine') && offers('container_engine') && !offers('hypervisor') && !q('#side-body input[data-act="netsvc"]') &&
         !!q('#side-body button[data-act="add-guest"][data-type="vm"][aria-label="Add a VM that runs on hv1"]') && /web1/.test((q('#side-body [data-derived="guests-vm"]') || { textContent: '' }).textContent || ''),
     );
@@ -78,7 +78,7 @@ export async function virtualization(ctx: SelfTestContext): Promise<void> {
     await tick(10);
     const dlg = q('#modal[open]');
     const dtext = dlg ? (dlg.textContent || '').replace(/\s+/g, ' ') : '';
-    check('removing the Hypervisor of a host with guests asks first and lists them', !!dlg && /Disable the Hypervisor of “hv2”\?/.test(dtext) && /app1 \(VM\)/.test(dtext) && /vr1 \(VM\)/.test(dtext) && /lab1 \(VM\)/.test(dtext), dtext.slice(0, 200));
+    check('removing the Hypervisor of a host with guests asks first and lists them', !!dlg && /Turn Hypervisor off on hv2\?/.test(dtext) && /app1 \(VM\)/.test(dtext) && /vr1 \(VM\)/.test(dtext) && /lab1 \(VM\)/.test(dtext), dtext.slice(0, 200));
     await answerDialog('cancel');
     await tick();
     check('… Cancel keeps it', app.exportText() === yamlBefore && running('hypervisor'));
