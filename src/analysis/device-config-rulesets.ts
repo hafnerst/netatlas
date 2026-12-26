@@ -18,6 +18,8 @@
  *   - a row has an error (bad grammar, a reference that does not resolve,
  *     DENY_REDIRECT without a physical egress, a missing or wrong id);
  *   - an id is used twice.
+ * It LEAVES OUT a free text (description, source, Comment, a host label) that holds a line break, a control or direction
+ * character or what looks like a secret, and reports the cell without its text; the row stays.
  * It only REPORTS (not_represented): a row with an empty field that should be
  * filled in (not evaluated), host bits in a prefix, and a row the simulation
  * does not take (`matchingGaps`).
@@ -57,11 +59,12 @@ export interface RulesetFeatureInput {
 
 const pairs = (e: Array<[string, DcValue | undefined]>): DcObj => ({ entries: e.filter((x): x is [string, DcValue] => x[1] !== undefined) });
 
-function rowObj(kind: RulesetKind, row: RulesetRow, prefixes?: RulesetFeatureInput['natPrefixes']): DcObj {
+/** A row as the document writes it; `leftOut`: the free-text columns it leaves out. */
+function rowObj(kind: RulesetKind, row: RulesetRow, leftOut: ReadonlySet<string>, prefixes?: RulesetFeatureInput['natPrefixes']): DcObj {
   const e: Array<[string, DcValue | undefined]> = [['id', row.id]];
   for (const c of COLUMNS[kind]) {
     const t = cellText(row[c.id]);
-    if (t !== '') e.push([c.id, canonicalCell(kind, c.id, t)]);
+    if (t !== '' && !leftOut.has(c.id)) e.push([c.id, canonicalCell(kind, c.id, t)]);
     // the prefixes behind a NAT row's name: the file has no table of networks to look it up in
     if (kind === 'nat_rules' && prefixes && (c.id === 's-host' || c.id === 'd-host')) {
       const p = prefixes(row, c.id);
@@ -115,11 +118,17 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
   // the rows
   for (const kind of ['communication_matrix', 'nat_rules'] as RulesetKind[]) {
     const rows = input.rows[kind];
+    const objs: DcObj[] = [];
     for (const row of rows) {
+      const leftOut = new Set<string>();
       const id = cellText(row.id);
       const at = (col: string): string => `${kind}.${id || '(no id)'}.${col}`;
       for (const pr of allProblems(kind, row, input.ctx)) {
         if (pr.severity === 'error') blockers.push({ what: at(pr.column), why: pr.message });
+        else if (pr.leftOut) {
+          leftOut.add(pr.column);
+          notRepresented.push({ what: at(pr.column), why: `${pr.message} (the rest of the row is exported)` });
+        }
         else notRepresented.push({ what: at(pr.column), why: `${pr.message} (the row is exported as written; empty is never ANY)` });
       }
       if (kind === 'communication_matrix' && parseEnum(ACTIONS, row.action || '') === 'DENY_REDIRECT' && cellText(row.egress) === '') blockers.push({ what: at('egress'), why: 'DENY_REDIRECT needs its target: a physical port of the device in egress' });
@@ -129,12 +138,13 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
           // (the row's own address of that end says it without the name)
           const pair = pairedAddressColumn('nat_rules', row, c);
           const said = !!pair && cellText(row[pair]) !== '';
-          if (!said && input.natPrefixes(row, c) === null) notRepresented.push({ what: at(c), why: 'the name stands for no IPv4 address or network of the model: the file has only the name' });
+          if (!said && input.natPrefixes(row, c) === null) notRepresented.push({ what: at(c), why: leftOut.has(c) ? 'the name is left out and stands for no IPv4 address or network of the model: the file does not say this end of the row' : 'the name stands for no IPv4 address or network of the model: the file has only the name' });
         }
       }
       for (const g of matchingGaps(kind, row)) notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
+      objs.push(rowObj(kind, row, leftOut, input.natPrefixes));
     }
-    if (rows.length) entries.push([kind, rows.map((r) => rowObj(kind, r, input.natPrefixes))]);
+    if (rows.length) entries.push([kind, objs]);
   }
   return { entries, blockers, notRepresented };
 }

@@ -544,7 +544,7 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
   if (kind === 'expectations') {
     // all, or the ones ticked: shown with their ids — none invented
     const fs = el(doc, 'fieldset', { class: 'ex-exps', id: 'ex-target' }, [el(doc, 'legend', {}, ['Saved expectations'])]);
-    if (!m.expectations.length) fs.appendChild(el(doc, 'p', { class: 'muted small' }, ['The model has no saved expectations (Analyze → Design checks adds them).']));
+    if (!m.expectations.length) fs.appendChild(el(doc, 'p', { class: 'muted small' }, ['The model has no saved expectations (write them under expectations: in the file).']));
     const chosen = new Set(t === '*' ? m.expectations.map((x) => x.id) : t.split(/[\s,]+/).filter((x) => x));
     const all = el(doc, 'input', { type: 'checkbox', id: 'ex-exp-all' }) as HTMLInputElement;
     all.checked = t === '*';

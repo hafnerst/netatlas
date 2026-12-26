@@ -26,7 +26,7 @@
  */
 import { HOST_ALIASES_MAX, HOST_NAME_MAX, hostNameProblem, hostNamesProblems } from './host-names';
 import { parseAddress, parsePrefix } from './ip';
-import { CELL_MAX, RowProblem, RulesetKind, RulesetRow, cellText, isEmptyCell, parseCidrCell, parseIpv4Cell, asciiLower } from './ruleset';
+import { CELL_MAX, RowProblem, RulesetKind, RulesetRow, cellText, freeTextProblem, isEmptyCell, parseCidrCell, parseIpv4Cell, asciiLower } from './ruleset';
 
 /** One entry of `hosts:`. */
 export interface RuleHost {
@@ -449,6 +449,8 @@ export function hostProblems(kind: RulesetKind, row: RulesetRow, ix: HostIndex, 
   for (const col of ['s-host', 'd-host'] as const) {
     const m = hostMark(kind, row, col, ix);
     if (!m || !m.message || (m.kind === 'shared-address' && !shared)) continue;
+    // (a label the export leaves out has its own warning; the marks quote the label)
+    if (!ix.isReference(cellText(row[col])) && freeTextProblem(row[col])) continue;
     const at = m.kind === 'address' ? (pairedAddressColumn(kind, row, col) as string) : col;
     out.push({ column: at, value: cellText(row[at]).slice(0, 80), expected: m.fix ? m.fix.value : '', message: `${col}: ${m.message}`, severity: 'warning' });
   }

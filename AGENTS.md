@@ -166,7 +166,7 @@ policy, results, the support catalog) instead of writing parallel ones.
   `settingsClass(`). What a device's Edit form shows is decided in
   `model/form-parts.ts`; a type's own content goes in
   `ui/form-network|security|equipment.ts` through `FormKit`, never as a
-  type check in `inspector.ts`. A form part asks `Inspector.capsAt` /
+  type check in `inspector.ts`. A form part asks `Editor.capsAt` /
   `likeAt`, never `capabilities({type})`. A service's source interface
   and VRF come only from `model/service-sources.ts`; where a syslog
   message goes only from `syslogTarget` (the entry: a plain host is UDP
@@ -247,7 +247,7 @@ policy, results, the support catalog) instead of writing parallel ones.
   that is rebuilt is announced again on every redraw: keep it outside (as
   `#onoff-live`) and write it only when its text changes.
 * **A `<details>` opened from code** fires `toggle`, which
-  `Inspector.onToggle` remembers as the person's choice: mark such opens
+  `Editor.onToggle` remembers as the person's choice: mark such opens
   with `data-auto-open`.
 * **`afterEdit` re-selects from the editor.** Diagram selection the editor
   does not hold (several objects) is kept explicitly, or every edit resets
@@ -600,7 +600,11 @@ fix the code, reply in the thread, then resolve it.
   number. Its error message and the comparison never quote refused text.
 * **Model text the device export writes** passes `textProblems` (no line
   breaks, control, invisible or bidi characters) and `literalSecretIn`;
-  otherwise it is left out and listed in `not_represented`. A name a
+  otherwise it is left out and listed in `not_represented`. A rule's free
+  text follows it through `freeTextProblem` (`model/ruleset.ts`), which also
+  warns at the cell. Two exceptions, which LIMITATIONS.md states: a
+  banner that looks like it holds a secret only gets a warning, and the names
+  of zones and filter groups are not checked. A name a
   generator pastes into a quoted string also refuses quotes and
   backslashes when it is loaded (`model/vpn-params.ts`), and the message
   does not quote it.

@@ -486,7 +486,7 @@ relations:
     direction: unidirectional
     endpoints: [muc-rtr, hq-rtr1]
 
-# Design checks (Analyze ▾ → Design checks…): the firewall must log to the
+# Design checks (`expectations`, evaluated in the design report): the firewall must log to the
 # log server (syslog, UDP 514 as the profile has it), also without HQ rack A
 # (one of the two core switches: the equal-cost path over the other
 # remains), and Munich must not open SSH to the log server (the firewall's

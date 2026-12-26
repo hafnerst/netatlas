@@ -160,7 +160,7 @@ relations:
     endpoints: [eng-ws, plc]
     direction: unidirectional
 
-# Design checks (Analyze ▾ → Design checks…): the HMI's polling and the
+# Design checks (`expectations`, evaluated in the design report): the HMI's polling and the
 # PLC's telemetry must be viable (their configured peer and broker), and the
 # IT side should not reach Modbus. The last one is violated: pgw is a Layer 3
 # forwarder without a policy, so nothing stops it (a design finding, not a

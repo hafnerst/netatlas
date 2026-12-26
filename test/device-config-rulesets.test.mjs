@@ -168,6 +168,76 @@ test('the contract additions: HostRef carries a device’s addresses, allProblem
   assert.ok(all.some((p) => p.column === 'ingress' && p.severity === 'error'), 'an unknown interface');
 });
 
+test('a rule’s free text with a line break, a direction character or a secret is left out and listed, never quoted; the row and clean text stay', () => {
+  const V = load('editor/document.js');
+  const bidi = String.fromCharCode(0x202e);
+  const BAD = [['password: S3cret!9', /looks like a secret/], [`shop${bidi}pohs canary7`, /U\+202E at 5/], ['shop\nno access-list canary7', /U\+000A at 5/]];
+  const secret = /S3cret|canary7/;
+  // every free-text column of the contract: a new one must be tested here
+  const free = (kind) => R.COLUMNS[kind].filter((c) => c.kind === 'text' || c.kind === 'host').map((c) => c.id);
+  assert.deepEqual(free('communication_matrix'), ['s-host', 'd-host', 'description', 'source', 'Comment']);
+  assert.deepEqual(free('nat_rules'), ['s-host', 'd-host', 'Comment']);
+  let n = 0;
+  for (const [kind, id] of [['communication_matrix', 'cm-1'], ['nat_rules', 'nat-3']]) {
+    for (const col of free(kind)) {
+      for (const [text, why] of BAD) {
+        const doc = V.ModelDoc.fromText(EDGE).doc;
+        const lines = doc.exportText().split('\n');
+        const at = lines.findIndex((l) => l.trim() === `- id: ${id}`);
+        const end = lines.findIndex((l, i) => i > at && !l.startsWith('        '));
+        const k = lines.findIndex((l, i) => i > at && i < end && l.startsWith(`        ${col}:`));
+        lines.splice(k < 0 ? end : k, k < 0 ? 0 : 1, `        ${col}: ${JSON.stringify(text)}`);
+        const r = validate.loadModel(lines.join('\n'));
+        assert.deepEqual(r.errors, [], `${kind} ${col}`);
+        const own = r.warnings.filter((w) => w.path.startsWith('devices.edge1.' + kind) && w.path.endsWith('.' + col));
+        assert.equal(own.length, 1, `${kind} ${col}: ${own.map((w) => w.message).join()}`);
+        assert.match(own[0].message, why);
+        assert.doesNotMatch(r.warnings.map((w) => w.path + w.message).join(), secret, 'no warning quotes it');
+        const x = DC.buildDeviceConfig(r.model, 'edge1');
+        assert.deepEqual(x.blockers, []);
+        const row = plain(x)[kind].find((y) => y.id === id);
+        const clean = plain(cfg(EDGE, 'edge1'))[kind].find((y) => y.id === id);
+        delete clean[col];
+        // (what a NAT name stands for is worked out from the name)
+        if (kind === 'nat_rules') delete clean[col === 's-host' ? 's-prefix' : col === 'd-host' ? 'd-prefix' : ''];
+        assert.deepEqual(row, clean, 'only that cell is missing');
+        assert.ok(x.notRepresented.some((y) => y.what === `${kind}.${id}.${col}` && why.test(y.why)), JSON.stringify(x.notRepresented));
+        assert.doesNotMatch(W.deviceConfigYaml(x.config) + JSON.stringify(x.notRepresented), secret);
+        n++;
+      }
+    }
+  }
+  assert.equal(n, 24);
+  // clean text stays, also beyond ASCII; a sentence about passwords and a reference are no secret
+  for (const text of ['staff reach the intranet', 'B\u00fcro', 'password reset portal', 'password: ${WEB}'])
+    assert.equal(plain(cfg(EDGE.replace('description: staff reach the intranet', 'description: ' + JSON.stringify(text)), 'edge1')).communication_matrix[0].description, text);
+  // a model object is a reference, whatever its id looks like
+  const ctx = { device: 'r', interfaces: [], physical: [], zones: [], groups: [], host: (t) => (t === 'key:eth0' ? { kind: 'interface' } : null) };
+  assert.deepEqual(R.refProblems('communication_matrix', { id: 'cm-1', 's-host': 'key:eth0', 'd-host': 'key:eth1' }, ctx).map((p) => [p.column, p.leftOut]), [['d-host', true]]);
+  // a NO_NAT row's name decides it: the messages about it don't quote it either
+  const no = R.refProblems('nat_rules', { id: 'nat-1', 'nat-type': 'NO_NAT', 's-host': 'password: S3cret!9', 'd-host': 'ANY' }, { ...ctx, natNets: () => [] });
+  assert.equal(no.length, 1);
+  assert.doesNotMatch(JSON.stringify(no), secret);
+  // nor do the host marks (another rule writes the name in another case)
+  const HL = load('model/host-list.js');
+  const marks = (a, b) => HL.hostProblems('communication_matrix', { id: 'cm-1', 's-host': a }, HL.hostIndex([], [{ kind: 'communication_matrix', rows: [{ id: 'cm-1', 's-host': a }, { id: 'cm-2', 's-host': b }] }], () => false, () => []));
+  assert.equal(marks('Web', 'web').length, 1);
+  assert.deepEqual(marks('password: S3cret!9', 'Password: S3cret!9'), []);
+});
+
+test('an import takes a rule with such a text, with the warning', () => {
+  const S2 = load('model/ruleset-sheets.js');
+  for (const kind of R.RULESET_KINDS) {
+    const ids = R.columnIds(kind);
+    const t = S2.importRulesetCsv(kind, ids.join(',') + '\n' + ids.map((h) => (h === 'Comment' ? '"line one\npassword: S3cret!9"' : '')).join(','));
+    assert.ok(!t.error, t.error);
+    const ps = t.rows[0].problems.filter((p) => p.column === 'Comment');
+    assert.deepEqual(ps.map((p) => [p.severity, p.leftOut]), [['warning', true]]);
+    assert.doesNotMatch(JSON.stringify(ps), /S3cret|line one/);
+    assert.match(t.rows[0].row.Comment, /S3cret/, 'the cell itself is kept');
+  }
+});
+
 test('regression: a device whose row is not evaluated simulates and exports, and no result claims it was evaluated', () => {
   const NET = (dport) => `netatlas: 1
 title: not evaluated

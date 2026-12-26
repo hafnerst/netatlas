@@ -116,6 +116,8 @@ application-library dependencies.
 | Everything CI checks, in CI's order | `npm run verify` |
 | Release package check of `dist/netatlas.html` | `npm run release:check` |
 | Release assets in `release/`, without publishing | `npm run release:prepare` |
+| Compare two models, as **File → Compare with model…** does | `npm run diff -- <before.yaml> <after.yaml> [--json]` (after `npm run build`) |
+| The exported workbooks in LibreOffice (local, optional) | `npm run check:office` (after `npm run build`; see [docs/TESTING.md](docs/TESTING.md)) |
 
 `npm run verify` is the full verification of a clean checkout: the type
 check, then the freshness of the committed files *before* anything
@@ -171,7 +173,7 @@ or Chromium through the DevTools protocol (`scripts/cdp.mjs`, over a pipe:
 no network port, no extra package) with real pointer and keyboard input, and
 writes cropped WebP images to `docs/img/manual/`; the second build embeds them.
 
-To retake the four README screenshots in `docs/img/` (`readme-*.png`) after
+To retake the five README screenshots in `docs/img/` (`readme-*.png`) after
 a UI change, run `node scripts/readme-screenshots.mjs` after `npm run build`.
 It needs Chrome, Edge or Chromium, drives the released `dist/netatlas.html`
 with its public examples, and crops each picture to what it shows; the

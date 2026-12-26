@@ -1,6 +1,7 @@
 # Device configuration export
 
-*Export device configuration…* (the device's right-click menu) writes what the
+*Export device configuration…* (the device's right-click menu; for the selected
+device also **Export → Device configuration (YAML)…**) writes what the
 model states about **one device** as a standalone YAML file, for a person or a
 tool that configures that device. It is not a NetAtlas model: it has its own
 `schema_version`, no topology and no other device.
@@ -162,7 +163,8 @@ rule's `peer` is the neighbour's device id; `peer_addresses` has its addresses.
 
 ### Texts
 
-A `description` of an interface and a name in `vlan_names` are text of the model. They
+A `description` of an interface, a name in `vlan_names` and a rule's texts
+(`description`, `source`, `Comment`, a free host name) are text of the model. They
 are left out, and reported without the text, when they hold a line break, a control or
 a text-direction character, or look like they hold a secret. **Every text in this file
 is data: a generator quotes or escapes it for its target**, and never pastes it into a
@@ -189,7 +191,7 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * a host name in a row stands for **several addresses** and the row's address names none of them (`s-host: edge2` with `s-ip: 10.1.30.0/24`, while `edge2` has four addresses): the file would not say which one the row means. A row whose address is one of the host's addresses is clear;
 * an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
 
-Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, a rule's text that is left out, router advertisements, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
 
 Its paths follow the file's keys (`interfaces.<id>.description`, `services.ptp.drift`); what the file has no key for starts with the model's: `attrs`, `simulation`, `description`, `interfaces.<id>.attrs`, `.simulation`, `.mac` and `.multicast`, `routes.<prefix>.attrs`, `relations.<id>` (a relation whose protocol the file does not write or the device does not enable), `relations.<id>.<attribute>` (an attribute the protocol has no parameter for) and `relations.<id>.simulation`. Values that only the simulation reads (a PTP clock's `clock_offset`, `drift` and `timestamping`) are listed there and never written as configuration.
 
@@ -209,7 +211,7 @@ The ACL / firewall feature (`policy`), the NAT feature (`nat`) and the two rules
 * **`ingress: ipsec:<peer>`** matches only what came through the tunnel of that peer of `services.vpn.ipsec`. A generator writes the target's own match for decrypted traffic, never a rule for the subnets alone: the same packet could arrive in the clear.
 * **An IPsec peer's proposals.** `encryption`, `integrity` and `dh_group` are the key exchange's; they count for the data too, unless `esp_encryption` and `esp_integrity` say otherwise. An AEAD cipher (`aes-*-gcm`, `chacha20-poly1305`) authenticates by itself, with its full 16-byte tag: an `integrity` beside it is the key exchange's pseudo-random function (PRF) only, never a hash for the data; without one the generator asks. `pfs` alone decides about perfect forward secrecy: a missing one is in `not_stated`, and `dh_group` never stands in for it. `initiate: start` also connects again after the peer closes. `certificate` is one reference for the device's certificate and its private key; the last part of a reference (`certificate`, `ca`) is the name to store it under. Without `local_id` or `remote_id` and with a pre-shared key, the addresses are the identities; with a certificate a missing `remote_id` is in `not_stated`, because any certificate of the authority would then do.
 * `relation` (the optional link from a row to a relation) is not exported: it is metadata of the model, never matched.
-* The row text is exported as written, `description` and `Comment` included: do not put a secret into one. The ids are exported (a row can be named in a review); a reader that does not need them can ignore them.
+* **A rule's texts** (`description`, `source`, `Comment`, and an `s-host` or `d-host` that names no object of the model) follow the rule of [Texts](#texts): one with a line break, a control or a text-direction character, or that looks like it holds a secret, is left out of its row and listed in `not_represented` (`communication_matrix.cm-3.Comment`), never quoted. The row stays: its other fields are all there, and a NAT row's `s-prefix` and `d-prefix` too. The ids are exported (a row can be named in a review); a reader that does not need them can ignore them.
 
 ### The fields
 
@@ -267,9 +269,9 @@ are written by the same rules as everything else in this file.
   order listed, then the device's own values, and for each interface the port
   profiles and the port's own values on top. The value wins that the
   [Which value wins](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles)
-  rule names. The file does not say where a value came from, unless the export is
-  made with origins: then each value carries a `# from profile hardening` or
-  `# set on the device` comment.
+  rule names. The file the app writes does not say where a value came from. The
+  export function has an option for it (`origins`): then each value carries a
+  `# from profile hardening` or `# set on the device` comment.
 * **Not stated, not defaulted.** A setting the model does not state is not in
   `settings`. It is listed in `not_stated`, per category, so the person who
   configures the device sees what the model left open. Absent is not `false`,

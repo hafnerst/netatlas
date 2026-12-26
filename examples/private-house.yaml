@@ -414,7 +414,7 @@ relations:
   - {id: web-iot, protocol: https, label: Internet (IoT), endpoints: [tv, thermostat, web]}
   - {id: web-guest, protocol: https, label: Internet (Guest), endpoints: [guest-phone, web]}
 
-# Design checks (Analyze ▾ → Design checks…): requirements kept with the
+# Design checks (`expectations`, evaluated in the design report): requirements kept with the
 # model and checked statically, nothing sent. The guests must not manage an
 # access point; the laptop resolves names with the DSL router and reaches the
 # NAS; the TV's control application reaches the thermostat. Every client
