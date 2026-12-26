@@ -657,11 +657,13 @@ const MANUAL: Section[] = [
       'In the clock’s **PTP** or **NTP** service open **Clock reference** and press **+ Add reference**: its own receiver, or the port a pulse or a time line comes in at. The first usable one is taken; the arrows change the order. **Holdover** says how long the clock stays within its specification without them.',
       '**State** says what the clock has now, and what it announces after a loss: clock class 7 during the holdover, then 52; an NTP server keeps its stratum, then has 16.',
       'Switch the antenna or the receiver off in **Analyze** to see which clocks and devices lose their time or position. **Weak spots** finds the one antenna, cable or supply that everything hangs on.',
+      'A simulation plays the loss: a PTP clock announces class 6, 7 during the holdover, then 52, and the best master clock election runs again; an NTP server keeps its stratum during the holdover, then has 16; a device loses its position and gets it back.',
+      'In **Simulate → Experiments…** the faults are **GNSS signal lost**, **Jam GNSS**, **Spoof GNSS** and **GNSS signal back** on a receiver or antenna, and **Fail** and **Restore** also take an interconnect. Observe **A clock’s reference** and **A position is available**. The example **gnss-timing-position.yaml** has three such experiments.',
     ],
     notes: [
       'A **Military signal** is configuration only: its key is written as a reference, never the key itself, and no cryptography is simulated. That a receiver resists jamming or rejects spoofing is what the model states. Wherever a result rests on it, NetAtlas says *as stated*.',
       'An expiry date is compared with **Date of the model** (**Edit model settings**), never with the clock of your computer. Without that date it is not checked.',
-      'No signal level, satellite geometry or drift is computed.',
+      'No signal level, satellite geometry, time step or drift is computed. A simulated result follows the rules above and verifies no receiver: where it rests on resistance to jamming or spoofing, that is **as stated** in the model.',
     ],
   },
   {

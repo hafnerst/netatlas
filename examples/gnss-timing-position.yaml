@@ -353,3 +353,67 @@ expectations:
     method: ptp
     failure: [ups-b]
   - {id: c2-time-server, name: The command server keeps an NTP source without gm-a, expect: timing, from: c2, method: ntp, failure: [gm-a]}
+
+# Saved experiments (Simulate → Experiments…): one scenario each, on scenario
+# time. The holdovers (4 h and 24 h) are longer than a run, so the degraded
+# class after them is not reached here.
+experiments:
+  - id: civil-antenna
+    name: The civil antenna is lost
+    description: |
+      The antenna both time servers share gets no satellites: they stay locked,
+      by the military receiver. Then gm-a also loses its IRIG-B line: it holds
+      its time (clock class 7) and its NTP stratum, and stays grandmaster by its
+      priority1; gm-b stays locked.
+    duration: 6min
+    settle: 1min
+    actions:
+      - {id: antenna, at: 30s, do: gnss_loss, target: ant-civ}
+      - {id: line, at: 2min, do: fail, target: irig-a}
+    observe:
+      - {at: 1min, of: reference, target: gm-a, protocol: ptp, expect: locked}
+      - {at: 1min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+      - {at: 3min, of: reference, target: gm-a, protocol: ptp, expect: holdover}
+      - {at: 3min, of: reference, target: gm-a, protocol: ntp, expect: holdover}
+      - {at: 3min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+      - {of: timing, target: mc, protocol: ptp, expect: synchronized}
+      - {of: timing, target: c2, protocol: ntp, expect: synchronized}
+      - {of: position, target: mc, expect: available}
+  - id: jamming
+    name: Every antenna is jammed
+    description: |
+      The military receiver and its CRPA antenna resist jamming as the model
+      states; NetAtlas computes no signal and verifies nothing. The civil
+      receivers do not: the vehicle loses its position, and without its IRIG-B
+      line gm-a is in holdover.
+    duration: 6min
+    settle: 1min
+    actions:
+      - {at: 30s, do: jam, target: ant-civ}
+      - {at: 30s, do: jam, target: ant-mil}
+      - {at: 30s, do: jam, target: ant-nav}
+      - {id: line, at: 2min, do: fail, target: irig-a}
+    observe:
+      - {at: 1min, of: reference, target: gm-a, protocol: ptp, expect: locked}
+      - {at: 1min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+      - {at: 1min, of: position, target: mc, expect: unavailable}
+      - {at: 1min, of: position, target: cam, expect: unavailable}
+      - {at: 3min, of: reference, target: gm-a, protocol: ptp, expect: holdover}
+      - {at: 3min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+  - id: vehicle-receiver
+    name: The vehicle's receiver is lost
+    description: |
+      The mission computer and the camera lose their position and get it back
+      when the receiver returns. The time of the shelter and the vehicle stays.
+    duration: 6min
+    settle: 1min
+    actions:
+      - {id: down, at: 30s, do: fail, target: rx-nav}
+      - {at: 3min, do: restore, target: rx-nav}
+    observe:
+      - {at: 1min, of: position, target: mc, expect: unavailable}
+      - {at: 1min, of: position, target: cam, expect: unavailable}
+      - {at: 1min, of: timing, target: mc, protocol: ptp, expect: synchronized}
+      - {at: 1min, of: reference, target: gm-a, protocol: ptp, expect: locked}
+      - {of: position, target: mc, expect: available}
+      - {of: position, target: cam, expect: available}

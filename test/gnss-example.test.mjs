@@ -6,6 +6,9 @@ import { example, load, validate } from './helpers.mjs';
 
 const R = load('analysis/reference.js');
 const X = load('analysis/expectations.js');
+const EX = load('analysis/sim/experiment.js');
+const Y = load('yaml/parse.js');
+const W = load('yaml/write.js');
 const { Simulation } = load('analysis/sim/simulation.js');
 
 const result = validate.loadModel(example('gnss-timing-position.yaml'));
@@ -54,4 +57,30 @@ test('in the simulation gm-a is the grandmaster for shelter and vehicle, gm-b ta
   s.powerOff('gm-a');
   settle(30000);
   assert.equal(s.ptp.grandmaster(0), 'gm-b');
+});
+
+test('its saved experiments pass, the same on every run, and it is written as the writer writes it', () => {
+  assert.deepEqual(model.experiments.map((x) => x.id), ['civil-antenna', 'jamming', 'vehicle-receiver']);
+  for (const x of model.experiments) {
+    assert.deepEqual(x.problems, [], x.id);
+    const run = () => new EX.ExperimentRunner(model, x, 'fp').runAll();
+    const r = run();
+    assert.ok(r.actions.every((a) => a.state === 'submitted'), x.id);
+    assert.deepEqual(r.observations.map((o) => o.outcome), x.observations.map(() => 'satisfied'), x.id);
+    assert.deepEqual(run(), r, x.id);
+  }
+  const text = example('gnss-timing-position.yaml');
+  assert.equal(W.stringifyYaml(Y.parseYaml(text)), text);
+});
+
+test('what the experiments’ descriptions say and no observation reads: gm-a stays grandmaster in holdover, class 7, stratum 1', () => {
+  const s = new Simulation(model);
+  const settle = (ms) => s.runTo(s.now + ms);
+  settle(60000);
+  assert.equal(s.gnssFault('ant-civ', 'no-signal'), null);
+  s.fail('interconnect:irig-a');
+  settle(120000);
+  assert.equal(s.ptp.grandmaster(0), 'gm-a');
+  assert.deepEqual(['gm-a', 'gm-b'].map((d) => s.ptp.clocks.get(d).d0.clockClass), [7, 6]);
+  assert.equal(s.referenceState('gm-a', 'ntp').stratum, 1);
 });
