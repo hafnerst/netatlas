@@ -50,9 +50,101 @@ failure_domains: [...] # optional: components assumed to fail together (saved ou
 expectations: [...]    # optional: saved design requirements (read by the design report and by Experiments' observations)
 experiments: [...]     # optional: saved, repeatable simulation experiments (Simulate → Experiments)
 views: [...]           # optional: saved views (display state: diagram, focus, filters, zoom)
+config_profiles: [...] # optional: device settings to share between devices
+port_profiles: [...]   # optional: port settings to share between ports
+custom_settings: [...] # optional: device settings of your own
+roles: [...]           # optional: roles of your own for the devices' local users
+hosts: [...]           # optional: named addresses that the rules of every device share
 checks: {...}          # optional: switch consistency checks off or change their severity
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
+
+### Changes since 0.1.12
+
+Keys were removed and renamed: a file with filter rules, a firewall's allow
+list or NAT rules written for 0.1.12 gets errors until it is changed by hand
+([Rules written for 0.1.12](#rulesets-the-acl--firewall-policy-and-the-nat-rules)).
+There is no conversion, and the file still says `netatlas: 1`. Any other file
+loads as it is, with one exception: a relation's `auth-key` written as text
+(see below).
+
+Removed or renamed ([the table](#keys-and-values-that-were-removed) says what
+to write instead):
+
+* errors: `policy.default` and `policy.rules`, `services.nat.rules`, and a
+  firewall's simulation attributes `allow` and `default_action` (now
+  `deny_action`);
+* ignored with a warning: `simulation` on an interface or a logical
+  interface, `services.nat.inside` and `outside`, and
+  `services.wireless_controller.aps`.
+
+New, optional top-level keys:
+
+* `config_profiles`, `port_profiles`, `custom_settings` and `roles`
+  ([Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles));
+* `hosts`, the host list of the rulesets
+  ([Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)).
+
+New, optional keys of a device:
+
+* `hostname`, `profiles`, `settings`, `users` and `x-<vendor>` blocks (the
+  last also on a profile and a port);
+* `communication_matrix` and `nat_rules`, and in `policy` `enabled`,
+  `default_action` and `filter_groups`;
+* `unmanaged` on a switch ([Unmanaged switches](#unmanaged-switches));
+* `vrfs` ([VRFs](#vrfs-vrfs)).
+
+New, optional keys of interfaces, networks and services:
+
+* on every interface: `admin_state`, `tcp_mss`, `profiles` and `settings`;
+  on a port `voice_vlan`; on a logical interface `lacp`, `tunnel_mode`,
+  `vtep_source` and `anycast` ([Interfaces](#interfaces),
+  [VXLAN fabric](#vxlan-fabric-vtep_source-vni-anycast));
+* on a network: `vni` and `route_target`;
+* `services.vpn`: `second_technology`, `wireguard` and `ipsec`
+  ([VPN parameters](#vpn-parameters)); `services.nat`: `enabled`;
+  `services.ntp`: `allowed_networks`, `listen` and `nts`; a DHCP scope: `ntp`;
+  `services.ptp`: `transport`, `delay_mechanism` and `clock_step`;
+* protocol parameters ([Routing services](#routing-services-protocols)):
+  `auth`, `auth-key` and `auth-key-id` (OSPF, IS-IS, BGP; `auth` and
+  `auth-key` for VRRP, HSRP and GLBP); BGP's `peer-address`, `max-prefix`,
+  `next-hop-self` and `ttl-security`; OSPF's `reference_bandwidth`, and
+  `area` and `passive` on an interface; `hello`, `hold`, `preempt_delay`,
+  `track` and `track_decrement` of a first-hop group;
+* the simulation attributes `proxy_arp`, `icmp_redirects`,
+  `icmp_unreachables`, `gratuitous_arp_send` and `gratuitous_arp_accept` of a
+  router, switch or firewall. The attributes that were an interface's are the
+  whole device's now ([Levels](#levels-where-an-attribute-is-written)).
+
+New values: more PTP profiles (`default_p2p`, `aes67`, `smpte_2059_2`,
+`g8275_1`, `g8275_2`; configuration only), `transport: tls` of a syslog
+collector, host names in an NTP service's `upstreams`, the protocol `nts-ke`.
+A switch may list out-of-band ports under `management`, and an AAA service no
+longer needs `clients`.
+
+Keys whose meaning changed — the same file can give other results:
+
+* a firewall without a `policy` no longer permits the traffic of the model's
+  relations and denies the rest: it is *not evaluated*. Its traffic passes in
+  the simulation, marked, and the checks answer indeterminate;
+* what an interface's `simulation:` said has no effect any more (an edge port,
+  a path cost, a timer): write it as the table of removed keys says;
+* a device setting that the simulation uses wins over the simulation
+  attribute of the same meaning;
+* relation `attrs` that were free text are parameters now, where the protocol
+  has one of that name (the list above; `domain-id`, `reload-delay` and
+  `peer-address` of an MLAG): they are checked, and `auth`, `auth-key`,
+  `auth-key-id` and `ttl-security` decide whether a session comes up. An
+  `auth-key` that is no secret reference is an error;
+* `snooping-not-configured` is a warning, no longer an error.
+
+47 consistency checks are new ([Consistency checks](#consistency-checks)).
+Most need a key that 0.1.12 did not have. Some can report on a file that had
+no finding, such as `mlag-peer-link` (an MLAG pair that no cable joins),
+`relation-not-in-settings` and `routing-auth-mismatch`.
+
+0.1.12 reports every new key as unknown and every new value as invalid
+(errors), so open a file that uses one with this version or a later one.
 
 ### Changes since 0.1.11
 
@@ -515,6 +607,9 @@ links:
 | `services` | | The **services** the device runs, by the [service registry](#services-the-registry-and-its-catalog): `services: {dhcp: {…}, ntp: {…}, wireless: {…}}`. Who may run which is the registry's (with the reason when a device may not); the built-in functions of the appliances are written here too: a VPN gateway's `vpn`, a Security gateway's `separation`, an access point's `wireless` (required), a load balancer's `load_balancing` and an IDS/IPS's `inspection` (optional). See also [Network services](#network-services-services-dhcp-and-dns-servers), [Virtualization](#virtualization-hypervisors-vms-and-containers), [VPN gateway](#vpn-gateway), [Security gateway](#security-gateway) and [Wireless access](#wireless-access-wi-fi-networks-on-vlans). |
 | `port_pairs` | inline and pass-through devices: yes | The pairs of ports traffic passes between: `port_pairs: [{a: in, b: out}]`, with `direction: a_to_b` for one way and `copy: [mon]` for monitor ports that get a copy. See [Port pairs](#port-pairs). |
 | `management` | | The device's management interfaces (`management: [mgmt0]`): never forwarded, in no domain. Firewalls, IDS/IPS, Security gateways, passive monitors and switches (an out-of-band port). See [Management interfaces](#management-interfaces). |
+| `policy`, `communication_matrix`, `nat_rules` | | Its ACL / firewall policy, the policy's rules and its NAT rules, in order. See [Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules). |
+| `profiles`, `settings`, `users`, `x-<vendor>` | | Its configuration: the profiles it uses, its own settings, its local users, and vendor lines that are passed through. Managed network devices only. See [Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles). |
+| `opaque_transit` | | Which of its opaque ports pass data, a signal or power on to each other. See [Transit through a device](#transit-through-a-device-opaque_transit). |
 | `routes` | | List of the device's **static routes**. See [Static routes](#static-routes). Only devices whose type has a routing table may have them. |
 
 A device has no `vendor`, `model` or `mgmt` key; like every key the
@@ -1100,11 +1195,12 @@ to write instead. Rewrite them by hand: `default: permit | deny` is
 `egress`, `permit` / `deny` as `ACCEPT` / `DENY`, the rows in a filter
 group); an allow list is a policy (enabled, default deny) with a row per
 service; a NAT rule is a row of `nat_rules` (PAT: a SNAT row whose `s-host`
-names the inside network, one per inside interface; a port
+names the inside network, one per inside interface, with `p-type: ANY`; a port
 forward: a DNAT row). Incompatibilities: a firewall without a `policy:` no
 longer permits the traffic of the model's relations through it (it is not
 evaluated: *Propose rows from relations…* below proposes rows for that
-traffic); a NAT row translates TCP or UDP only; the firewall's simulation
+traffic); a NAT row translates the protocols its `p-type` names (`ANY`: every
+protocol, as a source NAT rule of 0.1.12 did); the firewall's simulation
 attribute `default_action` (drop / reject) is now `deny_action`.
 
 **Propose rows from relations…** (Edit → a firewall without a policy → its
@@ -1666,13 +1762,11 @@ legend of both views.
     - {id: Vlan20, type: virtual, vlan: 20, ip: 10.10.20.1/24}
 ```
 
-In the Edit tab this is one checkbox on a switch, **Supports Layer 3**
-(its tooltip: *Routing, routing protocols, and gateways*), off by default.
-While it is off, the switch's *Enable a protocol…* lists the routing
-protocols disabled, in a group *Requires Layer 3*, with the reason; nothing
-of Layer 3 is suggested; the relation endpoint pickers leave the switch out
+In the Edit tab this is one choice, **Switch**: *Layer 2 (managed)*, *Layer 3
+(managed)* or *Unmanaged*. A Layer 2 switch's form lists no routing protocols,
+and nothing of Layer 3 is suggested; the relation endpoint pickers leave the switch out
 of relations that need Layer 3 (and say why), and the command palette's
-*Enable a protocol* says the same.
+*Enable a protocol on the selected device…* names the reason.
 
 #### IGMP / MLD snooping per VLAN
 
@@ -1701,8 +1795,8 @@ Keys are VLAN IDs (1–4094) or ranges (`30-39`); values `enabled` or
 `disabled`; a VLAN chosen twice, any other value and the key on a device
 that is not a switch are errors; a choice for a VLAN none of the switch's
 ports carries is a warning (it does nothing). In the Edit tab a switch has
-an **IGMP / MLD snooping** section: a row per VLAN (or range) with *Not
-configured — choose*, *Enabled* or *Disabled*.
+one table of its **VLANs** with a **Snooping** switch in each row; a VLAN
+without a choice says *not stated*.
 
 Snooping is Layer 2 only. What crosses a VLAN interface of a Layer 3 switch
 is **multicast routing** (PIM, see [Multicast](#multicast)): snooping never
@@ -1710,7 +1804,7 @@ routes, and routing never needs snooping. The snooping querier, fast
 leave and where unregistered multicast goes are the VLAN's [simulation
 attributes](#vlan-attributes-3).
 
-Making a switch a Layer 2 switch (unticking **Supports Layer 3**)
+Making a Layer 3 switch a Layer 2 switch
 asks first and lists what goes with it, in one undo step: its protocols
 and router ID, the groups on its interfaces, the addresses of every
 interface but its management interface, the VRFs of the others, its tunnel
@@ -1792,7 +1886,10 @@ devices:
 |---|---|
 | `id` | required, unique within the device across both lists. This is the stable identifier and the interface name used in references (`core1:Vlan10`). |
 | `label` | optional display name (defaults to the id) |
-| `dhcp` | `true` or `false`; **omitted means `false`**. `true`: the interface obtains its address by DHCP, so it has no manually configured addresses. Not on a loopback. See [DHCP](#dhcp). |
+| `ipv4` | the IPv4 method: `static` (the addresses are the ones under `ip`; the same as not written) or `dhcp` (the interface obtains its address by DHCP, so it has no IPv4 address under `ip`). `dhcp` not on a loopback. See [DHCP](#dhcp). |
+| `ipv6`, `ipv6_ra` | the IPv6 method, and a router's advertisements. See [IPv6 host configuration](#ipv6-host-configuration-ipv6-ipv6_ra). |
+| `protocols` | the parameters of a routing protocol or first-hop group on this interface. See [Routing services](#routing-services-protocols). |
+| `profiles`, `settings`, `x-<vendor>` | a managed network device's: the port profiles it uses, its own port settings, and vendor lines that are passed through. See [Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles). |
 | `ip` | the manually configured addresses: one address or a list, `ip: 10.0.0.1/30` or `ip: [192.0.2.1/24, 2001:db8::1/64]`. Addresses that aren't valid IPv4/IPv6 addresses give a *warning* and are shown as written (on a loopback they are an error); for `ip: dhcp` the warning says to write `ipv4: dhcp` instead (on a loopback: to write its address). **The addresses decide which networks the device belongs to.** |
 | `vrf` | name of the VRF the interface is assigned to (free text). Membership in a network is decided by the address alone. Its route distinguisher and targets: the device's [`vrfs`](#vrfs-vrfs). |
 | `tcp_mss` | an interface with an address or a tunnel: the largest TCP segment size its connections may state, 500–9000, or `pmtu` (by the path MTU). Configuration only. |
@@ -2171,7 +2268,7 @@ Every physical interface and every virtual or tunnel interface has an explicit D
 ```yaml
     interfaces:
       - {id: wan1, ipv4: dhcp, description: LTE modem}   # address assigned by DHCP
-      - {id: lan0, ip: 10.30.0.1/24}                     # dhcp omitted: false
+      - {id: lan0, ip: 10.30.0.1/24}                     # ipv4 omitted: static
       - {id: eth3}                                       # no address, and not DHCP either
 ```
 
@@ -2350,8 +2447,8 @@ parameters (each with its type, whether it is required — always, or by the
 others' values — and where it applies), who may run it, its badge, and its
 simulation. Nothing is enabled implicitly: a service is there when it is
 written, and its required fields are errors until they are. A device that
-may not run a service is told why ("a Layer 2 switch routes nothing: tick
-Supports Layer 3 first"); the Edit tab offers no switch for those, and a
+may not run a service is told why ("a Layer 2 switch routes nothing: make it
+a Layer 3 switch first"); the Edit tab offers no switch for those, and a
 written one stands under **Not used by this device** with its **Remove**. A **built-in** function is its
 appliance's: always there and not removable (an access point's Wireless
 access, a load balancer's Load balancing, an IDS/IPS's Inspection, a VPN
@@ -2697,8 +2794,7 @@ A router, a Layer 3 switch, a routed firewall, a server, a VM or a
 container can run a **DHCP server**; a router, a routed firewall, a
 server, a VM or a container a **DNS server** (a router's and a
 firewall's usually a forwarder: `forwarders` without zones). Both are off
-unless written; the Edit tab has a *Services* card with a checkbox for
-each.
+unless written; the Edit tab's *Services* have a switch for each.
 
 ```yaml
   - id: srv
@@ -4509,7 +4605,8 @@ window, the tables, the Edit tab):
 1. **configured**: explicit configuration on the object in the model, for
    example a relation's OSPF `hello` / `dead` or BFD `interval` /
    `multiplier`, a cable's `simulation: {latency, loss}` or `speed`, an
-   interface's `mtu`;
+   interface's `mtu`, a [device setting](#device-settings-config_profiles-port_profiles-custom_settings-roles)
+   the simulation uses (its own or a profile's);
 2. **object**: the simulation attribute written on the object itself, at
    its [level](#levels-where-an-attribute-is-written): a
    VLAN's (its network's), a relation's, a DHCP scope's or a DNS zone's
@@ -4580,7 +4677,7 @@ The tables below are generated from the registry
 attribute names (seconds, or milliseconds for latencies, BFD, the route
 recomputation delay, the ICMP rate limit and the beacon interval). A
 choice of on and off may also be written `true` / `false`. A list
-(`allow`, `listening`, `test_targets`) is one text with commas or a YAML
+(`listening`, `test_targets`) is one text with commas or a YAML
 list; `none` is an empty one. A per-VLAN value (`bridge_priority_vlans`) is
 a list of `VLAN: value` pairs, ranges allowed.
 
@@ -4590,8 +4687,8 @@ a list of `VLAN: value` pairs, ranges allowed.
 |---|---|---|---|---|
 | Link latency | 100 µs | 0 s – 10 s | about 20 km of fibre (5 µs per km); a cable in one building is far shorter | attribute `latency` (device); configured: a cable’s simulation: latency |
 | Packet loss | 0 % | 0 % – 100 % | a healthy link loses nothing | attribute `loss` (device); configured: a cable’s simulation: loss |
-| Loss-of-signal detection | 0 s | 0 s – 1 min | Junos hold-time down 0 ms (Cisco carrier-delay is the same idea) | attribute `los_detection` (interface) |
-| Link-up delay | 2 s | 0 s – 5 min | 1000BASE-T autonegotiation and link training (IEEE 802.3 clauses 28 and 40) take about 2 s | attribute `link_up_delay` (interface) |
+| Loss-of-signal detection | 0 s | 0 s – 1 min | Junos hold-time down 0 ms (Cisco carrier-delay is the same idea) | attribute `los_detection` (device) |
+| Link-up delay | 2 s | 0 s – 5 min | 1000BASE-T autonegotiation and link training (IEEE 802.3 clauses 28 and 40) take about 2 s | attribute `link_up_delay` (device) |
 | Default speed | 1 Gbit/s | 1 kbit/s – 1600 Gbit/s | 1000BASE-T, the usual access port | configured: a cable’s speed |
 | Flapping: down time | 5 s | 100 ms – 1 h | a demonstration value |  |
 | Flapping: up time | 10 s | 100 ms – 1 h | a demonstration value |  |
@@ -4601,10 +4698,10 @@ a list of `VLAN: value` pairs, ranges allowed.
 
 | Parameter | Default | Range | Source of the default | Also |
 |---|---|---|---|---|
-| ARP timeout | 4 h | 1 s – 2147483 s | Cisco IOS (4 h); RFC 826 sets none | attribute `arp_timeout` (interface) |
-| ARP retransmit interval | 1 s | 100 ms – 1 min | RFC 4861 RETRANS_TIMER (used for ARP as well) | attribute `arp_retransmit` (interface) |
-| ARP retries | 3 | 1 – 10 | RFC 4861 MAX_MULTICAST_SOLICIT (used for ARP as well) | attribute `arp_retries` (interface) |
-| NDP reachable time | 30 s | 1 s – 1 h | RFC 4861 REACHABLE_TIME | attribute `ndp_reachable_time` (interface) |
+| ARP timeout | 4 h | 1 s – 2147483 s | Cisco IOS (4 h); RFC 826 sets none | attribute `arp_timeout` (device) |
+| ARP retransmit interval | 1 s | 100 ms – 1 min | RFC 4861 RETRANS_TIMER (used for ARP as well) | attribute `arp_retransmit` (device) |
+| ARP retries | 3 | 1 – 10 | RFC 4861 MAX_MULTICAST_SOLICIT (used for ARP as well) | attribute `arp_retries` (device) |
+| NDP reachable time | 30 s | 1 s – 1 h | RFC 4861 REACHABLE_TIME | attribute `ndp_reachable_time` (device) |
 | MAC aging time | 5 min | 10 s – 1000000 s | IEEE 802.1D-2004 recommended ageing time | attribute `mac_aging` (device) |
 | Spanning tree | RSTP | `rstp`, `mstp`, `pvst`, `stp`, `off` | IEEE 802.1D-2004 (RSTP, the default of current switches) | attribute `stp_mode` (device) |
 | Default MTU | 1500 | 68 – 65535 | RFC 894 (IP over Ethernet) | configured: an interface’s mtu |
@@ -4614,13 +4711,13 @@ a list of `VLAN: value` pairs, ranges allowed.
 | Parameter | Default | Range | Source of the default | Also |
 |---|---|---|---|---|
 | Default TTL / hop limit | 64 | 1 – 255 | RFC 1700 (IANA); Linux, macOS and most routers | attribute `ttl` (device) |
-| Send ICMP errors | On | `on`, `off` | RFC 1812 §4.3 and RFC 4443 (routers and hosts send them) | attribute `icmp_errors` (interface) |
+| Send ICMP errors | On | `on`, `off` | RFC 1812 §4.3 and RFC 4443 (routers and hosts send them) | attribute `icmp_errors` (device) |
 | OSPF hello interval | 10 s | 1 s – 65535 s | RFC 2328 Appendix C.3 | configured: an OSPF relation’s hello and dead |
 | BGP keepalive | 1 min | 1 s – 21845 s | Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s | configured: a BGP relation’s keepalive and hold |
 | BFD interval | 300 ms | 3 ms – 10 s | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s interval and multiplier |
 | BFD multiplier | 3 | 1 – 255 | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s multiplier |
 | VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
-| IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 9776 §8.2 and RFC 9777 §9.2 (125 s) | attribute `igmp_query_interval` (interface) |
+| IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 9776 §8.2 and RFC 9777 §9.2 (125 s) | attribute `igmp_query_interval` (device) |
 | Route recomputation delay | 200 ms | 0 s – 1 min | Junos spf-options delay (200 ms) | attribute `spf_delay` (device) |
 
 #### Layer 4 – Transport (8)
@@ -4636,7 +4733,7 @@ a list of `VLAN: value` pairs, ranges allowed.
 | Test traffic type | ICMP echo | `icmp`, `tcp`, `udp`, `multicast` | ping, the usual first test | attribute `test_type` (device) |
 | Application response timeout | 5 s | 100 ms – 10 min | dig’s default timeout (5 s); Windows ping waits 4 s | attribute `app_timeout` (device) |
 
-#### Device attributes (74)
+#### Device attributes (79)
 
 | Key | Attribute | Default | Range | Source of the default | Applies to | Also device-wide |
 |---|---|---|---|---|---|---|
@@ -4687,6 +4784,11 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `respond_to_broadcast_ping` | Respond to broadcast ping | Off | `on`, `off` | Linux icmp_echo_ignore_broadcasts (RFC 1122 §3.2.2.6 allows ignoring them) | devices with an address |  |
 | `icmp_rate_limit` | ICMP error rate limit (ms) | 500 ms | 0 s – 1 min | Cisco IOS ip icmp rate-limit unreachable (500 ms); RFC 1812 §4.3.2.8 | devices with an address |  |
 | `directed_broadcast` | Forward directed broadcasts | Off | `on`, `off` | RFC 2644 (off by default since 1999) | routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) |  |
+| `proxy_arp` | Proxy ARP | Off | `on`, `off` | off unless configured (security.proxy_arp; Cisco IOS answers by default, the hardening guides switch it off) | routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches; firewalls |  |
+| `icmp_redirects` | Send ICMP redirects | Off | `on`, `off` | off unless configured (security.icmp_redirects; RFC 1812 §5.2.7.2; Cisco IOS sends them by default) | routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches; firewalls |  |
+| `icmp_unreachables` | Send ICMP unreachables | On | `on`, `off` | RFC 1812 §4.3.2 (routers send them; security.icmp_unreachables switches them off) | routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches; firewalls |  |
+| `gratuitous_arp_send` | Send gratuitous ARP | On | `on`, `off` | RFC 5227 §2.3 (an interface announces its address when it comes up) | routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches; firewalls |  |
+| `gratuitous_arp_accept` | Accept gratuitous ARP | On | `on`, `off` | RFC 826 merge (an entry it has is updated; none is created) | routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches; firewalls |  |
 | `storm_control_broadcast` | Storm control: broadcast | off | 0 (off) – 100000000 | off unless configured (Cisco storm-control) | switches |  |
 | `storm_control_multicast` | Storm control: multicast | off | 0 (off) – 100000000 | off unless configured (Cisco storm-control) | switches |  |
 | `deny_action` | Deny action | Drop | `drop`, `reject` | the implicit deny of PAN-OS and Cisco ASA (silent) | firewalls |  |
@@ -4767,21 +4869,22 @@ which the RFC allows.
 
 | Device type | Device-wide simulation attributes |
 |---|---|
-| Router (`router`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover` |
-| Switch (`switch`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `mac_aging`, `stp_mode`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `mac_table_size`, `stp_hello`, `stp_forward_delay`, `stp_max_age`, `bridge_priority`, `bridge_priority_vlans`, `stp_edge`, `stp_bpdu_guard`, `stp_link_type`, `lacp_rate`, `lacp_mode`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `storm_control_broadcast`, `storm_control_multicast`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover`, `router_port_aging` |
-| Firewall (`firewall`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `ha_failover`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `deny_action`, `stateful`, `tcp_session_timeout`, `tcp_handshake_timeout`, `udp_session_timeout`, `icmp_session_timeout`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover`, `multicast_passthrough` |
+| Router (`router`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `proxy_arp`, `icmp_redirects`, `icmp_unreachables`, `gratuitous_arp_send`, `gratuitous_arp_accept`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover` |
+| Switch (`switch`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `mac_aging`, `stp_mode`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `mac_table_size`, `stp_hello`, `stp_forward_delay`, `stp_max_age`, `bridge_priority`, `bridge_priority_vlans`, `stp_edge`, `stp_bpdu_guard`, `stp_link_type`, `lacp_rate`, `lacp_mode`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `proxy_arp`, `icmp_redirects`, `icmp_unreachables`, `gratuitous_arp_send`, `gratuitous_arp_accept`, `storm_control_broadcast`, `storm_control_multicast`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover`, `router_port_aging` |
+| Firewall (`firewall`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `ha_failover`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `proxy_arp`, `icmp_redirects`, `icmp_unreachables`, `gratuitous_arp_send`, `gratuitous_arp_accept`, `deny_action`, `stateful`, `tcp_session_timeout`, `tcp_handshake_timeout`, `udp_session_timeout`, `icmp_session_timeout`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover`, `multicast_passthrough` |
 | Access point (`ap`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `association_time`, `beacon_interval`, `client_idle_timeout`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `multicast_to_unicast` |
-| Load balancer (`load_balancer`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover` |
+| Load balancer (`load_balancer`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `proxy_arp`, `icmp_redirects`, `icmp_unreachables`, `gratuitous_arp_send`, `gratuitous_arp_accept`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover` |
 | IDS/IPS (`ids_ips`) | `los_detection`, `link_up_delay`, `boot_time`, `fail_mode`, `inspection_latency` |
-| VPN gateway (`vpn_gateway`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `ike_lifetime`, `child_lifetime`, `rekey_margin`, `dpd_interval`, `dpd_retries`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover`, `multicast_over_tunnel` |
+| VPN gateway (`vpn_gateway`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `ike_lifetime`, `child_lifetime`, `rekey_margin`, `dpd_interval`, `dpd_retries`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `proxy_arp`, `icmp_redirects`, `icmp_unreachables`, `gratuitous_arp_send`, `gratuitous_arp_accept`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover`, `multicast_over_tunnel` |
 | Security gateway (`security_gateway`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 | Server (`server`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
-| Virtual machine (`vm`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover` |
+| Virtual machine (`vm`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `directed_broadcast`, `proxy_arp`, `icmp_redirects`, `icmp_unreachables`, `gratuitous_arp_send`, `gratuitous_arp_accept`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `pim_dr_priority`, `spt_switchover` |
 | Container (`container`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `lacp_rate`, `lacp_mode`, `response_time`, `restart_policy`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 | Storage (`storage`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 | Endpoint (`endpoint`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `test_traffic`, `test_interval`, `test_type`, `app_timeout`, `boot_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `test_targets`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 | Cloud (`cloud`) | `latency`, `loss`, `los_detection`, `link_up_delay`, `boot_time`, `multicast` |
 | System (`system`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `snmp_interval`, `snmp_timeout`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `icmp_probe_interval` |
+| The twelve [equipment types](#equipment-types) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 
 Validation reports, as errors: an unknown key in a `simulation:` block
 (with a suggestion), an attribute written at the wrong level (it names the
@@ -4803,7 +4906,7 @@ devices:
     simulation: {latency: 15, loss: 0.5}
   - id: fw1
     type: firewall
-    simulation: {default_action: reject, allow: "tcp/443, icmp", udp_session_timeout: 60}
+    simulation: {deny_action: reject, udp_session_timeout: 60}
   - id: web
     type: server
     simulation: {listening: [tcp/443, tcp/80], respond_to_ping: false}
@@ -5408,8 +5511,8 @@ next to the object and field they concern.
   (the message names its level: device, VLAN, relation or
   service), one that doesn't apply to the device or object, a value out of
   range or not one; see [Levels](#levels-where-an-attribute-is-written);
-* network services: `services` on a device that is not a server, VM or
-  container; a DHCP server without a scope or a scope missing its network,
+* network services: a service on a device that
+  [may not run it](#services-the-registry-and-its-catalog); a DHCP server without a scope or a scope missing its network,
   range, gateway or DNS servers; a range outside its network, containing
   the gateway or a static address, or overlapping another scope; a bad
   lease time, exclusion, reservation or domain; a DNS server without a
@@ -5555,6 +5658,8 @@ VLANs is routed, not "access in VLAN 1").
 | `relation-vrf-mismatch` | warning | a relation between interfaces in different VRFs (only where both name a VRF: a VRF interface facing one without, as a provider edge facing a customer, is normal) | relation endpoints; interfaces: `vrf` |
 | `snooping-not-configured` | warning | a switch that carries VLANs on its ports without an IGMP / MLD snooping choice for each (one finding per switch, listing them); until chosen the simulation floods their multicast | devices (switches): `igmp_mld_snooping`; their ports' and aggregates' `vlans` |
 | `unmanaged-loop` | warning | cables that close a loop of unmanaged switches only (or lead from one back to itself): no spanning tree blocks it | devices (switches): `unmanaged`; links |
+| `dhcp-no-server` | warning | a DHCP client that no DHCP server of the model reaches: none with a scope of its subnet in its broadcast domain, and no DHCP relay there to one. Nothing is reported in a model without a DHCP server, or for an interface cabled to a cloud | interfaces: `ipv4`, `dhcp_relay`; `services.dhcp`: `scopes`; links and VLANs |
+| `dhcp-relay-no-server` | warning | a `dhcp_relay` address that is no DHCP server of the model | interfaces: `dhcp_relay`; `services.dhcp` |
 | `multicast-no-querier` | warning | an interface that joins a group in a subnet where no multicast router (PIM, its querier not off) has an interface, and no switch on its Layer 2 way is a snooping querier | interfaces: `multicast.join`, `ip`; devices: `protocols.pim`, simulation `igmp_querier`, `snooping_querier`; links |
 | `multicast-no-rp` | warning | routers in PIM sparse mode and any-source groups joined or streamed, but no rendezvous point (no `rp`, no `candidate_rp: yes`, no relation `rp`) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |
 | `multicast-rp-conflict` | warning | routers of one PIM domain whose RP for a joined or streamed any-source group differs (each uses its own static `rp`, else its PIM relations' `rp`, else the domain's candidate RP) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |

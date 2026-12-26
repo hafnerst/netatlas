@@ -1,6 +1,7 @@
 # Device configuration export
 
-*Export device configuration…* (the device's right-click menu) writes what the
+*Export device configuration…* (the device's right-click menu; for the selected
+device also **Export → Device configuration (YAML)…**) writes what the
 model states about **one device** as a standalone YAML file, for a person or a
 tool that configures that device. It is not a NetAtlas model: it has its own
 `schema_version`, no topology and no other device.
@@ -267,9 +268,9 @@ are written by the same rules as everything else in this file.
   order listed, then the device's own values, and for each interface the port
   profiles and the port's own values on top. The value wins that the
   [Which value wins](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles)
-  rule names. The file does not say where a value came from, unless the export is
-  made with origins: then each value carries a `# from profile hardening` or
-  `# set on the device` comment.
+  rule names. The file the app writes does not say where a value came from. The
+  export function has an option for it (`origins`): then each value carries a
+  `# from profile hardening` or `# set on the device` comment.
 * **Not stated, not defaulted.** A setting the model does not state is not in
   `settings`. It is listed in `not_stated`, per category, so the person who
   configures the device sees what the model left open. Absent is not `false`,
