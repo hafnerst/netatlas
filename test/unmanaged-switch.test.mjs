@@ -174,7 +174,7 @@ test('spanning tree: an unmanaged switch is one shared segment; a managed port o
 });
 
 test('BPDU guard behind an unmanaged switch: the managed port hears the bridge on its far side and is err-disabled', () => {
-  const y = ring().replace("  - {id: c, a: \"s1:p2\", b: \"s2:p2\"}\n", '').replace('{id: s1, type: switch, igmp_mld_snooping: {1: disabled}, interfaces: [{id: p1, vlans: 1}', '{id: s1, type: switch, igmp_mld_snooping: {1: disabled}, interfaces: [{id: p1, vlans: 1, simulation: {stp_bpdu_guard: on}}');
+  const y = ring().replace("  - {id: c, a: \"s1:p2\", b: \"s2:p2\"}\n", '').replace('{id: s1, type: switch, igmp_mld_snooping: {1: disabled}, interfaces: [{id: p1, vlans: 1}', '{id: s1, type: switch, igmp_mld_snooping: {1: disabled}, interfaces: [{id: p1, vlans: 1, settings: {l2: {bpdu_guard: true}}}');
   const s = new S.Simulation(model(y));
   s.runTo(4000);
   const e = s.events().filter((x) => x.what === 'BPDU guard');

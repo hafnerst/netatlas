@@ -577,10 +577,11 @@ fix the code, reply in the thread, then resolve it.
   cells outside it. An import message never quotes a cell; the problem's
   `value` carries it. A rule across cells is a conditional format, not a
   data validation (Excel caps those at 255 characters), and every rule a
-  formula can express is in the conditional formats, for Excel without
-  macros; `check:office` computes them in LibreOffice on the shared
-  vectors. Code generated into a file (VBA) is fixed ASCII text: model
-  text never enters code, macros read cells at run time.
+  formula can express is in the conditional formats; `check:office`
+  computes them in LibreOffice on the shared vectors. A warning formula
+  repeats a rule of `rowProblems` with its exceptions: test it against the
+  contract for every protocol, not only on samples. The workbooks hold no
+  macros, and an import refuses one that does.
 * **Caps.** A cap on input is also a cap on what is kept per input: undo
   snapshots need a memory budget measured at the caps. An export that the
   app imports again is tested at the model's limits, not on samples.

@@ -64,12 +64,12 @@ test('Layer 4 has its eight parameters; Layer 2 the default MTU, Layer 3 Send IC
     assert.ok(Pm.relationParams({ base: 'https', lbService: true, serverService: true }).some((p) => p.key === k), k);
   }
   for (const k of ['test-traffic', 'test-targets', 'test-interval', 'test-type', 'app-timeout']) assert.ok(byType.get('endpoint').includes(k), k);
-  // storm control is a port's, directed broadcasts an interface's
-  for (const k of ['storm-bc', 'storm-mc']) assert.ok(!byType.get('switch').includes(k) && Pm.paramDef(k).level === 'interface', k);
-  assert.ok(!byType.get('router').includes('directed-broadcast') && Pm.paramDef('directed-broadcast').level === 'interface');
+  // storm control holds on all ports of a switch, directed broadcasts on all interfaces of a router
+  for (const k of ['storm-bc', 'storm-mc']) assert.ok(byType.get('switch').includes(k) && !byType.get('server').includes(k), k);
+  assert.ok(byType.get('router').includes('directed-broadcast') && !byType.get('server').includes('directed-broadcast'));
   assert.ok(byType.get('system').includes('icmp-probe'));
-  // the client idle timeout is the access point's; the beacon interval a radio's
-  assert.ok(byType.get('ap').includes('ap-idle') && !byType.get('ap').includes('ap-beacon') && Pm.paramDef('ap-beacon').level === 'interface');
+  // the client idle timeout and the beacon interval (of all its radios) are the access point's
+  assert.ok(byType.get('ap').includes('ap-idle') && byType.get('ap').includes('ap-beacon') && !byType.get('endpoint').includes('ap-beacon'));
   assert.ok(!byType.get('server').includes('fw-action'));
 });
 
@@ -434,7 +434,7 @@ devices:
   - {id: sw2, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]${sw}}
   - {id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.254}], simulation: {respond_to_broadcast_ping: "on"}}
   - {id: h2, type: server, interfaces: [{id: eth0, ip: 10.0.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.254}]}
-  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.254/24${r}}, {id: g1, ip: 10.9.0.1/24}]}
+  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.254/24}, {id: g1, ip: 10.9.0.1/24}]${r}}
   - {id: h9, type: endpoint, interfaces: [{id: eth0, ip: 10.9.0.9/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
 links:
   - {id: a, a: "sw1:p1", b: "sw2:p1"}
@@ -497,11 +497,11 @@ test('a storm: a loop without spanning tree circulates and multiplies broadcasts
   assert.deepEqual(s.storms(), []);
   assert.ok(ev(s, (x) => x.what === 'Storm over').length === 1);
   // storm control on sw1 drops the looping broadcasts at its ports
-  const sc = sim(LAN(', simulation: {stp_mode: "off"}').replace('{id: sw1, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}, {id: p4, vlans: 1}]', '{id: sw1, type: switch, interfaces: [{id: p1, vlans: 1, simulation: {storm_control_broadcast: 500}}, {id: p2, vlans: 1, simulation: {storm_control_broadcast: 500}}, {id: p3, vlans: 1}, {id: p4, vlans: 1}]'));
+  const sc = sim(LAN(', simulation: {stp_mode: "off"}').replace(/(\{id: sw1, .*simulation: \{stp_mode: "off")/, '$1, storm_control_broadcast: 500'));
   sc.runTo(2500);
   sc.sendTest({ from: 'h2', to: '10.0.0.255', kind: 'icmp' });
   sc.runTo(3000);
-  assert.ok(ev(sc, (x) => x.what === 'storm control' && /far above its threshold of 500 frames\/s \(set on sw1:p[12]\)/.test(x.detail)).length >= 1);
+  assert.ok(ev(sc, (x) => x.what === 'storm control' && /far above its threshold of 500 frames\/s \(device\)/.test(x.detail)).length >= 1);
   // spanning tree back on (a live change): the loop is blocked, the storm over
   s.restore('link:b');
   s.runTo(s.now + 3000);
@@ -555,7 +555,7 @@ test('a wireless client silent for its access point’s idle timeout is disassoc
   const s = sim(`netatlas: 1
 title: wifi
 devices:
-  - {id: ap, type: ap, services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: w, security: open}]}}, interfaces: [{id: w, simulation: {beacon_interval: 100ms}}, up], simulation: {client_idle_timeout: 20}}
+  - {id: ap, type: ap, services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: w, security: open}]}}, interfaces: [w, up], simulation: {client_idle_timeout: 20, beacon_interval: 100ms}}
   - {id: phone, type: endpoint, interfaces: [{id: wlan0, ip: 10.0.0.5/24}]}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}]}
 links:

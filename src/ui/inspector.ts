@@ -56,13 +56,12 @@ import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
 import { DeviceForm, FormPart } from '../model/form-parts';
-import { askAssignVlans, AssignPort } from './assign-vlans';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
 import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
 import { technologySuggestions } from './ic-class';
-import { deviceAttributes, interfaceAttributes, relationAttributes, vlanAttributes } from '../analysis/sim/attrs';
-import { ParamDef as SimParamDef, ParamValue, SimParams, ceRef, deviceParamByYaml, fieldText, fieldUnit, formatValue, hvRef, ifaceRef, parseValue, relRef, scopeRef, serviceParams, vlanRef, vswRef, zoneRef } from '../analysis/sim/params';
+import { deviceAttributes, relationAttributes, vlanAttributes } from '../analysis/sim/attrs';
+import { ParamDef as SimParamDef, ParamValue, SimParams, ceRef, deviceParamByYaml, fieldText, fieldUnit, formatValue, hvRef, parseValue, relRef, scopeRef, serviceParams, vlanRef, vswRef, zoneRef } from '../analysis/sim/params';
 import { derivedRecords } from '../model/netservices';
 import { CONTAINER_DRIVERS, CONTAINER_ENGINES, HOST_IFACE_ROLES, HV_PLATFORMS, IPVLAN_MODES, MACVLAN_MODES, TEAMINGS, VSWITCH_TYPES } from '../model/types';
 import { containerNetworks, hostOf, portGroupAttachments, portGroupL2, portGroupText, vethNetwork, isGuest, isVm, isContainer, mayHostVms, mayHostContainers } from '../model/virtual';
@@ -80,8 +79,8 @@ import { VpnCardHost, vpnCard } from './vpn-card';
 import { CardState, renderConfigCard } from './settings-card';
 import type { AddServer } from '../editor/connections-doc';
 import { ServerLinksHost, askServerPlace, serverEntries, serverLinks } from './server-links';
-import { PortTile, PortsOp, PortsPreview, PortsState, focusPortsPanel, newPortsState, renderPortsPanel } from './ports-panel';
-import { BulkOp, groupPortPlan, planPortEdit, portNames } from '../model/bulk-ports';
+import { PortTile, PortsOp, PortsPreview, editPorts } from './ports-dialog';
+import { BulkOp, bulkPorts, groupPortPlan, planPortEdit, portNames } from '../model/bulk-ports';
 import { natSides } from '../model/nat-ways';
 import { ServiceClient, managedAccessPoints, ntpClients, serviceClients } from '../analysis/service-clients';
 import { suggestDhcpGateway, suggestManagementInterface, suggestManagementVrf } from '../analysis/field-suggest';
@@ -141,12 +140,12 @@ export interface EditorHost {
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
   /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
   deviceView?(device: string): void;
-  /** the ports chosen in Edit several ports changed (none: the panel is closed): their marks in the diagram */
+  /** the ports chosen in Edit several ports changed (none: it is closed): their marks in the diagram */
   portsChosen?(device: string, ports: string[]): void;
   /** run an edit made outside `onClick` / `onChange`; one the lock refuses only says why */
   guarded?(run: () => void): void;
-  /** say something to a screen reader, from a live region outside the panels that are redrawn */
-  announce?(text: string): void;
+  /** take the last step back (Edit several ports undoes its own steps while it is open) */
+  undo?(): void;
   /** how the model's file is saved, in words (for the model settings) */
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
@@ -789,8 +788,6 @@ export class Editor {
 
   /** a simulation is running: the device's Simulation section is drawn by renderSimSection (editable), not in the read-only form */
   private simOutside = false;
-  /** the simulation parameters (YAML names) a category of the form drew itself: Simulation & other leaves them out */
-  private simTaken = new Set<string>();
   /** the helpers of the device's form being drawn (renderDevice makes them anew each time) */
   private kit: FormKit | null = null;
 
@@ -816,8 +813,6 @@ export class Editor {
       return;
     }
     const s = this.sel;
-    // Edit several ports belongs to its device: another selection closes it
-    if (this.ports && !(s && s.kind === 'device' && doc.text(['devices', s.index, 'id']) === this.ports.device)) this.closePorts();
     if (!s || (s.kind !== 'document' && !doc.entities(s.kind)[s.index])) {
       box.appendChild(wrap);
       this.sel = null;
@@ -973,8 +968,6 @@ export class Editor {
   private markSelection(wrap: HTMLElement): void {
     const s = this.sel;
     if (!s || s.kind === 'document') return;
-    // (Edit several ports is what is being worked on: nothing else is marked or scrolled to)
-    if (wrap.querySelector('#ports-panel')) return;
     // the ends of a selected relation or link: the interfaces (or devices) it is attached to in the diagram
     if (s.kind === 'relation' || s.kind === 'link') {
       const ends = wrap.querySelectorAll('.ep-bind');
@@ -1784,7 +1777,6 @@ export class Editor {
     const doc = this.doc;
     const form = doc.deviceForm(index);
     const kit = (this.kit = this.formKit(index, form));
-    this.simTaken = new Set();
     const unmanaged = doc.switchKind(index) === 'unmanaged';
     w.appendChild(this.identityPart(base, index, kit.caps.canBeGuest !== null));
     if (unmanaged) w.appendChild(this.e('p', { class: 'unmanaged-note muted small' }, ['Unmanaged: no configuration, VLANs or services. It forwards every frame it receives.']));
@@ -1794,11 +1786,6 @@ export class Editor {
     const built = this.applianceGroups(base, index);
     for (const part of form.parts) {
       if (part.key === 'identity') continue;
-      // (Edit several ports stands here in place of the interfaces, while it is open)
-      if (part.key === 'ifaces' && kit.device && this.ports && this.ports.device === kit.id && !this.simOutside) {
-        cats.appendChild(this.portsPanel(index, kit.device, this.ports));
-        continue;
-      }
       let make = (): CategorySpec | null => this.basePart(kit, part, built);
       for (const m of FORM_MODULES) {
         const b = m.parts[part.key];
@@ -1844,15 +1831,13 @@ export class Editor {
       partKids: (part) => this.partKids(part),
       serviceFields: (def) => this.serviceFields(base.concat('services', def.id), def, index),
       serviceSwitch: (sid, label) => this.useToggle('remove-service', index, sid, label, id, `Turn ${label} off (asks first when it has values)`),
-      simRows: (yaml) => this.simRows(index, yaml),
-      simSaid: (yaml) => this.simSaid(index, yaml),
       vpnFill: this.vpnFills(base),
     };
   }
 
   /** What a category holds before the modules refine it (null: nothing to show). `built`: the parts of applianceGroups. */
   private basePart(kit: FormKit, part: FormPart, built: HTMLElement[]): CategorySpec | null {
-    const { doc, index, base } = kit;
+    const { index, base } = kit;
     const spec = (kids: Array<HTMLElement | null>, summary: string, info?: string, more: Partial<CategorySpec> = {}): CategorySpec => ({ key: part.key, title: part.title, kids, summary, info, ...more });
     const appl = (key: string): HTMLElement | null => built.find((x) => x.getAttribute('data-group') === key) || null;
     const own = (key: string): HTMLElement[] => {
@@ -1876,10 +1861,6 @@ export class Editor {
       case 'opaque-transit': {
         const n = this.itemsAt(base.concat('opaque_transit'));
         return spec(own('opaque-transit'), n ? plural(n, 'group') : 'none: nothing passes');
-      }
-      case 'transit': {
-        const rows = kit.simRows(['latency', 'loss']);
-        return rows.length ? spec(rows, '') : null;
       }
       case 'ifaces':
         return this.ifacesPart(kit, part, appl('port-pairs'), appl('management'));
@@ -1905,10 +1886,9 @@ export class Editor {
         const rest = this.otherProps(base, 'device');
         if (rest.firstChild) extra.push(rest);
         const nAttrs = extra.reduce((n, x) => n + x.querySelectorAll('.g-row').length, 0);
-        const nSim = this.writtenSim(base).filter((y) => !this.simTaken.has(y)).length;
-        const placed = ['port_sides', 'logical_side', 'tier'].some((k) => !!doc.get(base.concat(k)));
-        const said = [nSim ? plural(nSim, 'simulation value') : '', placed ? 'diagram placement' : '', nAttrs ? plural(nAttrs, 'attribute') : ''].filter((x) => !!x);
-        return spec([sim, this.placementGroup(base, o), this.group('Attributes', extra, 'more', nAttrs ? `${nAttrs} set` : 'nothing set')], said.join(' · ') || 'nothing set', 'The simulation parameters, where its ports sit in the diagram, and free attributes.');
+        const nSim = [base].concat(this.serviceSimOwners(index).map((x) => x.o.path)).reduce((n, p) => n + this.writtenSim(p).length, 0);
+        const said = [nSim ? plural(nSim, 'simulation value') : '', nAttrs ? plural(nAttrs, 'attribute') : ''].filter((x) => !!x);
+        return spec([sim, ...(this.simOutside ? [] : this.serviceSimSections(index)), this.group('Attributes', extra, 'more', nAttrs ? `${nAttrs} set` : 'nothing set')], said.join(' · ') || 'nothing set', 'The simulation parameters and free attributes.');
       }
       case 'unused':
         return this.unusedPart(kit, part);
@@ -1944,9 +1924,8 @@ export class Editor {
     this.renderInterfaces(box, index, form);
     const take = (sel: string): HTMLElement | null => box.querySelector(`:scope > ${sel}`) as HTMLElement | null;
     const unmanaged = doc.switchKind(index) === 'unmanaged';
-    const nports = device ? device.interfaces.length : 0;
     const kids: Array<HTMLElement | null> = [];
-    if (nports && !unmanaged && (caps.l2Forward || nports > 1)) kids.push(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Edit several ports…'])]));
+    kids.push(this.placementGroup(base, 'device'));
     if (caps.switchFeatures && !unmanaged) kids.push(this.snoopingGroup(base, index));
     if (form.ports.portPairs !== 'no') kids.push(pairs);
     kids.push(take('[data-list="interfaces"]'));
@@ -2415,67 +2394,47 @@ export class Editor {
 
   // ------------------------------------------------------ Edit several ports
 
-  /** Edit several ports, while it is open: whose ports, which are chosen, and the change being prepared. */
-  private ports: PortsState | null = null;
-
-  /** Open Edit several ports on a device (the selected port, if one is, is chosen). Draw the Inspector after it, then `focusPorts`. */
-  openPorts(device: string): void {
-    const m = this.doc.result.model;
-    const d = m ? m.index.devices.get(device) : undefined;
-    if (!d) return;
-    const ref = this.selectedRef() || '';
-    const pre = `iface:${device}:`;
-    const port = ref.indexOf(pre) === 0 ? ref.slice(pre.length) : '';
-    if (!this.ports || this.ports.device !== device) this.ports = newPortsState(device, d.interfaces.some((i) => i.id === port) ? [port] : []);
-  }
-
-  /** Show the panel at the top of the Inspector, with the focus in its ports. */
-  focusPorts(box: HTMLElement): void {
-    const p = box.querySelector('#ports-panel') as HTMLElement | null;
-    if (!p) return;
-    p.scrollIntoView({ block: 'start' });
-    focusPortsPanel(p);
-  }
-
-  private closePorts(): void {
-    if (!this.ports) return;
-    const dev = this.ports.device;
-    this.ports = null;
-    if (this.host.portsChosen) this.host.portsChosen(dev, []);
-  }
-
-  private portsPanel(devIndex: number, dev: Device, state: PortsState): HTMLElement {
-    const model = this.doc.result.model as Model;
-    // the model as it is at each call: an undo while the panel is open changes it
-    const now = (): Device => (this.doc.result.model as Model).index.devices.get(dev.id) as Device;
-    const tiles = dev.interfaces.map((i): PortTile => {
-      const l2 = portL2(model, dev.id, i.id);
-      const lid = model.index.ifaceLink.get(ifaceKey(dev.id, i.id));
-      const link = lid !== undefined ? model.index.links.get(lid) : undefined;
-      const far = link ? (link.a.device === dev.id && link.a.iface === i.id ? link.b : link.a) : undefined;
-      const mode: PortTile['mode'] = !l2 ? 'none' : l2.kind === 'access' || l2.kind === 'trunk' || l2.kind === 'routed' ? l2.kind : 'none';
-      const words = mode === 'access' ? `access VLAN ${(l2 as PortL2).untagged}` : mode === 'trunk' ? `trunk ${vlanRangesText((l2 as PortL2).vlans).replace(/,/g, ', ')}${(l2 as PortL2).native !== undefined ? ` (native ${(l2 as PortL2).native})` : ''}` : mode === 'routed' ? 'routed' : 'no VLAN';
-      return { id: i.id, mode, ...(mode === 'access' ? { vlan: (l2 as PortL2).untagged } : {}), text: words + (l2 && l2.lag ? `, member of ${l2.lag}` : ''), peer: far ? far.device : '', down: i.adminState === 'down' };
+  /** Edit several ports… of a device (ui/ports-dialog.ts): the selected port, if one is, is chosen. Every write is one undo step. */
+  async editPorts(device: string): Promise<void> {
+    // the model as it is at each call: every change made in the dialog replaces it
+    const model = (): Model => this.doc.result.model as Model;
+    const now = (): Device => model().index.devices.get(device) as Device;
+    const devIndex = this.doc.entities('device').findIndex((x) => x.id === device);
+    if (!this.doc.result.model || !model().index.devices.has(device) || devIndex < 0) return;
+    const doc = this.doc;
+    // an aggregate's members as the file writes them (also when the aggregate is refused and the model has none): they take its VLANs
+    const memberOf = new Map<string, string>();
+    for (const en of doc.interfaceEntries(devIndex)) if (en.kind === 'logical' && en.id) for (const m of this.listTexts(en.path.concat('members'))) if (!memberOf.has(m)) memberOf.set(m, en.id);
+    const tiles = (): PortTile[] => bulkPorts(now()).map((i): PortTile => {
+      const l2 = portL2(model(), device, i.id);
+      const lid = model().index.ifaceLink.get(ifaceKey(device, i.id));
+      const link = lid !== undefined ? model().index.links.get(lid) : undefined;
+      const far = link ? (link.a.device === device && link.a.iface === i.id ? link.b : link.a) : undefined;
+      const mode: PortTile['mode'] = l2 && (l2.kind === 'access' || l2.kind === 'trunk' || l2.kind === 'routed') ? l2.kind : 'none';
+      const words = !l2 || mode === 'none' ? 'no VLAN' : mode === 'access' ? `access VLAN ${l2.untagged}` : mode === 'routed' ? 'routed' : `trunk ${vlanRangesText(l2.vlans).replace(/,/g, ', ')}${l2.native !== undefined ? ` (native ${l2.native})` : ''}`;
+      const lag = (l2 && l2.lag) || memberOf.get(i.id);
+      return {
+        id: i.id, mode, ...(mode === 'access' && l2 ? { vlan: l2.untagged } : {}),
+        text: words + (lag ? `, member of ${lag}` : ''),
+        ...(i.members.length ? { aggregate: true, peer: plural(i.members.length, 'member port') } : { peer: far ? (far.iface !== undefined ? `${far.device}:${far.iface}` : far.device) : '' }),
+        state: i.adminState || '',
+      };
     });
-    const vlans: Array<{ id: number; name: string }> = [];
-    for (const r of vlanTable(model, dev.id)) for (let v = r.from; v <= r.to; v++) {
-      const n = model.networks.find((x) => x.vlan === v);
-      vlans.push({ id: v, name: n ? (n.label && n.label !== n.id ? `${n.label} (${n.id})` : n.id) : '' });
-    }
-    const target = (p: string): string => `${dev.id}:${p}`;
+    const target = (p: string): string => `${device}:${p}`;
     const holds = (p: string): boolean => portHoldsSettings(now(), p);
-    const profiles = dev.interfaces.some((i) => holds(i.id)) ? model.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [];
     const preview = (ports: string[], op: PortsOp): PortsPreview => {
       if (op.kind !== 'profile') {
-        const g = groupPortPlan(planPortEdit(now(), ports, op as BulkOp));
+        const g = groupPortPlan(planPortEdit(now(), ports, op as BulkOp, memberOf));
         return { changes: g.changes.map((x) => x.text), left: g.left.map((x) => x.text) };
       }
       // a profile: the ports that get the same settings from it, together
       const by = new Map<string, string[]>();
       const had: string[] = [];
-      const none = ports.filter((p) => !holds(p));
-      for (const c of this.doc.applyProfilePreview('port', op.id, ports.filter(holds).map(target))) {
-        const port = c.target.slice(dev.id.length + 1);
+      const physical = new Set(now().interfaces.map((i) => i.id));
+      const none = ports.filter((p) => physical.has(p) && !holds(p));
+      const aggregates = ports.filter((p) => !physical.has(p));
+      for (const c of doc.applyProfilePreview('port', op.id, ports.filter((p) => physical.has(p) && holds(p)).map(target))) {
+        const port = c.target.slice(device.length + 1);
         const what = c.changes.map((x) => `${x.id}: ${x.from ? valueText(x.from.value) : 'not stated'} → ${x.to ? valueText(x.to.value) : 'not stated'}`);
         const text = what.length ? what.slice(0, 6).join('; ') + (what.length > 6 ? `; and ${what.length - 6} more` : '') : 'no value in effect changes';
         if (c.already) had.push(port);
@@ -2486,42 +2445,56 @@ export class Editor {
         left: [
           ...(had.length ? [`${plural(had.length, 'port')} left alone: ${op.id} is already there (${portNames(had)})`] : []),
           ...(none.length ? [`${plural(none.length, 'port')} left alone: only management interfaces hold settings here (${portNames(none)})`] : []),
+          ...(aggregates.length ? [`${plural(aggregates.length, 'port')} left alone: a profile goes on the member ports (${portNames(aggregates)})`] : []),
         ],
       };
     };
-    return renderPortsPanel({
+    const m = model();
+    const ref = this.selectedRef() || '';
+    const pre = `iface:${device}:`;
+    const form = doc.deviceForm(devIndex);
+    await editPorts({
       doc: this.d,
-      device: dev.id,
+      device: this.devName(devIndex),
       tiles,
-      vlans,
-      profiles,
-      locked: this.doc.readOnly,
-      preview,
-      apply: (ports, op) => (this.host.guarded || ((run: () => void): void => run()))(() => {
-        let n: number;
-        if (op.kind === 'profile') n = this.doc.applyProfile('port', op.id, ports.filter(holds).map(target));
-        else {
-          const rows = planPortEdit(now(), ports, op as BulkOp);
-          n = rows.filter((r) => r.write).length;
-          this.doc.applyPortPlan(devIndex, rows, `Edit ${plural(n, 'port')} of ${dev.id}`);
-        }
-        this.host.changed(`${plural(n, 'port')} of ${dev.id} changed (Ctrl+Z undoes all of it).`);
-        // the panel stays open for the next change; Apply is off now, so the keyboard goes back to the ports
-        const p = this.d.getElementById('ports-panel');
-        if (p) focusPortsPanel(p);
+      carriesVlans: form.ports.assignVlans,
+      vlans: vlanChoices(m).map((v) => {
+        const n = m.networks.find((x) => x.vlan === v.id);
+        return { id: v.id, name: n ? n.label || n.id : '' };
       }),
-      selected: (ports) => this.host.portsChosen && this.host.portsChosen(dev.id, ports),
-      close: () => {
-        this.closePorts();
-        this.open.add('grp|ifaces');
-        this.host.changed('filter');
-        const b = this.d.querySelector('#side-body [data-command="edit.bulk-ports"]') as HTMLElement | null;
-        if (!b) return;
-        b.scrollIntoView({ block: 'nearest' });
-        b.focus({ preventScroll: true });
+      profiles: now().interfaces.some((i) => holds(i.id)) ? m.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [],
+      preview,
+      apply: (ports, op) => {
+        let said = '';
+        (this.host.guarded || ((run: () => void): void => run()))(() => {
+          let n: number;
+          if (op.kind === 'profile') {
+            const physical = new Set(now().interfaces.map((i) => i.id));
+            n = doc.applyProfile('port', op.id, ports.filter((p) => physical.has(p) && holds(p)).map(target));
+          } else {
+            const rows = planPortEdit(now(), ports, op as BulkOp, memberOf);
+            const what = op.kind === 'state' && ports.length === 1 ? `${op.state === 'up' ? 'Enable' : 'Disable'} ${ports[0]} of ${device}` : `Edit ${plural(rows.filter((r) => r.write).length, 'port')} of ${device}`;
+            n = doc.applyPortPlan(devIndex, rows, what);
+          }
+          if (!n) return;
+          said = op.kind === 'state' && ports.length === 1 ? `${ports[0]} is ${op.state === 'up' ? 'enabled' : 'disabled'}.` : `${plural(n, 'port')} of ${device} changed.`;
+          this.host.changed(`${said} Ctrl+Z undoes it.`);
+        });
+        return said;
       },
-      announce: (t) => this.host.announce && this.host.announce(t),
-    }, state);
+      undo: () => this.host.undo && this.host.undo(),
+      selected: (ports) => this.host.portsChosen && this.host.portsChosen(device, ports),
+    }, (o) => this.host.dialog(o), ref.indexOf(pre) === 0 ? [ref.slice(pre.length)] : []);
+    // the form was drawn again by a change: its button is a new one. Nobody could move the focus while the dialog was
+    // modal, so wherever it is now (the page, the closed dialog, or the diagram a deferred task focused in between) it
+    // goes back to the button, unless it is there already
+    const at = this.d.activeElement as HTMLElement | null;
+    if (at && at.isConnected && at.matches('#side-body [data-command="edit.bulk-ports"]')) return;
+    const b = this.d.querySelector('#side-body [data-command="edit.bulk-ports"]') as HTMLElement | null;
+    // (opened from the command palette, its category may be folded: the focus goes to the category's line)
+    const fold = b ? (b.closest('details:not([open])') as HTMLElement | null) : null;
+    const to = fold ? (fold.querySelector('summary') as HTMLElement | null) : b;
+    if (to) to.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------ input helpers
@@ -3523,7 +3496,7 @@ export class Editor {
         this.e('span', { class: 'ctl row' }, [
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
-          form.ports.assignVlans ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Choose ports from a list and give them the same VLANs (access, trunk, or none), in one step' }, ['Assign VLANs to ports…']) : null,
+          form.ports.several ? this.e('button', { type: 'button', class: 'mini', 'data-command': 'edit.bulk-ports' }, ['Edit several ports…']) : null,
         ]),
       ]),
       phys.length ? null : this.e('p', { class: 'muted small' }, ['Ports: the only interfaces that can be cabled.']),
@@ -3936,7 +3909,6 @@ export class Editor {
   /** Forget everything that belonged to the model that was open: selection, open cards, filter, folded sections, YAML draft. */
   reset(): void {
     this.sel = null;
-    this.closePorts();
     this.undoBack.clear();
     this.created = null;
     this.fresh = null;
@@ -4097,11 +4069,6 @@ export class Editor {
     for (const f of moreKids) more.appendChild(f);
     if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
     card.appendChild(more);
-    // its simulation attributes (drawn in the Actions panel while a simulation runs)
-    if (id && !this.simOutside) {
-      const sim = this.ifaceSimSection(devIndex, p, id);
-      if (sim) card.appendChild(sim);
-    }
     card.appendChild(this.textField(p.concat('description'), 'Description', o, 'textarea'));
     if (id) {
       const dev = doc.text(['devices', devIndex, 'id']);
@@ -4131,7 +4098,8 @@ export class Editor {
       }
     }
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
-    card.appendChild(this.otherProps(p, o));
+    // (an interface's old `simulation:` is removed and ignored: its warning has the Delete button)
+    card.appendChild(this.otherProps(p, o, ['simulation']));
     return card;
   }
 
@@ -4560,8 +4528,8 @@ export class Editor {
 
   /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
-    // (placement sits inside the "Simulation & other" category: both open)
-    this.open.add('grp|other');
+    // (placement sits inside the interfaces' category: both open)
+    this.open.add('grp|ifaces');
     this.open.add('grp|placement');
   }
 
@@ -5541,7 +5509,7 @@ export class Editor {
   /**
    * The Hypervisor service: its platform, HA cluster and inventory, the
    * VMs it runs, its virtual switches (each with uplinks, teaming, MTU and
-   * port groups) and its Simulation subsection; a collapsible card.
+   * port groups); a collapsible card.
    */
   private hypervisorCard(hp: Path, dev: string, devIndex: number): HTMLElement {
     const doc = this.doc;
@@ -5564,12 +5532,10 @@ export class Editor {
     const vp = hp.concat('vswitches');
     vsItems.forEach((_it, k) => card.appendChild(this.vswitchCard(vp.concat(k), dev, devIndex, k)));
     card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(vp), 'data-what': 'virtual switch' }, ['+ Add virtual switch'])]));
-    const sim = this.simSection({ path: hp, device: dev, at: hvRef(dev), idBase: `hv-${dev}`, what: 'the Hypervisor', name: `${dev} Hypervisor` }, serviceParams('hypervisor'));
-    if (sim) card.appendChild(sim);
     return card;
   }
 
-  /** A virtual switch: name, type, uplinks (the host's ports and bonds), teaming, MTU, its port groups; its Simulation subsection. */
+  /** A virtual switch: name, type, uplinks (the host's ports and bonds), teaming, MTU, its port groups. */
   private vswitchCard(vp: Path, dev: string, devIndex: number, k: number): HTMLElement {
     const doc = this.doc;
     const o = 'vswitch';
@@ -5617,8 +5583,6 @@ export class Editor {
     (pn && pn.kind === 'seq' ? pn.items : []).forEach((_it, j) => pbox.appendChild(this.portGroupRow(pp.concat(j), dev, j)));
     pbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp), 'data-what': 'port group' }, ['+ Add port group']));
     card.appendChild(this.field('Port groups *', pbox, pp, 'Each with its VLAN mode, as on a port: one VLAN (access), several (a trunk, with a native VLAN), or guest tagging.'));
-    const sim = name ? this.simSection({ path: vp, device: dev, at: vswRef(dev, name), idBase: `vsw-${dev}-${name}`, what: `virtual switch ${name}`, name: `${dev} ${name}` }, serviceParams('vswitch')) : null;
-    if (sim) card.appendChild(sim);
     return card;
   }
 
@@ -5656,7 +5620,7 @@ export class Editor {
     return row;
   }
 
-  /** The Container engine service: its engine, the containers it runs, its networks; its Simulation subsection. */
+  /** The Container engine service: its engine, the containers it runs, its networks. */
   private engineCard(ep: Path, dev: string, devIndex: number): HTMLElement {
     const doc = this.doc;
     const o = 'containerEngine';
@@ -5673,8 +5637,6 @@ export class Editor {
     const np = ep.concat('networks');
     nItems.forEach((_it, k) => card.appendChild(this.cnetCard(np.concat(k), dev, devIndex, k)));
     card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(np), 'data-what': 'container network' }, ['+ Add container network'])]));
-    const sim = this.simSection({ path: ep, device: dev, at: ceRef(dev), idBase: `ce-${dev}`, what: 'the Container engine', name: `${dev} Container engine` }, serviceParams('container_engine'));
-    if (sim) card.appendChild(sim);
     return card;
   }
 
@@ -5848,7 +5810,7 @@ export class Editor {
     return hi ? platformOui(doc.text(['devices', hi.index, 'services', 'hypervisor', 'platform'])) : undefined;
   }
 
-  /** A DHCP scope: its network, range, gateway, DNS servers, lease time, exclusions, reservations, domain; its Simulation subsection. */
+  /** A DHCP scope: its network, range, gateway, DNS servers, lease time, exclusions, reservations, domain. */
   private scopeCard(p: Path, dev: string, k: number, model: Model | null): HTMLElement {
     const doc = this.doc;
     const o = 'dhcpScope';
@@ -5902,13 +5864,11 @@ export class Editor {
     rbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(rp), 'data-what': 'reservation' }, ['+ Add reservation']));
     card.appendChild(this.field('Reservations', rbox, rp, 'A client (its MAC address) always gets this address.'));
     card.appendChild(this.textField(p.concat('domain'), 'Domain name', o, 'text', undefined, 'The domain its clients get (option 15).', 'hq.example'));
-    const sim = this.simSection({ path: p, device: dev, at: scopeRef(dev, k), idBase: `scope-${dev}-${k}`, what: `scope ${k + 1}`, name: owner }, serviceParams('dhcp'));
-    if (sim) card.appendChild(sim);
     for (const is of iss.filter((x) => !x.key)) card.appendChild(this.issueMsg(is));
     return card;
   }
 
-  /** A DNS zone: its name, the records the model's DNS names give (read-only, with their source), its own records; its Simulation subsection. */
+  /** A DNS zone: its name, the records the model's DNS names give (read-only, with their source), its own records. */
   private zoneCard(p: Path, dev: string, model: Model | null): HTMLElement {
     const doc = this.doc;
     const o = 'dnsZone';
@@ -5950,8 +5910,6 @@ export class Editor {
     });
     rbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(rp), 'data-what': 'record' }, ['+ Add record']));
     card.appendChild(this.field('Its own records (A, AAAA, CNAME)', rbox, rp));
-    const sim = name ? this.simSection({ path: p, device: dev, at: zoneRef(dev, name), idBase: `zone-${dev}-${name}`, what: `zone ${name}`, name: `${dev} zone ${name}` }, serviceParams('dns')) : null;
-    if (sim) card.appendChild(sim);
     return card;
   }
 
@@ -5998,46 +5956,8 @@ export class Editor {
     const polls = !c.monitoring || c.passiveCopy || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
     // (a transparent firewall routes nothing: proxy ARP and redirects only while written)
     const idle = c.firewallPolicy && !c.l3Forward ? ['proxy_arp', 'icmp_redirects'].filter((k) => written.indexOf(k) < 0) : [];
-    const defs = deviceAttributes(model, live, written).filter((x) => idle.indexOf(x.yaml) < 0 && (this.simOutside || !this.simTaken.has(x.yaml)) && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
+    const defs = deviceAttributes(model, live, written).filter((x) => idle.indexOf(x.yaml) < 0 && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
     return this.simSection({ path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true }, defs);
-  }
-
-  /** The rows of some of a device's simulation parameters, for a category of their own (ui/form-kit.ts simRows). */
-  private simRows(devIndex: number, yaml: readonly string[]): HTMLElement[] {
-    const model = this.doc.result.model;
-    const path: Path = ['devices', devIndex];
-    const id = this.doc.text(path.concat('id')) || '';
-    const live = model ? model.index.devices.get(id) : undefined;
-    if (this.simOutside || !model || !live) return [];
-    const o: SimOwner = { path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true };
-    const defs = deviceAttributes(model, live, this.writtenSim(path)).filter((x) => yaml.indexOf(x.yaml) >= 0);
-    for (const x of defs) this.simTaken.add(x.yaml);
-    const params = new SimParams(this.host.simParams ? this.host.simParams() : {}, new Map([[id, { type: live.type, values: live.simulation || new Map() }]]));
-    return defs.map((def) => this.simAttrRow(o, def, params, this.doc.text(path.concat('simulation', def.yaml))));
-  }
-
-  /** A device's simulation parameter as it is in effect, as text ('' without one). */
-  private simSaid(devIndex: number, yaml: string): string {
-    const model = this.doc.result.model;
-    const id = this.doc.text(['devices', devIndex, 'id']) || '';
-    const live = model ? model.index.devices.get(id) : undefined;
-    const def = deviceParamByYaml(yaml);
-    if (!live || !def) return '';
-    const params = new SimParams(this.host.simParams ? this.host.simParams() : {}, new Map([[id, { type: live.type, values: live.simulation || new Map() }]]));
-    const own = params.deviceValue(id, def.key);
-    return formatValue(def, own !== undefined ? own : params.inherited(def.key, id).value);
-  }
-
-  /** An interface's Simulation subsection (a port's spanning tree settings, an interface's ARP timeout …), collapsed. */
-  ifaceSimSection(devIndex: number, p: Path, ifId: string): HTMLElement | null {
-    const doc = this.getDoc();
-    const model = doc ? doc.result.model : null;
-    const dev = doc ? doc.text(['devices', devIndex, 'id']) || '' : '';
-    const d = model ? model.index.devices.get(dev) : undefined;
-    const i = model && d ? model.index.interfaces.get(dev + ':' + ifId) : undefined;
-    if (!model || !d || !i) return null;
-    const defs = interfaceAttributes(model, d, i, this.writtenSim(p));
-    return this.simSection({ path: p, device: dev, at: ifaceRef(dev, ifId), idBase: 'if-' + dev + '-' + ifId, what: 'this interface', name: `${dev}:${ifId}` }, defs);
   }
 
   /** A network's Simulation subsection: its VLAN's (the snooping querier, fast leave), for every switch carrying it (snooping itself is each switch's own configuration). */
@@ -6182,32 +6102,46 @@ export class Editor {
     return true;
   }
 
-  /** A device's Hypervisor, virtual switch and Container engine Simulation subsections (the simulation's Actions panel). */
-  private serviceSimSections(devIndex: number): HTMLElement[] {
+  /** The objects of a device's services with simulation attributes: its Hypervisor and virtual switches, its Container engine, its DHCP scopes and DNS zones. */
+  private serviceSimOwners(devIndex: number): Array<{ title: string; o: SimOwner; defs: SimParamDef[] }> {
     const doc = this.getDoc();
     if (!doc) return [];
     const dev = doc.text(['devices', devIndex, 'id']) || '';
     const sp: Path = ['devices', devIndex, 'services'];
+    const count = (p: Path): number => {
+      const n = doc.get(p);
+      return n && n.kind === 'seq' ? n.items.length : 0;
+    };
+    const out: Array<{ title: string; o: SimOwner; defs: SimParamDef[] }> = [];
+    const hp = sp.concat('hypervisor');
+    if (doc.get(hp)) {
+      out.push({ title: 'Hypervisor', o: { path: hp, device: dev, at: hvRef(dev), idBase: `hv-${dev}`, what: 'the Hypervisor', name: `${dev} Hypervisor` }, defs: serviceParams('hypervisor') });
+      for (let k = 0; k < count(hp.concat('vswitches')); k++) {
+        const vp = hp.concat('vswitches', k);
+        const name = doc.text(vp.concat('name')) || '';
+        if (name) out.push({ title: name, o: { path: vp, device: dev, at: vswRef(dev, name), idBase: `vsw-${dev}-${name}`, what: `virtual switch ${name}`, name: `${dev} ${name}` }, defs: serviceParams('vswitch') });
+      }
+    }
+    const ep = sp.concat('container_engine');
+    if (doc.get(ep)) out.push({ title: 'Container engine', o: { path: ep, device: dev, at: ceRef(dev), idBase: `ce-${dev}`, what: 'the Container engine', name: `${dev} Container engine` }, defs: serviceParams('container_engine') });
+    for (let k = 0; k < count(sp.concat('dhcp', 'scopes')); k++) out.push({ title: `DHCP scope ${k + 1}`, o: { path: sp.concat('dhcp', 'scopes', k), device: dev, at: scopeRef(dev, k), idBase: `scope-${dev}-${k}`, what: `scope ${k + 1}`, name: `${dev} DHCP scope ${k + 1}` }, defs: serviceParams('dhcp') });
+    for (let k = 0; k < count(sp.concat('dns', 'zones')); k++) {
+      const zp = sp.concat('dns', 'zones', k);
+      const name = doc.text(zp.concat('name')) || '';
+      if (name) out.push({ title: `DNS zone ${name}`, o: { path: zp, device: dev, at: zoneRef(dev, name), idBase: `zone-${dev}-${name}`, what: `zone ${name}`, name: `${dev} zone ${name}` }, defs: serviceParams('dns') });
+    }
+    return out;
+  }
+
+  /** The Simulation subsections of a device's services, each collapsed under its name: drawn with the device's own, never in the services' cards. */
+  private serviceSimSections(devIndex: number): HTMLElement[] {
     const out: HTMLElement[] = [];
-    const titled = (sec: HTMLElement | null, title: string): void => {
-      if (!sec) return;
+    for (const { title, o, defs } of this.serviceSimOwners(devIndex)) {
+      const sec = this.simSection(o, defs);
+      if (!sec) continue;
       const t = sec.querySelector('.fgroup-toggle');
       if (t) t.textContent = `${title}: ${t.textContent || ''}`;
       out.push(sec);
-    };
-    if (doc.get(sp.concat('hypervisor'))) {
-      const hp = sp.concat('hypervisor');
-      titled(this.simSection({ path: hp, device: dev, at: hvRef(dev), idBase: `hv-${dev}`, what: 'the Hypervisor', name: `${dev} Hypervisor` }, serviceParams('hypervisor')), 'Hypervisor');
-      const n = doc.get(hp.concat('vswitches'));
-      const count = n && n.kind === 'seq' ? n.items.length : 0;
-      for (let k = 0; k < count; k++) {
-        const vp = hp.concat('vswitches', k);
-        const name = doc.text(vp.concat('name')) || '';
-        if (name) titled(this.simSection({ path: vp, device: dev, at: vswRef(dev, name), idBase: `vsw-${dev}-${name}`, what: `virtual switch ${name}`, name: `${dev} ${name}` }, serviceParams('vswitch')), name);
-      }
-    }
-    if (doc.get(sp.concat('container_engine'))) {
-      titled(this.simSection({ path: sp.concat('container_engine'), device: dev, at: ceRef(dev), idBase: `ce-${dev}`, what: 'the Container engine', name: `${dev} Container engine` }, serviceParams('container_engine')), 'Container engine');
     }
     return out;
   }
@@ -6219,17 +6153,8 @@ export class Editor {
     const secs: Array<HTMLElement | null> = [];
     if (s.kind === 'device') {
       secs.push(this.simulationSection(s.index));
-      // its Hypervisor (and each virtual switch) and its Container engine (each collapsed, under its name)
+      // what its services have (each collapsed, under its name)
       secs.push(...this.serviceSimSections(s.index));
-      // and its interfaces' (each collapsed, under its name)
-      for (const entry of this.doc.interfaceEntries(s.index)) {
-        if (!entry.id) continue;
-        const sec = this.ifaceSimSection(s.index, entry.path, entry.id);
-        if (!sec) continue;
-        const title = sec.querySelector('.fgroup-toggle');
-        if (title) title.textContent = `${entry.id}: Simulation (${title.textContent ? title.textContent.replace(/^Simulation \((\d+)\)$/, '$1') : ''})`;
-        secs.push(sec);
-      }
     } else if (s.kind === 'network') secs.push(this.vlanSimSection(s.index));
     else if (s.kind === 'relation') secs.push(this.relationSimSection(s.index));
     const shown = secs.filter((x): x is HTMLElement => !!x);
@@ -6870,8 +6795,9 @@ export class Editor {
     if (l3switch || routed) {
       const cb = this.e('input', { type: 'checkbox', id: uid + '-routed', 'data-act': 'port-routed', 'data-p': J(p) }) as HTMLInputElement;
       cb.checked = routed;
-      const why = own.length && !routed ? 'Setting it to routed removes its VLANs (one undo step).' : 'A Layer 3 interface: no VLANs, it may have addresses.';
-      box.appendChild(this.e('div', { class: 'field' }, [this.e('label', { class: 'check', for: uid + '-routed', title: why }, [cb, ' Routed port']), this.e('div', { class: 'help' }, [why])]));
+      const why = 'A switch port that works as a router interface: it routes with its own IP, no VLANs.';
+      const loses = own.length && !routed ? 'Setting it to routed removes its VLANs (one undo step).' : '';
+      box.appendChild(this.e('div', { class: 'field' }, [this.e('label', { class: 'check', for: uid + '-routed', title: why }, [cb, ' Routed port']), this.e('div', { class: 'help' }, [why]), loses ? this.e('div', { class: 'muted small' }, [loses]) : null]));
     }
     // suggestions: the same as a neighbouring port, or as the connected port
     const sugg = this.vlanSuggestions(devIndex, p, id);
@@ -6942,75 +6868,6 @@ export class Editor {
     }
     const body = groups.length ? [this.e('ul', { class: 'derived-list bridge-ports' }, groups)] : [this.e('span', { class: 'muted' }, [`No port of this device has VLAN ${vlans.join(', ')}.`])];
     return this.derivedField(`Bridge ports (VLAN ${vlans.join(', ')})`, 'bridge-ports', body, help);
-  }
-
-  /**
-   * Assign VLANs to ports…: the ports are ticked in a list (src/ui/assign-vlans.ts), then
-   * Access (one VLAN), Trunk (several, with an optional native VLAN) or Remove
-   * VLANs; a preview says which ports change. Applied as one undo step;
-   * Cancel changes nothing. The port selected when it opens is ticked.
-   */
-  private async assignVlans(devIndex: number): Promise<void> {
-    const doc = this.doc;
-    const model = doc.result.model;
-    const devId = doc.text(['devices', devIndex, 'id']) || '';
-    const ports: AssignPort[] = [];
-    // an aggregate's members as the file writes them (also when the aggregate is refused and the model has none): they take its VLANs
-    const memberOf = new Map<string, string>();
-    for (const en of doc.interfaceEntries(devIndex)) {
-      const ml = en.kind === 'logical' && en.id ? doc.get(en.path.concat('members')) : undefined;
-      if (ml && ml.kind === 'seq') for (let k = 0; k < ml.items.length; k++) {
-        const m = doc.text(en.path.concat('members', k));
-        if (m && !memberOf.has(m)) memberOf.set(m, en.id as string);
-      }
-    }
-    for (const en of doc.interfaceEntries(devIndex)) {
-      const id = en.id;
-      // (an opaque port has no VLANs)
-      if (!id || (en.kind === 'interface' && doc.text(en.path.concat('stack')) === 'opaque')) continue;
-      const mem = en.kind === 'logical' ? doc.get(en.path.concat('members')) : undefined;
-      const members = mem && mem.kind === 'seq' ? mem.items.length : 0;
-      const aggregate = members > 0;
-      if (en.kind !== 'interface' && !aggregate) continue;
-      const l2 = model ? portL2(model, devId, id) : undefined;
-      const lag = (model && en.kind === 'interface' ? lagOf(model, devId, id) : undefined) || (en.kind === 'interface' ? memberOf.get(id) : undefined);
-      const lid = model ? model.index.ifaceLink.get(ifaceKey(devId, id)) : undefined;
-      const link = lid !== undefined && model ? model.index.links.get(lid) : undefined;
-      const far = link ? (link.a.device === devId && link.a.iface === id ? link.b : link.a) : undefined;
-      const nat = doc.text(en.path.concat('native'));
-      const carries = !!l2 && (l2.kind === 'access' || l2.kind === 'trunk');
-      ports.push({
-        id,
-        now: portBadgeText(l2) || 'No VLANs',
-        vlans: carries && l2 ? l2.vlans : [],
-        native: nat !== undefined && /^[0-9]+$/.test(nat) ? Number(nat) : l2 ? l2.native : undefined,
-        peer: far ? (far.iface !== undefined ? `${far.device}:${far.iface}` : far.device) : aggregate ? `${members} member port${members === 1 ? '' : 's'}` : '',
-        disabled: doc.text(en.path.concat('routed')) === 'true' ? 'Routed: no VLANs' : lag !== undefined ? `Member of ${lag}: set the VLANs there` : undefined,
-      });
-    }
-    const vlans = model
-      ? vlanChoices(model).map((v) => {
-          const named = model.networks.filter((n) => n.vlan === v.id).map((n) => n.label || n.id);
-          return { id: v.id, name: named[0] || '' };
-        })
-      : [];
-    const sel = this.selectedRef();
-    const [selKind, selDev, selPort] = sel ? sel.split(':') : [];
-    const plan = await askAssignVlans(this.d, (o) => this.host.dialog(o), {
-      help: 'routes',
-      title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
-      ports,
-      vlans,
-      preselect: selKind === 'iface' && selDev === devId && selPort ? [sel ? sel.slice(`iface:${devId}:`.length) : ''] : [],
-    });
-    if (!plan) return;
-    const r = doc.assignPortVlans(devIndex, plan.ids, plan.text, plan.native);
-    if (!r.done) {
-      this.host.toast(r.missing.length ? `Not a port of this device: ${r.missing.join(', ')}. Nothing is changed.` : 'Nothing to change.');
-      return;
-    }
-    const n = `${r.done} port${r.done === 1 ? '' : 's'} of ${this.devName(devIndex)}`;
-    this.host.changed(plan.mode === 'remove' ? `VLANs removed from ${n}.` : `${plan.mode === 'access' ? 'Access VLAN' : 'Trunk VLANs'} ${plan.text}${plan.native ? ` (native ${plan.native})` : ''} assigned to ${n}.`);
   }
 
   /**
@@ -8318,9 +8175,6 @@ export class Editor {
         this.host.changed(`${doc.text(p.concat('id')) || 'The port'} is ${box.checked ? 'a routed port (no VLANs)' : 'a switch port again: give it its VLANs'}.`);
         return true;
       }
-      case 'assign-vlans':
-        void this.assignVlans(index);
-        return true;
       case 'add-range':
         await this.addPortRange(index);
         return true;

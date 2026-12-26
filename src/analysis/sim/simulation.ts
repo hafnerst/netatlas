@@ -371,7 +371,7 @@ export class Simulation {
   /**
    * The presentation's epoch: it moves with every change of the network from outside — an event of the list,
    * a failure or restore (cables, relations, the non-IP side), a power change, a shut or no shut, flapping
-   * started, stopped or going down or up (not the model's own flapping: the scenario), a container engine stopped or started, a membership joined or left,
+   * started, stopped or going down or up, a container engine stopped or started, a membership joined or left,
    * a stream stopped — never with a packet or the network's own state changes. The display's steady state
    * (pacing.ts: what was seen once is cable activity) starts afresh with it, so what such a change causes is
    * shown, then summarized again.

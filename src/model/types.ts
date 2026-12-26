@@ -168,8 +168,6 @@ export interface Interface {
   services: ServiceConfig[];
   /** the multicast groups the device joins on this interface and the streams it sends from it (the protocol simulation) */
   multicast?: MulticastConfig;
-  /** the interface's simulation attributes (its `simulation:` block), by registry key: only what it overrides */
-  simulation?: Map<string, number | string>;
   /**
    * A DHCP relay (helper address) on a routed interface: the DHCP servers
    * (their addresses) it forwards its subnet's DHCP broadcasts to, as unicast

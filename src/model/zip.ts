@@ -1,5 +1,5 @@
 /**
- * Zip for the ruleset workbooks (.xlsx, .xlsm): a deterministic writer of
+ * Zip for the ruleset workbooks (.xlsx): a deterministic writer of
  * stored entries, and a reader for untrusted files.
  *
  *  - The writer deflates (method 8) with the PDF's deterministic compressor
@@ -170,7 +170,7 @@ function plainName(name: string): boolean {
 export function readZipDirectory(bytes: Uint8Array, caps: ZipCaps = ZIP_CAPS): ZipDirectory | ZipError {
   if (bytes.length > caps.maxFile) return { error: `The file is larger than ${caps.maxFile / 1048576} MiB.` };
   if (bytes.length >= 8 && OLE.every((v, i) => bytes[i] === v)) return { error: 'The file is an encrypted (password-protected) workbook or an old .xls file. Save it without a password, as .xlsx.' };
-  if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 3 || bytes[3] !== 4) return { error: 'The file is not an .xlsx or .xlsm workbook (not a zip file).' };
+  if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 3 || bytes[3] !== 4) return { error: 'The file is not an .xlsx workbook (not a zip file).' };
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // the end of central directory record: its comment must run exactly to the end of the file
   let eocd = -1;

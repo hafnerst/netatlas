@@ -19,8 +19,6 @@ const R = load('model/protocols.js');
 const sim = (text, opts) => new S.Simulation(model(text), opts);
 const events = (s, f) => s.events().filter(f);
 const pe = example('protocol-simulation.yaml');
-/** the example without its flapping uplink (for tests that time switching on acc-sw's uplinks) */
-const steady = pe.replace(', simulation: {flapping: "on"}}', '}');
 const reroute = example('ospf-reroute.yaml');
 
 test('a fresh start: empty ARP, neighbour and MAC tables, every session down, the cabled interfaces up after the link-up delay', () => {
@@ -189,7 +187,7 @@ test('MAC tables: aging (with the timer scale), flushing on a failed port, relea
   assert.ok(events(s, (e) => e.kind === 'table' && e.device === 'sw' && e.state === 'aged out').length);
   assert.deepEqual(s.macTimers('sw').map((t) => [t.label, t.value, t.source]), [['MAC aging time', '5 min', 'default'], ['MAC table size', '8192', 'default']]);
   // relearning: acc-sw learns core1's VLAN 10 MAC on up1; the cable fails: flushed, and learned again over up2 (STP unblocks it)
-  const p = sim(steady);
+  const p = sim(pe);
   p.runTo(30000);
   const core1 = p.engine.net.macs.get('core1:Vlan10').mac;
   assert.equal(p.macTable('acc-sw').find((r) => r.mac === core1 && r.vlan === 10).port, 'up1');

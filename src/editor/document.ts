@@ -1300,9 +1300,8 @@ export class ModelDoc {
 
   /**
    * Set (or, with undefined, remove: it inherits again) a simulation
-   * attribute of a device, an interface, a network or a relation: its
-   * `simulation:` block, created and removed with its first and last key
-   * (an interface written as "- eth0" becomes a mapping). One undo step;
+   * attribute of a device, a network or a relation: its
+   * `simulation:` block, created and removed with its first and last key. One undo step;
    * allowed while a simulation runs (the documented exception to its lock).
    */
   setSimAttrAt(owner: Path, yaml: string, value: string | undefined): void {
@@ -1677,8 +1676,7 @@ export class ModelDoc {
   }
 
   /**
-   * Assign VLANs to ports… : write the same VLANs (and native VLAN, or none)
-   * on several ports of a device at once, one undo step. `ports` are ids of
+   * Write the same VLANs (and native VLAN, or none) on several ports of a device at once, one undo step. `ports` are ids of
    * the device's interfaces; those it doesn't have are returned, and then
    * nothing is written. An opaque port has no network stack: it is left out
    * (and counted in neither).
@@ -2726,7 +2724,7 @@ export class ModelDoc {
 
   /**
    * Apply a bulk port plan (model/bulk-ports.ts) to a device's ports: every
-   * row that changes, as one undo step. A port is found by its id; its
+   * row that changes, as one undo step. A port (or an aggregate) is found by its id; its
    * VLANs are written as one ID (access) or a flow list with ranges, and its
    * native set or removed; a state operation writes its `admin_state` only.
    */
@@ -2734,13 +2732,11 @@ export class ModelDoc {
     const todo = rows.filter((r) => r.write);
     if (!todo.length) return 0;
     return this.change(what, () => {
-      const list = this.get(['devices', devIndex, 'interfaces']);
-      if (!list || list.kind !== 'seq') return 0;
+      const paths = new Map(this.interfaceEntries(devIndex).map((x) => [x.id, x.path] as [string | undefined, Path]));
       let n = 0;
       for (const r of todo) {
-        const k = list.items.findIndex((x) => x.kind === 'map' && scalarText(x.entries.get('id') ? (x.entries.get('id') as { value: YNode }).value : nullNode()) === r.port);
-        if (k < 0) continue;
-        const base: Path = ['devices', devIndex, 'interfaces', k];
+        const base = paths.get(r.port);
+        if (!base) continue;
         const w = r.write as PortWrite;
         const order = this.orderFor(base);
         if ('adminState' in w) {

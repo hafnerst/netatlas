@@ -133,6 +133,38 @@ export async function configCardPort(ctx: SelfTestContext): Promise<void> {
   await tick(10);
   const urpf = q('#side-body [data-iface="Gi0/0"] .cfg-card [data-cfg-id="security.urpf"]');
   check('the port\'s uRPF is inherited from its port profile, and the chip says so', !!urpf && urpf.getAttribute('data-cfg-state') === 'inherited' && /from port profile wan-port/.test((urpf.querySelector('.cfg-chip') as HTMLElement).textContent || ''), urpf ? (urpf.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
+  await stpPortSettings(ctx);
+}
+
+// (part of configCardPort) A switch port's spanning-tree cost and priority: under More… of its Switching group while spanning tree is on.
+async function stpPortSettings(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  app.loadText(`netatlas: 1
+title: stp card
+devices:
+  - {id: sw1, type: switch, settings: {l2: {stp_mode: rstp}}, interfaces: [{id: p1, vlans: 10, settings: {l2: {stp_cost: 2000}}}, {id: p2, vlans: 10}]}
+`, 'stp-card.yaml', 'file');
+  await tick(40);
+  const row = (port: string, id: string): HTMLElement | null => q(`#side-body [data-iface="${port}"] .cfg-card [data-cfg-group="switching"] [data-cfg-id="${id}"]`);
+  const at: string[] = [];
+  for (const p of ['p1', 'p2']) {
+    app.select('iface:sw1:' + p);
+    await tick(40);
+    for (const id of ['l2.stp_cost', 'l2.stp_port_priority']) {
+      const r = row(p, id);
+      at.push(`${p} ${id} ${r ? (r.closest('.cfg-more') ? 'more' : 'shown') : 'missing'}`);
+    }
+  }
+  check('a switch port offers its STP path cost and port priority under More…', at.length === 4 && at.every((x) => / more$/.test(x)), at.join(', '));
+  app.select('iface:sw1:p2');
+  await tick(40);
+  const input = row('p2', 'l2.stp_port_priority')?.querySelector('input') as HTMLInputElement | null;
+  if (input) {
+    input.value = '64';
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event('change', { bubbles: true }));
+    await tick(40);
+  }
+  check('the priority typed there is written to the port', /stp_port_priority: 64/.test(app.exportText()), input ? '' : 'no input');
 }
 
 // The filter-group binding input in the policy card: a kind, a default action where one is required, bindings as free text with

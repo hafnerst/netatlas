@@ -174,13 +174,14 @@ devices:
     igmp_mld_snooping: {"10": disabled, "20": disabled}
     settings: {l2: {unused_ports_vlan: 999}}
     attrs: {serial: SN1}
+    simulation: {lacp_mode: passive, lacp_rate: fast, stp_edge: on}
     interfaces:
       - {id: p1, description: "uplink, left"}
       - {id: p2}
-      - {id: p3, vlans: [10], mac: "00:11:22:33:44:55", attrs: {patch: A1}, simulation: {stp_cost: 200, stp_port_priority: 64, stp_edge: on}}
+      - {id: p3, vlans: [10], mac: "00:11:22:33:44:55", attrs: {patch: A1}}
       - {id: p4, vlans: [20], description: "password: hunter2"}
     logical_interfaces:
-      - {id: lag1, type: virtual, members: [p1, p2], vlans: [10, 20], simulation: {lacp_mode: passive, lacp_rate: fast}}
+      - {id: lag1, type: virtual, members: [p1, p2], vlans: [10, 20]}
   - id: sw2
     type: switch
     igmp_mld_snooping: {"10": disabled, "20": disabled}
@@ -194,17 +195,16 @@ relations:
   - {id: bundle, protocol: lacp, endpoints: [sw1, sw2]}
 `;
 
-test('a switch: description, LACP, spanning tree values, VLAN names, the parking VLAN', () => {
-  const { c, whats, text } = run(SW, 'sw1');
+test('a switch: description, LACP, VLAN names, the parking VLAN', () => {
+  const { c, whats, text, nr } = run(SW, 'sw1');
   assert.equal(iface(c, 'p1').description, 'uplink, left');
   assert.deepEqual(iface(c, 'lag1').lacp, { mode: 'passive', rate: 'fast' });
-  assert.deepEqual(iface(c, 'p3').stp, { cost: 200, port_priority: 64 });
   assert.deepEqual(c.vlans, [10, 20, 999]);
   assert.deepEqual(c.vlan_names, [{ id: 10, name: 'Users' }]);
   assert.ok(whats.includes('vlan_names.20'), 'two labels: none is chosen');
   assert.equal(text.includes('hunter2'), false);
-  for (const w of ['interfaces.p4.description', 'interfaces.p3.mac', 'interfaces.p3.attrs', 'interfaces.p3.simulation', 'attrs', 'description']) assert.ok(whats.includes(w), w);
-  assert.equal(whats.includes('interfaces.lag1.simulation'), false, 'both of its values are exported');
+  for (const w of ['interfaces.p4.description', 'interfaces.p3.mac', 'interfaces.p3.attrs', 'simulation', 'attrs', 'description']) assert.ok(whats.includes(w), w);
+  assert.match(nr.find((x) => x.what === 'simulation').why, /^1 simulation attribute:/, 'the LACP mode and rate are exported, stp_edge is not');
   assert.equal(whats.includes('relations.bundle'), false);
 });
 

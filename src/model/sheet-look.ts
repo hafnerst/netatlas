@@ -20,7 +20,7 @@ export const SHEET_TOKENS = {
   border: '#d0d7de',
   /** the netatlas-id column's text */
   muted: '#5f6879',
-  /** a warning's text (conditional formatting, the macros' marks) */
+  /** a warning's text (conditional formatting) */
   warn: '#a85200',
   /** a warning's fill */
   'an-soft': '#fff4e6',

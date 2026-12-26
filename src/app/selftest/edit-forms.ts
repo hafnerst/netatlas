@@ -1,6 +1,6 @@
 // Self-test section "edit-forms": the Edit form of every device type and System purpose (EDIT-UX2): which categories each
 // has, in order; a switch for every service it can run and no other; a switch turned on and off again writes nothing; the
-// values a device can't use with their Remove; and the equipment form (ports, + Opaque port, Transit, Assign VLANs, a
+// values a device can't use with their Remove; and the equipment form (ports, + Opaque port, Transit, Edit several ports, a
 // Component's Kind).
 import { type SelfTestContext, tick } from './context';
 
@@ -24,7 +24,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['vm', 'layer3: true', 'guest,ifaces,routing,netservices,policy,nat,other'],
   ['container', '', 'guest,ifaces,routing,netservices,other'],
   ['endpoint', '', 'ifaces,routing,netservices,other'],
-  ['cloud', '', 'ifaces,transit,other'],
+  ['cloud', '', 'ifaces,other'],
   ['system', '', 'ifaces'],
   ['system', 'purpose: host', 'ifaces,routing,netservices,other'],
   ['system', 'purpose: l2_forwarder', 'ifaces,routing,netservices,other'],
@@ -32,7 +32,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['system', 'purpose: inline', 'ifaces,other'],
   ['system', 'purpose: passive_monitor', 'ifaces,other'],
   ['system', 'purpose: pass_through', 'ifaces,other'],
-  ['system', 'purpose: external_network', 'ifaces,transit,other'],
+  ['system', 'purpose: external_network', 'ifaces,other'],
   ...['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box'].map((t) => [t, '', 'ifaces,routing,netservices,other'] as const),
   ['component', 'kind: other, kind_label: Filter wheel', 'ifaces,routing,netservices,other'],
 ];
@@ -85,6 +85,8 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
   const y0 = app.exportText();
   const wrong: string[] = [];
   const unswitched: string[] = [];
+  const stray: string[] = [];
+  let simFields = 0;
   let visited = 0;
   let switches = 0;
   for (let i = 0; i < FORMS.length; i++) {
@@ -93,6 +95,8 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
     visited++;
     const name = `${type}${more ? ' ' + more : ''}`;
     if (cats() !== want) wrong.push(`${name}: ${cats()}`);
+    simFields += all('#side-body [data-cat="other"] [data-sim-attr]').length;
+    for (const x of all('#side-body [data-sim-attr]')) if (!x.closest('[data-cat="other"]')) stray.push(`${name}: ${x.getAttribute('data-sim-attr')}`);
     // what the rule lists as on or off (model/form-parts.ts, pinned by test/form-parts.test.mjs) against what the form has
     const form = app.mdoc!.deviceForm(i);
     const listed = form.services.on.concat(form.services.off).map((s) => s.id).sort().join();
@@ -103,6 +107,7 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
     if (!form.protocols && q('#side-body [data-off-rows="protocols"]')) unswitched.push(`${name}: offers a routing protocol`);
   }
   check('every device type and System purpose has its categories, in order', visited === FORMS.length && !wrong.length, wrong.join(' | '));
+  check('simulation parameters stand in one category of a device form only, never at a port or a service', simFields > FORMS.length && !stray.length, stray.join(' | ') || `${simFields} fields`);
   check('every service a device can run has a switch, no other is listed, and only a router is offered routing protocols', switches > 40 && !unswitched.length, unswitched.join(' | ') || `${switches} switches`);
   check('looking at every form writes nothing', app.exportText() === y0);
 
@@ -111,7 +116,7 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
   await tick(60);
   const sum = (k: string): string => (q(`#side-body .cat-wrap[data-cat="${k}"] .fold-sum`) as HTMLElement | null)?.textContent || '';
   await show('act');
-  check('a device with opaque ports only has Ports and Simulation & other, no Management, Services or VLAN button', cats() === 'ifaces,other' && sum('ifaces') === '1 opaque' && !q('#side-body [data-act="assign-vlans"]'), `${cats()} · ${sum('ifaces')}`);
+  check('a device with opaque ports only has Ports and Simulation & attributes, no Management, Services or Edit several ports', cats() === 'ifaces,other' && sum('ifaces') === '1 opaque' && !q('#side-body [data-command="edit.bulk-ports"]'), `${cats()} · ${sum('ifaces')}`);
   await show('ctl');
   check('Ports counts network and opaque ports apart; Transit says that nothing passes without a group', sum('ifaces') === '1 network · 2 opaque' && sum('opaque-transit') === 'none: nothing passes', `${sum('ifaces')} | ${sum('opaque-transit')}`);
   await unfold('opaque-transit');
@@ -123,10 +128,10 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
   app.undo();
   await tick(30);
   check('… and one Undo takes it back byte for byte', app.exportText() === e0);
-  await press('#side-body [data-act="assign-vlans"]');
+  await press('#side-body [data-command="edit.bulk-ports"]');
   await tick(60);
-  const offered = all('#modal .assign-opt').map((x) => x.getAttribute('data-port')).join();
-  check('Assign VLANs lists the network ports only', offered === 'eth0', offered);
+  const offered = all('#modal [data-port]').map((x) => x.getAttribute('data-port')).join();
+  check('Edit several ports shows the network ports only', offered === 'eth0', offered);
   await answerDialog('cancel');
 
   // a switch turned on and off again writes nothing

@@ -17,7 +17,8 @@
  *  - Tier 2, the key (no id column, a blank or malformed id): the match tuple (`KEY_COLUMNS`, canonical). Exactly one
  *    device row and one file row with a key: matched (`unchanged`, `cosmetic` or `changed`; never stale: there is no
  *    baseline). Several on either side: each such file row is `ambiguous`, with the device rows it could be; nothing
- *    is paired automatically. No device row: `new`. Host names are not in the key.
+ *    is paired automatically. No device row: `new`. Host names are not in the key, but
+ *    for the NAT rows whose hosts are the only thing that says what they match (`natHostCells`).
  *  - A device row no file row claims (by id, key, or as a candidate of an ambiguous or id-moved row) is `missing`
  *    ("not in the file"), unless the file is a selection. It is never deleted by default.
  *  - A file row with an error is `invalid`: any invalid row blocks the apply (never partial).
@@ -44,9 +45,30 @@ export const KEY_COLUMNS: { readonly [k in RulesetKind]: readonly string[] } = {
   nat_rules: ['nat-type', 'nat-ip', 'p-type', 'nat-port', 'network-interface'],
 };
 
-/** A row's key (canonical cells of KEY_COLUMNS joined by U+001F). */
+/** The columns `keyCells` gives, in order: KEY_COLUMNS, and for the NAT rules the hosts (natHostCells). */
+const keyColumns = (kind: RulesetKind): readonly string[] => (kind === 'nat_rules' ? KEY_COLUMNS[kind].concat(['s-host', 'd-host']) : KEY_COLUMNS[kind]);
+
+/**
+ * The hosts of a NAT row that belong to its key, '' where they are only labels. A source NAT without a nat-ip (a PAT)
+ * matches what its s-host names, and a NO_NAT row what both hosts name: without them every such row of one interface
+ * would have the same key, and a file without ids could match none of them.
+ */
+function natHostCells(row: RulesetRow): [string, string] {
+  const type = canonicalCell('nat_rules', 'nat-type', row['nat-type']);
+  const host = (c: string): string => canonicalCell('nat_rules', c, row[c]);
+  if (type === 'NO_NAT') return [host('s-host'), host('d-host')];
+  return [type === 'SNAT' && cellText(row['nat-ip']) === '' ? host('s-host') : '', ''];
+}
+
+/** The cells a row is matched by, canonical, in keyColumns' order. */
+function keyCells(kind: RulesetKind, row: RulesetRow): string[] {
+  const cells = KEY_COLUMNS[kind].map((c) => canonicalCell(kind, c, row[c]));
+  return kind === 'nat_rules' ? cells.concat(natHostCells(row)) : cells;
+}
+
+/** A row's key (its keyCells joined by U+001F). */
 export function ruleKey(kind: RulesetKind, row: RulesetRow): string {
-  return KEY_COLUMNS[kind].map((c) => canonicalCell(kind, c, row[c])).join('\u001f');
+  return keyCells(kind, row).join('\u001f');
 }
 
 export interface FieldDiff {
@@ -236,11 +258,11 @@ export function planRulesetImport(device: string, current: readonly RulesetRow[]
 
 /** "Possibly the same rule": a new row and a missing row whose keys differ in one column, or that name the same hosts. One-to-one. */
 function addHints(kind: RulesetKind, entries: PlanEntry[]): void {
-  const cols = KEY_COLUMNS[kind];
+  const cols = keyColumns(kind);
   const missing = entries.map((e, i) => (e.kind === 'missing' ? i : -1)).filter((i) => i >= 0);
   const news = entries.map((e, i) => (e.kind === 'new' ? i : -1)).filter((i) => i >= 0);
   if (!missing.length || !news.length) return;
-  const cells = (r: RulesetRow): string[] => cols.map((c) => canonicalCell(kind, c, r[c]));
+  const cells = (r: RulesetRow): string[] => keyCells(kind, r);
   // per key column: the key with that column blanked → the missing rows
   const near = cols.map(() => new Map<string, number[]>());
   const hosts = new Map<string, number[]>();

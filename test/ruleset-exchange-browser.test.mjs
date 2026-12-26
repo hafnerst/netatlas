@@ -1,6 +1,6 @@
 // The ruleset exchange through the editor (headless Chrome/Edge/Chromium through the DevTools protocol; skipped
 // without one), over the public example edge-router.yaml (edge1's matrix rows):
-//   - Export… → .xlsx, .xlsm and .csv downloads (captured in the page): read back by the importer in Node, every row
+//   - Export… → .xlsx and .csv downloads (captured in the page): read back by the importer in Node, every row
 //     unchanged against the model, ids and baselines intact; a selection export is marked n/N;
 //   - Import… of an edited CSV (a changed port, a new row with a blank id): the plan names both, Import writes ONE
 //     undo step, the editor reopens over the new rows, one Undo gives the YAML back byte for byte;
@@ -74,7 +74,7 @@ async function importFile(page, path) {
   await waitFor(page, `!!document.querySelector('#modal .rs-review-box') || (document.querySelector('#modal .rs-exchange-msg') && /\\S/.test(document.querySelector('#modal .rs-exchange-msg').textContent))`, 'the review or a message');
 }
 
-test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step, nothing on error', { skip, timeout: 240000 }, async () => {
+test('export CSV/XLSX and import through the ruleset editor: one undo step, nothing on error', { skip, timeout: 240000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'netatlas-exchange-'));
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
@@ -87,15 +87,15 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     assert.ok(n >= 5, `${n} rows`);
 
     // ---- export: each format, read back in Node, every row unchanged
-    for (const fmt of ['xlsx', 'xlsm', 'csv']) {
+    for (const fmt of ['xlsx', 'csv']) {
       await openExchange(page, 'communication_matrix', 'export');
+      assert.equal(await page.eval(`[...document.querySelectorAll('#modal input[name="rs-export-format"]')].map((x) => x.value).join()`), 'xlsx,csv');
       await page.eval(`document.querySelector('#modal input[name="rs-export-format"][value="${fmt}"]').click(), document.querySelector('#modal [data-act="rs-export-go"]').click(), true`);
       const [d] = await downloads(page);
       assert.equal(d.name, `edge1-communication_matrix.${fmt}`);
       const t = fmt === 'csv' ? S.importRulesetCsv('communication_matrix', new TextDecoder().decode(d.bytes)) : (await S.importRulesetXlsx(d.bytes, ['communication_matrix'])).tables[0];
       const plan = IP.planRulesetImport('edge1', rows, t);
       assert.equal(plan.counts.unchanged, n, `${fmt}: ${JSON.stringify(plan.counts)}`);
-      if (fmt === 'xlsm') assert.equal((await S.importRulesetXlsx(d.bytes)).macros, true);
       await waitFor(page, `!document.querySelector('#modal .rs-exchange')`, 'the panel closed after the download');
       await closeEditor(page);
     }

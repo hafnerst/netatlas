@@ -104,10 +104,9 @@ function unmanagedPlan(doc: ModelDoc, devIndex: number): { paths: Path[]; remove
       if (p.kind !== 'map') return;
       const pp = dp.concat('interfaces', i);
       for (const k of Array.from(p.entries.keys())) {
-        if ((UNMANAGED_PORT_KEYS as readonly string[]).indexOf(k) < 0 && !isVendorKey(k) && k !== 'simulation') continue;
+        if ((UNMANAGED_PORT_KEYS as readonly string[]).indexOf(k) < 0 && !isVendorKey(k)) continue;
         paths.push(pp.concat(k));
-        if (k === 'simulation') sim++;
-        else (k === 'vlans' || k === 'native' ? vlans : k === 'ip' || k === 'ipv4' || k === 'ipv6' ? addresses : other).add(i);
+        (k === 'vlans' || k === 'native' ? vlans : k === 'ip' || k === 'ipv4' || k === 'ipv6' ? addresses : other).add(i);
       }
     });
   }

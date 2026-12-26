@@ -1,7 +1,6 @@
 // The shared test vectors of the ruleset cell rules (test/fixtures/ruleset-vectors.json): inputs (a cell, its column and the row's
-// protocol / NAT type) and the verdict the TypeScript rules (src/model/ruleset.ts rowProblems) give. The VBA module
-// (src/model/ruleset-vba.ts) must give the same verdict for each: test/ruleset-vba.test.mjs runs the pure VBA as
-// JavaScript against them, and the self-check macro runs them inside Excel (the one manual check).
+// protocol / NAT type) and the verdict the TypeScript rules (src/model/ruleset.ts rowProblems) give:
+// test/ruleset-vectors.test.mjs keeps them equal, and `npm run check:office` runs the workbook's formulas on them.
 //
 //   node scripts/ruleset-vectors.mjs --write    rewrite the fixture from the built rules (npm run build first)
 //
@@ -75,7 +74,7 @@ export function inputs() {
   out.push(...cm('p-type', ENUM(P_TYPES)), ...cm('p-type', ['']));
   out.push(...cm('dir', ENUM(['UNI', 'BI', 'MC', 'BC'])), ...cm('dir', ['']));
   out.push(...cm('action', ENUM(['ACCEPT', 'ACCEPT_LOG', 'DENY', 'DENY_LOG', 'DENY_REDIRECT', 'REJECT', 'REJECT_LOG', 'INSPECT', 'LOG_ONLY'])), ...cm('action', ['']));
-  // Unicode look-alikes that String.toUpperCase would map onto ASCII (dotless i, long s, the Kelvin sign): refused, as in the VBA
+  // Unicode look-alikes that String.toUpperCase would map onto ASCII (dotless i, long s, the Kelvin sign): refused
   out.push(...cm('action', ['\u0131nspect', 'deny_red\u0131rect', 'ACCEPT\u212a']), ...cm('p-type', ['\u017fctp', '\u0131pv4', 'ESP\u017f']));
   out.push(...cm('s-ip', ['\u0430ny', 'ANY\u0131']), ...cm('d-port', ['\u0430ny'], 'TCP'), ...cm('p-option-type', ['\u0430ny'], 'ICMP'));
   out.push(...nat('nat-type', ['\u017fnat', 'dnat\u0131']));

@@ -81,7 +81,7 @@ export const SCHEMA = {
   dnsZone: ['name', 'records', 'simulation'],
   dnsRecord: ['name', 'type', 'value'],
   /** a physical interface (a port): an entry of a device's `interfaces` */
-  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
   configProfile: ['id', 'label', 'description', 'settings', 'users'],
   portProfile: ['id', 'label', 'description', 'settings'],
@@ -92,7 +92,7 @@ export const SCHEMA = {
   /** a System's opaque transit group: an entry of its `opaque_transit` */
   opaqueTransit: ['ports'],
   /** a loopback, virtual or tunnel interface: an entry of a device's `logical_interfaces` */
-  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'vtep_source', 'anycast', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'vtep_source', 'anycast', 'publish', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** a router interface's IPv6 router advertisements (`ipv6_ra:`) */
   ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
   /** an interface's `multicast:` block, a group it joins written as a mapping, a stream it sends */
@@ -182,6 +182,7 @@ export const FORMER: Former[] = [
   { scope: 'top', kind: 'key', old: 'risk_groups', since: '0.1.3', now: 'risk groups are gone, shared failures are modeled under "failure_domains:": delete this section' },
   { scope: 'device', kind: 'key', old: 'asn', since: '0.1.3', now: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' },
   { scope: 'interface', kind: 'key', old: 'dhcp', since: '0.1.4', now: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' },
+  { scope: 'interface', kind: 'key', old: 'simulation', since: '0.1.13', severity: 'warn', now: 'the simulation attributes are the whole device\'s: write them in its own "simulation:"; stp_cost, stp_port_priority and stp_root_guard are the port\'s device settings l2.stp_cost, l2.stp_port_priority and l2.root_guard; flapping and stp have no replacement' },
   { scope: 'linkEnd', kind: 'key', old: 'mode', since: '0.1.3', now: PORT_VLANS + ' (one VLAN: access; several: trunk)' },
   { scope: 'linkEnd', kind: 'key', old: 'untagged', since: '0.1.3', now: 'a port\'s VLANs are configured on the port: "vlans" (an access port\'s VLAN) and "native" (a trunk\'s untagged VLAN) on the device\'s interface' },
   { scope: 'linkEnd', kind: 'key', old: 'tagged', since: '0.1.3', now: PORT_VLANS },

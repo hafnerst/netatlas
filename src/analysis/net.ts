@@ -592,6 +592,9 @@ export interface StpConfig {
   rootGuard(dev: string, bp: string): boolean;
 }
 
+/** A port's path cost by its speed (bit/s): 20 Tbit/s ÷ speed (IEEE 802.1D-2004 Table 17-3). */
+export const stpCostOfSpeed = (bps: number): number => Math.max(1, Math.round(20e12 / bps));
+
 /** Without attributes: priority 32768, cost 20 000 (1 Gbit/s), port priority 128, every port in the tree, no root guard. */
 export const STP_DEFAULTS: StpConfig = { priority: () => 32768, cost: () => 20000, portPriority: () => 128, enabled: () => true, rootGuard: () => false };
 

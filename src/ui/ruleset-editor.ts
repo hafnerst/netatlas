@@ -24,7 +24,7 @@ import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
 import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
 import type { FilterGroup } from '../model/net-policy';
-import { natHostDefaults, newRuleCells, placesFromGroup } from '../model/rule-suggest';
+import { natHostDefaults, newRuleCells, pickedCells, placesFromGroup } from '../model/rule-suggest';
 import { valueHelp } from '../model/ruleset-values';
 import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
@@ -81,7 +81,7 @@ export interface RulesetEditorHost {
   /** Write the rows, the host list, other devices' renames and the relations of the rows `relationsFor` as ONE undo step; why not, or null when written. */
   applyAll(rows: GridRow[], hosts: HostDraft, label: string, relationsFor: string[]): string | null;
   /**
-   * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX, XLSM). `panel` returns the element the editor shows in its
+   * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX). `panel` returns the element the editor shows in its
    * sheet area (one panel at a time, Esc closes it): it owns its own steps and calls `close('done', message)` when finished (the
    * panel closes, the message is announced) or `close('reload', message)` after writing rows into the model: the editor then closes
    * and the host opens it again over the new rows. Import… is offered only when the editor is not read only and the draft has no edits.
@@ -577,10 +577,12 @@ class RulesetEditor {
       choices: (row, c, f) => this.choicesOf(row, c, f),
       hostSuggest: (row, c, f) => this.hostSuggest(row, c, f),
       pick: (id, col, it) => {
-        const n = this.hosts.fill(id, it.cells || []);
+        const row = this.draft.rows.find((r) => r.id === id);
+        if (!row) return;
+        const cells = pickedCells(this.h.spec.kind, asRulesetRow(id, row.cells), col, it.cells || []);
+        const n = this.hosts.fill(id, cells);
         this.update();
-        if (n) this.say((it.cells || []).map((c) => `${c.col} of ${id} set to ${c.value}`).join(', '));
-        void col;
+        if (n) this.say(cells.map((c) => `${c.col} of ${id} set to ${c.value}`).join(', '));
       },
       hostMark: (row, c) => this.markOf(row, c.id),
       hostFix: (id, col) => this.fixMark(id, col),
@@ -663,7 +665,7 @@ class RulesetEditor {
       this.btn('Add rule', 'insert', () => this.command('insert'), 'primary', 'Add an empty row below the active one (Insert)'),
       this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
       this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
-      ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM')] : []),
+      ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV or XLSX; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV or XLSX')] : []),
       this.btn('Hosts…', 'hosts', () => this.open('hostlist'), '', 'Every host the rules name, with its address, and hosts to add from the model'),
       this.btn('Columns', 'columns', () => this.open('columns'), '', 'Which columns are shown'),
       el(d, 'span', { class: 'rs-more' }, [more, moreMenu]),
@@ -1388,7 +1390,7 @@ class RulesetEditor {
     const t = el(d, 'table', { class: 'rs-legend' }, [el(d, 'thead', {}, [el(d, 'tr', {}, ['Field', 'What it means', 'Values', 'Empty', 'Example'].map((x) => el(d, 'th', { scope: 'col' }, [x])))])]);
     const tb = el(d, 'tbody');
     const ex = LEGEND_EXAMPLES[this.h.spec.kind];
-    body.appendChild(el(d, 'p', { class: 'rs-keys' }, ['Keys: Tab and Shift+Tab move from cell to cell, as in Excel. F6 and Shift+F6 move between the toolbar, the table, an open panel and the footer. Enter or F2 edits a cell, Esc cancels. F8 goes to the next problem. Shift+F10 or the menu key opens the row’s menu (Insert, Duplicate, Delete).']));
+    body.appendChild(el(d, 'p', { class: 'rs-keys' }, ['Keys: Tab and Shift+Tab move from cell to cell, as in Excel. F6 and Shift+F6 move between the toolbar, the table, an open panel and the footer. A click opens a cell that has a list; Enter or F2 edits any cell, Esc cancels. F8 goes to the next problem. Shift+F10 or the menu key opens the row’s menu (Insert, Duplicate, Delete).']));
     for (const c of this.h.spec.columns) tb.appendChild(el(d, 'tr', {}, [el(d, 'th', { scope: 'row', class: c.mono ? 'mono' : '' }, [c.id]), el(d, 'td', {}, [c.legend.meaning]), el(d, 'td', {}, [c.legend.values]), el(d, 'td', {}, [c.legend.empty]), el(d, 'td', { class: 'mono' }, [ex[c.id] || (c.id === 'id' ? this.h.spec.idPrefix + '1' : '')])]));
     t.appendChild(tb);
     body.appendChild(t);

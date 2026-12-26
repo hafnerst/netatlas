@@ -145,6 +145,7 @@ devices:
     type: switch
     group: access
     igmp_mld_snooping: {1: enabled, 10: enabled, 20: enabled}
+    simulation: {lacp_mode: passive}
     interfaces:
       - {id: p1, vlans: [1, 10, 20], native: 1}
       - {id: p2, vlans: 10}
@@ -156,12 +157,13 @@ devices:
       - p8
     logical_interfaces:
       - {id: Po1, type: virtual, members: [p5, p6], vlans: [10, 20]}   # its members take its VLANs
-      # lag-lacp-passive: LACP passive on both ends (here and sw2's Po2)
-      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
+      # lag-lacp-passive: LACP passive on both ends (sw1's and sw2's lacp_mode)
+      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   - id: sw2
     type: switch
     group: access
     igmp_mld_snooping: {1: enabled, 10: enabled, 20: enabled, 30: enabled, 99: enabled}
+    simulation: {lacp_mode: passive}
     interfaces:
       - {id: p1, vlans: [10, 30, 99], native: 99}
       - {id: p2, vlans: 20}
@@ -173,7 +175,7 @@ devices:
       - p8
       - {id: p9, vlans: 1}
     logical_interfaces:
-      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
+      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   # multicast: no RP for the sparse-mode group (multicast-no-rp); mc-rx's subnet has no querier (multicast-no-querier);
   # mc-r1 and mc-r2 run PIM but have no PIM relation, so mc-r2's route towards the source fails the RPF check (multicast-rpf-not-pim)
   - id: mc-src
@@ -290,14 +292,18 @@ devices:
       # feature-incomplete: NTP on without a server; server-setting-mismatch: r3 (10.0.31.2) is no syslog collector
       logging: {ntp: true, syslog_servers: [10.0.31.2, 10.0.99.21]}
       crypto: {fips_mode: true, ssh_kex: [curve25519-sha256]} # fips-algorithms: a key exchange FIPS doesn't approve
+      l2: {stp_mode: rstp}
     users:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin", secret_form: plain}  # user-secret-plain
       - {name: backup, role: read-only, auth: ssh-key, ssh_keys: ["vault:net/backup#private_key"]}  # ssh-key-private
     interfaces:
       - {id: p1, vlans: 1}                                    # vlan1-in-use: an access port in VLAN 1
       - {id: p2, vlans: 99}
+      - {id: p3, settings: {l2: {stp_cost: 100}}}             # stp-on-aggregate-member: the cost belongs on po1
+      - {id: p4}
     logical_interfaces:
       - {id: vlan99, type: virtual, vlan: 99, ip: 10.99.9.2/24, vrf: data}  # a VRF: management-in-band asks for a management one
+      - {id: po1, type: virtual, members: [p3, p4], vlans: 99}
   - id: edge-fw
     type: firewall
     router_id: 10.255.9.1

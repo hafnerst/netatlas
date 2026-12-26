@@ -17,7 +17,7 @@ const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 
 /** Is a part this device's own main function (an access point's networks, a load balancer's balancing)? */
 const builtIn = (kit: FormKit, key: string): boolean => kit.form.parts.some((x) => x.key === key && !!x.builtIn);
 /** A cloud, or a System that is an external network: the only ones with a Transit part. */
-const isTransit = (kit: FormKit): boolean => kit.form.parts.some((x) => x.key === 'transit');
+const isTransit = (kit: FormKit): boolean => kit.caps.externalTransit;
 
 // ------------------------------------------------------------------ Wi-Fi networks
 
@@ -150,16 +150,6 @@ const policy: PartBuilder = (kit, _part, base) => {
 
 // ------------------------------------------------------------------ clouds and external networks
 
-const TRANSIT = ['latency', 'loss', 'multicast'] as const;
-
-const transit: PartBuilder = (kit, part) => {
-  const rows = kit.simRows(TRANSIT);
-  if (!rows.length) return null;
-  const loss = kit.simSaid('loss');
-  const summary = [`latency ${kit.simSaid('latency')}`, /^0( |%|$)/.test(loss) ? 'no loss' : `loss ${loss}`, /^on$/i.test(kit.simSaid('multicast')) ? 'multicast' : 'no multicast'].join(' · ');
-  return { key: part.key, title: part.title, kids: rows, summary, info: 'What the network behind it does to the traffic that crosses it, in the simulation.' };
-};
-
 /** A radio bridges its networks and a cloud's port stands for a whole network: they have no use for these fields. */
 const hidePortFields: PortRule = (kit, port) => {
   if (isTransit(kit)) return ['dhcp', 'vlans', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
@@ -168,7 +158,7 @@ const hidePortFields: PortRule = (kit, port) => {
 };
 
 export const NETWORK_FORM: FormModule = {
-  parts: { wireless, load_balancing: loadBalancing, policy, transit },
+  parts: { wireless, load_balancing: loadBalancing, policy },
   hidePortFields,
   portKind: (kit, port) => {
     const n = port.kind === 'interface' ? networksOn(kit, port.id) : 0;

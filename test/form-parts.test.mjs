@@ -17,7 +17,7 @@ const form = (type, extra, body) => openDoc(yaml(type, extra, body === undefined
 const say = (f) => f.parts.map((p) => p.title + (p.main ? '!' : '') + (p.shown === 'written-only' ? '?' : '')).join(' · ');
 
 const L3 = 'Routing · Services · ACL / firewall policy · NAT rules';
-const END = 'Simulation & other';
+const END = 'Simulation & attributes';
 /** [type, its line, the categories: "!" the main function, "?" only what is written] */
 const FORMS = [
   ['router', '', `Identity · Interfaces & VLANs · ${L3} · Configuration · ${END}`],
@@ -42,7 +42,7 @@ const FORMS = [
   ['vm', 'layer3: true', `Identity · Virtual machine · Virtual NICs · ${L3} · ${END}`],
   ['container', '', `Identity · Container · Network attachments · Management · Services · ${END}`],
   ['endpoint', '', `Identity · Interfaces · Management · Services · ${END}`],
-  ['cloud', '', `Identity · Attachments · Transit · ${END}`],
+  ['cloud', '', `Identity · Attachments · ${END}`],
   ['system', '', 'Identity · Interfaces?'],
   ['system', 'purpose: host', `Identity · Interfaces · Management · Services · ${END}`],
   ['system', 'purpose: l2_forwarder', `Identity · Interfaces & VLANs · Management · Services · ${END}`],
@@ -50,7 +50,7 @@ const FORMS = [
   ['system', 'purpose: inline', `Identity · Ports · ${END}`],
   ['system', 'purpose: passive_monitor', `Identity · Interfaces · ${END}`],
   ['system', 'purpose: pass_through', `Identity · Ports · ${END}`],
-  ['system', 'purpose: external_network', `Identity · Attachments · Transit · ${END}`],
+  ['system', 'purpose: external_network', `Identity · Attachments · ${END}`],
   ...EQUIPMENT_TYPE_IDS.map((t) => [t, '', `Identity · Ports · Management · Services · ${END}`]),
 ];
 
@@ -289,4 +289,14 @@ devices:
   doc.undo();
   doc.undo();
   assert.equal(doc.exportText(), before);
+});
+
+test('Port placement stands with the interfaces: its keys keep that category, not Simulation, on a System without a purpose', () => {
+  assert.equal(say(form('system', 'tier: 2', '')), 'Identity · Interfaces?');
+  assert.equal(say(form('system', 'attrs: {a: b}', '')), `Identity · ${END}?`);
+});
+
+test('Edit several ports is offered where ports carry VLANs, or where there are several; never on an unmanaged switch', () => {
+  const several = (type, extra, n) => form(type, extra, `    interfaces: [${Array.from({ length: n }, (_, k) => `{id: e${k}}`).join(', ')}]\n`).ports.several;
+  assert.deepEqual([several('switch', '', 1), several('switch', '', 0), several('ids_ips', '', 1), several('ids_ips', '', 2), several('switch', 'unmanaged: true', 4)], [true, false, false, true, false]);
 });

@@ -163,7 +163,7 @@ const lacpValue = (r: Relation, key: string, values: readonly string[], dev: str
 };
 
 /**
- * An aggregate's LACP: its mode and rate as its simulation block or its relation writes them; empty when a relation only
+ * An aggregate's LACP: its mode and rate as its device's simulation block or its relation writes them; empty when a relation only
  * says that it is LACP; undefined when nothing does (reported).
  */
 export function lacpEntry(model: Model, i: Interface, notRep: DcFinding[]): DcObj | undefined {
@@ -171,27 +171,18 @@ export function lacpEntry(model: Model, i: Interface, notRep: DcFinding[]): DcOb
   if (i.lacpStatic) return { entries: [['mode', 'static']] };
   const e: Entries = [];
   const rels = relationsOf(model, i.device, 'lacp').filter((r) => bundles(model, r, i));
+  const sim = model.index.devices.get(i.device)?.simulation;
   let stated = rels.length > 0;
   for (const [key, values] of LACP_KEYS) {
-    const own = i.simulation && i.simulation.get('lacp-' + key);
+    const own = sim && sim.get('lacp-' + key);
     const all = new Set(rels.map((r) => lacpValue(r, key, values, i.device)).concat([own === undefined ? undefined : String(own)]).filter((v): v is string => v !== undefined));
     if (all.size) stated = true;
     if (all.size === 1) e.push([key, Array.from(all)[0]]);
-    else if (all.size) notRep.push({ what: `interfaces.${i.id}.lacp.${key}`, why: 'its simulation block and its LACP relations state different values; none is exported' });
+    else if (all.size) notRep.push({ what: `interfaces.${i.id}.lacp.${key}`, why: 'the device’s simulation block and its LACP relations state different values; none is exported' });
   }
   if (stated) return { entries: e };
   notRep.push({ what: `interfaces.${i.id}.lacp`, why: 'no LACP relation and no LACP mode or rate: whether the aggregate uses LACP or is static is not stated' });
   return undefined;
-}
-
-/** A port's spanning tree cost and priority as written (a cost of 0 means "by speed": nothing to configure). */
-export function stpEntry(i: Interface): DcObj | undefined {
-  const e: Entries = [];
-  const cost = i.simulation && i.simulation.get('stp-cost');
-  const prio = i.simulation && i.simulation.get('stp-port-priority');
-  if (cost !== undefined && cost !== 0) e.push(['cost', cost]);
-  if (prio !== undefined) e.push(['port_priority', prio]);
-  return e.length ? { entries: e } : undefined;
 }
 
 /** A first-hop group's `preempt`: from the relation that names the interface, else the one that names the device (as sim/proto-other.ts). */
@@ -245,14 +236,13 @@ export function modelGaps(model: Model, dev: Device): DcFinding[] {
   };
   if (dev.description) out.push({ what: 'description', why: 'the device’s description is text of the model, not configuration' });
   attrs('attrs', dev.attrs);
-  sim('simulation', dev.simulation ? dev.simulation.size : 0);
+  // (an aggregate's LACP mode and rate are exported with it)
+  const lag = dev.logical.some((i) => i.type === 'virtual' && i.members.length > 0 && !i.lacpStatic);
+  sim('simulation', dev.simulation ? Array.from(dev.simulation.keys()).filter((k) => !(lag && (k === 'lacp-mode' || k === 'lacp-rate'))).length : 0);
   for (const i of deviceInterfaces(dev)) {
     if (i.derived !== undefined) continue;
     const p = `interfaces.${i.id}`;
     attrs(p + '.attrs', i.attrs);
-    const lag = i.type === 'virtual' && i.members.length > 0;
-    const written = (k: string): boolean => k === 'stp-cost' || k === 'stp-port-priority' || (lag && (k === 'lacp-mode' || k === 'lacp-rate'));
-    sim(p + '.simulation', i.simulation ? Array.from(i.simulation.keys()).filter((k) => !written(k)).length : 0);
     if (i.mac) out.push({ what: p + '.mac', why: 'a MAC address belongs to the hardware, not to the configuration' });
     if (i.multicast) out.push({ what: p + '.multicast', why: 'the groups joined and the streams sent are traffic of the model' });
   }

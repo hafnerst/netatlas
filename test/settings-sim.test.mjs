@@ -39,6 +39,80 @@ links:
   assert.match(r.where, /b \(l2\.stp_priority, from profile core\)/);
 });
 
+test('STP: a port’s path cost and priority move the root port and the designated port, statically and in the simulation alike', () => {
+  // b is the root; a and b are joined twice, c hangs on both
+  const text = (x = {}) => `netatlas: 1
+title: stp ports
+port_profiles:
+  - {id: dear, settings: {l2: {stp_cost: 200000}}}
+devices:
+  - {id: a, type: switch, interfaces: [{id: p1, vlans: 1${x.a1 || ''}}, {id: p2, vlans: 1${x.a2 || ''}}, {id: p3, vlans: 1${x.a3 || ''}}]}
+  - {id: b, type: switch, settings: {l2: {stp_mode: rstp, stp_priority: 4096}}, interfaces: [{id: p1, vlans: 1${x.b1 || ''}}, {id: p2, vlans: 1${x.b2 || ''}}, {id: p3, vlans: 1}]}
+  - {id: c, type: switch, settings: {l2: {stp_mode: rstp, stp_priority: 61440}}, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1${x.c2 || ''}}]}
+links:
+  - {id: l1, a: "a:p1", b: "b:p1"${x.l1 || ''}}
+  - {id: l2, a: "a:p2", b: "b:p2"}
+  - {id: l3, a: "a:p3", b: "c:p1"}
+  - {id: l4, a: "c:p2", b: "b:p3"}
+`;
+  const set = (s) => `, settings: {l2: {${s}}}`;
+  const both = (x) => {
+    const m = model(text(x));
+    const st = N.spanningTree(N.buildNet(m), 1, () => false, SP.settingsStpConfig(m));
+    const s = sim(text(x));
+    s.runTo(3000);
+    const t = s.engine.tree(1);
+    const out = (y) => ({ root: y.root, roots: Array.from(y.rootPorts).sort(), blocked: Array.from(y.blocked).sort() });
+    assert.deepEqual(out(t), out(st), 'static and simulated agree: ' + JSON.stringify(x));
+    assert.equal(t.root, 'b');
+    return out(t);
+  };
+  assert.deepEqual(both({}), { root: 'b', roots: ['a|p1', 'c|p2'], blocked: ['a|p2', 'c|p1'] });
+  // the cost of the receiving port: dearer p1, or cheaper p2
+  assert.deepEqual(both({ a1: set('stp_cost: 200000') }).roots, ['a|p2', 'c|p2']);
+  assert.deepEqual(both({ a1: ', profiles: [dear]' }).roots, ['a|p2', 'c|p2'], 'from a port profile');
+  assert.deepEqual(both({ a2: set('stp_cost: 1') }).roots, ['a|p2', 'c|p2']);
+  // a written cost wins over the speed, an unwritten one follows it
+  assert.deepEqual(both({ l1: ', speed: 100M' }).roots, ['a|p2', 'c|p2']);
+  assert.deepEqual(both({ l1: ', speed: 100M', a1: set('stp_cost: 19999') }).roots, ['a|p1', 'c|p2']);
+  // the priority counts at the sending bridge: b's p2, not a's
+  assert.deepEqual(both({ b2: set('stp_port_priority: 64') }).roots, ['a|p2', 'c|p2']);
+  assert.deepEqual(both({ b1: set('stp_port_priority: 240') }).roots, ['a|p2', 'c|p2']);
+  assert.deepEqual(both({ b2: set('stp_port_priority: 0') }).roots, ['a|p2', 'c|p2'], '0 is a priority, not "not stated"');
+  assert.deepEqual(both({ a2: set('stp_port_priority: 0') }).roots, ['a|p1', 'c|p2']);
+  // the designated port of the cable between a and c: the end with the cheaper way to the root
+  assert.deepEqual(both({ c2: set('stp_cost: 30000') }).blocked, ['a|p2', 'c|p1']);
+  assert.deepEqual(both({ a1: set('stp_cost: 30000'), a2: set('stp_cost: 30000') }).blocked, ['a|p2', 'a|p3'], 'c is nearer now: a’s end is blocked');
+
+  // an aggregate: by the sum of its members' speed, or its own cost
+  const lag = (own) => `netatlas: 1
+title: lag
+devices:
+  - {id: a, type: switch, interfaces: [p1, p2, {id: p3, vlans: 1}], logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: 1${own}}]}
+  - {id: b, type: switch, settings: {l2: {stp_mode: rstp, stp_priority: 4096}}, interfaces: [p1, p2, {id: p3, vlans: 1}], logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: 1}]}
+links:
+  - {id: l1, a: "a:p1", b: "b:p1"}
+  - {id: l2, a: "a:p2", b: "b:p2"}
+  - {id: l3, a: "a:p3", b: "b:p3", speed: 1.5G}
+`;
+  for (const [own, port] of [['', 'a|po1'], [set('stp_cost: 200000'), 'a|p3']]) {
+    const m = model(lag(own));
+    const st = N.spanningTree(N.buildNet(m), 1, () => false, SP.settingsStpConfig(m));
+    const s = sim(lag(own));
+    s.runTo(5000);
+    assert.deepEqual([Array.from(st.rootPorts), Array.from(s.engine.tree(1).rootPorts)], [[port], [port]]);
+  }
+
+  // where the values come from, and a change while the simulation runs
+  const s = sim(text({ a1: set('stp_cost: 200000') }));
+  s.runTo(3000);
+  const cost = s.engine.params.get('stp-cost', 'a', null, 'iface:a:p1');
+  assert.deepEqual([cost.value, cost.source], [200000, 'configured']);
+  assert.match(cost.where, /a:p1 \(l2\.stp_cost, /);
+  s.engine.setObjectParams(model(text({})));
+  assert.deepEqual(Array.from(s.engine.tree(1).rootPorts).sort(), ['a|p1', 'c|p2'], 'the tree is elected again');
+});
+
 const ROUTED = (rSettings, extra = '') => `netatlas: 1
 title: l3
 devices:

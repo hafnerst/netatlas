@@ -362,7 +362,7 @@ export const MORE_CHECKS: MoreCheck[] = [
     id: 'lag-lacp-passive',
     severity: 'error',
     title: 'Aggregate with LACP passive on both ends',
-    reads: 'virtual interfaces: members, simulation lacp_mode; links (cabling)',
+    reads: 'virtual interfaces: members, links (cabling); devices: simulation lacp_mode',
     run(model, emit) {
       for (const d of model.devices) {
         for (const agg of d.logical) {
@@ -378,7 +378,7 @@ export const MORE_CHECKS: MoreCheck[] = [
           emit({
             message: `aggregate ${d.id}:${agg.id} and ${others.map((f) => f.device + ':' + f.id).join(', ')}: LACP passive on both ends: the aggregate never forms`,
             refs: [iref(agg)].concat(others.map((f) => iref(f))),
-            at: { ref: iref(agg), field: 'simulation' },
+            at: { ref: 'device:' + d.id, field: 'simulation' },
           });
         }
       }

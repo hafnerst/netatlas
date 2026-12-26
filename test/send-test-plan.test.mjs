@@ -40,7 +40,7 @@ devices:
   - {id: sw2, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
   - {id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.254}], simulation: {respond_to_broadcast_ping: "on"}}
   - {id: h2, type: server, interfaces: [{id: eth0, ip: 10.0.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.254}]}
-  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.254/24${r}}, {id: g1, ip: 10.9.0.1/24}]}
+  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.254/24}, {id: g1, ip: 10.9.0.1/24}]${r}}
   - {id: h9, type: endpoint, interfaces: [{id: eth0, ip: 10.9.0.9/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
 links:
   - {id: a, a: "sw1:p1", b: "sw2:p1"}
@@ -310,7 +310,7 @@ test('directed broadcast: the subnet written explicitly, one of the model and no
   const off = s.sendPlan({ delivery: 'directed', from: 'h9', subnet: '10.0.0.0/24', kind: 'icmp' });
   s.runTo(s.now + 6000);
   assert.match(off.tests[0].result, /^no answer within 5 s .*dropped at r1: r1 drops the directed broadcast to 10\.0\.0\.255 \(forward directed broadcasts Off \(default\); RFC 2644\)/);
-  // on r1:g0: sent on as a broadcast (the router's setting, never turned on by the test)
+  // on at r1: sent on as a broadcast (the router's setting, never turned on by the test)
   const on = sim(LAN(', simulation: {directed_broadcast: "on"}'));
   on.runTo(3000);
   const ok = on.sendPlan({ delivery: 'directed', from: 'h9', subnet: '10.0.0.255', kind: 'icmp', count: 2, interval: 1 });

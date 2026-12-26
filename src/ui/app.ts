@@ -53,6 +53,7 @@ import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
 import { HostDraft } from '../model/host-draft';
 import { modelAddresses } from '../model/host-picks';
 import { hostModelInfo, ipsecPlaces, rulesetCtx } from '../model/ruleset-ctx';
+import { CellNames, cellSuggestions } from '../model/rule-suggest';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -80,7 +81,7 @@ import { TraceForm, TraceRun, traceSummary, traceVerdict } from './trace';
 import { portL2 } from '../model/derive';
 import { ExecScope, communicationScope, dependencyScope, domainScope, entireScope, groupScope, vlanScope } from '../analysis/exec-scope';
 import { scopeChooser } from './scope-ui';
-import { PORT_MARKS_ID, drawPortMarks } from './ports-panel';
+import { PORT_MARKS_ID, drawPortMarks } from './ports-dialog';
 import { profileUsers } from '../editor/settings-doc';
 import { starterTemplate } from '../editor/starter-doc';
 import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
@@ -298,10 +299,7 @@ export class App {
         drawPortMarks(this.viewport, this.doc, device, ports);
       },
       guarded: (run) => this.guarded(run),
-      announce: (t) => {
-        const live = this.$('ports-live');
-        if (live.textContent !== t) live.textContent = t;
-      },
+      undo: () => this.undo(),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
       proposalCtx: () => this.proposalCtx(),
@@ -3175,18 +3173,17 @@ export class App {
     const pol = dev.policy;
     const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
     const version = md.version;
-    const suggest = (col: { kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
+    const names: CellNames = {
+      devices: model.devices.map((d) => d.id),
+      networks: model.networks,
+      interfaces: ifaces.map((i) => i.id),
+      zones: pol ? pol.zones.map((z) => z.name) : [],
+      groups: pol ? pol.filterGroups.map((g) => g.name) : [],
+      ipsec: ipsecPlaces(dev),
+    };
+    const suggest = (col: { id: string; kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
       const f2 = filter.trim().toLowerCase();
-      const all: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
-      if (col.kind === 'host') {
-        // (the editor itself offers the hosts, each with its address: model/host-list.ts suggestHosts)
-        for (const d of model.devices) all.push({ value: d.id, detail: 'Device' });
-        for (const n of model.networks) all.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
-      }
-      for (const i of ifaces) all.push({ value: i.id, detail: 'Interface' });
-      for (const z of dev.policy ? dev.policy.zones : []) all.push({ value: z.name, detail: 'Zone' });
-      if ((col as { id?: string }).id === 'ingress') for (const p of ipsecPlaces(dev)) all.push({ value: p, detail: 'Came through this IPsec peer' });
-      return all.filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
+      return cellSuggestions(col, names).filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
     };
     const res = await openRulesetEditor({
       doc: this.doc,
@@ -4813,7 +4810,7 @@ export class App {
     return d && d.unmanaged ? `${d.id} is an unmanaged switch: it has no configuration` : '';
   }
 
-  /** Edit several ports…: the panel in the Inspector, in place of the device's Interfaces & VLANs section (ui/ports-panel.ts). */
+  /** Edit several ports…: one dialog for its ports (ui/ports-dialog.ts). */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;
     if (!s || !this.mdoc || this.editLock() || !dev || !s.model.index.devices.has(dev)) return false;
@@ -4822,11 +4819,10 @@ export class App {
       void this.exitWorkspace().then((left) => left && this.ws === 'edit' && this.openBulkPorts(dev));
       return true;
     }
-    // (a selected port of the device is taken into the panel's choice)
+    // (a selected port of the device is taken into the dialog's choice)
     if (this.editor.selectedRef() !== `device:${dev}` && (this.editor.selectedRef() || '').indexOf(`iface:${dev}:`) !== 0) this.select(`device:${dev}`);
-    this.editor.openPorts(dev);
     this.showTab('edit');
-    this.editor.focusPorts(this.$('side-body'));
+    void this.editor.editPorts(dev);
     return true;
   }
 

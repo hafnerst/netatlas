@@ -41,7 +41,7 @@ test('BFD: the detection time is the peer’s multiplier × the slower interval 
 const PIM = `netatlas: 1
 title: pim dr
 devices:
-  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.1/24, simulation: {pim_dr_priority: 200}}], protocols: {pim: {}}}
+  - {id: r1, type: router, interfaces: [{id: g0, ip: 10.0.0.1/24}], simulation: {pim_dr_priority: 200}, protocols: {pim: {}}}
   - {id: r2, type: router, interfaces: [{id: g0, ip: 10.0.0.2/24}], protocols: {pim: {}}}
   - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]}
 links:
@@ -127,7 +127,7 @@ devices:
   - id: sw1
     type: switch
     interfaces: [{id: p1}, {id: p2}]
-    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: [10]${fast ? ', simulation: {lacp_rate: fast}' : ''}}]
+    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: [10]}]${fast ? '\n    simulation: {lacp_rate: fast}' : ''}
   - id: sw2
     type: switch
     interfaces: [{id: p1}, {id: p2}]

@@ -69,10 +69,6 @@ export interface FormKit {
   serviceFields(def: SvcDef): HTMLElement[];
   /** the switch (On) of a service in use */
   serviceSwitch(id: string, label: string): HTMLElement;
-  /** simulation parameters drawn here (by their YAML names) instead of in Simulation & other; [] while a simulation runs */
-  simRows(yaml: readonly string[]): HTMLElement[];
-  /** a simulation parameter's value in effect, as text (its own, else what it inherits) */
-  simSaid(yaml: string): string;
   /** a VPN's prefixes from the model, and writing them */
   vpnFill: Pick<VpnCardHost, 'fill' | 'applyFill'>;
 }

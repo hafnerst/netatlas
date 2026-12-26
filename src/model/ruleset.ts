@@ -113,11 +113,11 @@ export const CM_COLUMNS: readonly Column[] = [
   C('p-option-code', 'icmp', 'warn', true, { meaning: 'ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0', values: 'ANY or 0–255', empty: 'warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise' }),
   C('dir', 'enum', 'warn', true, { meaning: 'Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering', values: DIRS.join(', '), empty: WARNS }, DIRS),
   C('action', 'enum', 'warn', true, { meaning: 'What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule', values: ACTIONS.join(', '), empty: WARNS }, ACTIONS),
-  C('ingress', 'place', 'warn', true, { meaning: 'Where the traffic enters this device', values: 'an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel)', empty: WARNS }),
-  C('egress', 'place', 'warn', true, { meaning: 'Where the traffic leaves this device. For DENY_REDIRECT: the physical port it is sent out of', values: 'an interface, a zone or ANY; a physical port for DENY_REDIRECT', empty: WARNS }),
+  C('ingress', 'place', 'warn', true, { meaning: 'Where the traffic enters this device: an interface or a zone. A filter group goes into filter-group', values: 'an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel)', empty: WARNS }),
+  C('egress', 'place', 'warn', true, { meaning: 'Where the traffic leaves this device: an interface or a zone. For DENY_REDIRECT: the physical port it is sent out of', values: 'an interface, a zone or ANY; a physical port for DENY_REDIRECT', empty: WARNS }),
   C('description', 'text', 'warn', false, { meaning: 'Short purpose of the rule, e.g. "web access to the shop"', values: 'text', empty: WARNS }),
   C('priority', 'enum', 'allowed', false, { meaning: 'Business importance of the flow. Not the evaluation order: the row order is', values: PRIORITIES.join(', '), empty: ALLOWED }, PRIORITIES),
-  C('filter-group', 'group', 'warn', true, { meaning: 'The device\'s rule group this row belongs to. The group\'s bindings say on which interface or zone, and in which direction, it applies', values: 'a group of this device', empty: WARNS }),
+  C('filter-group', 'group', 'warn', true, { meaning: 'The device\'s filter group (policy.filter_groups) this row belongs to, never a zone: zones go into ingress and egress. The group\'s bindings say on which interface or zone, and in which direction, it applies', values: 'a filter group of this device', empty: WARNS }),
   C('bandwith', 'number', 'allowed', false, { meaning: 'Expected bandwidth of the flow, for planning; not enforced', values: 'number ≥ 0, Mbit/s', empty: ALLOWED }),
   C('max-latency', 'number', 'allowed', false, { meaning: 'Highest acceptable latency of the flow, for planning; not enforced', values: 'number ≥ 0, ms', empty: ALLOWED }),
   C('source', 'text', 'warn', false, { meaning: 'Where the communication is documented, e.g. a ticket, a document or a page; free text', values: 'text', empty: WARNS }),
@@ -196,7 +196,7 @@ export function cellText(v: string | undefined): string {
 /** An enumerated value in contract spelling, read in any case; null when it is none of the list. */
 /**
  * ASCII upper case: a–z only. The contract's values are ASCII, and String.prototype.toUpperCase maps look-alikes onto
- * them (dotless i \u0131 → I, long s \u017f → S), which the VBA's NA_Up does not: a value matches only in ASCII.
+ * them (dotless i \u0131 → I, long s \u017f → S): a value matches only in ASCII.
  */
 export function asciiUpper(t: string): string {
   let out = '';
@@ -518,7 +518,7 @@ export const ID_ALIAS = 'id';
 
 /**
  * What is wrong with a cell of the plain `id` column ('' when it is blank or a row id of this ruleset): a warning on
- * import, where the row is then matched by its content. The same message as the workbook's macro.
+ * import, where the row is then matched by its content.
  */
 export function idAliasProblem(kind: RulesetKind, raw: string): string {
   const t = cellText(raw);

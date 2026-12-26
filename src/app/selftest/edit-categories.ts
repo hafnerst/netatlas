@@ -110,7 +110,7 @@ export async function editCategories(ctx: SelfTestContext): Promise<void> {
   await answerDialog('go');
   await tick(30);
   const um = app.exportText().split('- id: sw1')[1].split('\n  - id: ')[0];
-  check('an unmanaged switch has Identity, Ports and Simulation & other only, and its Objects row says UM', /unmanaged: true/.test(um) && !/vlans:|igmp_mld_snooping/.test(um) && cats() === 'ifaces,other' && /^Ports/.test((cat('ifaces').querySelector('h4') as HTMLElement).textContent || '') && !q('#side-body .vlan-table') && !!q('#outline-body .ol-layer.um'), cats());
+  check('an unmanaged switch has Identity, Ports and Simulation & attributes only, and its Objects row says UM', /unmanaged: true/.test(um) && !/vlans:|igmp_mld_snooping/.test(um) && cats() === 'ifaces,other' && /^Ports/.test((cat('ifaces').querySelector('h4') as HTMLElement).textContent || '') && !q('#side-body .vlan-table') && !!q('#outline-body .ol-layer.um'), cats());
   app.undo();
   await tick(30);
   check('… and one Undo brings everything back byte for byte', app.exportText() === m0);

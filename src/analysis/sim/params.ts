@@ -28,28 +28,26 @@ export type Source = 'configured' | 'object' | 'device' | 'simulation' | 'defaul
 
 /**
  * Where an attribute is written in the model (its `simulation:` block), the
- * level real devices configure it at:
+ * level it applies to. Never an interface: a device's attribute holds for all
+ * its interfaces (a setting of one port is a device setting of scope
+ * 'interface', model/settings-catalog.ts, and wins over it):
  *   device     the device's block: what applies to the whole device;
- *   interface  a port's, an aggregate's or a logical interface's block;
  *   vlan       a network's block (its `vlan:`): every switch carrying the VLAN;
  *   relation   a relation's block: a session, a tunnel, a redundancy group,
  *              a service relation (a server's service, a load balancer's pool);
  *   service    a server service's entry: a DHCP scope's or a DNS zone's block.
  */
-export type ParamLevel = 'device' | 'interface' | 'vlan' | 'relation' | 'service';
+export type ParamLevel = 'device' | 'vlan' | 'relation' | 'service';
 
 /** The objects of a server's services that have simulation attributes of their own. */
 export type SvcLevel = 'dhcp' | 'dns' | 'hypervisor' | 'vswitch' | 'container_engine' | 'separation';
-export const PARAM_LEVELS: readonly ParamLevel[] = ['device', 'interface', 'vlan', 'relation', 'service'];
-
-/** Which interfaces an interface attribute applies to (of the devices it applies to). */
-export type IfaceApplies = 'ip' | 'routed' | 'port' | 'bridge-port' | 'lag' | 'radio' | 'dhcp';
+export const PARAM_LEVELS: readonly ParamLevel[] = ['device', 'vlan', 'relation', 'service'];
 
 /** Which relations a relation attribute applies to: by base protocol, or a service relation of a load balancer or a server. */
 export type RelApplies = string;
 
 /** Which devices a simulation attribute applies to (see deviceParams). */
-export type Applies = 'all' | 'ip' | 'dhcp' | 'router' | 'switch' | 'aggregate' | 'firewall' | 'ids' | 'vpn' | 'host' | 'hypervisor' | 'engine' | 'container' | 'monitor' | 'cloud' | 'ap' | 'endpoint' | 'lb' | 'separation';
+export type Applies = 'all' | 'ip' | 'port' | 'dhcp' | 'dhcp-client' | 'router' | 'switch' | 'aggregate' | 'firewall' | 'ids' | 'vpn' | 'host' | 'hypervisor' | 'engine' | 'container' | 'monitor' | 'cloud' | 'ap' | 'endpoint' | 'lb' | 'separation';
 
 export interface ParamDef {
   /** the registry key ("arp-timeout") */
@@ -87,8 +85,6 @@ export interface ParamDef {
   level?: ParamLevel;
   /** an object attribute that may also be written device-wide, as the device's default for its objects */
   devDefault?: boolean;
-  /** an interface attribute: which interfaces */
-  ifaces?: IfaceApplies[];
   /** a relation attribute: which relations (base protocols; "lb-service", "server-service": the service relations of one) */
   rels?: RelApplies[];
   /** a service attribute: of a DHCP scope, a DNS zone, a Hypervisor service, one of its virtual switches, a Container engine */
@@ -118,18 +114,17 @@ export const PARAMS: readonly ParamDef[] = [
   // ------------------------------------------------------------ Layer 1 – Physical
   P({ key: 'link-latency', yaml: 'latency', label: 'Link latency', layer: 1, kind: 'duration', base: 'ms', dflt: 0.1, min: 0, max: 10 * S, source: 'about 20 km of fibre (5 µs per km); a cable in one building is far shorter', help: 'Propagation delay of a cable; serialization (frame size ÷ speed) is added.', device: ['cloud'], configured: 'a cable’s simulation: latency' }),
   P({ key: 'loss', yaml: 'loss', label: 'Packet loss', layer: 1, kind: 'percent', dflt: 0, min: 0, max: 100, source: 'a healthy link loses nothing', help: 'Share of frames lost on each cable, from a fixed seed.', device: ['cloud'], configured: 'a cable’s simulation: loss' }),
-  P({ key: 'los-detect', level: 'interface', ifaces: ['port'], device: ['all'], yaml: 'los_detection', label: 'Loss-of-signal detection', layer: 1, kind: 'duration', base: 'ms', dflt: 0, min: 0, max: 60 * S, source: 'Junos hold-time down 0 ms (Cisco carrier-delay is the same idea)', help: 'How long a port takes to report that its cable went dark; frames are lost meanwhile.' }),
-  P({ key: 'flapping', level: 'interface', ifaces: ['port'], device: ['all'], yaml: 'flapping', label: 'Flapping from the start', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off: a port flaps only when told to (Interface actions → Start flapping)', help: 'The port goes down and up from the start, with the flapping times; its cable follows.' }),
-  P({ key: 'link-up-delay', level: 'interface', ifaces: ['port'], device: ['all'], yaml: 'link_up_delay', label: 'Link-up delay', layer: 1, kind: 'duration', base: 's', dflt: 2 * S, min: 0, max: 300 * S, source: '1000BASE-T autonegotiation and link training (IEEE 802.3 clauses 28 and 40) take about 2 s', help: 'After a restore or power-on: the time until the port is up again.' }),
+  P({ key: 'los-detect', device: ['port'], yaml: 'los_detection', label: 'Loss-of-signal detection', layer: 1, kind: 'duration', base: 'ms', dflt: 0, min: 0, max: 60 * S, source: 'Junos hold-time down 0 ms (Cisco carrier-delay is the same idea)', help: 'How long its ports take to report that a cable went dark; frames are lost meanwhile.' }),
+  P({ key: 'link-up-delay', device: ['port'], yaml: 'link_up_delay', label: 'Link-up delay', layer: 1, kind: 'duration', base: 's', dflt: 2 * S, min: 0, max: 300 * S, source: '1000BASE-T autonegotiation and link training (IEEE 802.3 clauses 28 and 40) take about 2 s', help: 'After a restore or power-on: the time until its ports are up again.' }),
   P({ key: 'default-speed', yaml: 'speed', label: 'Default speed', layer: 1, kind: 'speed', dflt: 1e9, min: 1e3, max: 1.6e12, source: '1000BASE-T, the usual access port', help: 'For cables without a speed: serialization time of each frame.', configured: 'a cable’s speed' }),
   P({ key: 'flap-down', yaml: 'flap_down', label: 'Flapping: down time', layer: 1, kind: 'duration', base: 's', dflt: 5 * S, min: 100, max: 3600 * S, source: 'a demonstration value', help: 'Start flapping: how long the cable stays down in each cycle.' }),
   P({ key: 'flap-up', yaml: 'flap_up', label: 'Flapping: up time', layer: 1, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 3600 * S, source: 'a demonstration value', help: 'Start flapping: how long the cable stays up between two losses.' }),
   P({ key: 'flap-cycles', yaml: 'flap_cycles', label: 'Flapping: cycles', layer: 1, kind: 'count', dflt: 3, min: 0, max: 1000, zero: 'continuous', source: 'a demonstration value', help: 'How many times it goes down and up again; 0: until Stop flapping.' }),
   // ------------------------------------------------------------ Layer 2 – Data link
-  P({ key: 'arp-timeout', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'arp_timeout', label: 'ARP timeout', layer: 2, kind: 'duration', base: 's', dflt: 14400 * S, min: S, max: 2147483 * S, source: 'Cisco IOS (4 h); RFC 826 sets none', help: 'How long an ARP entry stays valid.', device: ['ip'] }),
-  P({ key: 'arp-retransmit', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'arp_retransmit', label: 'ARP retransmit interval', layer: 2, kind: 'duration', base: 's', dflt: S, min: 100, max: 60 * S, source: 'RFC 4861 RETRANS_TIMER (used for ARP as well)', help: 'Time between two ARP Requests or Neighbor Solicitations for one address.', device: ['ip'] }),
-  P({ key: 'arp-retries', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'arp_retries', label: 'ARP retries', layer: 2, kind: 'count', dflt: 3, min: 1, max: 10, source: 'RFC 4861 MAX_MULTICAST_SOLICIT (used for ARP as well)', help: 'Requests before an unanswered entry is dropped with its waiting packets.', device: ['ip'] }),
-  P({ key: 'ndp-reachable', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'ndp_reachable_time', label: 'NDP reachable time', layer: 2, kind: 'duration', base: 's', dflt: 30 * S, min: S, max: 3600 * S, source: 'RFC 4861 REACHABLE_TIME', help: 'How long an IPv6 neighbour counts as reachable after it was confirmed.', device: ['ip'] }),
+  P({ key: 'arp-timeout', yaml: 'arp_timeout', label: 'ARP timeout', layer: 2, kind: 'duration', base: 's', dflt: 14400 * S, min: S, max: 2147483 * S, source: 'Cisco IOS (4 h); RFC 826 sets none', help: 'How long an ARP entry stays valid.', device: ['ip'] }),
+  P({ key: 'arp-retransmit', yaml: 'arp_retransmit', label: 'ARP retransmit interval', layer: 2, kind: 'duration', base: 's', dflt: S, min: 100, max: 60 * S, source: 'RFC 4861 RETRANS_TIMER (used for ARP as well)', help: 'Time between two ARP Requests or Neighbor Solicitations for one address.', device: ['ip'] }),
+  P({ key: 'arp-retries', yaml: 'arp_retries', label: 'ARP retries', layer: 2, kind: 'count', dflt: 3, min: 1, max: 10, source: 'RFC 4861 MAX_MULTICAST_SOLICIT (used for ARP as well)', help: 'Requests before an unanswered entry is dropped with its waiting packets.', device: ['ip'] }),
+  P({ key: 'ndp-reachable', yaml: 'ndp_reachable_time', label: 'NDP reachable time', layer: 2, kind: 'duration', base: 's', dflt: 30 * S, min: S, max: 3600 * S, source: 'RFC 4861 REACHABLE_TIME', help: 'How long an IPv6 neighbour counts as reachable after it was confirmed.', device: ['ip'] }),
   P({ key: 'mac-aging', yaml: 'mac_aging', label: 'MAC aging time', layer: 2, kind: 'duration', base: 's', dflt: 300 * S, min: 10 * S, max: 1000000 * S, source: 'IEEE 802.1D-2004 recommended ageing time', help: 'How long a switch keeps a MAC address it no longer hears.', device: ['switch'] }),
   P({
     key: 'stp-mode',
@@ -152,13 +147,13 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'mtu', yaml: 'mtu', label: 'Default MTU', layer: 2, kind: 'count', dflt: 1500, min: 68, max: 65535, source: 'RFC 894 (IP over Ethernet)', help: 'Largest IP packet an interface sends (bytes); larger ones fragment or fail.', configured: 'an interface’s mtu' }),
   // ------------------------------------------------------------ Layer 3 – Network
   P({ key: 'ttl', yaml: 'ttl', label: 'Default TTL / hop limit', layer: 3, kind: 'count', dflt: 64, min: 1, max: 255, source: 'RFC 1700 (IANA); Linux, macOS and most routers', help: 'The TTL (IPv4) and hop limit (IPv6) of the packets a device sends.', device: ['ip'] }),
-  P({ key: 'icmp-errors', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'icmp_errors', label: 'Send ICMP errors', layer: 3, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1812 §4.3 and RFC 4443 (routers and hosts send them)', help: 'Unreachable, Time Exceeded, Packet Too Big; never about broadcast or multicast.', device: ['ip'] }),
+  P({ key: 'icmp-errors', yaml: 'icmp_errors', label: 'Send ICMP errors', layer: 3, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1812 §4.3 and RFC 4443 (routers and hosts send them)', help: 'Unreachable, Time Exceeded, Packet Too Big; never about broadcast or multicast.', device: ['ip'] }),
   P({ key: 'ospf-hello', yaml: 'ospf_hello', label: 'OSPF hello interval', layer: 3, kind: 'duration', base: 's', dflt: 10 * S, min: S, max: 65535 * S, source: 'RFC 2328 Appendix C.3', help: 'The dead interval is 4 × hello.', configured: 'an OSPF relation’s hello and dead' }),
   P({ key: 'bgp-keepalive', yaml: 'bgp_keepalive', label: 'BGP keepalive', layer: 3, kind: 'duration', base: 's', dflt: 60 * S, min: S, max: 21845 * S, source: 'Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s', help: 'The hold time is 3 × keepalive.', configured: 'a BGP relation’s keepalive and hold' }),
   P({ key: 'bfd-interval', yaml: 'bfd_interval', label: 'BFD interval', layer: 3, kind: 'duration', base: 'ms', dflt: 300, min: 3, max: 10 * S, source: 'a common configuration (RFC 5880 sets none)', help: 'Detection time: interval × multiplier.', configured: 'a BFD relation’s interval and multiplier' }),
   P({ key: 'bfd-multiplier', yaml: 'bfd_multiplier', label: 'BFD multiplier', layer: 3, kind: 'count', dflt: 3, min: 1, max: 255, source: 'a common configuration (RFC 5880 sets none)', help: 'Missed packets before the session goes down.', pairOf: 'bfd-interval', configured: 'a BFD relation’s multiplier' }),
   P({ key: 'vrrp-advert', level: 'relation', rels: ['vrrp', 'hsrp', 'carp', 'glbp'], device: ['all'], yaml: 'vrrp_advert', label: 'VRRP advertisement interval', layer: 3, kind: 'duration', base: 's', dflt: S, min: 10, max: 40950, source: 'RFC 9568 §5.2.7 (100 centiseconds)', help: 'The master-down interval is 3 × interval + skew. CARP uses it as well.' }),
-  P({ key: 'igmp-query', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_query_interval', label: 'IGMP / MLD query interval', layer: 3, kind: 'duration', base: 's', dflt: 125 * S, min: S, max: 3175 * S, source: 'RFC 9776 §8.2 and RFC 9777 §9.2 (125 s)', help: 'How often the querier asks which groups have members.', device: ['router', 'switch'] }),
+  P({ key: 'igmp-query', yaml: 'igmp_query_interval', label: 'IGMP / MLD query interval', layer: 3, kind: 'duration', base: 's', dflt: 125 * S, min: S, max: 3175 * S, source: 'RFC 9776 §8.2 and RFC 9777 §9.2 (125 s)', help: 'How often the querier asks which groups have members.', device: ['router', 'switch'] }),
   P({ key: 'spf-delay', yaml: 'spf_delay', label: 'Route recomputation delay', layer: 3, kind: 'duration', base: 'ms', dflt: 200, min: 0, max: 60 * S, source: 'Junos spf-options delay (200 ms)', help: 'SPF and FIB update after a change: the old routes are used meanwhile.', device: ['router'] }),
   // ------------------------------------------------------------ Layer 4 – Transport
   P({ key: 'tcp-syn-retries', yaml: 'tcp_syn_retries', label: 'TCP SYN retries', layer: 4, kind: 'count', dflt: 6, min: 0, max: 20, source: 'Linux net.ipv4.tcp_syn_retries (about 127 s in all)', help: 'Retransmitted SYNs before a connection attempt times out.', device: ['ip'] }),
@@ -178,19 +173,18 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'stp-max-age', yaml: 'stp_max_age', label: 'STP max age', layer: 0, kind: 'duration', base: 's', dflt: 20 * S, min: 6 * S, max: 40 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'STP: how long a switch further from a failure keeps the old information.', device: ['switch'] }),
   P({ key: 'bridge-priority', yaml: 'bridge_priority', label: 'Bridge priority', layer: 0, kind: 'count', dflt: 32768, min: 0, max: 61440, step: 4096, source: 'IEEE 802.1D-2004 §17.13.7 (32768)', help: 'The root bridge is the one with the lowest priority (then MAC). A multiple of 4096.', device: ['switch'] }),
   P({ key: 'bridge-priority-vlans', yaml: 'bridge_priority_vlans', label: 'Bridge priority per VLAN', layer: 0, kind: 'list', list: 'vlan-values', dflt: '', min: 0, max: 61440, step: 4096, zero: 'the bridge priority in every VLAN', source: 'MSTP instances and Rapid PVST+ (one tree per VLAN)', help: 'MSTP or PVST: VLAN=priority (10=4096, 20=8192); others take the bridge priority.', device: ['switch'] }),
-  P({ key: 'stp-port', yaml: 'stp', label: 'Spanning tree on this port', layer: 0, level: 'interface', ifaces: ['bridge-port'], kind: 'enum', dflt: 'on', options: ON_OFF, source: 'every port takes part (Cisco, Junos)', help: 'Off: the port sends no BPDUs and is never blocked (a loop over it storms).', device: ['switch'] }),
-  P({ key: 'stp-cost', yaml: 'stp_cost', label: 'Port path cost', layer: 0, level: 'interface', ifaces: ['bridge-port'], kind: 'count', dflt: 0, min: 0, max: 200000000, zero: 'by speed (802.1D-2004: 20 000 at 1 Gbit/s)', source: 'IEEE 802.1D-2004 Table 17-3 (20 Tbit/s ÷ speed)', help: 'The root port is the one with the lowest path cost to the root.', device: ['switch'] }),
-  P({ key: 'stp-port-priority', yaml: 'stp_port_priority', label: 'Port priority', layer: 0, level: 'interface', ifaces: ['bridge-port'], kind: 'count', dflt: 128, min: 0, max: 240, step: 16, source: 'IEEE 802.1D-2004 §17.13.10 (128)', help: 'Between two equal ports to the same bridge the lower priority wins. A multiple of 16.', device: ['switch'] }),
-  P({ key: 'stp-edge', yaml: 'stp_edge', label: 'Edge port (PortFast)', layer: 0, level: 'interface', devDefault: true, ifaces: ['bridge-port'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree portfast)', help: 'A host port: forwarding at once, even with STP. A BPDU makes it a normal port.', device: ['switch'] }),
-  P({ key: 'stp-bpdu-guard', yaml: 'stp_bpdu_guard', label: 'BPDU guard', layer: 0, level: 'interface', devDefault: true, ifaces: ['bridge-port'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree bpduguard)', help: 'A BPDU on the port shuts it down (err-disabled) until the simulation restores it.', device: ['switch'] }),
-  P({ key: 'stp-root-guard', yaml: 'stp_root_guard', label: 'Root guard', layer: 0, level: 'interface', ifaces: ['bridge-port'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree guard root)', help: 'Never the root port: a better root behind it blocks it (root-inconsistent).', device: ['switch'] }),
+  P({ key: 'stp-edge', yaml: 'stp_edge', label: 'Edge port (PortFast)', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree portfast)', help: 'Every port forwards at once, even with STP; one that hears a BPDU is a normal port.', device: ['switch'] }),
+  P({ key: 'stp-bpdu-guard', yaml: 'stp_bpdu_guard', label: 'BPDU guard', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree bpduguard)', help: 'Every port: a BPDU shuts it down (err-disabled) until the simulation restores it.', device: ['switch'] }),
+  // (a setting of a port only: l2.root_guard; no device-wide attribute, since a switch needs a root port)
+  P({ key: 'stp-root-guard', yaml: 'stp_root_guard', label: 'Root guard', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco spanning-tree guard root)', help: 'Never the root port: a better root behind it blocks it (root-inconsistent).' }),
+  // (settings of a port only too: l2.stp_cost, l2.stp_port_priority)
+  P({ key: 'stp-cost', yaml: 'stp_cost', label: 'Port path cost', layer: 0, kind: 'count', dflt: 0, min: 0, max: 200000000, zero: 'by speed (802.1D-2004: 20 000 at 1 Gbit/s)', source: 'IEEE 802.1D-2004 Table 17-3 (20 Tbit/s ÷ speed)', help: 'The root port is the one with the lowest path cost to the root.' }),
+  P({ key: 'stp-port-priority', yaml: 'stp_port_priority', label: 'Port priority', layer: 0, kind: 'count', dflt: 128, min: 0, max: 240, step: 16, source: 'IEEE 802.1D-2004 §17.13.10 (128)', help: 'Between two equal ports to the same bridge the lower priority wins. A multiple of 16.' }),
   P({
     key: 'stp-link-type',
     yaml: 'stp_link_type',
     label: 'Link type',
     layer: 0,
-    level: 'interface',
-    ifaces: ['bridge-port'],
     kind: 'enum',
     dflt: 'auto',
     options: [
@@ -203,7 +197,7 @@ export const PARAMS: readonly ParamDef[] = [
     device: ['switch'],
   }),
   P({
-    key: 'lacp-rate', level: 'interface', ifaces: ['lag'],
+    key: 'lacp-rate',
     yaml: 'lacp_rate',
     label: 'LACP rate',
     layer: 0,
@@ -218,7 +212,7 @@ export const PARAMS: readonly ParamDef[] = [
     device: ['aggregate'],
   }),
   P({
-    key: 'lacp-mode', level: 'interface', ifaces: ['lag'],
+    key: 'lacp-mode',
     yaml: 'lacp_mode',
     label: 'LACP mode',
     layer: 0,
@@ -229,7 +223,7 @@ export const PARAMS: readonly ParamDef[] = [
       { value: 'passive', label: 'Passive (answers only after it heard one)' },
     ],
     source: 'IEEE 802.1AX-2020 (Actor_Activity: active or passive), Cisco channel-group mode, Junos lacp passive',
-    help: 'Two passive ends never bundle: neither sends the first LACPDU.',
+    help: 'Of all its aggregates. Two passive ends never bundle: neither sends the first LACPDU.',
     device: ['aggregate'],
   }),
   P({ key: 'ha-failover', yaml: 'ha_failover', label: 'HA failover detection', layer: 0, kind: 'duration', base: 's', dflt: 3 * S, min: 100, max: 300 * S, source: 'a common setting (3 missed heartbeats of 1 s)', help: 'Its HA sync relation is down after this long without a heartbeat.', device: ['firewall'], configured: 'an HA sync relation’s dead' }),
@@ -264,20 +258,20 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'snmp-interval', yaml: 'snmp_interval', label: 'SNMP polling interval', layer: 0, kind: 'duration', base: 's', dflt: 60 * S, min: S, max: 86400 * S, source: 'a demonstration value (300 s is common in production)', help: 'How often it polls each SNMP agent.', device: ['monitor'] }),
   P({ key: 'snmp-timeout', yaml: 'snmp_timeout', label: 'SNMP timeout', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 60 * S, source: 'net-snmp (1 s)', help: 'An agent that does not answer within it is reported as not responding.', device: ['monitor'] }),
   P({ key: 'ap-association', yaml: 'association_time', label: 'Client association time', layer: 0, kind: 'duration', base: 's', dflt: S, min: 0, max: 60 * S, source: 'a demonstration value (WPA2-PSK takes well under a second, 802.1X longer)', help: 'Its wireless links come up this long after the radio is back.', device: ['ap'] }),
-  P({ key: 'ap-beacon', level: 'interface', ifaces: ['radio'], yaml: 'beacon_interval', label: 'Beacon interval', layer: 0, kind: 'duration', base: 'ms', dflt: 102.4, min: 10, max: 10 * S, source: 'IEEE 802.11 (100 TU = 102.4 ms)', help: 'A client that comes back waits for the next beacon, then associates.', device: ['ap'] }),
+  P({ key: 'ap-beacon', yaml: 'beacon_interval', label: 'Beacon interval', layer: 0, kind: 'duration', base: 'ms', dflt: 102.4, min: 10, max: 10 * S, source: 'IEEE 802.11 (100 TU = 102.4 ms)', help: 'A client that comes back waits for the next beacon, then associates.', device: ['ap'] }),
   P({ key: 'ap-idle', yaml: 'client_idle_timeout', label: 'Client idle timeout', layer: 0, kind: 'duration', base: 's', dflt: 300 * S, min: 10 * S, max: 86400 * S, source: 'Cisco WLC user idle timeout (300 s)', help: 'A client silent this long is disassociated; it associates again to send.', device: ['ap'] }),
   // ICMP and broadcast
-  P({ key: 'ping', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'respond_to_ping', label: 'Respond to ping', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1122 §3.2.2.6 (every host answers echo requests)', help: 'Off: echo requests to it go unanswered.', device: ['ip'] }),
+  P({ key: 'ping', yaml: 'respond_to_ping', label: 'Respond to ping', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1122 §3.2.2.6 (every host answers echo requests)', help: 'Off: echo requests to it go unanswered.', device: ['ip'] }),
   P({ key: 'bcast-ping', yaml: 'respond_to_broadcast_ping', label: 'Respond to broadcast ping', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'Linux icmp_echo_ignore_broadcasts (RFC 1122 §3.2.2.6 allows ignoring them)', help: 'Echo requests to a broadcast address: answered only when on.', device: ['ip'] }),
   P({ key: 'icmp-rate', yaml: 'icmp_rate_limit', label: 'ICMP error rate limit', layer: 0, kind: 'duration', base: 'ms', dflt: 500, min: 0, max: 60 * S, source: 'Cisco IOS ip icmp rate-limit unreachable (500 ms); RFC 1812 §4.3.2.8', help: 'At most one ICMP error per this interval; 0: no limit.', device: ['ip'] }),
-  P({ key: 'directed-broadcast', level: 'interface', ifaces: ['routed'], yaml: 'directed_broadcast', label: 'Forward directed broadcasts', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2644 (off by default since 1999)', help: 'A packet to a connected subnet’s broadcast address goes out as a broadcast.', device: ['router'] }),
-  P({ key: 'proxy-arp', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'proxy_arp', label: 'Proxy ARP', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (security.proxy_arp; Cisco IOS answers by default, the hardening guides switch it off)', help: 'Answers ARP for an address it routes out of another interface, with its own MAC.', device: ['router', 'switch', 'firewall'] }),
-  P({ key: 'icmp-redirects', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'icmp_redirects', label: 'Send ICMP redirects', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (security.icmp_redirects; RFC 1812 §5.2.7.2; Cisco IOS sends them by default)', help: 'Forwarding back out of the arrival interface, it names the better next hop.', device: ['router', 'switch', 'firewall'] }),
-  P({ key: 'icmp-unreachables', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'icmp_unreachables', label: 'Send ICMP unreachables', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1812 §4.3.2 (routers send them; security.icmp_unreachables switches them off)', help: 'Destination unreachable about packets that came in here (not TTL or MTU errors).', device: ['router', 'switch', 'firewall'] }),
-  P({ key: 'garp-send', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'gratuitous_arp_send', label: 'Send gratuitous ARP', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 5227 §2.3 (an interface announces its address when it comes up)', help: 'Off: announces nothing when it comes up (a redundancy group still does).', device: ['router', 'switch', 'firewall'] }),
-  P({ key: 'garp-accept', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'gratuitous_arp_accept', label: 'Accept gratuitous ARP', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 826 merge (an entry it has is updated; none is created)', help: 'Off: an unsolicited ARP changes none of its entries.', device: ['router', 'switch', 'firewall'] }),
-  P({ key: 'storm-bc', level: 'interface', ifaces: ['bridge-port'], yaml: 'storm_control_broadcast', label: 'Storm control: broadcast', layer: 0, kind: 'count', dflt: 0, min: 0, max: 100000000, zero: 'off', source: 'off unless configured (Cisco storm-control)', help: 'Frames per second a port takes in; above it they are dropped. 0: off.', device: ['switch'] }),
-  P({ key: 'storm-mc', level: 'interface', ifaces: ['bridge-port'], yaml: 'storm_control_multicast', label: 'Storm control: multicast', layer: 0, kind: 'count', dflt: 0, min: 0, max: 100000000, zero: 'off', source: 'off unless configured (Cisco storm-control)', help: 'Multicast frames per second a port takes in; 0: off.', device: ['switch'] }),
+  P({ key: 'directed-broadcast', yaml: 'directed_broadcast', label: 'Forward directed broadcasts', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2644 (off by default since 1999)', help: 'A packet to a connected subnet’s broadcast address goes out as a broadcast.', device: ['router'] }),
+  P({ key: 'proxy-arp', yaml: 'proxy_arp', label: 'Proxy ARP', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (security.proxy_arp; Cisco IOS answers by default, the hardening guides switch it off)', help: 'Answers ARP for an address it routes out of another interface, with its own MAC.', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'icmp-redirects', yaml: 'icmp_redirects', label: 'Send ICMP redirects', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (security.icmp_redirects; RFC 1812 §5.2.7.2; Cisco IOS sends them by default)', help: 'Forwarding back out of the arrival interface, it names the better next hop.', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'icmp-unreachables', yaml: 'icmp_unreachables', label: 'Send ICMP unreachables', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1812 §4.3.2 (routers send them; security.icmp_unreachables switches them off)', help: 'Destination unreachable about packets that came in here (not TTL or MTU errors).', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'garp-send', yaml: 'gratuitous_arp_send', label: 'Send gratuitous ARP', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 5227 §2.3 (an interface announces its address when it comes up)', help: 'Off: announces nothing when an interface comes up (a redundancy group still does).', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'garp-accept', yaml: 'gratuitous_arp_accept', label: 'Accept gratuitous ARP', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 826 merge (an entry it has is updated; none is created)', help: 'Off: an unsolicited ARP changes none of its entries.', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'storm-bc', yaml: 'storm_control_broadcast', label: 'Storm control: broadcast', layer: 0, kind: 'count', dflt: 0, min: 0, max: 100000000, zero: 'off', source: 'off unless configured (Cisco storm-control)', help: 'Frames per second each port takes in; above it they are dropped. 0: off.', device: ['switch'] }),
+  P({ key: 'storm-mc', yaml: 'storm_control_multicast', label: 'Storm control: multicast', layer: 0, kind: 'count', dflt: 0, min: 0, max: 100000000, zero: 'off', source: 'off unless configured (Cisco storm-control)', help: 'Multicast frames per second each port takes in; 0: off.', device: ['switch'] }),
   // firewalls
   P({
     key: 'fw-action',
@@ -326,13 +320,13 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'dhcp-offer-delay', yaml: 'offer_delay', label: 'Offer delay', layer: 0, level: 'service', svc: 'dhcp', devDefault: true, kind: 'duration', base: 'ms', dflt: 0, min: 0, max: 60 * S, source: 'none unless set (Windows Server: a delay for the secondary of a split scope)', help: 'How long the server waits before it answers a DHCPDISCOVER.', device: ['dhcp'] }),
   P({ key: 'dhcp-ping-check', yaml: 'ping_check', label: 'Ping check before offering', layer: 0, level: 'service', svc: 'dhcp', devDefault: true, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'Windows Server conflict detection (0 attempts: off)', help: 'The server pings an address before it offers it (500 ms) and skips one in use.', device: ['dhcp'] }),
   P({ key: 'dns-ttl', yaml: 'record_ttl', label: 'Record TTL', layer: 0, level: 'service', svc: 'dns', kind: 'duration', base: 's', dflt: 3600 * S, min: 0, max: 604800 * S, source: 'a common zone default (1 h)', help: 'How long a resolver caches an answer from this zone.', device: ['host'] }),
-  P({ key: 'dhcp-retries', yaml: 'dhcp_retries', label: 'DHCP retries', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'count', dflt: 4, min: 1, max: 20, source: 'RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute)', help: 'DHCPDISCOVERs without an offer before the client pauses (5 min) and starts again.', device: ['ip'] }),
-  P({ key: 'dhcp-backoff', yaml: 'dhcp_backoff', label: 'DHCP retransmission delay', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'duration', base: 's', dflt: 4 * S, min: 100, max: 64 * S, source: 'RFC 2131 §4.1 (4 s, doubled each time up to 64 s)', help: 'The wait for an offer after the first DHCPDISCOVER; it doubles each time.', device: ['ip'] }),
-  P({ key: 'link-local', yaml: 'link_local_fallback', label: 'Link-local fallback', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless set (RFC 3927: Windows and macOS use it)', help: 'Without a DHCP server: a 169.254.0.0/16 address until a lease comes.', device: ['ip'] }),
-  P({ key: 'dhcp-arp-probe', yaml: 'arp_probe', label: 'ARP probe of the offered address', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do', help: 'Probes the lease address with ARP (3 × 1 s) first; one in use is declined.', device: ['ip'] }),
+  P({ key: 'dhcp-retries', yaml: 'dhcp_retries', label: 'DHCP retries', layer: 0, kind: 'count', dflt: 4, min: 1, max: 20, source: 'RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute)', help: 'DHCPDISCOVERs without an offer before the client pauses (5 min) and starts again.', device: ['dhcp-client'] }),
+  P({ key: 'dhcp-backoff', yaml: 'dhcp_backoff', label: 'DHCP retransmission delay', layer: 0, kind: 'duration', base: 's', dflt: 4 * S, min: 100, max: 64 * S, source: 'RFC 2131 §4.1 (4 s, doubled each time up to 64 s)', help: 'The wait for an offer after the first DHCPDISCOVER; it doubles each time.', device: ['dhcp-client'] }),
+  P({ key: 'link-local', yaml: 'link_local_fallback', label: 'Link-local fallback', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless set (RFC 3927: Windows and macOS use it)', help: 'Without a DHCP server: a 169.254.0.0/16 address until a lease comes.', device: ['dhcp-client'] }),
+  P({ key: 'dhcp-arp-probe', yaml: 'arp_probe', label: 'ARP probe of the offered address', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do', help: 'Probes the lease address with ARP (3 × 1 s) first; one in use is declined.', device: ['dhcp-client'] }),
   // multicast
   P({
-    key: 'igmp-version', level: 'interface', devDefault: true, ifaces: ['ip'],
+    key: 'igmp-version',
     yaml: 'igmp_version',
     label: 'IGMP / MLD version',
     layer: 0,
@@ -346,12 +340,12 @@ export const PARAMS: readonly ParamDef[] = [
     help: 'v3 reports name sources (needed for SSM); v2 reports are suppressed by others.',
     device: ['ip'],
   }),
-  P({ key: 'igmp-unsolicited', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'unsolicited_report_interval', label: 'Unsolicited report interval', layer: 0, kind: 'duration', base: 's', dflt: 0, min: 0, max: 60 * S, zero: 'by version: v2 10 s, v3 1 s', source: 'RFC 2236 §8.10 (10 s) and RFC 9776 §8.11 (1 s)', help: 'Between the repeated reports of a join or leave; 0: by the IGMP version.', device: ['ip'] }),
-  P({ key: 'igmp-querier', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_querier', label: 'IGMP / MLD querier', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'on where a router runs PIM or IGMP (Cisco IOS, Junos)', help: 'It takes part in the querier election of its subnets (the lowest address wins).', device: ['router'] }),
-  P({ key: 'igmp-max-resp', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_max_response', label: 'Query response interval', layer: 0, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 25 * S, source: 'RFC 9776 §8.3 (10 s)', help: 'Members answer a query after a random delay up to this.', device: ['router', 'switch'] }),
-  P({ key: 'igmp-robustness', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_robustness', label: 'Robustness variable', layer: 0, kind: 'count', dflt: 2, min: 1, max: 7, source: 'RFC 9776 §8.1 (2)', help: 'Repeats of reports and group queries; membership lasts robustness × query + response.', device: ['router', 'switch'] }),
-  P({ key: 'igmp-lmqi', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'last_member_query_interval', label: 'Last member query interval', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 25 * S, source: 'RFC 9776 §8.8 (1 s)', help: 'After a leave: group-specific queries this far apart, then the group goes.', device: ['router', 'switch'] }),
-  P({ key: 'pim-dr-priority', level: 'interface', ifaces: ['routed'], yaml: 'pim_dr_priority', label: 'PIM DR priority', layer: 0, kind: 'count', dflt: 1, min: 0, max: 4294967295, source: 'RFC 7761 §4.3.2 (1)', help: 'The designated router of a segment: the highest priority, then address.', device: ['router'] }),
+  P({ key: 'igmp-unsolicited', yaml: 'unsolicited_report_interval', label: 'Unsolicited report interval', layer: 0, kind: 'duration', base: 's', dflt: 0, min: 0, max: 60 * S, zero: 'by version: v2 10 s, v3 1 s', source: 'RFC 2236 §8.10 (10 s) and RFC 9776 §8.11 (1 s)', help: 'Between the repeated reports of a join or leave; 0: by the IGMP version.', device: ['ip'] }),
+  P({ key: 'igmp-querier', yaml: 'igmp_querier', label: 'IGMP / MLD querier', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'on where a router runs PIM or IGMP (Cisco IOS, Junos)', help: 'It takes part in the querier election of its subnets (the lowest address wins).', device: ['router'] }),
+  P({ key: 'igmp-max-resp', yaml: 'igmp_max_response', label: 'Query response interval', layer: 0, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 25 * S, source: 'RFC 9776 §8.3 (10 s)', help: 'Members answer a query after a random delay up to this.', device: ['router', 'switch'] }),
+  P({ key: 'igmp-robustness', yaml: 'igmp_robustness', label: 'Robustness variable', layer: 0, kind: 'count', dflt: 2, min: 1, max: 7, source: 'RFC 9776 §8.1 (2)', help: 'Repeats of reports and group queries; membership lasts robustness × query + response.', device: ['router', 'switch'] }),
+  P({ key: 'igmp-lmqi', yaml: 'last_member_query_interval', label: 'Last member query interval', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 25 * S, source: 'RFC 9776 §8.8 (1 s)', help: 'After a leave: group-specific queries this far apart, then the group goes.', device: ['router', 'switch'] }),
+  P({ key: 'pim-dr-priority', yaml: 'pim_dr_priority', label: 'PIM DR priority', layer: 0, kind: 'count', dflt: 1, min: 0, max: 4294967295, source: 'RFC 7761 §4.3.2 (1)', help: 'On all its segments: the DR is the highest priority, then the highest address.', device: ['router'] }),
   P({
     key: 'spt-switchover',
     yaml: 'spt_switchover',
@@ -386,9 +380,9 @@ export const PARAMS: readonly ParamDef[] = [
   }),
   P({ key: 'fast-leave', level: 'vlan', yaml: 'fast_leave', label: 'Fast leave', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco immediate-leave)', help: 'A port that leaves a group stops getting it at once, without group queries.', device: ['switch'] }),
   P({ key: 'mrouter-aging', yaml: 'router_port_aging', label: 'Router port aging', layer: 0, kind: 'duration', base: 's', dflt: 300 * S, min: 10 * S, max: 3600 * S, source: 'Cisco IOS multicast router port (5 min)', help: 'A port that heard no query or PIM Hello for this long is no router port.', device: ['switch'] }),
-  P({ key: 'mc-passthrough', level: 'interface', ifaces: ['ip'], yaml: 'multicast_passthrough', label: 'Multicast passthrough', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'firewalls drop multicast unless configured (PAN-OS, Cisco ASA)', help: 'On: it routes multicast like a router; off: multicast data is dropped.', device: ['firewall'] }),
+  P({ key: 'mc-passthrough', yaml: 'multicast_passthrough', label: 'Multicast passthrough', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'firewalls drop multicast unless configured (PAN-OS, Cisco ASA)', help: 'On: it routes multicast like a router; off: multicast data is dropped.', device: ['firewall'] }),
   P({ key: 'mc-tunnel', level: 'relation', devDefault: true, rels: ['ipsec', 'gre', 'vxlan', 'wireguard', 'openvpn', 'l2tp'], yaml: 'multicast_over_tunnel', label: 'Multicast over tunnels', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'GRE carries multicast; plain IPsec does not (RFC 4301)', help: 'Its tunnels carry multicast, but only inside GRE; off: none.', device: ['vpn'] }),
-  P({ key: 'mc-to-unicast', level: 'interface', ifaces: ['radio'], yaml: 'multicast_to_unicast', label: 'Multicast to unicast', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco VideoStream, Aruba)', help: 'Group frames go to each wireless client as unicast frames.', device: ['ap'] }),
+  P({ key: 'mc-to-unicast', yaml: 'multicast_to_unicast', label: 'Multicast to unicast', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (Cisco VideoStream, Aruba)', help: 'Group frames go to each wireless client as unicast frames.', device: ['ap'] }),
   P({ key: 'mc-support', yaml: 'multicast', label: 'Carries multicast', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'the internet routes no multicast', help: 'Off: routed multicast does not cross it (link-local groups do).', device: ['cloud'] }),
   P({ key: 'icmp-probe', yaml: 'icmp_probe_interval', label: 'ICMP probe interval', layer: 0, kind: 'duration', base: 's', dflt: 60 * S, min: S, max: 86400 * S, source: 'Zabbix simple checks (1 min)', help: 'How often it pings each device it monitors (its SNMP relations).', device: ['monitor'] }),
 ];
@@ -407,7 +401,7 @@ export function deviceParamByYaml(yaml: string): ParamDef | undefined {
   return BY_YAML.get(yaml);
 }
 
-/** The cable attributes (a link's `simulation:` block): latency, loss (flapping is a port's: its `flapping` attribute). */
+/** The cable attributes (a link's `simulation:` block): latency, loss (flapping is a network event of a port, or an experiment's action). */
 export const LINK_KEYS: readonly string[] = ['latency', 'loss'];
 
 export const LAYER_TITLES: { [n: number]: string } = { 1: 'Layer 1 – Physical', 2: 'Layer 2 – Data link', 3: 'Layer 3 – Network', 4: 'Layer 4 – Transport' };
@@ -463,6 +457,10 @@ export interface DeviceFacts {
   engine?: boolean;
   /** runs a DHCP server (services: dhcp) */
   dhcpServer?: boolean;
+  /** an interface of it takes its address by DHCP */
+  dhcpClient?: boolean;
+  /** has a port (a physical interface: its cable, its signal) */
+  port?: boolean;
 }
 
 function applies(a: Applies, f: DeviceFacts): boolean {
@@ -472,8 +470,12 @@ function applies(a: Applies, f: DeviceFacts): boolean {
       return true;
     case 'ip':
       return f.ip;
+    case 'port':
+      return !!f.port;
     case 'dhcp':
       return !!f.dhcpServer;
+    case 'dhcp-client':
+      return !!f.dhcpClient;
     case 'router':
       return f.routes;
     case 'switch':
@@ -515,47 +517,6 @@ export function deviceParams(f: DeviceFacts): ParamDef[] {
   return PARAMS.filter((p) => !!p.device && deviceWide(p) && p.device.some((a) => applies(a, f)));
 }
 
-/** What the applicability of an interface attribute needs to know about the interface. */
-export interface IfaceFacts {
-  /** a port (physical interface) */
-  port: boolean;
-  /** has an address or takes one by DHCP */
-  ip: boolean;
-  /** takes its address by DHCP */
-  dhcp: boolean;
-  /** an aggregate (a virtual interface with members) */
-  lag: boolean;
-  /** a port of the device's bridge: a switch's port that is no aggregate's member, or an aggregate */
-  bridgePort: boolean;
-  /** a radio: a port of an access point with a wireless cable */
-  radio: boolean;
-}
-
-function ifaceApplies(a: IfaceApplies, d: DeviceFacts, i: IfaceFacts): boolean {
-  switch (a) {
-    case 'ip':
-      return i.ip;
-    case 'routed':
-      return i.ip && d.routes;
-    case 'port':
-      return i.port;
-    case 'bridge-port':
-      return i.bridgePort;
-    case 'lag':
-      return i.lag;
-    case 'radio':
-      return i.radio;
-    case 'dhcp':
-      return i.dhcp;
-  }
-  return false;
-}
-
-/** The simulation attributes of an interface (its own block), in order. */
-export function interfaceParams(d: DeviceFacts, i: IfaceFacts): ParamDef[] {
-  return PARAMS.filter((p) => p.level === 'interface' && (!p.device || p.device.some((a) => applies(a, d))) && (p.ifaces || []).some((a) => ifaceApplies(a, d, i)));
-}
-
 /** The simulation attributes of a VLAN (a network's block), in order. */
 export function vlanParams(): ParamDef[] {
   return PARAMS.filter((p) => p.level === 'vlan');
@@ -586,14 +547,9 @@ export function levelParams(level: ParamLevel): ParamDef[] {
   return PARAMS.filter((p) => (p.level || 'device') === level && (level !== 'device' || !!p.device));
 }
 
-/** Where an attribute is written, for messages: "per interface", "per VLAN (a network's simulation:)". */
+/** Where an attribute is written, for messages: "per device", "per VLAN (a network's simulation:)". */
 export function levelText(def: ParamDef): string {
   const l = def.level || 'device';
-  if (l === 'interface') {
-    const i = def.ifaces || [];
-    const what = i.indexOf('lag') >= 0 && i.length === 1 ? 'aggregate (LAG)' : i.indexOf('bridge-port') >= 0 ? 'switch port' : i.indexOf('radio') >= 0 ? 'radio (an access point’s wireless port)' : i.indexOf('port') >= 0 ? 'port' : 'interface';
-    return `per ${what}: in the ${what}’s simulation:`;
-  }
   if (l === 'vlan') return 'per VLAN: in the simulation: of the network with that VLAN';
   if (l === 'relation') return 'per relation: in the relation’s simulation:';
   if (l === 'service') return SVC_WHERE[def.svc || 'dhcp'];
@@ -615,7 +571,7 @@ export function attributesByType(): Array<{ type: string; keys: string[] }> {
     // (as it is most often used: a switch and a VM with Layer 3, a server running guests, a System as a host)
     const d = { type, layer3: layer3Option(type) ? true : undefined, purpose: 'host' };
     const caps = capabilities(d);
-    const f: DeviceFacts = { id: '', type, layer3: d.layer3, caps, ip: caps.ipStack, routes: caps.l3Forward, aggregate: caps.switchFeatures || caps.serviceHost || caps.l3Forward, ipsec: false, snmpManager: false, hypervisor: caps.canHostGuests.vms, engine: caps.canHostGuests.containers };
+    const f: DeviceFacts = { id: '', type, layer3: d.layer3, caps, ip: caps.ipStack, routes: caps.l3Forward, aggregate: caps.switchFeatures || caps.serviceHost || caps.l3Forward, ipsec: false, snmpManager: false, hypervisor: caps.canHostGuests.vms, engine: caps.canHostGuests.containers, port: !caps.canBeGuest, dhcpClient: caps.ipStack };
     return { type, keys: deviceParams(f).map((p) => p.key) };
   });
 }
@@ -980,8 +936,8 @@ export class SimParams {
 
   /**
    * The value in effect, and where it comes from: what is configured on the
-   * object in the model, then the object's attribute (`at`: its interface,
-   * VLAN or relation), then the device's (an attribute of the device, or
+   * object in the model, then the object's attribute (`at`: its VLAN or
+   * relation; an interface has settings only), then the device's (an attribute of the device, or
    * the device-wide default of an object attribute that has one), then the
    * simulation's, then the default.
    */

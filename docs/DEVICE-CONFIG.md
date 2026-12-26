@@ -22,7 +22,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
   anything learned or observed.
 * **Never exported, but named in `not_represented`:** the device's and a route's
   description, free-form `attrs`, MAC addresses, `simulation` blocks (except the
-  LACP and spanning tree values under [Interfaces](#interfaces)), relations the
+  LACP values under [Interfaces](#interfaces)), relations the
   file has no place for, and **secrets**. The entry says what is left out, never
   its value. A secret (an AAA secret, a Wi-Fi
   passphrase) is never written, whatever it holds; the file says only that one
@@ -78,19 +78,16 @@ on `Gi0/0`, from the format's naming rule), `admin_state` (`up` or `down`),
 method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`,
 `native`, `voice_vlan`, `routed`, `out_of_band` (a switch's port outside its
 switching, with an address of its own), `tcp_mss` (a number, or `pmtu`), `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
-(an aggregate), `stp` (a switch port), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
+(an aggregate), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
 IPsec peer names is `ipsec` and the WireGuard interface `wireguard`), and `protocols` (the settings
 of a VRRP group and the like on that interface).
 
 **LACP.** `lacp: {mode, rate}` says the aggregate uses LACP: `mode` (`active` or
-`passive`) and `rate` (`slow` or `fast`) come from its `simulation` block or from
-the LACP relation's `attrs`. `lacp: {}` means a relation says LACP and nobody
+`passive`) and `rate` (`slow` or `fast`) come from the device's `simulation` block
+(one value for all its aggregates) or from the LACP relation's `attrs`. `lacp: {}` means a relation says LACP and nobody
 stated the mode or the rate. When the model has neither a relation nor a value,
 there is no `lacp` key and `interfaces.<id>.lacp` is in `not_represented`: the
 aggregate may be static or use LACP. `lacp: {mode: static}` says it runs without.
-
-**Spanning tree.** `stp: {cost, port_priority}`, from the port's `simulation`
-block. A cost of 0 means "by speed" and is not written.
 
 **First-hop redundancy.** A VRRP, HSRP, GLBP or CARP group has `preempt: true` or
 `false` when its relation writes it (`attrs: {preempt: true}`, or per device).
@@ -233,11 +230,11 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 | `p-option-code` | ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0 | ANY or 0–255 | warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise |
 | `dir` | Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering | UNI, BI, MC, BC | warns |
 | `action` | What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule | ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY | warns |
-| `ingress` | Where the traffic enters this device | an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel) | warns |
-| `egress` | Where the traffic leaves this device. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
+| `ingress` | Where the traffic enters this device: an interface or a zone. A filter group goes into filter-group | an interface, a zone, ANY, or an IPsec peer as ipsec:partner-b (what came through its tunnel) | warns |
+| `egress` | Where the traffic leaves this device: an interface or a zone. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
 | `description` | Short purpose of the rule, e.g. "web access to the shop" | text | warns |
 | `priority` | Business importance of the flow. Not the evaluation order: the row order is | LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY | allowed |
-| `filter-group` | The device's rule group this row belongs to. The group's bindings say on which interface or zone, and in which direction, it applies | a group of this device | warns |
+| `filter-group` | The device's filter group (policy.filter_groups) this row belongs to, never a zone: zones go into ingress and egress. The group's bindings say on which interface or zone, and in which direction, it applies | a filter group of this device | warns |
 | `bandwith` | Expected bandwidth of the flow, for planning; not enforced | number ≥ 0, Mbit/s | allowed |
 | `max-latency` | Highest acceptable latency of the flow, for planning; not enforced | number ≥ 0, ms | allowed |
 | `source` | Where the communication is documented, e.g. a ticket, a document or a page; free text | text | warns |
@@ -288,6 +285,14 @@ are written by the same rules as everything else in this file.
 * **A setting of another class is not written.** A port setting from a device
   profile reaches only the ports of devices it applies to; a switch-only setting
   in Hardening never appears in a router's file.
+* **A port's spanning tree.** `l2.stp_cost` and `l2.stp_port_priority` are in the
+  interface's `settings` only when the model states them, and never in
+  `not_stated`. Without a cost the device derives it from the port's speed; without
+  a priority it is 128. The cost is on the long scale (20 000 at 1 Gbit/s): a
+  generator for a platform on the short scale switches it to the long one
+  (Cisco: `spanning-tree pathcost method long`). An aggregate's values are the
+  aggregate's, not its members': a spanning-tree setting stated on a member is
+  exported as written, and the check `stp-on-aggregate-member` warns about it.
 * **An IDS/IPS's and a Security gateway's data ports carry no `settings`.** Only
   their management interfaces do: a port setting of the device or of a profile
   (LLDP, CDP) is written on those, and never on an inspected or a domain port.

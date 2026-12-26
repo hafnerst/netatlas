@@ -84,3 +84,22 @@ test('another device’s settings and the profiles’ own labels are not in the 
   const t = text(build(EDGE));
   assert.doesNotMatch(t, /config_profiles|port_profiles|Hardening|Core router|WAN port/);
 });
+
+test('a port’s STP path cost and priority: exported in the interface’s settings when stated, never in not_stated; the ranges', () => {
+  const sw = (l2) => `netatlas: 1
+title: stp
+devices:
+  - {id: sw, type: switch, settings: {l2: {stp_mode: rstp}}, interfaces: [{id: p1, vlans: 10, settings: {l2: {${l2}}}}, {id: p2, vlans: 10}]}
+`;
+  const r = build(sw('stp_cost: 2000, stp_port_priority: 64'), 'sw');
+  const c = plain(r);
+  const port = (id) => c.interfaces.find((i) => i.id === id);
+  assert.deepEqual(port('p1').settings.l2, { stp_cost: 2000, stp_port_priority: 64 });
+  assert.equal(port('p2').settings, undefined);
+  assert.equal(c.schema_version, 1);
+  assert.doesNotMatch(JSON.stringify([c.not_stated, c.not_represented]), /stp_cost|stp_port_priority/);
+  assert.match(text(r), /stp_cost: 2000/);
+  const errors = (l2) => load('validation/validate.js').loadModel(sw(l2)).errors.map((e) => e.message).join('|');
+  for (const ok of ['stp_cost: 1', 'stp_cost: 200000000', 'stp_port_priority: 0', 'stp_port_priority: 240']) assert.equal(errors(ok), '', ok);
+  for (const bad of ['stp_cost: 0', 'stp_cost: 200000001', 'stp_cost: 1.5', 'stp_port_priority: 100', 'stp_port_priority: 256', 'stp_port_priority: -16']) assert.match(errors(bad), /l2\.stp_(cost|port_priority)/, bad);
+});

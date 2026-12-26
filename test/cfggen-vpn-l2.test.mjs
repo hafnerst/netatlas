@@ -170,7 +170,10 @@ devices:
   assert.deepEqual([port(doc, 'c').tcp_mss, port(doc, 'po1').tcp_mss], [1360, 'pmtu']);
   assert.ok(JSON.stringify(port(doc, 'po1')).includes('static'), JSON.stringify(port(doc, 'po1')));
   assert.match(say(lag(', lacp: active'), 'errors'), /"active" can't be written here/);
-  assert.match(say(lag(', lacp: static, simulation: {lacp_mode: active}'), 'errors'), /is static here and has an LACP mode/);
+  // the device's LACP mode is for its other aggregates: the static one stays static
+  const mixed = lag(', lacp: static').replace('type: router,', 'type: router, simulation: {lacp_mode: active},');
+  assert.equal(say(mixed, 'errors'), '');
+  assert.deepEqual(port(plain(mixed, 'r1'), 'po1').lacp, { mode: 'static' });
   assert.match(say(lag('').replace('tcp_mss: 1360', 'tcp_mss: 100'), 'errors'), /tcp_mss/);
 });
 

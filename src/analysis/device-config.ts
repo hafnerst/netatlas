@@ -28,7 +28,7 @@
 import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
 import { deviceSettingsBlock } from './device-config-settings';
-import { bgpNeighbours, endpointValue, fhrpPreempt, lacpEntry, modelGaps, policyEntries, relationsOf, stpEntry, unsafeText, vlanNames } from './device-config-relations';
+import { bgpNeighbours, endpointValue, fhrpPreempt, lacpEntry, modelGaps, policyEntries, relationsOf, unsafeText, vlanNames } from './device-config-relations';
 import { mergedNtpServers } from './service-clients';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
@@ -178,7 +178,6 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
     ['members', i.members.length ? i.members.slice().sort(compareNames) : undefined],
     ['min_links', i.minLinks],
     ['lacp', lacpEntry(model, i, notRep)],
-    ['stp', stpEntry(i)],
     ['source', i.source ? i.source.text : undefined],
     ['destination', i.destination ? i.destination.text : undefined],
     ['tunnel_mode', i.tunnelMode],

@@ -13,11 +13,11 @@ devices:
   - id: sw1
     type: switch
     interfaces: [{id: p1}, {id: p2}]
-    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: [10]${m1 ? `, simulation: {lacp_mode: ${m1}}` : ''}}]
+    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: [10]}]${m1 ? `\n    simulation: {lacp_mode: ${m1}}` : ''}
   - id: sw2
     type: switch
     interfaces: [{id: p1}, {id: p2}]
-    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: [10]${m2 ? `, simulation: {lacp_mode: ${m2}}` : ''}}]
+    logical_interfaces: [{id: po1, type: virtual, members: [p1, p2], vlans: [10]}]${m2 ? `\n    simulation: {lacp_mode: ${m2}}` : ''}
 links:
   - {id: a, a: "sw1:p1", b: "sw2:p1"}
   - {id: b, a: "sw1:p2", b: "sw2:p2"}

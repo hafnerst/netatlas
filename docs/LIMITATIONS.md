@@ -213,7 +213,8 @@ rather than every VLAN.
   rapid modes. A port's number, for a tie, is the number in its
   interface's name. Path costs follow the long 802.1D-2004 values (1 Gbit/s:
   20 000); Cisco's STP and Rapid PVST+ use the short values (4) unless
-  configured, so set `stp_cost` when comparing with such a switch. The path tracer takes
+  configured, so set `l2.stp_cost` on the ports when comparing with such a
+  switch. A port's cost and priority hold for every VLAN. The path tracer takes
   the shortest cable way through layer-2 devices (as a tree might leave it).
 * **Unmanaged switches** pass BPDUs, as most do. One that drops them hides a
   loop through it from the switches around it: that is not modeled. A loop of
@@ -858,7 +859,7 @@ and device actions) from the user.
   activity the next times, and nothing waits for it, until the next change
   from outside makes the scenario news again — a Network event, a failure
   or restore, a power change, a shut or no shut, flapping you started and
-  its transitions, a join or a stream (not the model's own flapping, not a
+  its transitions, a join or a stream (not a
   packet): a second host's DHCP Discover, the next Hello, the next periodic
   test are lit cables, not dots. The model's illustrative non-IP data
   (an interconnect's `traffic:`) is drawn every time and never waited for.
@@ -1208,13 +1209,13 @@ helpers and the command palette.
   multi-chassis aggregate is accepted when an `mlag`/`vpc` relation includes
   its peers. A VRF mismatch is reported only where both interfaces name a
   VRF.
-* **Device settings are mostly configuration only.** Of the 103 settings
-  the simulation uses 15 (FORMAT.md's *Device settings* table says which):
+* **Device settings are mostly configuration only.** Of the 134 settings
+  the simulation uses 17 (FORMAT.md's *Device settings* table says which):
   directed broadcasts, proxy ARP, ICMP redirects and unreachables,
   gratuitous ARP sent and accepted, the spanning-tree mode, bridge priority
-  (also per VLAN), PortFast, BPDU guard, root guard, the number of ECMP
-  paths, a port's admin state and MTU. The others (management access, AAA,
-  users and roles, logging, NTP, SNMP, discovery, crypto, port security,
+  (also per VLAN), PortFast, BPDU guard, root guard, a port's STP path
+  cost and priority, the number of ECMP paths, a port's admin state and MTU.
+  The others (management access, AAA, users and roles, logging, NTP, SNMP, discovery, crypto, port security,
   802.1X, storm control …) are validated, compared and exported, never
   simulated: no login is checked, no role's permissions are enforced, no
   log or SNMP message is sent because of them. A secret reference is never

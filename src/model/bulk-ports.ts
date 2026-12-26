@@ -9,7 +9,10 @@
  *   add        a VLAN is added to each trunk's list;
  *   remove     a VLAN is taken out of each trunk's list (a native that is
  *              removed goes too);
+ *   clear      the ports lose their VLANs and their native VLAN;
  *   state      the ports' administrative state, up or down.
+ *
+ * A port is a physical one or an aggregate (a logical interface with members).
  *
  * add and remove change trunks only: an access port is never made a trunk by
  * them, nor a trunk an access port (one VLAN left would be one). A routed
@@ -20,15 +23,13 @@
  */
 import { Device, Interface, VLAN_MAX, VlanRange } from './types';
 
-export type BulkOp = { kind: 'access'; vlan: number } | { kind: 'trunk'; vlans: number[]; native?: number } | { kind: 'add'; vlan: number } | { kind: 'remove'; vlan: number } | { kind: 'state'; state: 'up' | 'down' };
+export type BulkOp = { kind: 'access'; vlan: number } | { kind: 'trunk'; vlans: number[]; native?: number } | { kind: 'add'; vlan: number } | { kind: 'remove'; vlan: number } | { kind: 'clear' } | { kind: 'state'; state: 'up' | 'down' };
 
 /** What is written on a port: its VLANs and native (none: removed), or its administrative state. */
 export type PortWrite = { vlans: number[]; native?: number } | { adminState: 'up' | 'down' };
 
 export interface PortPlanRow {
   port: string;
-  /** its index in the device's interfaces */
-  index: number;
   before: string;
   after: string;
   /** what will be written (null: unchanged) */
@@ -63,32 +64,41 @@ function compact(ids: number[]): string {
   return out.join(', ');
 }
 
-/** The plan: a row for each of `ports` that is a physical port of the device, in the device's order. */
-export function planPortEdit(device: Device, ports: string[], op: BulkOp): PortPlanRow[] {
+/** The ports a plan can change: the physical ones, then the aggregates. */
+export function bulkPorts(device: Device): Interface[] {
+  return device.interfaces.concat(device.logical.filter((l) => l.members.length > 0));
+}
+
+/**
+ * The plan: a row for each of `ports` that is a port of the device, in the device's order. `members`: the aggregate of a
+ * port as the file writes it, also when the model refused that aggregate.
+ */
+export function planPortEdit(device: Device, ports: string[], op: BulkOp, members: ReadonlyMap<string, string> = new Map()): PortPlanRow[] {
   const rows: PortPlanRow[] = [];
   const wanted = new Set(ports);
-  const lagOf = new Map<string, string>();
+  const lagOf = new Map(members);
   for (const l of device.logical) for (const m of l.members) if (!lagOf.has(m)) lagOf.set(m, l.id);
   // (one list for every port that gets it)
   const list = op.kind === 'trunk' ? Array.from(new Set(op.native !== undefined ? op.vlans.concat([op.native]) : op.vlans)).sort((a, b) => a - b) : [];
-  device.interfaces.forEach((i, index) => {
+  bulkPorts(device).forEach((i) => {
     if (!wanted.has(i.id)) return;
     if (op.kind === 'state') {
       const text = (s: string | undefined): string => (s === undefined ? 'not stated' : s === 'up' ? 'enabled' : 'disabled');
       const same = i.adminState === op.state;
-      const row: PortPlanRow = { port: i.id, index, before: text(i.adminState), after: text(op.state), write: same ? null : { adminState: op.state } };
+      const row: PortPlanRow = { port: i.id, before: text(i.adminState), after: text(op.state), write: same ? null : { adminState: op.state } };
       if (same) row.note = 'already so';
       rows.push(row);
       return;
     }
     const cur = portVlanIds(i);
     const before = portText(cur, i.native, i.routed);
-    const left = (note: string): void => void rows.push({ port: i.id, index, before, after: before, write: null, note });
+    const left = (note: string): void => void rows.push({ port: i.id, before, after: before, write: null, note });
     if (i.routed) return left('a routed port carries no VLAN');
     const lag = lagOf.get(i.id);
     if (lag !== undefined) return left(`a member of ${lag}: it takes the VLANs of ${lag}`);
     let next: { vlans: number[]; native?: number };
     if (op.kind === 'access') next = { vlans: [op.vlan] };
+    else if (op.kind === 'clear') next = { vlans: [] };
     else if (op.kind === 'trunk') {
       if (list.length === 1) return left('one VLAN makes an access port: use Access VLAN, or name more VLANs');
       next = { vlans: list, native: op.native };
@@ -108,7 +118,7 @@ export function planPortEdit(device: Device, ports: string[], op: BulkOp): PortP
     }
     const after = portText(next.vlans, next.native);
     if (after === before) return left('already so');
-    rows.push({ port: i.id, index, before, after, write: next });
+    rows.push({ port: i.id, before, after, write: next });
   });
   return rows;
 }

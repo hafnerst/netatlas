@@ -1,5 +1,5 @@
 /**
- * The grammar checks of the ruleset sheets that a spreadsheet formula can make without a macro (DECISIONS-RS-UX D11):
+ * The grammar checks of the ruleset sheets that a spreadsheet formula can make (DECISIONS-RS-UX D11):
  * an IPv4 range or address (octets 0–255 written plainly, a prefix 0–32), the light shape of an IPv6 range, a ports
  * cell (ANY, one port, a list, an ascending range), one port, an ICMP type or code. Each function returns the text of
  * a formula that is TRUE when the cell at `x` (a cell reference, e.g. `$H3`) breaks the grammar and FALSE when it is
@@ -11,7 +11,7 @@
  * parseCidrCell, parsePortsCell, parsePortCell, parseIpv4Cell, parseIcmpCell) is the reference: check:office
  * evaluates these formulas on the shared vectors in LibreOffice, and test/sheet-formulas.test.mjs pins their text.
  * `icmpCodeBad` is the one rule across cells: an ICMP code that doesn't fit its type.
- * Not checked by formula (the macro's and the import's job): the groups of an IPv6 address, host bits, lengths over
+ * Not checked by formula (the import's job): the groups of an IPv6 address, host bits, lengths over
  * the contract's limits.
  *
  * DOM-free.
