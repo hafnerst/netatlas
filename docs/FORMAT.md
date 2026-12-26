@@ -61,15 +61,10 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 ### Changes since 0.1.12
 
-Keys were removed and renamed: a file with filter rules, a firewall's allow
-list or NAT rules written for 0.1.12 gets errors until it is changed by hand
-([Rules written for 0.1.12](#rulesets-the-acl--firewall-policy-and-the-nat-rules)).
-There is no conversion, and the file still says `netatlas: 1`. Any other file
-loads as it is, with one exception: a relation's `auth-key` written as text
-(see below).
+Keys were removed and renamed, others are new, and some mean something else
+than before. The file still says `netatlas: 1`.
 
-Removed or renamed ([the table](#keys-and-values-that-were-removed) says what
-to write instead):
+Removed or renamed ([the table](#keys-and-values-that-were-removed)):
 
 * errors: `policy.default` and `policy.rules`, `services.nat.rules`, and a
   firewall's simulation attributes `allow` and `default_action` (now
@@ -122,13 +117,13 @@ collector, host names in an NTP service's `upstreams`, the protocol `nts-ke`.
 A switch may list out-of-band ports under `management`, and an AAA service no
 longer needs `clients`.
 
-Keys whose meaning changed — the same file can give other results:
+Keys whose meaning changed:
 
 * a firewall without a `policy` no longer permits the traffic of the model's
   relations and denies the rest: it is *not evaluated*. Its traffic passes in
   the simulation, marked, and the checks answer indeterminate;
 * what an interface's `simulation:` said has no effect any more (an edge port,
-  a path cost, a timer): write it as the table of removed keys says;
+  a path cost, a timer);
 * a device setting that the simulation uses wins over the simulation
   attribute of the same meaning;
 * relation `attrs` that were free text are parameters now, where the protocol
@@ -139,12 +134,9 @@ Keys whose meaning changed — the same file can give other results:
 * `snooping-not-configured` is a warning, no longer an error.
 
 47 consistency checks are new ([Consistency checks](#consistency-checks)).
-Most need a key that 0.1.12 did not have. Some can report on a file that had
-no finding, such as `mlag-peer-link` (an MLAG pair that no cable joins),
-`relation-not-in-settings` and `routing-auth-mismatch`.
 
 0.1.12 reports every new key as unknown and every new value as invalid
-(errors), so open a file that uses one with this version or a later one.
+(errors).
 
 ### Changes since 0.1.11
 
