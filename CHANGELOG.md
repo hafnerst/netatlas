@@ -658,11 +658,13 @@ whole device. The model format is still `netatlas: 1`; the rule forms of
   hints that look like they hold a secret are refused the same way;
   banners get a warning.
 * The device configuration export writes no secret from a secret field,
-  only its reference. Interface descriptions, VLAN names and relation texts
-  with a line break, an invisible or text-direction character, or what
-  looks like a secret are left out and listed. An error that can't be
-  placed at one device blocks every export. A rule's own texts (`Comment`,
-  `description`, `source`) are written as they are: put no secret there.
+  only its reference. Interface descriptions, VLAN names, relation texts and
+  a rule's texts (`Comment`, `description`, `source`, a free host name)
+  with a line break, a control or text-direction character, or what looks
+  like a secret are left out and listed; a rule's text also gets a warning
+  at its cell. An error that can't be placed at one device blocks every
+  export. Names of zones and filter groups are written without this check:
+  put no secret there.
 * A spreadsheet is untrusted input. Import limits the file, its parts and
   the unpacked size, refuses document type declarations and entities in
   its XML, and refuses cells with formulas. The macros and other code parts

@@ -12176,7 +12176,7 @@ exports.MAC_AGING_DEFAULT = 300;
 __defs["model/settings-catalog"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.detailsOf = exports.offOf = exports.isToggle = exports.isSecretRef = exports.SECRET_SCHEMES = exports.isHostName = exports.AUTH_METHODS = exports.BUILTIN_ROLES = exports.PERMISSION_IDS = exports.PERMISSIONS = exports.catalogSetting = exports.SETTINGS = exports.SOURCE_SERVICES = exports.SECRET_FORMS = exports.NTP_KEY_ALGORITHMS = exports.SYSLOG_PORTS = exports.VENDOR_KEY = exports.SETTING_ID = exports.SETTINGS_LIMITS = exports.GROUPS = exports.CATEGORIES = exports.SETTINGS_TYPES_TEXT = exports.CLASS_LABEL = exports.SETTINGS_CLASSES = void 0;
+exports.detailsOf = exports.offOf = exports.isToggle = exports.isSecretRef = exports.SECRET_SCHEMES = exports.isHostName = exports.AUTH_METHODS = exports.BUILTIN_ROLES = exports.PERMISSION_IDS = exports.PERMISSIONS = exports.catalogSetting = exports.SETTINGS = exports.SOURCE_SERVICES = exports.SECRET_FORMS = exports.NTP_KEY_ALGORITHMS = exports.SYSLOG_PORTS = exports.VENDOR_KEY = exports.SETTING_ID = exports.SETTINGS_LIMITS = exports.GROUPS = exports.CATEGORIES = exports.SETTINGS_TYPES_TEXT = exports.CLASS_LABEL = exports.SETTINGS_CLASSES = exports.textProblems = void 0;
 exports.settingGroup = settingGroup;
 exports.roleOf = roleOf;
 exports.hostRows = hostRows;
@@ -12186,7 +12186,6 @@ exports.settingsClass = settingsClass;
 exports.portHoldsSettings = portHoldsSettings;
 exports.settingsDeviceText = settingsDeviceText;
 exports.applicable = applicable;
-exports.textProblems = textProblems;
 exports.parseVlanRange = parseVlanRange;
 exports.dscpValues = dscpValues;
 exports.checkValue = checkValue;
@@ -12211,6 +12210,8 @@ const dns_1 = __req("model/dns");
 const ip_1 = __req("model/ip");
 const ruleset_1 = __req("model/ruleset");
 const secret_ref_1 = __req("model/secret-ref");
+const text_problems_1 = __req("model/text-problems");
+Object.defineProperty(exports, "textProblems", { enumerable: true, get: function () { return text_problems_1.textProblems; } });
 exports.SETTINGS_CLASSES = ['l2switch', 'l3switch', 'router', 'firewall', 'appliance_l3', 'appliance'];
 exports.CLASS_LABEL = {
 l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall',
@@ -12266,7 +12267,7 @@ users: 64,
 sshKeys: 16,
 roles: 64,
 banner: 2000,
-bannerLines: 40,
+bannerLines: text_problems_1.BANNER_LINES_MAX,
 line: 255,
 enumValues: 64,
 vendorHints: 32,
@@ -12582,33 +12583,6 @@ if (!cls)
 return [];
 return exports.SETTINGS.filter((s) => s.applies.indexOf(cls) >= 0 && (!scope || s.scope === scope));
 }
-const C0 = (c) => c < 32 || (c >= 0x7f && c <= 0x9f);
-const BIDI = (c) => (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x200e || c === 0x200f || c === 0x061c;
-function textProblems(t, max, banner = false) {
-const out = [];
-if (t.length > max)
-return [{ severity: 'error', message: `is ${t.length} characters long: at most ${max}` }];
-let lines = 1;
-let nonAscii = false;
-for (let i = 0; i < t.length; i++) {
-const c = t.charCodeAt(i);
-if (c === 10 && banner) {
-lines++;
-continue;
-}
-if (C0(c) || BIDI(c) || c === 0x2028 || c === 0x2029 || c === 0xfeff) {
-out.push({ severity: 'error', message: `holds the invisible or control character U+${c.toString(16).toUpperCase().padStart(4, '0')} at ${i + 1}${c === 13 ? ' (write line breaks as LF only)' : ''}` });
-return out;
-}
-if (c > 126)
-nonAscii = true;
-}
-if (banner && lines > exports.SETTINGS_LIMITS.bannerLines)
-out.push({ severity: 'error', message: `has ${lines} lines: at most ${exports.SETTINGS_LIMITS.bannerLines}` });
-if (nonAscii)
-out.push({ severity: 'warning', message: 'holds characters beyond ASCII, which many devices don’t take' });
-return out;
-}
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._/:-]{0,63}$/;
 const DOMAIN = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 const isHostName = (t) => DOMAIN.test(t) && !/^[0-9.]+$/.test(t);
@@ -12688,7 +12662,7 @@ if (type === 'enum') {
 const vs = col.values || [];
 return vs.indexOf(t) >= 0 ? { value: t } : { problem: `"${clip(t)}" is not one of ${vs.join(', ')}` };
 }
-const tp = textProblems(t, exports.SETTINGS_LIMITS.line).find((p) => p.severity === 'error');
+const tp = (0, text_problems_1.textProblems)(t, exports.SETTINGS_LIMITS.line).find((p) => p.severity === 'error');
 if (tp)
 return { problem: tp.message };
 const k = kindProblem(col.text || 'line', (0, ruleset_1.cellText)(t));
@@ -12715,7 +12689,7 @@ case 'text': {
 if (typeof v !== 'string' && typeof v !== 'number')
 return bad(`${show(v)} is not text`);
 const s = (0, ruleset_1.cellText)(String(v));
-const ps = textProblems(s, t.max);
+const ps = (0, text_problems_1.textProblems)(s, t.max);
 if (ps.some((p) => p.severity === 'error'))
 return { problems: ps };
 const k = kindProblem(t.text, s);
@@ -12724,7 +12698,7 @@ return k ? bad(k) : { value: s, problems: t.text === 'line' ? ps.concat(secretWa
 case 'banner': {
 if (typeof v !== 'string')
 return bad(`${show(v)} is not text`);
-const ps = textProblems(v, exports.SETTINGS_LIMITS.banner, true);
+const ps = (0, text_problems_1.textProblems)(v, exports.SETTINGS_LIMITS.banner, true);
 return ps.some((p) => p.severity === 'error') ? { problems: ps } : { value: v, problems: ps.concat(secretWarnings(v)) };
 }
 case 'list': {
@@ -13826,6 +13800,7 @@ exports.columnOf = columnOf;
 exports.rowKeys = rowKeys;
 exports.isEmptyCell = isEmptyCell;
 exports.cellText = cellText;
+exports.freeTextProblem = freeTextProblem;
 exports.asciiUpper = asciiUpper;
 exports.asciiLower = asciiLower;
 exports.parseEnum = parseEnum;
@@ -13853,6 +13828,8 @@ exports.canonicalCell = canonicalCell;
 exports.rowCanonical = rowCanonical;
 const ip_1 = __req("model/ip");
 const icmp_types_1 = __req("model/icmp-types");
+const secret_ref_1 = __req("model/secret-ref");
+const text_problems_1 = __req("model/text-problems");
 exports.RULESET_KINDS = ['communication_matrix', 'nat_rules'];
 exports.RULESET_NAME = { communication_matrix: 'the communication matrix', nat_rules: 'the NAT rules' };
 exports.P_TYPES = ['TCP', 'UDP', 'ICMP', 'IPV4', 'IPV6', 'PIM', 'IGMP', 'GRE', 'AH', 'ESP', 'OSPF', 'SCTP'];
@@ -13938,6 +13915,19 @@ a++;
 while (b > a && v.charCodeAt(b - 1) <= 32)
 b--;
 return v.slice(a, b);
+}
+function freeTextProblem(raw) {
+const t = cellText(raw);
+if (t === '' || t.length > exports.CELL_MAX)
+return '';
+const p = (0, text_problems_1.textProblems)(t, exports.CELL_MAX).find((x) => x.severity === 'error');
+if (p)
+return p.message;
+const f = (0, secret_ref_1.literalSecretIn)(t, 'prose');
+return f.length ? (0, secret_ref_1.secretFindingText)(f[0], false) : '';
+}
+function leftOutProblem(col, why) {
+return { column: col.id, value: '', expected: col.legend.values, message: `${col.id} ${why}; the device configuration leaves this text out`, severity: 'warning', leftOut: true };
 }
 function asciiUpper(t) {
 let out = '';
@@ -14208,6 +14198,11 @@ if (fit) {
 out.push({ column: col.id, value, expected, message: `${col.id}: ${fit}`, severity: 'error' });
 continue;
 }
+if (col.kind === 'text') {
+const why = freeTextProblem(value);
+if (why)
+out.push(leftOutProblem(col, why));
+}
 if (col.kind === 'cidr') {
 const c = parseCidrCell(value);
 if ('hostBits' in c && c.hostBits)
@@ -14237,6 +14232,16 @@ return `"${exports.ID_ALIAS}" holds no row id of ${exports.RULESET_NAME[kind]} (
 function refProblems(kind, row, ctx) {
 const out = [];
 const has = (list, v) => list.indexOf(v) >= 0;
+const unsafeHosts = new Set();
+for (const col of exports.COLUMNS[kind]) {
+if (col.kind !== 'host')
+continue;
+const why = freeTextProblem(row[col.id]);
+if (!why || (ctx.host && ctx.host(cellText(row[col.id]))))
+continue;
+unsafeHosts.add(col.id);
+out.push(leftOutProblem(col, why));
+}
 if (kind === 'communication_matrix') {
 const redirect = parseEnum(exports.ACTIONS, row.action || '') === 'DENY_REDIRECT';
 for (const col of ['ingress', 'egress']) {
@@ -14272,7 +14277,7 @@ out.push({ column: 'translation-ip', value: to, expected: nt === 'SNAT' ? `one I
 if (nt === 'NO_NAT' && ctx.natNets) {
 for (const col of ['s-host', 'd-host']) {
 const h = cellText(row[col]);
-if (h !== '' && h.length <= exports.CELL_MAX && !isAny(h) && !(col === 's-host' && !isEmptyCell(row['nat-ip'])) && !ctx.natNets(h).length)
+if (h !== '' && !unsafeHosts.has(col) && h.length <= exports.CELL_MAX && !isAny(h) && !(col === 's-host' && !isEmptyCell(row['nat-ip'])) && !ctx.natNets(h).length)
 out.push({ column: col, value: h, expected: 'a device, network or host with an IPv4 address, a network such as 10.3.0.0/16, or ANY', message: `${col}: "${clip(h)}" stands for no IPv4 address or network, so the row isn't simulated`, severity: 'warning' });
 }
 }
@@ -14850,6 +14855,41 @@ const w = nameWords(name);
 if (kind === 'text')
 return w.some((x, i) => SECRET_WORDS.has(x) && !(x === 'key' && w[i - 1] === 'public'));
 return SECRET_WORDS.has(w[w.length - 1]);
+}
+
+};
+__defs["model/text-problems"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.BANNER_LINES_MAX = void 0;
+exports.textProblems = textProblems;
+exports.BANNER_LINES_MAX = 40;
+const C0 = (c) => c < 32 || (c >= 0x7f && c <= 0x9f);
+const BIDI = (c) => (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x200e || c === 0x200f || c === 0x061c;
+function textProblems(t, max, banner = false) {
+const out = [];
+if (t.length > max)
+return [{ severity: 'error', message: `is ${t.length} characters long: at most ${max}` }];
+let lines = 1;
+let nonAscii = false;
+for (let i = 0; i < t.length; i++) {
+const c = t.charCodeAt(i);
+if (c === 10 && banner) {
+lines++;
+continue;
+}
+if (C0(c) || BIDI(c) || c === 0x2028 || c === 0x2029 || c === 0xfeff) {
+out.push({ severity: 'error', message: `holds the invisible or control character U+${c.toString(16).toUpperCase().padStart(4, '0')} at ${i + 1}${c === 13 && banner ? ' (write line breaks as LF only)' : ''}` });
+return out;
+}
+if (c > 126)
+nonAscii = true;
+}
+if (banner && lines > exports.BANNER_LINES_MAX)
+out.push({ severity: 'error', message: `has ${lines} lines: at most ${exports.BANNER_LINES_MAX}` });
+if (nonAscii)
+out.push({ severity: 'warning', message: 'holds characters beyond ASCII, which many devices don’t take' });
+return out;
 }
 
 };
@@ -28097,6 +28137,8 @@ const out = [];
 for (const col of ['s-host', 'd-host']) {
 const m = hostMark(kind, row, col, ix);
 if (!m || !m.message || (m.kind === 'shared-address' && !shared))
+continue;
+if (!ix.isReference((0, ruleset_1.cellText)(row[col])) && (0, ruleset_1.freeTextProblem)(row[col]))
 continue;
 const at = m.kind === 'address' ? pairedAddressColumn(kind, row, col) : col;
 out.push({ column: at, value: (0, ruleset_1.cellText)(row[at]).slice(0, 80), expected: m.fix ? m.fix.value : '', message: `${col}: ${m.message}`, severity: 'warning' });
@@ -98354,11 +98396,11 @@ const nat_ways_1 = __req("model/nat-ways");
 const capabilities_1 = __req("model/capabilities");
 const service_registry_1 = __req("model/service-registry");
 const pairs = (e) => ({ entries: e.filter((x) => x[1] !== undefined) });
-function rowObj(kind, row, prefixes) {
+function rowObj(kind, row, leftOut, prefixes) {
 const e = [['id', row.id]];
 for (const c of ruleset_1.COLUMNS[kind]) {
 const t = (0, ruleset_1.cellText)(row[c.id]);
-if (t !== '')
+if (t !== '' && !leftOut.has(c.id))
 e.push([c.id, (0, ruleset_1.canonicalCell)(kind, c.id, t)]);
 if (kind === 'nat_rules' && prefixes && (c.id === 's-host' || c.id === 'd-host')) {
 const p = prefixes(row, c.id);
@@ -98413,12 +98455,18 @@ else if (nat.length)
 blockers.push({ what: 'nat_rules', why: 'the device has NAT rows but no NAT feature that owns them' });
 for (const kind of ['communication_matrix', 'nat_rules']) {
 const rows = input.rows[kind];
+const objs = [];
 for (const row of rows) {
+const leftOut = new Set();
 const id = (0, ruleset_1.cellText)(row.id);
 const at = (col) => `${kind}.${id || '(no id)'}.${col}`;
 for (const pr of (0, ruleset_1.allProblems)(kind, row, input.ctx)) {
 if (pr.severity === 'error')
 blockers.push({ what: at(pr.column), why: pr.message });
+else if (pr.leftOut) {
+leftOut.add(pr.column);
+notRepresented.push({ what: at(pr.column), why: `${pr.message} (the rest of the row is exported)` });
+}
 else
 notRepresented.push({ what: at(pr.column), why: `${pr.message} (the row is exported as written; empty is never ANY)` });
 }
@@ -98431,14 +98479,15 @@ for (const c of ['s-host', 'd-host']) {
 const pair = (0, host_list_1.pairedAddressColumn)('nat_rules', row, c);
 const said = !!pair && (0, ruleset_1.cellText)(row[pair]) !== '';
 if (!said && input.natPrefixes(row, c) === null)
-notRepresented.push({ what: at(c), why: 'the name stands for no IPv4 address or network of the model: the file has only the name' });
+notRepresented.push({ what: at(c), why: leftOut.has(c) ? 'the name is left out and stands for no IPv4 address or network of the model: the file does not say this end of the row' : 'the name stands for no IPv4 address or network of the model: the file has only the name' });
 }
 }
 for (const g of (0, ruleset_1.matchingGaps)(kind, row))
 notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
+objs.push(rowObj(kind, row, leftOut, input.natPrefixes));
 }
 if (rows.length)
-entries.push([kind, rows.map((r) => rowObj(kind, r, input.natPrefixes))]);
+entries.push([kind, objs]);
 }
 return { entries, blockers, notRepresented };
 }
