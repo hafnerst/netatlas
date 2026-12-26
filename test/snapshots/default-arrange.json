@@ -187,6 +187,40 @@
   ],
   "scene": "aa8d1bf230ee0d29"
  },
+ "gnss-timing-position.yaml physical": {
+  "positions": [
+   "ant-civ 617 139",
+   "ant-mil 209 139",
+   "ant-nav 1126 139",
+   "c2 280 947",
+   "cam 964 750",
+   "gm-a 240 515",
+   "gm-b 587 515",
+   "mc 1253 750",
+   "radio 552 947",
+   "rf-civ 412 139",
+   "rx-mil 414 308",
+   "rx-nav 1126 330",
+   "sw-s 414 734",
+   "sw-v 1126 537",
+   "ups-a 127 308",
+   "ups-b 700 308"
+  ],
+  "scene": "b8848108735e3f7b"
+ },
+ "gnss-timing-position.yaml logical": {
+  "positions": [
+   "c2 153 435",
+   "cam 1161 519",
+   "gm-a 479 441",
+   "gm-b 188 661",
+   "mc 1699 171",
+   "mission 843 398",
+   "radio 509 655",
+   "rx-nav 1297 164"
+  ],
+  "scene": "4b59a44acc46d85d"
+ },
  "hybrid-cloud.yaml physical": {
   "positions": [
    "app-1 192 621",

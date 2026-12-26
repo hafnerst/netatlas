@@ -654,7 +654,7 @@ out of `sim/`.
   two domains, run guests — comes from one resolver,
   `model/capabilities.ts`, which reads the type, the mode, Supports Layer
   3, a System's purpose and a Security gateway's implementation. The
-  twelve equipment types (Controller … Component) share one behaviour,
+  thirteen equipment types (Controller … GNSS receiver) share one behaviour,
   `equipment`: a host on the IP side with opaque transit; their rows in
   Auto-arrange come from the registry's `tier`.
   Validation, the editor, Connect, the tracer, single points of failure,

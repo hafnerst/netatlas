@@ -1,4 +1,4 @@
-// Device types: the format allows exactly the 27 types below (or no type): 15 of networks, 12 of equipment.
+// Device types: the format allows exactly the 28 types below (or no type): 15 of networks, 13 of equipment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, validate, model, example, exampleNames, panels, scene } from './helpers.mjs';
