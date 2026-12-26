@@ -166,7 +166,7 @@ policy, results, the support catalog) instead of writing parallel ones.
   `settingsClass(`). What a device's Edit form shows is decided in
   `model/form-parts.ts`; a type's own content goes in
   `ui/form-network|security|equipment.ts` through `FormKit`, never as a
-  type check in `inspector.ts`. A form part asks `Inspector.capsAt` /
+  type check in `inspector.ts`. A form part asks `Editor.capsAt` /
   `likeAt`, never `capabilities({type})`. A service's source interface
   and VRF come only from `model/service-sources.ts`; where a syslog
   message goes only from `syslogTarget` (the entry: a plain host is UDP
@@ -247,7 +247,7 @@ policy, results, the support catalog) instead of writing parallel ones.
   that is rebuilt is announced again on every redraw: keep it outside (as
   `#onoff-live`) and write it only when its text changes.
 * **A `<details>` opened from code** fires `toggle`, which
-  `Inspector.onToggle` remembers as the person's choice: mark such opens
+  `Editor.onToggle` remembers as the person's choice: mark such opens
   with `data-auto-open`.
 * **`afterEdit` re-selects from the editor.** Diagram selection the editor
   does not hold (several objects) is kept explicitly, or every edit resets
