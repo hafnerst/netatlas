@@ -123,8 +123,8 @@ export const ID_BAND = 'NetAtlas';
 export const STATUS_TEXT = 'Checks in this file: dropdowns and highlighting (no macros). NetAtlas checks every cell again on import.';
 
 /**
- * The status cell's texts in the .xlsm workbooks NetAtlas wrote before that format was removed: such a file saved
- * as .xlsx still holds one of them in row 1, and still imports.
+ * The status cell's texts in the .xlsm workbooks NetAtlas wrote before it stopped exporting that format: such a
+ * file (also saved as .xlsx) holds one of them in row 1, and still imports.
  */
 export const FORMER_STATUS_TEXTS: readonly string[] = [
   'Macros are off: only the basic checks run (dropdowns and highlighting). Enable macros for the full checks.',
@@ -496,8 +496,8 @@ function headerRow(kind: RulesetKind, g: Grid): { row: number } | Fail {
   return { error: band && named.length ? 'Row 2 holds no column names: the header must be the row below the column groups.' : `Row 1 holds no column names of ${RULESET_NAME[kind]}.` };
 }
 
-/** The rulesets of a workbook (.xlsx): each sheet named by its kind that the file has, and what it lacks or ignores. */
-export async function importRulesetXlsx(bytes: Uint8Array, kinds: readonly RulesetKind[] = RULESET_KINDS): Promise<{ tables: ImportedTable[]; missing: string[]; caseVariants: Array<[string, string]> } | Fail> {
+/** The rulesets of a workbook (.xlsx or .xlsm): each sheet named by its kind that the file has, and what it lacks or ignores. */
+export async function importRulesetXlsx(bytes: Uint8Array, kinds: readonly RulesetKind[] = RULESET_KINDS): Promise<{ tables: ImportedTable[]; missing: string[]; caseVariants: Array<[string, string]>; macros: boolean } | Fail> {
   const r = await readXlsx(bytes, kinds.slice(), XLSX_LIMITS);
   if ('error' in r) return r;
   const tables: ImportedTable[] = [];
@@ -518,5 +518,5 @@ export async function importRulesetXlsx(bytes: Uint8Array, kinds: readonly Rules
     if ('error' in t) return { error: `The ${kind} sheet: ${t.error}` };
     tables.push(t);
   }
-  return { tables, missing: r.missing, caseVariants: Array.from(r.caseVariants.entries()) };
+  return { tables, missing: r.missing, caseVariants: Array.from(r.caseVariants.entries()), macros: r.macros };
 }

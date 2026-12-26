@@ -1,14 +1,17 @@
 /**
- * Reading a ruleset workbook (.xlsx), an untrusted file, into grids of cells. What a cell means (a header, a
+ * Reading a ruleset workbook (.xlsx, or .xlsm: a macro-enabled one), an
+ * untrusted file, into grids of cells. What a cell means (a header, a
  * rule's field) is decided by the caller; this module only says what each
  * cell holds, and refuses what it must not read.
  *
  *  - The zip is read through its directory with caps (model/zip.ts); only
  *    the parts needed are unpacked: the content types, the relationships,
  *    the workbook, the styles, the shared strings and the wanted sheets.
- *    A workbook with macros (.xlsm, or a macro part in an .xlsx) is
- *    refused by its directory and content types, before any other part is
- *    unpacked; so is a binary workbook (.xlsb).
+ *    Code and binary parts (a VBA project, macro and dialog sheets,
+ *    ActiveX, embedded files; see codePart) are taken out of the directory
+ *    before a sheet is looked up, so no relationship can lead to one: they
+ *    are never unpacked, and a damaged one doesn't matter. `macros` says
+ *    that there were macros. A binary workbook (.xlsb) is refused.
  *  - XML is read by model/xml-tokens.ts: no document type, no entities.
  *  - A cell is text: a shared or inline string (rich text runs joined, the
  *    phonetic runs left out, _xHHHH_ escapes decoded), or a number a
@@ -45,6 +48,8 @@ export interface XlsxRead {
   missing: string[];
   /** wanted name → a sheet whose name differs only in case (not read) */
   caseVariants: Map<string, string>;
+  /** the workbook holds macros: never unpacked, ignored */
+  macros: boolean;
 }
 
 export interface XlsxLimits {
@@ -58,9 +63,15 @@ export const XLSX_LIMITS: XlsxLimits = { maxRows: 5002, maxCols: 64 };
 /** The most merged ranges a sheet may declare (NetAtlas writes one per column group). */
 export const MAX_MERGES = 256;
 
-const MAIN_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
-/** Why a workbook with macros is refused (a fixed text; the import panel says the same for a file named .xlsm). */
-export const MACROS_REFUSED = 'The workbook holds macros (.xlsm), which NetAtlas does not import. Save it as .xlsx.';
+/** The main part's content type: of an .xlsx, and of an .xlsm. The file's name decides nothing. */
+const MAIN_TYPES = new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', 'application/vnd.ms-excel.sheet.macroEnabled.main+xml']);
+
+/** Is this part code or binary data, which no cell needs? By its name, or by the content type the workbook gives it. */
+function codePart(name: string, type: string): 'macros' | 'other' | null {
+  if (/(^|\/)(vba[^/]*|(intl)?macrosheets\/.*|dialogsheets\/.*)$/i.test(name) || /vba|macrosheet|dialogsheet/i.test(type)) return 'macros';
+  if (/\.bin$/i.test(name) || /(^|\/)(activeX|embeddings|customUI)\//i.test(name) || /activeX|oleObject/i.test(type)) return 'other';
+  return null;
+}
 
 type Fail = { error: string };
 
@@ -335,7 +346,7 @@ export async function readXlsx(bytes: Uint8Array, wanted: string[], limits: Xlsx
   const dir = readZipDirectory(bytes, caps);
   if ('error' in dir) return dir;
   if (dir.entries.has('xl/workbook.bin')) return { error: 'The file is a binary workbook (.xlsb), which is not supported. Save it as .xlsx.' };
-  if (!dir.entries.has('[Content_Types].xml')) return { error: 'The file is not an .xlsx workbook (it has no content types).' };
+  if (!dir.entries.has('[Content_Types].xml')) return { error: 'The file is not an .xlsx or .xlsm workbook (it has no content types).' };
   const ct = await partText(dir, '[Content_Types].xml', 'content types');
   if ('error' in ct) return ct;
   const overrides = new Map<string, string>();
@@ -351,16 +362,18 @@ export async function readXlsx(bytes: Uint8Array, wanted: string[], limits: Xlsx
   root.forEach((r) => {
     if (!wbPart && !r.external && /\/officeDocument$/.test(r.type)) wbPart = resolvePart('', r.target);
   });
-  if (!wbPart || !dir.entries.has(wbPart)) return { error: 'The file is not an .xlsx workbook (it names no workbook part).' };
+  if (!wbPart || !dir.entries.has(wbPart)) return { error: 'The file is not an .xlsx or .xlsm workbook (it names no workbook part).' };
   const wb: string = wbPart;
   const mainType = overrides.get(wb) || '';
   if (/binary/i.test(mainType)) return { error: 'The file is a binary workbook (.xlsb), which is not supported. Save it as .xlsx.' };
-  let macros = /macroEnabled/i.test(mainType);
-  dir.entries.forEach((_e, n) => {
-    if (/(^|\/)vbaProject\.bin$/i.test(n) || /^xl\/macrosheets\//i.test(n) || /^xl\/dialogsheets\//i.test(n)) macros = true;
-  });
-  if (macros) return { error: MACROS_REFUSED };
-  if (mainType !== MAIN_TYPE) return { error: 'The file is not an .xlsx workbook (its main part is something else).' };
+  if (!MAIN_TYPES.has(mainType)) return { error: 'The file is not an .xlsx or .xlsm workbook (its main part is something else).' };
+  // code and binary parts leave the directory here: nothing below can reach one, whatever a relationship says
+  let macros = false;
+  for (const n of Array.from(dir.entries.keys())) {
+    const code = n === wb ? null : codePart(n, overrides.get(n) || '');
+    if (code) dir.entries.delete(n);
+    if (code === 'macros') macros = true;
+  }
   const wbText = await partText(dir, wb, 'workbook');
   if ('error' in wbText) return wbText;
   const sheets: Array<{ name: string; rid: string }> = [];
@@ -380,7 +393,7 @@ export async function readXlsx(bytes: Uint8Array, wanted: string[], limits: Xlsx
     if (!stylesPart && /\/styles$/.test(r.type)) stylesPart = resolvePart(base, r.target);
     if (!sstPart && /\/sharedStrings$/.test(r.type)) sstPart = resolvePart(base, r.target);
   });
-  const out: XlsxRead = { sheets: new Map(), missing: [], caseVariants: new Map() };
+  const out: XlsxRead = { sheets: new Map(), missing: [], caseVariants: new Map(), macros };
   const todo: Array<{ want: string; part: string; name: string }> = [];
   for (const w of wanted) {
     const exact = sheets.find((s) => s.name === w);
