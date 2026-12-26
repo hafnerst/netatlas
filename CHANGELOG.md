@@ -14,6 +14,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Consistency check `management-admitted-nowhere`:** SSH, Telnet, HTTP,
+  HTTPS or SNMP is stated on, but an input or control-plane group that
+  applies everywhere and denies by default has no row that admits it, so
+  nobody can reach it.
+
 - **Routing, VPN, NAT and Layer 2 for configuration:** BGP maximum prefixes,
   next-hop-self and a peer address; OSPF area and passive on a network
   without a neighbour, and the reference bandwidth; FHRP timers, preempt
@@ -528,6 +533,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   still applies where no setting is written.
 
 ### Fixed
+
+- **`management-acl-outside` and SNMP:** a row that admits SNMP is compared
+  with `snmp.allowed_networks`, the setting that limits SNMP, and no longer
+  with `management.allowed_networks`, which limits logins only.
 
 - Clearing a relation's value for one end no longer leaves an empty block in
   the file.

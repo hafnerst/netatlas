@@ -9,8 +9,11 @@
  *                           management shares the data plane (a hint, BSI NET.3.1.A13 / NET.3.2.A18; a device without
  *                           VRFs is not asked to add one);
  *   firewall-routing        a firewall that runs a routing protocol (a hint, BSI NET.3.2.A8);
- *   management-acl-outside  an input / control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP) from a
- *                           source outside management.allowed_networks;
+ *   management-acl-outside  an input / control-plane row that admits logins (SSH, Telnet, HTTP(S), NETCONF) from a
+ *                           source outside management.allowed_networks, or SNMP outside snmp.allowed_networks;
+ *   management-admitted-nowhere  a login service or SNMP that is stated on, where an input / control-plane group that
+ *                           applies everywhere (no bind, or one at ANY) and denies by default has no row that admits
+ *                           its port: nobody can reach it (a group bound to some interfaces shuts it there on purpose);
  *   secure-off-not-stated   a feature whose hardened state is off (Telnet, HTTP, CDP …) that nobody states: the
  *                           device's own default decides, and it is often on (one finding per device);
  *   feature-incomplete      a feature that is on without what it needs (NTP without servers, SNMPv3 without users,
@@ -48,7 +51,22 @@ export function configured(d: Device): boolean {
 }
 
 const sd = (d: Device): SettingsDevice => ({ ...(d as unknown as SettingsDevice), interfaces: deviceInterfaces(d) as unknown as SettingsDevice['interfaces'] });
-const MGMT_PORTS = [22, 23, 80, 443, 161, 830];
+/** The services the allowed networks limit: logins by management.allowed_networks, SNMP by snmp.allowed_networks. */
+const LOGIN_PORTS = [22, 23, 80, 443, 830];
+const SNMP_PORT = 161;
+
+/** The login services and SNMP a device states on, with the port each answers on (an SSH port it states moves SSH). */
+function servicesOn(eff: Map<string, { value: unknown }>): Array<{ label: string; ptype: 'TCP' | 'UDP'; port: number }> {
+  const on = (id: string) => { const v = eff.get(id); return !!v && v.value === true; };
+  const sshPort = eff.get('management.ssh_port');
+  const out: Array<{ label: string; ptype: 'TCP' | 'UDP'; port: number }> = [];
+  if (on('management.ssh')) out.push({ label: 'SSH', ptype: 'TCP', port: sshPort && typeof sshPort.value === 'number' ? sshPort.value : 22 });
+  if (on('management.telnet')) out.push({ label: 'Telnet', ptype: 'TCP', port: 23 });
+  if (on('management.http')) out.push({ label: 'HTTP', ptype: 'TCP', port: 80 });
+  if (on('management.https')) out.push({ label: 'HTTPS', ptype: 'TCP', port: 443 });
+  if (on('snmp.enabled')) out.push({ label: 'SNMP', ptype: 'UDP', port: SNMP_PORT });
+  return out;
+}
 
 const sm = (m: Model): SettingsModel => m as unknown as SettingsModel;
 
@@ -136,26 +154,62 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     id: 'management-acl-outside',
     severity: 'warning',
     title: 'An input group admits management from outside the allowed management networks',
-    reads: 'policy.filter_groups (input, control-plane), communication_matrix; settings: management.allowed_networks',
+    reads: 'policy.filter_groups (input, control-plane), communication_matrix; settings: management.allowed_networks, snmp.allowed_networks',
     run(model: Model, emit) {
       for (const d of model.devices) {
         const pol = d.policy;
         if (!pol || !configured(d)) continue;
-        const allowed = effectiveSettings(model as unknown as SettingsModel, sd(d)).get('management.allowed_networks');
-        if (!allowed || !Array.isArray(allowed.value)) continue;
-        const nets = (allowed.value as string[]).map((x) => parsePrefix(x)).filter((x): x is NonNullable<typeof x> => !!x);
-        const local = new Set(pol.filterGroups.filter((g) => g.kind === 'input' || g.kind === 'control-plane').map((g) => g.name));
+        const eff = effectiveSettings(model as unknown as SettingsModel, sd(d));
+        const limit = (id: string) => {
+          const v = eff.get(id);
+          if (!v || !Array.isArray(v.value)) return null;
+          const written = v.value as string[];
+          return { id, written, nets: written.map((x) => parsePrefix(x)).filter((x): x is NonNullable<typeof x> => !!x) };
+        };
+        // logins are limited by management.allowed_networks, SNMP queries by snmp.allowed_networks (DEVICE-CONFIG.md)
+        const limits = [
+          { ptype: 'TCP', ports: LOGIN_PORTS, by: limit('management.allowed_networks') },
+          { ptype: 'UDP', ports: [SNMP_PORT], by: limit('snmp.allowed_networks') },
+        ];
+        if (limits.every((l) => !l.by)) continue;
+        const local = new Map(pol.filterGroups.filter((g) => g.kind === 'input' || g.kind === 'control-plane').map((g) => [g.name, g.kind as string]));
         if (!local.size) continue;
         pol.rules.forEach((r, k) => {
           if (!r.group || !local.has(r.group) || !(r.action === 'ACCEPT' || r.action === 'ACCEPT_LOG')) return;
-          if (r.ptype !== 'TCP' && r.ptype !== 'UDP') return;
           const dp = r.dport;
-          const mgmt = !!dp && MGMT_PORTS.some((p) => portsHold(dp, p));
-          if (!mgmt || r.src === undefined) return;
+          if (!dp || r.src === undefined) return;
+          const kind = local.get(r.group);
           const src = r.src;
-          const inside = src !== 'any' && nets.some((n) => prefixCovers(n, src));
-          if (!inside) emit({ message: `${d.id} ${r.id}: its input group ${r.group} admits management from ${r.src === 'any' ? 'ANY' : String(r.row['s-ip'])}, outside management.allowed_networks (${(allowed.value as string[]).join(', ')})`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `communication_matrix.${k}.s-ip` } });
+          for (const l of limits) {
+            if (!l.by || r.ptype !== l.ptype || !l.ports.some((p) => portsHold(dp, p))) continue;
+            const inside = src !== 'any' && l.by.nets.some((n) => prefixCovers(n, src));
+            if (!inside) emit({ message: `${d.id} ${r.id}: its ${kind} group ${r.group} admits ${l.ptype === 'UDP' ? 'SNMP' : 'management'} from ${src === 'any' ? 'ANY' : String(r.row['s-ip'])}, outside ${l.by.id} (${l.by.written.join(', ')})`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `communication_matrix.${k}.s-ip` } });
+          }
         });
+      }
+    },
+  },
+  {
+    id: 'management-admitted-nowhere',
+    severity: 'warning',
+    title: 'A management service is on, but an input group that denies by default admits it from nowhere',
+    reads: 'policy (enabled, filter_groups: input, control-plane), communication_matrix; settings: management.ssh / ssh_port / telnet / http / https, snmp.enabled',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        const pol = d.policy;
+        if (!pol || pol.enabled === false || !configured(d)) continue;
+        // a group bound to some interfaces (the WAN) shuts management there on purpose; one that holds every way in shuts it
+        const everywhere = (g: (typeof pol.filterGroups)[number]) => !g.bind.length || g.bind.some((b) => b.at === 'ANY' && b.dir !== 'out');
+        const groups = pol.filterGroups.filter((g) => (g.kind === 'input' || g.kind === 'control-plane') && g.defaultAction === 'deny' && everywhere(g));
+        if (!groups.length) continue;
+        const services = servicesOn(effectiveSettings(model as unknown as SettingsModel, sd(d)));
+        for (const g of groups) {
+          // a row that can't be decided as written may admit it: only a group whose every row is known to miss is reported
+          const accepts = pol.rules.filter((r) => r.group === g.name && (r.action === 'ACCEPT' || r.action === 'ACCEPT_LOG'));
+          const admits = (s: { ptype: string; port: number }) => accepts.some((r) => r.gaps.length > 0 || r.ptype === undefined || r.ptype === 'IPV4' || r.ptype === 'IPV6' || (r.ptype === s.ptype && (!r.dport || portsHold(r.dport, s.port))));
+          const shut = services.filter((s) => !admits(s));
+          if (shut.length) emit({ message: `${d.id}: ${shut.map((s) => `${s.label} (${s.ptype} ${s.port})`).join(', ')} ${shut.length > 1 ? 'are' : 'is'} on, but its ${g.kind} group ${g.name} denies by default and no row admits ${shut.length > 1 ? 'them' : 'it'}: the group holds every way in, so nobody can reach ${shut.length > 1 ? 'them' : 'it'}. Add a row from the management network, or turn the service off`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'policy.filter_groups' } });
+        }
       }
     },
   },
