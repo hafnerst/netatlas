@@ -51,7 +51,8 @@ const FORMS = [
   ['system', 'purpose: passive_monitor', `Identity · Interfaces · ${END}`],
   ['system', 'purpose: pass_through', `Identity · Ports · ${END}`],
   ['system', 'purpose: external_network', `Identity · Attachments · ${END}`],
-  ...EQUIPMENT_TYPE_IDS.map((t) => [t, '', `Identity · Ports · Management · Services · ${END}`]),
+  ...EQUIPMENT_TYPE_IDS.map((t) => [t, '', `Identity${t === 'gnss_receiver' ? ' · GNSS reception!' : ''} · Ports · Management · Services · ${END}`]),
+  ['sensor', 'kind: gnss_antenna', `Identity · Antenna! · Ports · Management · Services · ${END}`],
 ];
 
 test('every type, mode and purpose has its categories, in one order', () => {
@@ -67,6 +68,7 @@ test('services: every one the type can run is offered, no other; NAT and built-i
   assert.equal(off('endpoint', ''), 'ptp applications');
   assert.equal(off('container', ''), 'dhcp dns aaa syslog monitoring proxy load_balancing mqtt_broker applications');
   assert.equal(off('router', ''), 'dhcp dns ntp vpn wireless ptp');
+  assert.equal(off('gnss_receiver', ''), 'ntp ptp applications', 'its reception has a category of its own');
   assert.equal(off('firewall', 'mode: transparent'), 'ntp ptp');
   assert.equal(off('system', 'purpose: l2_forwarder'), 'ptp');
   for (const t of ['ap', 'load_balancer', 'ids_ips', 'vpn_gateway', 'security_gateway', 'cloud']) assert.equal(off(t, ''), '', t);
@@ -113,7 +115,7 @@ const VALUES = {
   mode: 'mode: routed', purpose: 'purpose: host', icon: 'icon: console', unmanaged: 'unmanaged: true', host: 'host: h', guest_os: 'guest_os: x', vcpu: 'vcpu: 2', ram: 'ram: 2G', image: 'image: x',
   router_id: 'router_id: 1.1.1.1', protocols: 'protocols: {ospf: {}}', routes: 'routes: [{prefix: 0.0.0.0/0, via: 10.0.0.9}]',
   policy: 'policy: {enabled: true, default_action: deny}', communication_matrix: 'communication_matrix: [{id: r1, action: ALLOW}]', nat_rules: 'nat_rules: [{id: n1, nat-type: SNAT}]',
-  port_pairs: 'port_pairs: [{a: e0, b: e1}]', management: 'management: [e0]', opaque_transit: 'opaque_transit: [{ports: [o1, o2]}]', igmp_mld_snooping: 'igmp_mld_snooping: {10: enabled}',
+  port_pairs: 'port_pairs: [{a: e0, b: e1}]', management: 'management: [e0]', opaque_transit: 'opaque_transit: [{ports: [o1, o2]}]', igmp_mld_snooping: 'igmp_mld_snooping: {10: enabled}', antenna: 'antenna: {type: patch}',
   dns_names: 'dns_names: [{name: a.example, interfaces: [e0]}]', dns_servers: 'dns_servers: [10.0.0.9]',
   settings: 'settings: {logging: {}}', profiles: 'profiles: [p]', users: 'users: [{name: a, role: admin}]', 'x-acme': 'x-acme: {a: 1}',
   ...Object.fromEntries(load('model/service-registry.js').SERVICES.map((s) => [`services.${s.id}`, s.id === 'separation' ? 'services: {separation: {}}' : `services: {${s.id}: ${s.id === 'applications' ? '[{id: a}]' : '{}'}}`])),
@@ -134,7 +136,7 @@ test('whatever validation refuses on a type is a leftover, and removing it is on
       const mine = doc.result.errors.filter((e) => !base.has(e.message) && REFUSED.test(e.message) && (e.path === 'devices.d' || e.path.startsWith(`devices.d.${id}`) || e.path === `devices.d.${top}`));
       const left = doc.leftovers(0).filter((x) => x.id === id || x.id.startsWith(id + '.'));
       const form = doc.deviceForm(0);
-      const fits = id.startsWith('services.') ? form.services.on.concat(form.services.off).some((s) => `services.${s.id}` === id) || form.parts.some((p) => p.builtIn && `services.${p.key}` === id) || (id === 'services.nat' && form.parts.some((p) => p.key === 'nat')) : !left.length;
+      const fits = id.startsWith('services.') ? form.services.on.concat(form.services.off).some((s) => `services.${s.id}` === id) || form.parts.some((p) => p.builtIn && `services.${p.key}` === id) || (id === 'services.gnss' && form.parts.some((p) => p.key === 'gnss')) || (id === 'antenna' && form.parts.some((p) => p.key === 'antenna')) || (id === 'services.nat' && form.parts.some((p) => p.key === 'nat')) : !left.length;
       if (!left.length) {
         assert.ok(fits, `${type} ${extra}: ${id} is neither usable nor a leftover`);
         const refused = mine.filter((e) => /managed network device|has no routing table|Only|only a|forwards no IP|routes nothing: NAT|unmanaged is for|runs on /.test(e.message));

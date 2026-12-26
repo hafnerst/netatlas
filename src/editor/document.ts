@@ -1376,6 +1376,7 @@ export class ModelDoc {
           if (!b || b.kind !== 'map' || b.entries.size) break;
           this.removeAt(p);
         }
+        this.pruneGnss(path);
       } else this.setAt(path, strNode(text), this.orderFor(path.slice(0, -1)));
     });
   }
@@ -1514,6 +1515,26 @@ export class ModelDoc {
     });
   }
 
+  /** A decimal number, written as one; what is no number is written as typed, for validation to refuse. */
+  setDecimal(path: Path, text: string): void {
+    this.change('Edit ' + this.label(path), () => {
+      const n = /^-?[0-9]{1,9}(\.[0-9]{1,12})?$/.test(text) ? Number(text) : NaN;
+      if (text === '') {
+        this.removeAt(path);
+        this.pruneGnss(path);
+      } else this.setAt(path, isNaN(n) || String(n).indexOf('e') >= 0 ? strNode(text) : numNode(n), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
+  /** A GNSS antenna's block, a receiver's fixed position or its military signal goes with its last value: an empty one is an error, or says nothing. */
+  private pruneGnss(path: Path): void {
+    const p = path.slice(0, -1);
+    const antenna = p.length === 3 && p[2] === 'antenna';
+    const block = p.length === 5 && p[2] === 'services' && p[3] === 'gnss' && (p[4] === 'position' || p[4] === 'secure');
+    const b = p[0] === 'devices' && (antenna || block) ? this.get(p) : undefined;
+    if (b && b.kind === 'map' && !b.entries.size) this.removeAt(p);
+  }
+
   /** Set a boolean flag; false removes it (the format's default). */
   setFlag(path: Path, on: boolean): void {
     this.change('Edit ' + this.label(path), () => {
@@ -1532,6 +1553,7 @@ export class ModelDoc {
     this.change(value ? 'Set ' + this.label(path) : 'Remove ' + this.label(path), () => {
       if (!value) {
         this.removeAt(path);
+        this.pruneGnss(path);
         return;
       }
       this.ensureMap(path.slice(0, -1), this.orderFor(path.slice(0, -2)));

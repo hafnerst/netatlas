@@ -3254,6 +3254,11 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
 .inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
 .inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }
+/* a receiver's fixed position and military signal, a clock's references (ui/form-gnss.ts): folds inside a category or a card */
+.inspector .fold[data-group^="gnss-"], .inspector .fold[data-group^="clock-ref-"] { margin-top: 8px; }
+.inspector .fold[data-group^="gnss-"] > .fold-head > .fgroup-title, .inspector .fold[data-group^="clock-ref-"] > .fold-head > .fgroup-title { margin: 0; }
+.inspector .fold[data-group^="gnss-"] + .field, .inspector .fold[data-group^="gnss-"] > .field, .inspector .fold[data-group^="clock-ref-"] > .field { margin-top: 8px; }
+.inspector .fold[data-group^="gnss-"] > .field > button.mini, .inspector .fold[data-group^="clock-ref-"] > .field > button.mini { align-self: flex-start; }
 .inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inspector .vpn-secret-entry { margin-top: 4px; }
 

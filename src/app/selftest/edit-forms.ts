@@ -33,7 +33,9 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['system', 'purpose: passive_monitor', 'ifaces,other'],
   ['system', 'purpose: pass_through', 'ifaces,other'],
   ['system', 'purpose: external_network', 'ifaces,other'],
-  ...['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box', 'gnss_receiver'].map((t) => [t, '', 'ifaces,routing,netservices,other'] as const),
+  ...['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box'].map((t) => [t, '', 'ifaces,routing,netservices,other'] as const),
+  ['gnss_receiver', '', 'gnss,ifaces,routing,netservices,other'],
+  ['sensor', 'kind: gnss_antenna', 'antenna,ifaces,routing,netservices,other'],
   ['component', 'kind: other, kind_label: Filter wheel', 'ifaces,routing,netservices,other'],
 ];
 
