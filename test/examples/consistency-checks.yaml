@@ -145,6 +145,7 @@ devices:
     type: switch
     group: access
     igmp_mld_snooping: {1: enabled, 10: enabled, 20: enabled}
+    simulation: {lacp_mode: passive}
     interfaces:
       - {id: p1, vlans: [1, 10, 20], native: 1}
       - {id: p2, vlans: 10}
@@ -156,12 +157,13 @@ devices:
       - p8
     logical_interfaces:
       - {id: Po1, type: virtual, members: [p5, p6], vlans: [10, 20]}   # its members take its VLANs
-      # lag-lacp-passive: LACP passive on both ends (here and sw2's Po2)
-      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
+      # lag-lacp-passive: LACP passive on both ends (sw1's and sw2's lacp_mode)
+      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   - id: sw2
     type: switch
     group: access
     igmp_mld_snooping: {1: enabled, 10: enabled, 20: enabled, 30: enabled, 99: enabled}
+    simulation: {lacp_mode: passive}
     interfaces:
       - {id: p1, vlans: [10, 30, 99], native: 99}
       - {id: p2, vlans: 20}
@@ -173,7 +175,7 @@ devices:
       - p8
       - {id: p9, vlans: 1}
     logical_interfaces:
-      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
+      - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   # multicast: no RP for the sparse-mode group (multicast-no-rp); mc-rx's subnet has no querier (multicast-no-querier);
   # mc-r1 and mc-r2 run PIM but have no PIM relation, so mc-r2's route towards the source fails the RPF check (multicast-rpf-not-pim)
   - id: mc-src

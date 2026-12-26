@@ -70,10 +70,9 @@ test('VLAN names come from the network labels, and the parking VLAN is among the
   assert.deepEqual(plainOf(IOSXE, 'rtr1').vlan_names, [{ id: 10, name: 'Staff' }, { id: 20, name: 'Servers' }]);
 });
 
-test('the LAG says it is LACP, with its mode and rate; STP cost is on the port', () => {
+test('the LAG says it is LACP, with its mode and rate', () => {
   const agg = plainOf(ARUBA, 'agg1');
   assert.deepEqual(itf(agg, 'lag1').lacp, { mode: 'active', rate: 'fast' });
-  assert.equal(itf(agg, 'lag1').stp.cost, 2000);
   assert.ok(itf(plainOf(ARUBA, 'acc1'), 'lag1').lacp, 'the far end of the LACP relation too');
 });
 

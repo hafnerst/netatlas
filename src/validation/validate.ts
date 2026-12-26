@@ -309,7 +309,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   }
 
   // the objects' simulation: blocks, checked against the whole model at the end
-  const simBlocks: Array<{ kind: 'iface' | 'network' | 'relation'; ref: string; block: SimBlock }> = [];
+  const simBlocks: Array<{ kind: 'network' | 'relation'; ref: string; block: SimBlock }> = [];
   // the servers' DHCP and DNS services, checked against the whole model at the end
   const svcNodes: NetServiceNodes[] = [];
   const svcBlocks: ServiceNodes[] = [];
@@ -642,14 +642,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
         if (deviceRoutingRole(dev) !== 'router' || !addrs.length) c.error(relN as YNode, ipath + '.dhcp_relay', `a DHCP relay is a routed interface's (a router's, a Layer 3 switch's …) with an address; "${iid}" of "${id}" ${deviceRoutingRole(dev) !== 'router' ? 'is on a device that does not route' : 'has no address'}`);
         else if (list.length) iface.dhcpRelay = list;
       }
-      // its simulation attributes (a port's spanning tree settings, an interface's ARP timeout …)
-      const sb = readSimBlock(r, c, get(im, 'simulation'), ipath + '.simulation', 'interface');
-      if (sb) {
-        iface.simulation = sb.values;
-        simBlocks.push({ kind: 'iface', ref: ifaceKey(id, iid), block: sb });
-      }
-      // (its IGMP version: the interface's, else the device's)
-      const igmpVer = (sb && sb.values.get('igmp-version')) || (dev.simulation && dev.simulation.get('igmp-version'));
+      // (its IGMP version is the device's)
+      const igmpVer = dev.simulation && dev.simulation.get('igmp-version');
       const mn = get(im, 'multicast');
       if (!isNull(mn)) iface.multicast = readMulticast(r, c, mn as YNode, ipath + '.multicast', iid, addrs.length > 0, igmpVer === 'v2');
       // a port's (or an aggregate's) layer 2: its VLANs (access or trunk), a trunk's native VLAN, or routed

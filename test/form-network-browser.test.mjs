@@ -118,20 +118,18 @@ test('The Edit form of access points, load balancers and clouds', { skip, timeou
     const marked = (await labels(lb)).filter((l) => / \(not simulated\)/.test(l));
     assert.deepEqual(marked.map((l) => l.replace(/ \(.*$/, '')), ['Virtual address', 'Source NAT']);
 
-    // ---- a cloud and an external network: Transit, and ports with what they can use
+    // ---- a cloud and an external network: and its latency, loss and multicast under Simulation, and ports with what they can use
     await go('net');
-    assert.deepEqual(await cats(), ['ifaces', 'transit', 'other']);
-    const tr = '#side-body [data-cat="transit"]';
-    assert.match(await read(tr), /latency 20 ms · no loss · no multicast/);
-    assert.equal(await page.eval(`document.querySelectorAll('${tr} [data-sim-attr]').length`), 3);
-    assert.equal(await has('#side-body [data-cat="other"] [data-sim-attr="latency"]'), false, 'not twice');
+    assert.deepEqual(await cats(), ['ifaces', 'other']);
+    const at = await page.eval(`Array.from(document.querySelectorAll('#side-body [data-sim-attr]')).map((x) => [x.getAttribute('data-sim-attr'), !!x.closest('[data-cat="other"]')])`);
+    for (const k of ['latency', 'loss', 'multicast']) assert.deepEqual(at.filter((x) => x[0] === k), [[k, true]], `${k}: once, in the simulation category`);
     const e0 = await labels(card('net', 'e0'));
     assert.ok(e0.some((l) => /^Addresses/.test(l)), e0.join('|'));
     assert.ok(!e0.some((l) => /^(VLANs|IPv6|VRF|MTU|MAC)/.test(l)), e0.join('|'));
     assert.equal(await has(card('net', 'e0') + ' [data-act="dhcp"]'), false);
     assert.ok((await labels(card('net', 'e1'))).some((l) => /^MTU/.test(l)), 'a written value shows');
     await go('ext');
-    assert.deepEqual(await cats(), ['ifaces', 'transit', 'other']);
+    assert.deepEqual(await cats(), ['ifaces', 'other']);
     assert.equal(await text(), start, 'looking changed nothing');
   } finally {
     await page.close();

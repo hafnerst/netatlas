@@ -24,7 +24,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['vm', 'layer3: true', 'guest,ifaces,routing,netservices,policy,nat,other'],
   ['container', '', 'guest,ifaces,routing,netservices,other'],
   ['endpoint', '', 'ifaces,routing,netservices,other'],
-  ['cloud', '', 'ifaces,transit,other'],
+  ['cloud', '', 'ifaces,other'],
   ['system', '', 'ifaces'],
   ['system', 'purpose: host', 'ifaces,routing,netservices,other'],
   ['system', 'purpose: l2_forwarder', 'ifaces,routing,netservices,other'],
@@ -32,7 +32,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['system', 'purpose: inline', 'ifaces,other'],
   ['system', 'purpose: passive_monitor', 'ifaces,other'],
   ['system', 'purpose: pass_through', 'ifaces,other'],
-  ['system', 'purpose: external_network', 'ifaces,transit,other'],
+  ['system', 'purpose: external_network', 'ifaces,other'],
   ...['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box'].map((t) => [t, '', 'ifaces,routing,netservices,other'] as const),
   ['component', 'kind: other, kind_label: Filter wheel', 'ifaces,routing,netservices,other'],
 ];
@@ -85,6 +85,8 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
   const y0 = app.exportText();
   const wrong: string[] = [];
   const unswitched: string[] = [];
+  const stray: string[] = [];
+  let simFields = 0;
   let visited = 0;
   let switches = 0;
   for (let i = 0; i < FORMS.length; i++) {
@@ -93,6 +95,8 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
     visited++;
     const name = `${type}${more ? ' ' + more : ''}`;
     if (cats() !== want) wrong.push(`${name}: ${cats()}`);
+    simFields += all('#side-body [data-cat="other"] [data-sim-attr]').length;
+    for (const x of all('#side-body [data-sim-attr]')) if (!x.closest('[data-cat="other"]')) stray.push(`${name}: ${x.getAttribute('data-sim-attr')}`);
     // what the rule lists as on or off (model/form-parts.ts, pinned by test/form-parts.test.mjs) against what the form has
     const form = app.mdoc!.deviceForm(i);
     const listed = form.services.on.concat(form.services.off).map((s) => s.id).sort().join();
@@ -103,6 +107,7 @@ export async function editForms(ctx: SelfTestContext): Promise<void> {
     if (!form.protocols && q('#side-body [data-off-rows="protocols"]')) unswitched.push(`${name}: offers a routing protocol`);
   }
   check('every device type and System purpose has its categories, in order', visited === FORMS.length && !wrong.length, wrong.join(' | '));
+  check('simulation parameters stand in one category of a device form only, never at a port or a service', simFields > FORMS.length && !stray.length, stray.join(' | ') || `${simFields} fields`);
   check('every service a device can run has a switch, no other is listed, and only a router is offered routing protocols', switches > 40 && !unswitched.length, unswitched.join(' | ') || `${switches} switches`);
   check('looking at every form writes nothing', app.exportText() === y0);
 

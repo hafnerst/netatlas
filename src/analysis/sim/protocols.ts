@@ -524,7 +524,6 @@ export class ProtocolSim implements Protocols {
       this.e.after(1000, sweep);
     };
     this.e.at(1000, sweep);
-    this.e.startConfigured();
   }
 
   /** the sessions that wait for their interface to come up, by "device:interface" */
