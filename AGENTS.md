@@ -580,8 +580,11 @@ fix the code, reply in the thread, then resolve it.
   formula can express is in the conditional formats; `check:office`
   computes them in LibreOffice on the shared vectors. A warning formula
   repeats a rule of `rowProblems` with its exceptions: test it against the
-  contract for every protocol, not only on samples. The workbooks hold no
-  macros, and an import refuses one that does.
+  contract for every protocol, not only on samples. The workbooks NetAtlas
+  writes hold no macros; an import reads an `.xlsm`'s cells and never
+  unpacks its code parts (`codePart` in `model/xlsx-read.ts`): a part of an
+  untrusted archive that must not be read is removed from the directory
+  before any relationship is followed.
 * **Caps.** A cap on input is also a cap on what is kept per input: undo
   snapshots need a memory budget measured at the caps. An export that the
   app imports again is tested at the model's limits, not on samples.
