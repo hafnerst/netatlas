@@ -14,6 +14,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **STP path cost and port priority of a switch port** (`l2.stp_cost`,
+  `l2.stp_port_priority`): settings in the port's Configuration card, under
+  More…. The simulation elects the spanning tree with them, and the device
+  export writes them in the interface's `settings`.
+
 - **Consistency check `management-admitted-nowhere`:** SSH, Telnet, HTTP,
   HTTPS or SNMP is stated on, but an input or control-plane group that
   applies everywhere and denies by default has no row that admits it, so
@@ -405,9 +410,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   (`.xlsm`) is refused: save it as `.xlsx`.
 - **Removed:** `simulation:` on an interface or a logical interface is
   ignored with a warning; write the attributes in the device's
-  `simulation:`. `flapping`, `stp`, `stp_cost` and `stp_port_priority` have
-  no replacement (flapping is started during a simulation), and the device
-  export no longer writes `interfaces.<id>.stp`.
+  `simulation:`. `stp_cost`, `stp_port_priority` and `stp_root_guard` are
+  the port's settings; `flapping` and `stp` have no replacement (flapping is
+  started during a simulation). The device export's `interfaces.<id>.stp` is
+  now the interface's `settings.l2`.
 
 - A plain syslog host means UDP 514 everywhere, as the device export says. A
   collector of the model that listens only on another port, on TCP or on TLS
