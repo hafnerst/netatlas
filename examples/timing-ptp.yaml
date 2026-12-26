@@ -163,7 +163,7 @@ links:
   - {id: l-plc, a: "sw-b:p2", b: "plc-b:eth0", speed: 100M}
   - {id: l-drv, a: "sw-b:p3", b: "drv-b:eth0", speed: 100M}
 
-# Design checks (Analyze ▾ → Design checks…): the PLC must have a
+# Design checks (`expectations`, evaluated in the design report): the PLC must have a
 # compatible PTP source path, also without grandmaster A (then through
 # gm-b). The method is explicit: the router's NTP source chain is checked
 # apart from PTP (rt ← gm-a, a stratum 1 reference); without gm-a its NTP

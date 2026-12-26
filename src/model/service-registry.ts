@@ -254,7 +254,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'NAT',
     badge: 'NAT',
     help: 'Translates addresses by the device’s NAT rules.',
-    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of TCP and UDP, at the interface whose network holds the row’s outside address, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ICMP and other protocols, ALGs, hairpinning, port-block allocation.' },
+    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of the protocols the row names (TCP, UDP, both or ANY: every protocol), at the interface whose network holds the row’s outside address, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ALGs, hairpinning, port-block allocation.' },
     types: ['router', 'switch', 'firewall', 'load_balancer', 'vpn_gateway', 'vm', 'system'],
     needs: (c) => (!c.l3Forward ? 'NAT is a Layer 3 forwarder’s: it routes nothing' : null),
     params: [

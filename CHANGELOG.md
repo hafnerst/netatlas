@@ -5,12 +5,33 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.12) names
+Two version numbers are involved. The **application version** (0.1.13) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.13] - 2026-12-26
+
+A feature release about **device configuration**. A router, switch,
+firewall and the other network devices can now carry their configuration
+in the model: management access, AAA, users and roles, time and logging,
+SNMP, security, Layer 2 and Layer 3 settings, routing, VPN, NAT and the
+data-centre fabric, shared through device and port profiles, with secrets
+only as references. Their **rulesets** (the communication matrix and the
+NAT rules) are edited in a full-window table, exchanged as CSV or Excel,
+and evaluated by one engine in Trace path, the checks and the simulation.
+**Export device configuration…** writes one device's configuration as a
+standalone YAML file for a generator. It was checked against four complete
+target configurations of different platforms: each of their lines is in the
+file, follows from it by a documented rule, or is a stated passthrough line.
+It refuses, saying why, when leaving something out could change what the
+device allows. Also new: connections that settings imply are drawn
+automatically, **Compare with model…** shows what changed between two
+models, the Edit page is calmer, and simulation parameters belong to a
+whole device. The model format is still `netatlas: 1`; the rule forms of
+0.1.12 are removed (see *Changed*).
 
 ### Added
 
@@ -116,7 +137,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   are drawn in the Logical view as thin dashed lines from client to server,
   labelled "… · auto", with their source. They are worked out once for the
   diagram, the simulation, the checks and the communication matrix, and never
-  written to the file. More than 8 clients of one server are bundled into
+  written to the file. Eight or more clients of one server are bundled into
   one line. *Automatic connections* (Filters, palette) shows or hides them;
   on by default.
 - **Keep as relation**: an automatic connection, a selection of them or all
@@ -221,7 +242,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   step; Cancel or Esc leaves it as it was. During a simulation or in a
   view-only link it opens read-only. A trace or diagnosis that names the
   deciding row opens the editor on that row.
-- **Hosts in the ruleset editor.** "Hosts…" lists the hosts the matrix and the NAT rules of a device name, with their addresses kept apart by kind (source or destination, public NAT address, translation target) and shape (exact, prefix, ANY). "Rename host" changes names only and "Change address" changes address cells only; each is previewed first, goes into the draft as one step over both rulesets and is one undo step after Apply. A name is never merged with another by label or address alone, a label with several addresses is shown as a conflict, and host cells that hold an address get proposed device names to tick. The review of changes is a shared plan view (added, changed, removed, moved, unchanged, in conflict, with before → after).
 - **The communication matrix is evaluated** by the one policy engine of
   Trace path, the checks and the simulation: addresses, ports, protocol
   (TCP, UDP, ICMP type and code, IPV4 / IPV6 for every protocol of that
@@ -268,12 +288,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   them. A device-profile setting that does not apply to a device is skipped,
   so one Hardening profile serves routers and switches. Starter profiles
   (Hardening, Campus access switch, Core router, User port, Uplink, AP port,
-  Server port) are copied into the model to change. **Find → Configuration
-  profiles…** adds, duplicates, renames and deletes profiles and applies one
+  Server port) are copied into the model to change. **Find → Device
+  configuration → Profiles…** adds, duplicates, renames and deletes profiles and applies one
   to devices or ports after a preview of what changes; **Edit several
-  ports…** sets a port profile on many ports. **Find → Configuration coverage…**
+  ports…** sets a port profile on many ports. **Find → Device configuration →
+  Coverage…**
   shows per device and category what is stated, partly stated or missing,
-  and **Find → Compare device configurations…** sets devices side by side.
+  and **Compare devices…** sets devices side by side.
 - **Roles and users.** Six built-in roles (admin, network-engineer,
   security-admin, operator, auditor, read-only) on a vocabulary of twelve
   permissions; a custom role (`roles`) starts from one, adds or removes
@@ -376,7 +397,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - **Find → Device configuration**: Profiles…, Coverage…, Compare devices…
   and Roles and users…, also linked from a device's Configuration card;
   **Export → Device configuration (YAML)…** for the selected device.
-- **Edit hosts: Add from the model.** Search the model's devices,
+- **Hosts…: Add from the model.** Search the model's devices,
   interface addresses and networks, tick one or several and add them as
   hosts with their addresses in one undo step. An address the list already
   has is not offered again.
@@ -434,8 +455,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   ignored with a warning; write the attributes in the device's
   `simulation:`. `stp_cost`, `stp_port_priority` and `stp_root_guard` are
   the port's settings; `flapping` and `stp` have no replacement (flapping is
-  started during a simulation). The device export's `interfaces.<id>.stp` is
-  now the interface's `settings.l2`.
+  started during a simulation).
 
 - A plain syslog host means UDP 514 everywhere, as the device export says. A
   collector of the model that listens only on another port, on TCP or on TLS
@@ -532,7 +552,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - **The ruleset editor's panels work one way.** Columns, Filter…, Export…,
   Import…, Review changes, Bulk edit… and the others open at the right of
   the table, one at a time, with their title and Close at the top and their
-  actions (such as Download) at the bottom; Legend and Edit hosts take the
+  actions (such as Download) at the bottom; Legend and Hosts… take the
   whole editor, and so does every panel in a small window. Esc closes one
   step at a time and returns to the button that opened the panel. F6 moves
   between the toolbar, the table, a panel and the footer.
@@ -545,8 +565,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   in words, with Next problem (F8); the row buttons have a column of their
   own with line icons; the title line names the device and the ruleset
   once; Review changes lists each change with the old value struck through.
-- **Edit hosts** is a table with Name, Address, Description, Used by (a
-  link that shows the rules), Edit and Delete.
 - Import messages name the ruleset ("the communication matrix") instead of
   its YAML key, and say what to do with an unknown column.
 - The Configuration card: a chip with the number of settings set; the
@@ -629,6 +647,43 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   opening again on Edit hosts.
 - A second Esc in the ruleset editor could close it with a panel open, or
   skip "Discard the draft?".
+
+### Security
+
+* A model never needs to hold a secret. Passwords, keys and SNMP
+  communities of the device settings, users, VPN peers and routing
+  protocols are references (`vault:…`, `env:…`, `${NAME}`, `<name>`). One
+  written as text is an error, is not kept in the loaded model and blocks
+  that device's configuration export. Vendor passthrough lines and role
+  hints that look like they hold a secret are refused the same way;
+  banners get a warning.
+* The device configuration export writes no secret from a secret field,
+  only its reference. Interface descriptions, VLAN names and relation texts
+  with a line break, an invisible or text-direction character, or what
+  looks like a secret are left out and listed. An error that can't be
+  placed at one device blocks every export. A rule's own texts (`Comment`,
+  `description`, `source`) are written as they are: put no secret there.
+* A spreadsheet is untrusted input. Import limits the file, its parts and
+  the unpacked size, refuses document type declarations and entities in
+  its XML, and refuses cells with formulas. The macros and other code parts
+  of an `.xlsm` are never unpacked, and exported workbooks hold none.
+  Nothing of a file reaches the model before you review and apply it.
+* Rulesets and model comparisons saved as CSV neutralize cells that a
+  spreadsheet would read as a formula.
+* *Compare with model…*, its saved files and `npm run diff` show neither
+  secrets nor their references, only that one changed, also for a file
+  whose secrets were written as text.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
+The device configuration export is NetAtlas's own YAML, not a vendor's
+configuration: a generator turns it into one. Most device settings are
+configuration only, not simulated; the Configuration card marks those the
+simulation uses. Simulation parameters can't differ between two ports of
+one device, except through port settings. See
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md) (*Device configuration export*,
+*Comparing two models*, *Model and editing*).
 
 ## [0.1.12] - 2026-12-21
 
@@ -4922,6 +4977,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.13]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.13
 [0.1.12]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.12
 [0.1.11]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.11
 [0.1.10]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.10
