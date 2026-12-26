@@ -67,6 +67,16 @@ export function ipv4Bad(x: string): string {
   return `IF(${len}=0,FALSE,NOT(AND(${[`ISERROR(FIND("/",${t}))`, ...dottedQuad(x)].join(',')})))`;
 }
 
+/**
+ * A NAT row's translation-ip (ruleset.ts translationProblem): one IPv4 address, or for a source NAT an interface's name;
+ * a NO_NAT row names only an interface. `snat`, `noNat`: formulas of the row's type. TRUE: bad.
+ */
+export function translationBad(x: string, snat: string, noNat: string): string {
+  const t = trimmed(x);
+  const noIface = `OR(UPPER(${t})="ANY",LEN(${t})>64,LEN(${t})-LEN(SUBSTITUTE(${t},".",""))>2,${[',', ';', ':', ' '].map((c) => `ISNUMBER(FIND("${c}",${t}))`).join(',')})`;
+  return `IF(LEN(${t})=0,FALSE,IF(${noNat},${noIface},AND(${ipv4Bad(x)},OR(NOT(${snat}),${noIface}))))`;
+}
+
 /** A ports cell (the contract's `ports`): ANY, 443, a list 80,443 (at most 64), or one ascending range 1024-65535. TRUE: bad. */
 export function portsBad(x: string): string {
   const t = trimmed(x);

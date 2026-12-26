@@ -32,13 +32,14 @@
  * their own. Pure.
  */
 import { capabilities } from '../model/capabilities';
-import { IpAddr, IpPrefix } from '../model/ip';
+import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { FilterGroup, LOCAL_KINDS, NetPolicy, PolicyRule, policyRuleText } from '../model/net-policy';
 import { protocolBase } from '../model/protocols';
 import { P_TYPE_NUMBER, portsHold } from '../model/ruleset';
 import { simProfile } from '../model/sim-profiles';
 import { Device, Model, deviceInterfaces } from '../model/types';
-import { inPrefix, networkOf } from './ipmath';
+import { IPSEC_PLACE, VpnValues, vpnParamSets } from '../model/vpn-params';
+import { compareAddr, inPrefix, networkOf } from './ipmath';
 
 /** One direction of a flow as a policy sees it. */
 export interface PolicyFlow {
@@ -192,9 +193,58 @@ export function groupApplies(pol: NetPolicy, g: FilterGroup, f: PolicyFlow): boo
   return g.bind.some((b) => bindHolds(pol, g, b, f));
 }
 
-/** The interfaces a place stands for (an interface, a zone's); null: every one (ANY). */
+/** An IPsec peer a place names (`ipsec:<peer>`), or null. No interface and no zone of the device has such a name (validation). */
+function ipsecPeer(dev: Device, place: string): VpnValues | null {
+  if (place.indexOf(IPSEC_PLACE) !== 0 || !dev.vpn) return null;
+  const name = place.slice(IPSEC_PLACE.length);
+  for (const ps of vpnParamSets(dev.vpn)) {
+    const p = ps.block === 'ipsec' ? ps.peers.find((x) => x.get('name') === name) : undefined;
+    if (p) return p;
+  }
+  return null;
+}
+
+/** The interface a peer without a tunnel interface receives its packets at: the one with its `local` address; undefined: not said. */
+function ipsecLocalIface(dev: Device, p: VpnValues): string | undefined {
+  const a = parseAddress(String(p.get('local') || ''));
+  const i = a ? deviceInterfaces(dev).find((x) => x.addresses.some((t) => {
+    const own = parsePrefix(t);
+    return !!own && compareAddr(own, a) === 0;
+  })) : undefined;
+  return i && i.id;
+}
+
+/**
+ * Did the flow come through an IPsec peer's tunnel (`way` in; out: does it go into it)? With a tunnel interface: it is
+ * the flow's interface there. A peer without one (its subnets only) is not decrypted by the model: a flow between its
+ * subnets at the interface with its local address can't be decided, and is never taken as a match; every other is none.
+ */
+function ipsecHolds(dev: Device, p: VpnValues, f: PolicyFlow, way: 'in' | 'out'): boolean | 'not-evaluated' {
+  const iface = way === 'in' ? f.inIface : f.outIface;
+  const tunnel = p.get('tunnel');
+  if (typeof tunnel === 'string') return iface === tunnel;
+  const at = ipsecLocalIface(dev, p);
+  if (iface === undefined || (at !== undefined && iface !== at)) return false;
+  const inSome = (key: string, a: IpAddr | undefined): boolean => {
+    const list = p.get(key);
+    if (!a || !Array.isArray(list) || !list.length) return true;
+    return list.some((t) => {
+      const n = parsePrefix(t);
+      return !!n && addrIn(n, a);
+    });
+  };
+  const [far, near] = way === 'in' ? [f.src, f.dst] : [f.dst, f.src];
+  return inSome('remote_subnets', far) && inSome('local_subnets', near) ? 'not-evaluated' : false;
+}
+
+/** The interfaces a place stands for (an interface, a zone's, an IPsec peer's); null: every one (ANY, or a peer that doesn't say). */
 function placeInterfaces(pol: NetPolicy, dev: Device, place: string): string[] | null {
   if (place === 'ANY') return null;
+  const peer = ipsecPeer(dev, place);
+  if (peer) {
+    const i = typeof peer.get('tunnel') === 'string' ? String(peer.get('tunnel')) : ipsecLocalIface(dev, peer);
+    return i === undefined ? null : [i];
+  }
   return deviceInterfaces(dev).map((i) => i.id).filter((i) => placeHolds(pol, place, i));
 }
 
@@ -235,13 +285,19 @@ function addrIn(p: IpPrefix | 'any', a: IpAddr): boolean {
 }
 
 /** The decision of one orientation of a row (as written, or swapped for BI): false, true, or what it lacks. */
-function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: boolean, swap: boolean): boolean | PolicyUnknown {
+function orientMatches(dev: Device, pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: boolean, swap: boolean): boolean | PolicyUnknown {
   // (a DENY_REDIRECT row's egress is where it sends the traffic, not where the traffic would leave: no condition)
   const redirect = r.action === 'DENY_REDIRECT';
   const ingress = swap ? (redirect ? undefined : r.egress) : r.ingress;
   const egress = redirect ? (swap ? r.ingress : undefined) : swap ? r.ingress : r.egress;
-  if (ingress !== undefined && !placeHolds(pol, ingress, f.inIface)) return false;
-  if (egress !== undefined && !placeHolds(pol, egress, f.outIface)) return false;
+  const holds = (place: string | undefined, way: 'in' | 'out'): boolean | 'not-evaluated' => {
+    if (place === undefined) return true;
+    const peer = ipsecPeer(dev, place);
+    return peer ? ipsecHolds(dev, peer, f, way) : placeHolds(pol, place, way === 'in' ? f.inIface : f.outIface);
+  };
+  const cameIn = holds(ingress, 'in');
+  const goesOut = holds(egress, 'out');
+  if (!cameIn || !goesOut) return false;
   const src = swap ? r.dst : r.src;
   const dst = swap ? r.src : r.dst;
   const sport = swap ? r.dport : r.sport;
@@ -284,21 +340,21 @@ function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: b
       }
     }
   }
-  if (r.gaps.length) unknown.push('not-evaluated');
+  if (r.gaps.length || cameIn !== true || goesOut !== true) unknown.push('not-evaluated');
   // (what is missing first, in the order a user can supply it: a source, a service; then the source port; then what no input gives)
   for (const k of ['source', 'service', 'source-port', 'ext-headers', 'not-evaluated'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
   return true;
 }
 
 /** Does a row match a flow: true, false, or what it can't be decided without. */
-function ruleMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: boolean): boolean | PolicyUnknown {
+function ruleMatches(dev: Device, pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: boolean): boolean | PolicyUnknown {
   const local = f.traffic === 'input' || f.traffic === 'output';
   const g = r.group !== undefined ? pol.filterGroups.find((x) => x.name === r.group) : undefined;
   // (a row without a group, or of a group not defined, filters transit traffic, as before kinds)
   if (g ? !groupApplies(pol, g, f) : local) return false;
-  const fwd = orientMatches(pol, r, f, svcKnown, false);
+  const fwd = orientMatches(dev, pol, r, f, svcKnown, false);
   if (fwd === true || r.dir !== 'BI') return fwd;
-  const back = orientMatches(pol, r, f, svcKnown, true);
+  const back = orientMatches(dev, pol, r, f, svcKnown, true);
   if (back === true) return true;
   return fwd === false ? back : back === false ? fwd : fwd;
 }
@@ -347,13 +403,13 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
   const withLog = (d: PolicyDecision): PolicyDecision => (logged.length ? { ...d, logged } : d);
   for (let k = 0; k < pol.rules.length; k++) {
     const r = pol.rules[k];
-    const m = ruleMatches(pol, r, f, svcKnown);
+    const m = ruleMatches(dev, pol, r, f, svcKnown);
     if (m === false) continue;
     const at = policyRuleText(r);
     if (m === 'source-port') return withLog({ permit: true, text: `${dev.id}’s policy decides by the source port at ${at}: the client chooses it at run time, so a static trace can't — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'ext-headers') return withLog({ permit: true, text: `${dev.id}’s policy decides by an IPv6 extension header at ${at}: a static trace knows no packet's headers — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'service' || m === 'source') return withLog({ permit: true, text: `${dev.id}’s policy decides by ${m === 'service' ? 'the service' : 'the source address'} at ${at}: give ${m === 'service' ? 'a service' : 'a source'} to evaluate it`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
-    if (m === 'not-evaluated') return withLog({ permit: true, text: `${dev.id} can't evaluate ${at}, which may match ${what}: ${r.gaps.join('; ')} — not evaluated`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
+    if (m === 'not-evaluated') return withLog({ permit: true, text: `${dev.id} can't evaluate ${at}, which may match ${what}: ${r.gaps.length ? r.gaps.join('; ') : `whether it came through ${r.ingress}'s tunnel is not known (the peer has no tunnel interface)`} — not evaluated`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     const act = actionOf(r);
     if (act === 'log') {
       logged.push(`${dev.id} logs ${what} (${r.id}, LOG_ONLY)`);

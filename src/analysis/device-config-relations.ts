@@ -5,7 +5,9 @@
  * leaves out, so that `not_represented` is complete. Only what the model says is written: a value that two objects
  * state differently is left out and reported, never picked by the order of the file. No gap's text holds a value.
  */
-import { relParam, bgpNeighbour } from './routing';
+import { bfdOn, evpnOn, evpnWritten } from './device-config-fabric';
+import { mlagAttrProblem } from './mlag';
+import { relParam, bgpNeighbour, bgpPeerWritten } from './routing';
 import { deviceNetworks } from '../model/derive';
 import { compareNames } from '../model/order';
 import { protocolBase } from '../model/protocols';
@@ -18,6 +20,8 @@ import type { DcFinding, DcObj, DcValue } from './device-config';
 
 type Entries = Array<[string, DcValue]>;
 
+/** the attributes of an MLAG relation that the document reads (analysis/mlag.ts) */
+const MLAG_KEYS: readonly string[] = ['domain-id', 'reload-delay', 'peer-address'];
 const FHRP: readonly string[] = ['vrrp', 'hsrp', 'glbp', 'carp'];
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const baseOf = (model: Model, r: Relation): string => protocolBase(model.protocols, r.protocol);
@@ -44,9 +48,10 @@ export function unsafeText(t: string): string {
 }
 
 /** A relation's parameter for one device as a tree value: whole numbers as numbers; undefined when it is not written or no valid value (a secret written as text is none). */
-export function endpointValue(r: Relation, p: ParamDef, dev: string): string | number | undefined {
+export function endpointValue(r: Relation, p: ParamDef, dev: string): string | number | boolean | undefined {
   const v = relParam(r, p.key, dev);
   if (v === undefined || paramProblem(p, v) || (p.type === 'secret' && !isSecretRef(v)) || textProblems(v, TEXT_MAX).some((x) => x.severity === 'error') || (p.type === 'text' && literalSecretIn(v, 'prose').length)) return undefined;
+  if (p.flag) return v === 'true';
   return (p.type === 'int' || p.type === 'area') && isInt(v) ? Number(v) : v;
 }
 
@@ -54,7 +59,7 @@ export function endpointValue(r: Relation, p: ParamDef, dev: string): string | n
 
 /** The device's BGP neighbours, one per session and address family the relations describe, by VRF and address. */
 export function bgpNeighbours(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[]): DcValue[] {
-  const params = paramsAt(def, 'endpoint').filter((p) => p.key !== 'peer-as');
+  const params = paramsAt(def, 'endpoint').filter((p) => p.key !== 'peer-as' && p.key !== 'peer-address');
   const found = new Map<string, Array<Map<string, DcValue>>>();
   for (const r of relationsOf(model, dev.id, 'bgp')) {
     const what = `protocols.bgp.neighbors.${r.id}`;
@@ -75,12 +80,14 @@ export function bgpNeighbours(model: Model, dev: Device, def: ServiceDef, notRep
         const v = endpointValue(r, p, dev.id);
         if (v !== undefined) e.set(p.key, v);
       }
+      if (evpnOn(model, r, dev.id)) e.set('address_families', 'evpn');
+      if (bfdOn(model, r, dev.id)) e.set('bfd', true);
       if (n.others.length) notRep.push({ what: what + '.address', why: `the relation could also mean ${n.others.join(', ')}; ${n.address} is the one the path trace uses` });
       const key = n.vrf + '\0' + n.address;
       found.set(key, (found.get(key) || []).concat([e]));
     }
   }
-  const order = ['address', 'remote_as', 'source_interface', 'vrf'].concat(params.map((p) => p.key));
+  const order = ['address', 'remote_as', 'source_interface', 'vrf', 'address_families'].concat(params.map((p) => p.key), 'bfd');
   return Array.from(found.keys())
     .sort((a, b) => compareNames(a, b))
     .map((k) => {
@@ -89,7 +96,7 @@ export function bgpNeighbours(model: Model, dev: Device, def: ServiceDef, notRep
       for (const name of order) {
         const vals = Array.from(new Set(all.map((e) => e.get(name)).filter((v) => v !== undefined)));
         if (vals.length > 1) notRep.push({ what: `protocols.bgp.neighbors.${String(all[0].get('address'))}.${name}`, why: 'two relations to this neighbour write different values; neither is exported' });
-        else if (vals.length) entries.push([name, vals[0] as DcValue]);
+        else if (vals.length) entries.push([name, name === 'address_families' ? [vals[0] as DcValue] : (vals[0] as DcValue)]);
       }
       return { entries };
     });
@@ -161,6 +168,7 @@ const lacpValue = (r: Relation, key: string, values: readonly string[], dev: str
  */
 export function lacpEntry(model: Model, i: Interface, notRep: DcFinding[]): DcObj | undefined {
   if (i.type !== 'virtual' || !i.members.length) return undefined;
+  if (i.lacpStatic) return { entries: [['mode', 'static']] };
   const e: Entries = [];
   const rels = relationsOf(model, i.device, 'lacp').filter((r) => bundles(model, r, i));
   let stated = rels.length > 0;
@@ -269,7 +277,13 @@ export function modelGaps(model: Model, dev: Device): DcFinding[] {
       out.push({ what, why: `a relation of ${def.label}, which the device does not enable: nothing of it is written` });
       continue;
     }
-    if (!session && !(base === 'lacp' && aggs.some((a) => bundles(model, r, a)))) {
+    // (an EVPN relation says that the BGP session between its ends carries it: written there)
+    if (base === 'evpn' && evpnWritten(model, r, dev.id)) {
+      sim(what + '.simulation', r.simulation ? r.simulation.size : 0);
+      attrs(what + '.attrs', r.attrs);
+      continue;
+    }
+    if (!session && base !== 'mlag' && !(base === 'lacp' && aggs.some((a) => bundles(model, r, a)))) {
       out.push({ what, why: 'a relation of this protocol is not written: the document has only what the device’s own interfaces, services and settings state' });
       continue;
     }
@@ -282,9 +296,14 @@ export function modelGaps(model: Model, dev: Device): DcFinding[] {
       if (end !== undefined && end !== dev.id) continue;
       const key = end === undefined ? k : k.slice(0, -end.length - 1);
       const lacp = base === 'lacp' ? LACP_KEYS.find((x) => x[0] === key) : undefined;
+      if (base === 'mlag' && MLAG_KEYS.indexOf(key) >= 0 && !mlagAttrProblem(key, relParam(r, key, dev.id) || '')) continue;
       if (seen.has(key) || (key === 'preempt' && FHRP.indexOf(base) >= 0) || (lacp && lacpValue(r, key, lacp[1], dev.id) !== undefined)) continue;
       seen.add(key);
       const p = params.find((x) => x.key === key);
+      if (base === 'bgp' && key === 'peer-address') {
+        if (!devs.some((to) => to !== dev.id && bgpPeerWritten(model, r, dev.id, to)) && relParam(r, key, dev.id) !== undefined) out.push({ what: `${what}.${key}`, why: 'it is no address of the neighbour there: the address is derived' });
+        continue;
+      }
       if (!p) out.push({ what: literalSecretIn(k, 'config').length || key.length > 60 ? what + '.attrs' : `${what}.${key}`, why: 'an attribute the protocol has no parameter for: it is free-form and not written' });
       else if (endpointValue(r, p, dev.id) === undefined && relParam(r, key, dev.id) !== undefined) out.push({ what: `${what}.${key}`, why: p.type === 'secret' ? 'it is no secret reference: a secret is never written' : 'it is no valid value of this parameter' });
     }

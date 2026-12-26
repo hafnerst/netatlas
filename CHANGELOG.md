@@ -14,6 +14,29 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Routing, VPN, NAT and Layer 2 for configuration:** BGP maximum prefixes,
+  next-hop-self and a peer address; OSPF area and passive on a network
+  without a neighbour, and the reference bandwidth; FHRP timers, preempt
+  delay and tracked interfaces; IPsec identities, CA and revocation, PFS, dead
+  peer detection, who initiates, separate ciphers for the data and "came
+  through IPsec" as an ingress in filter rows; IPsec and WireGuard on one
+  device; NAT exemption, masquerade and any protocol; MSTP region and
+  instances, voice VLAN, static aggregates, TCP MSS clamp, an out-of-band
+  management port, a DHCP scope's NTP servers, and VRFs with route
+  distinguishers and targets. What the simulation uses (OSPF passive, BGP
+  peer address, FHRP tracking, NAT values, "came through IPsec") agrees with
+  the path analysis; the rest is configuration only. The device export
+  carries all of it. The Edit form has fields for them, with VRFs as a list.
+- **Data-centre fabric for configuration:** VLAN and VRF VNIs, VTEP, EVPN and
+  BFD on BGP and OSPF sessions, MLAG, anycast gateways, quality of service and
+  sFlow. Values that follow from the model (route distinguishers, targets,
+  the MLAG peer link and address) are exported as worked out and never
+  guessed.
+- Checks for IPsec peers (PFS off, certificate peers without an identity or a
+  revocation check, an identity open to guessing), for rows about tunnel
+  traffic, for NAT exemptions, and for data-centre fabrics (MLAG pairs without
+  a cable, anycast gateways on one leaf or with different MACs, EVPN sessions
+  without authentication, shared VNIs and route targets).
 - **Identity and access:** a user's password says what its reference holds
   (plain text or a hash form), SSH keys are a list of public keys or
   references, and a user can have a full name. New settings for password
@@ -506,6 +529,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+- Clearing a relation's value for one end no longer leaves an empty block in
+  the file.
 - SNMPv2c communities and SNMPv3 users were not shown on the Configuration
   card, although a file could state them.
 - Device export: conflicting relation values are no longer exported; eBGP and

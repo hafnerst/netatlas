@@ -1019,7 +1019,10 @@ class RulesetEditor {
       if (c.id === 'p-option-code') return p === 'IPV6' ? 'For IPV6 the code applies only with p-option-type 43 (the routing header)' : p ? `${p} has no ${c.id}: it applies to ICMP` : 'Choose the protocol first: this applies to ICMP';
       return `${p || 'This protocol'} has no ports`;
     }
-    return `A source NAT changes no port (${asciiUpper(cellOf(row, 'nat-type')) || 'SNAT'})`;
+    const type = asciiUpper(cellOf(row, 'nat-type'));
+    if (type === 'NO_NAT') return 'A row without NAT changes no port (NO_NAT)';
+    if (type === 'DNAT' && asciiUpper(cellOf(row, 'p-type')) === 'ANY') return 'Every protocol (ANY) has no ports: the whole address is translated';
+    return `A source NAT changes no port (${type || 'SNAT'})`;
   }
 
   private nextProblem(): void {

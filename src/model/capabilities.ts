@@ -185,7 +185,7 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       // an unmanaged switch: bridges, VLAN-unaware; no IP stack, no configuration, no switch protocols
       if (d.unmanaged) return { l2Forward: true, l2Transit: true, vlanUnaware: true };
       // a Layer 2 switch has a management address and static routes, and routes nothing; "Supports Layer 3" makes it route
-      return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true, settingsClass: 'l3switch' } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true, settingsClass: 'l2switch' };
+      return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true, settingsClass: 'l3switch' } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true, managementInterfaces: true, settingsClass: 'l2switch' };
     case 'firewall':
       return mode === 'transparent'
         ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true, settingsClass: 'firewall' }

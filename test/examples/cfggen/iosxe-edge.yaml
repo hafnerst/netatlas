@@ -136,7 +136,7 @@ devices:
       ip nat translation: "timeout 3600"
     dns_servers: [10.0.99.10]
     protocols:
-      ospf: {process: 1, redistribute: [static], default_route: if_installed}
+      ospf: {process: 1, redistribute: [static], default_route: if_installed, reference_bandwidth: 100000}
       bgp:
         asn: 64500
         advertise: [203.0.113.0/28]
@@ -155,22 +155,47 @@ devices:
       - {id: GigabitEthernet0/0/2, ip: 10.0.0.1/30, admin_state: up, description: to core1}
       - {id: GigabitEthernet0/0/3, admin_state: down}
     logical_interfaces:
-      - {id: Loopback0, type: loopback, ip: 10.255.0.1/32}
+      - {id: Loopback0, type: loopback, ip: 10.255.0.1/32, protocols: {ospf: {area: 0, passive: true}}}
       - id: GigabitEthernet0/0/1.10
         type: virtual
         vlan: 10
         ip: 10.1.10.2/24
         dhcp_relay: [10.1.20.10]
-        protocols: {hsrp: {group: 10, virtual_ip: 10.1.10.1, priority: 110, auth: md5, auth-key: "vault:net/hsrp10"}}
+        protocols:
+          hsrp:
+            group: 10
+            virtual_ip: 10.1.10.1
+            priority: 110
+            auth: md5
+            auth-key: "vault:net/hsrp10"
+            hello: 1
+            hold: 3
+            preempt_delay: 60
+            track: GigabitEthernet0/0/0
+            track_decrement: 30
+          ospf: {area: 0, passive: true}
       - id: GigabitEthernet0/0/1.20
         type: virtual
         vlan: 20
         ip: 10.1.20.2/24
-        protocols: {hsrp: {group: 20, virtual_ip: 10.1.20.1, priority: 110, auth: md5, auth-key: "vault:net/hsrp20"}}
+        protocols:
+          hsrp:
+            group: 20
+            virtual_ip: 10.1.20.1
+            priority: 110
+            auth: md5
+            auth-key: "vault:net/hsrp20"
+            hello: 1
+            hold: 3
+            preempt_delay: 60
+            track: GigabitEthernet0/0/0
+            track_decrement: 30
+          ospf: {area: 0, passive: true}
       - id: Tunnel10
         type: tunnel
         ip: 172.16.10.1/30
         mtu: 1400
+        tcp_mss: 1360
         source: GigabitEthernet0/0/0
         destination: 192.0.2.10
         description: VTI to branch 1
@@ -197,6 +222,13 @@ devices:
               encryption: aes-256-gcm
               integrity: sha-384
               dh_group: 20
+              pfs: 20
+              dpd_interval: 10
+              dpd_retries: 3
+              ca: "vault:vpn/hq/ca"
+              revocation: crl
+              local_id: "CN=hq-rtr1.example.net"
+              remote_id: branch1.example.net
               ike_lifetime: 28800
               ipsec_lifetime: 3600
             - name: branch2
@@ -210,6 +242,9 @@ devices:
               encryption: aes-256-cbc
               integrity: sha-256
               dh_group: 14
+              pfs: 14
+              dpd_interval: 10
+              dpd_retries: 3
               ike_lifetime: 86400
               ipsec_lifetime: 3600
     policy:
@@ -341,12 +376,19 @@ devices:
         filter-group: OUT-IN
         source: CHG-2
     nat_rules:
+      - id: nat-3
+        nat-type: NO_NAT
+        s-host: lan10
+        d-host: 10.3.0.0/16
+        p-type: ANY
+        network-interface: GigabitEthernet0/0/1.10
+        Comment: No NAT into the tunnel to branch 2
       - id: nat-1
         nat-type: SNAT
         s-host: lan10
         d-host: ANY
-        translation-ip: 198.51.100.2
-        p-type: "TCP,UDP"
+        translation-ip: GigabitEthernet0/0/0
+        p-type: ANY
         network-interface: GigabitEthernet0/0/1.10
         Comment: PAT on the WAN address
       - id: nat-2
@@ -407,14 +449,22 @@ links:
   - {id: l7, a: "ntp1:eth0", b: "mgmt-sw:p2", medium: copper}
 relations:
   - {id: hsrp10, protocol: hsrp, endpoints: ["rtr1:GigabitEthernet0/0/1.10", "rtr2:GigabitEthernet0/0/1.10"], attrs: {preempt: true}}
+  - {id: hsrp20, protocol: hsrp, endpoints: ["rtr1:GigabitEthernet0/0/1.20", "rtr2:GigabitEthernet0/0/1.20"], attrs: {preempt: true}}
   - id: bgp-isp
     protocol: bgp
     endpoints: ["rtr1:GigabitEthernet0/0/0", "isp-pe:xe0"]
-    attrs: {peer-as: {rtr1: 64510, isp-pe: 64500}, hold: 90, keepalive: 30, auth: md5, auth-key: "vault:net/bgp-isp", ttl-security: 1}
+    attrs:
+      peer-as: {rtr1: 64510, isp-pe: 64500}
+      hold: 90
+      keepalive: 30
+      auth: md5
+      auth-key: "vault:net/bgp-isp"
+      ttl-security: 1
+      max-prefix: {rtr1: 100}
   - id: ibgp-rtr2
     protocol: bgp
     endpoints: ["rtr1:Loopback0", "rtr2:Loopback0"]
-    attrs: {peer-as: 64500}
+    attrs: {peer-as: 64500, next-hop-self: {rtr1: true}}
   - id: ospf-core
     protocol: ospf
     endpoints: ["rtr1:GigabitEthernet0/0/2", "core1:Te1"]

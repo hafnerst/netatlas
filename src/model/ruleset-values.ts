@@ -19,6 +19,7 @@ const P_TYPE: { [v: string]: string } = {
   OSPF: 'OSPF routing (protocol 89)',
   SCTP: 'Stream control transmission, e.g. signalling (protocol 132)',
   'TCP,UDP': 'Both, with one NAT rule',
+  ANY: 'Every protocol, with one NAT rule; the ports stay empty',
 };
 
 const VALUES: { [column: string]: { [v: string]: string } } = {
@@ -36,7 +37,7 @@ const VALUES: { [column: string]: { [v: string]: string } } = {
     LOG_ONLY: 'Log it and leave the decision to the next row',
   },
   priority: { LOW: 'Nice to have', MEDIUM: 'Normal business flow', HIGH: 'Business-critical', INTEGRATION: 'Needed to integrate a system', DENY: 'A flow that must stay blocked', LOG_DENY: 'A blocked flow that must be logged' },
-  'nat-type': { DNAT: 'Changes the destination: publishes an inside service', SNAT: 'Changes the source: hides inside hosts behind an address' },
+  'nat-type': { DNAT: 'Changes the destination: publishes an inside service', SNAT: 'Changes the source: hides inside hosts behind an address', NO_NAT: 'Not translated: an exemption from the rows below it' },
 };
 
 /** The one-line meaning of a value of a closed list ('' when there is none). */

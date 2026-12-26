@@ -19,11 +19,13 @@ export interface CardFolds {
   more: string[];
   /** the rows whose Options are open: "<setting> <index>" */
   rows: string[];
+  /** the VRFs whose Options are open */
+  vrfs: string[];
   /** a row being added, by setting: what its columns hold so far (nothing written) */
   drafts: Map<string, Map<string, string>>;
 }
 
-export const newFolds = (): CardFolds => ({ more: [], rows: [], drafts: new Map() });
+export const newFolds = (): CardFolds => ({ more: [], rows: [], vrfs: [], drafts: new Map() });
 
 export interface SettingsTableHost {
   doc: Document;
@@ -51,6 +53,7 @@ type TableType = Extract<SettingDef['type'], { kind: 'table' }>;
 const LABELS: { readonly [id: string]: string } = {
   id: 'Number', nts: 'NTS', ca: 'Trusted CA', peer_name: 'Certificate name', fast_start: 'Fast start', auth: 'Authentication', auth_key: 'Authentication key',
   priv: 'Encryption', priv_key: 'Encryption key', vrf: 'VRF', oid: 'Object identifier',
+  vlans: 'VLANs', dscp: 'DSCP values',
 };
 /** A column's name in the form. */
 export const columnLabel = (id: string): string => LABELS[id] || (id.charAt(0).toUpperCase() + id.slice(1)).replace(/_/g, ' ');
@@ -113,7 +116,7 @@ export function settingsTable(h: SettingsTableHost, s: SettingDef, id: string, v
   const t = s.type as TableType;
   const ro = !!h.readOnly;
   const rows = rowsOf(t, value);
-  const item = s.id === 'management.sources' ? 'Service' : s.label.replace(/ies$/, 'y').replace(/s$/, '');
+  const item = s.id === 'management.sources' ? 'Service' : s.label.replace(/ies$/, 'y').replace(/(ss)es$|s$/, '$1');
   const box = el(d, 'div', { class: 'cfg-table', id, role: 'group', 'aria-label': s.label });
 
   /** A checked list goes to the model; a refusal is shown at its row, or at the row that was changed. */
@@ -331,6 +334,9 @@ function placeholderOf(s: SettingDef, c: TableColumn, row: ReadonlyMap<string, u
   if (s.id === 'logging.syslog_servers' && c.id === 'port') return String(SYSLOG_PORTS[String(row.get('transport') || 'udp')] || SYSLOG_PORTS.udp);
   if (s.id === 'aaa.servers' && c.id === 'port') return row.get('protocol') === 'tacacs' ? '49' : row.get('protocol') === 'radius' ? '1812' : '';
   if (c.id === 'oid') return 'e.g. 1.3.6.1.2.1.2';
+  if (s.id === 'logging.sflow_collectors' && c.id === 'port') return '6343';
+  if (c.text === 'vlans') return 'e.g. 10,20,30-39';
+  if (c.text === 'dscp') return 'e.g. 46';
   if (c.id === 'peer_name') return String(row.get('host') || '');
   if (c.type === 'number') return c.min !== undefined && c.max !== undefined ? `${c.min}–${c.max}` : '';
   return c.text === 'host' ? 'address or name' : '';

@@ -25,7 +25,7 @@ import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
 import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
 import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, deviceInterfaces } from '../model/types';
-import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
+import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, isVlanInterface, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
 import { vlanTable } from '../analysis/device-summary';
 import { SwitchKind } from '../editor/switch-doc';
@@ -47,6 +47,11 @@ import { DocEntry, attachDocSuggest, docEntries } from './doc-links';
 import { suggestedServices } from '../analysis/identity';
 import { OffRow, offRows, protocolLine } from './service-rows';
 import { CategorySpec, FormKit, FormModule, PortField } from './form-kit';
+import { VrfList } from './vrf-list';
+import { vpnTunnelMode } from '../model/vpn-params';
+import { deviceVrfs, vrfSettings } from '../model/vrfs';
+import { anyVtep, vniDistinguisher, vniTarget, vrfVniDevices } from '../model/fabric';
+import { Fact, mlagOf } from '../analysis/mlag';
 import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
@@ -168,6 +173,8 @@ export interface ConnectionDraft {
 }
 
 const J = (p: Path): string => JSON.stringify(p);
+
+const TUNNEL_MODE_TEXT: Array<[string, string]> = [['gre', 'GRE'], ['ipip', 'IP in IP'], ['ipsec', 'IPsec'], ['wireguard', 'WireGuard'], ['vxlan', 'VXLAN']];
 
 /** A suffix for element ids that tie a label or a list to its control: unique within the page. */
 let uidSeq = 0;
@@ -1665,7 +1672,7 @@ export class Editor {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
       const nm = doc.result.model;
       const nv = Number(doc.text(base.concat('vlan')));
-      g('Addressing', [this.cidrField(base.concat('cidr'), o), this.withHelpers(this.intField(base.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'Interfaces addressed in this network show it as their VLAN.'), base.concat('vlan'), 'int', nm ? vlanSuggestions(nm, nv).filter((s) => / \(next free\)$/.test(s.label)) : [], 'VLAN ID', 'network ' + (doc.text(base.concat('id')) || ''))], 'addressing');
+      g('Addressing', [this.cidrField(base.concat('cidr'), o), this.withHelpers(this.intField(base.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'Interfaces addressed in this network show it as their VLAN.'), base.concat('vlan'), 'int', nm ? vlanSuggestions(nm, nv).filter((s) => / \(next free\)$/.test(s.label)) : [], 'VLAN ID', 'network ' + (doc.text(base.concat('id')) || '')), ...this.vniFields(base, o)], 'addressing');
       g('Members', [this.membersField(index)], 'members');
       if (!this.simOutside) {
         const sim = this.vlanSimSection(index);
@@ -1693,6 +1700,8 @@ export class Editor {
       g('Underlay', [this.overField(base.concat('over'), 'Carried over (underlay)', o, index)], 'underlay');
       const params = this.endpointParamsGroup(base);
       if (params) w.appendChild(params);
+      const mlag = this.mlagGroup(base, o);
+      if (mlag) w.appendChild(mlag);
       if (!this.simOutside) {
         const sim = this.relationSimSection(index);
         if (sim) w.appendChild(sim);
@@ -2348,6 +2357,7 @@ export class Editor {
         return base ? this.doc.issuesAt((base as Path).concat('settings', ...id.split('.'))).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [];
       },
       sourcePorts: port ? undefined : deviceInterfaces(d),
+      vrfs: port ? undefined : this.vrfRows(d),
       servers: port ? undefined : (id, value) => serverLinks(this.serverLinksHost(model, d.id), id, serverEntries(value)),
       profiles: {
         kind: port ? 'port' : 'config',
@@ -2365,6 +2375,42 @@ export class Editor {
       },
     });
     return this.group('Configuration', [card], port ? 'port-config' : 'config');
+  }
+
+  /** The VRFs of a device for its card (ui/vrf-list.ts): those its interfaces and routes are in, and those its file still describes. */
+  private vrfRows(d: Device): VrfList | undefined {
+    if (!capabilities(d).l3Forward && !this.doc.get(['devices', this.doc.deviceIndexOf(d.id), 'vrfs'])) return undefined;
+    const doc = this.doc;
+    const index = doc.deviceIndexOf(d.id);
+    const lp: Path = ['devices', index, 'vrfs'];
+    const used = Array.from(new Set(deviceInterfaces(d).map((i) => i.vrf || '').concat(d.routes.map((r) => r.vrf || '')))).filter((v) => v).sort();
+    const written = doc.rowsAt(lp).map((r) => (r.find(([k]) => k === 'name') || ['', ''])[1]);
+    // (what the export writes for an empty field: asked with a row for every VRF)
+    const names = deviceVrfs(d);
+    const m = doc.result.model;
+    const asked = { ...d, vrfs: names.map((name) => (d.vrfs || []).find((v) => v.name === name) || { name, line: 0 }) };
+    const follows = new Map(vrfSettings(asked, names, (vni) => ({ rd: vniDistinguisher(d, vni), target: m ? vniTarget(d, vni, vrfVniDevices(m, vni)) : undefined })).map((v) => [v.name, v]));
+    const rows = used.concat(written.filter((n, k) => n && used.indexOf(n) < 0 && written.indexOf(n) === k)).map((name) => {
+      const row = lp.concat(written.indexOf(name));
+      const at = written.indexOf(name) >= 0;
+      const text = (k: string): string => (at ? this.listTexts(row.concat(k)).join(', ') : '');
+      const f = follows.get(name);
+      const auto = f ? { rd: f.rd, import: f.import && f.import.join(', '), export: f.export && f.export.join(', ') } : {};
+      return { name, used: used.indexOf(name) >= 0, values: { vni: text('vni'), rd: text('rd'), import: text('import'), export: text('export') }, auto, issues: at ? doc.issuesAt(row).map((is) => ({ message: is.message, node: this.issueMsg(is) })) : [] };
+    });
+    const guarded = (run: () => void): void => (this.host.guarded || ((f: () => void): void => f()))(run);
+    return {
+      rows,
+      vni: this.fabric(),
+      set: (name, key, text) => guarded(() => {
+        doc.setVrfValue(index, name, key, text);
+        this.host.changed(`VRF ${name} on ${d.id}: ${key} ${text ? 'set' : 'taken back'}.`);
+      }),
+      remove: (name) => guarded(() => {
+        doc.removeVrf(index, name);
+        this.host.changed(`The values of VRF ${name} on ${d.id} were removed.`);
+      }),
+    };
   }
 
   // ------------------------------------------------------ Edit several ports
@@ -2903,10 +2949,12 @@ export class Editor {
     const used = rels < 0 || (!rels && paramsAt(def as ServiceDef, 'interface').length) ? null : this.e('span', { class: 'muted small svc-used' }, [rels ? `used by ${plural(rels, 'relation')}` : 'used by no relation']);
     const card = this.e('div', { class: 'svc-card', 'data-svc': id, role: 'group', 'aria-label': `${name} on ${devId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [name]), used, this.disableButton(devIndex, devId, id, name)])]);
     if (!def) return card;
+    const rare: HTMLElement[] = [];
     for (const p of paramsAt(def, 'device')) {
       const extra = !m ? undefined : p.key === 'asn' && id === 'bgp' ? asnSuggestions(m, devId) : p.type === 'net' ? netSuggestions(m, devId, this.doc.text(sp.concat(p.key))) : undefined;
-      card.appendChild(this.paramField(sp.concat(p.key), p, id, '', `${name} on ${devId}`, extra));
+      (p.advanced ? rare : { push: (f: HTMLElement) => card.appendChild(f) }).push(this.paramField(sp.concat(p.key), p, id, '', `${name} on ${devId}`, extra));
     }
+    if (rare.length) card.appendChild(this.rareFold(sp, paramsAt(def, 'device').filter((x) => x.advanced).map((x) => x.key), rare));
     if (def.routerId !== 'none') {
       // an own router ID is rare: behind a disclosure, open while one is written
       const own = this.e('details', { class: 'svc-own-rid' }, [
@@ -3176,7 +3224,7 @@ export class Editor {
   }
 
   private paramControl(path: Path, p: ParamDef, labelPrefix = '', dflt?: string): HTMLElement {
-    const label = `${labelPrefix}${p.label}${p.required ? ' (required)' : ''}`;
+    const label = `${labelPrefix}${p.label}${p.required ? ' (required)' : ''}${p.unsimulated ? ' (not simulated)' : ''}`;
     const range = p.type === 'int' && p.min !== undefined && (p.help || '').indexOf(`${p.min}–${p.max}`) < 0 ? ` ${p.min}–${p.max}.` : '';
     const help = ((p.help || '') + range).trim() || undefined;
     const ph = dflt !== undefined ? `${dflt} (default)` : undefined;
@@ -3206,6 +3254,11 @@ export class Editor {
       const atIf = def ? paramsAt(def, 'interface') : [];
       if (def && !atIf.length && here.indexOf(id) < 0) continue;
       const name = def ? def.label : id;
+      if (def && atIf.length && !atIf.some((x) => x.key === 'group')) {
+        const own = this.ifaceProtocolFields(devIndex, p, ifId, def, atIf, here.indexOf(id) >= 0);
+        if (own) out.push(own);
+        continue;
+      }
       if (here.indexOf(id) < 0) {
         out.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'iface-svc-on', 'data-p': J(p), 'data-svc': id, 'aria-label': `Add a ${name} group on ${ifId}` }, [`+ ${name} group`])]));
         continue;
@@ -3222,15 +3275,54 @@ export class Editor {
       const li = gm ? gm.index.interfaces.get(dn + ':' + ifId) : undefined;
       // (a redundancy group's key shows once its authentication is on, or while it is written)
       const auth = doc.text(sp.concat('auth'));
+      const rare: HTMLElement[] = [];
       for (const prm of atIf) {
         if (prm.key === 'auth-key' && (!auth || auth === 'none') && !doc.get(sp.concat('auth-key'))) continue;
         const extra = gm && li && def ? (prm.key === 'group' ? groupSuggestions(gm, li, def) : prm.key === 'virtual_ip' ? virtualIpSuggestions(gm, li, def) : undefined) : undefined;
-        card.appendChild(this.paramField(sp.concat(prm.key), prm, id, '', `${name} on ${dn} ${ifId}`, extra));
+        // (the interface a group watches is one of this device's others)
+        const others = prm.key === 'track' ? doc.interfaceEntries(devIndex).map((e) => e.id || '').filter((x) => x && x !== ifId) : [];
+        const f = this.paramField(sp.concat(prm.key), prm.key === 'track' ? { ...prm, type: 'enum', values: others } : prm, id, '', `${name} on ${dn} ${ifId}`, extra);
+        if (prm.advanced) rare.push(f);
+        else card.appendChild(f);
+      }
+      if (rare.length) {
+        card.appendChild(this.rareFold(sp, atIf.filter((x) => x.advanced).map((x) => x.key), rare));
       }
       for (const is of this.fieldIssues(sp)) if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0)) card.appendChild(this.issueMsg(is));
       out.push(card);
     }
     return out;
+  }
+
+  /** Rare fields of one block behind "More…", which says how many are set; open with a problem inside. */
+  private rareFold(at: Path, keys: string[], fields: HTMLElement[]): HTMLElement {
+    const mk = J(at.concat('#more'));
+    const n = keys.filter((k) => !!this.doc.get(at.concat(k))).length;
+    const more = this.e('details', { class: 'adv-section', 'data-card': mk, 'data-rare': '' }, [this.e('summary', {}, [`More…${n ? ` · ${n} set` : ''}`]), ...fields]);
+    if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
+    return more;
+  }
+
+  /**
+   * What a protocol without groups says about one interface (OSPF: its area, and whether it is passive), on an interface
+   * where no relation of the protocol ends: there the relation says it. Null: nothing to show.
+   */
+  private ifaceProtocolFields(devIndex: number, p: Path, ifId: string, def: ServiceDef, params: ParamDef[], written: boolean): HTMLElement | null {
+    const doc = this.doc;
+    const model = doc.result.model;
+    const dev = doc.text(['devices', devIndex, 'id']) || '';
+    const rel = model ? model.relations.some((r) => protocolBase(model.protocols, r.protocol) === def.id && r.endpoints.some((e) => e.device === dev && e.iface === ifId)) : false;
+    const addressed = !!this.listTexts(p.concat('ip')).length || doc.dhcpOn(p);
+    if (!written && (rel || !addressed)) return null;
+    const box = this.e('div', { class: 'svc-card', 'data-svc': def.id, role: 'group', 'aria-label': `${def.label} on ${ifId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [def.label])])]);
+    for (const prm of params) {
+      const at = p.concat('protocols', def.id, prm.key);
+      const f = this.paramField(at, prm, def.id, '', `${def.label} on ${dev} ${ifId}`);
+      // (the block of the protocol comes and goes with its values: ModelDoc.setIfaceParam)
+      for (const c of Array.from(f.querySelectorAll('[data-p]'))) if (c.getAttribute('data-p') === J(at)) c.setAttribute('data-t', 'iface-param');
+      box.appendChild(f);
+    }
+    return box;
   }
 
   /**
@@ -3254,7 +3346,9 @@ export class Editor {
     const r = model.index.relations.get(id);
     const all = def ? paramsAt(def, 'endpoint') : [];
     const written = (p: ParamDef): boolean => !!doc.get(base.concat('attrs', p.key));
-    const params = all.filter((p) => written(p) || !r || paramApplies(p, model, r));
+    // (which address a BGP session peers with is a question only where an end has several)
+    const several = !!r && relationDevices(r).some((x) => { const e = model.index.devices.get(x); return !!e && deviceInterfaces(e).reduce((n, i) => n + i.addresses.length, 0) > 1; });
+    const params = all.filter((p) => written(p) || !r || (paramApplies(p, model, r) && (p.key !== 'peer-address' || several)));
     if (!def || !params.length) return null;
     const devs = r ? relationDevices(r) : [];
     const anyBasic = params.some((p) => p.basic);
@@ -3273,6 +3367,57 @@ export class Editor {
   }
 
   /** The grid of endpoint parameters × endpoint devices (see endpointParamsGroup). */
+  /**
+   * An MLAG pair: its domain, what is rare behind More…, and for each switch what follows from cables, aggregates and
+   * addresses (analysis/mlag.ts, as the export writes it), read-only, or why it does not follow.
+   */
+  private mlagGroup(base: Path, o: string): HTMLElement | null {
+    const doc = this.doc;
+    const model = doc.result.model;
+    const proto = doc.text(base.concat('protocol'));
+    if (!model || !proto || protocolBase(model.protocols, proto) !== 'mlag') return null;
+    const id = doc.text(base.concat('id')) || '';
+    const r = model.index.relations.get(id);
+    const devs = r ? relationDevices(r) : [];
+    const def: ServiceDef = { id: 'mlag', label: 'MLAG', routerId: 'none', params: [], sessions: false, builtin: true };
+    const at = (k: string): Path => base.concat('attrs', k);
+    /** one value for the pair; a file that writes it per switch keeps its columns */
+    const one = (key: string, label: string, help: string, ph: string): HTMLElement => {
+      const n = doc.get(at(key));
+      return n && n.kind === 'map' ? this.paramGrid(base, def, [{ key, label, type: 'text', scope: 'endpoint', help }], devs, id) : this.textField(at(key), label, o, 'text', undefined, help, ph);
+    };
+    const kids: HTMLElement[] = [
+      one('domain-id', 'Domain ID', 'The same on both switches, and no other pair’s.', '10'),
+      this.rareFold(base.concat('attrs'), ['reload-delay', 'peer-address'], [
+        one('reload-delay', 'Reload delay (s)', 'Seconds a restarted switch waits before it takes traffic.', '300'),
+        this.paramGrid(base, def, [{ key: 'peer-address', label: 'Peer address', type: 'address', scope: 'endpoint', help: 'The other switch’s address; empty: the one worked out below.' }], devs, id),
+      ]),
+    ];
+    const say = (f: Fact): HTMLElement => ('value' in f ? this.e('span', {}, [f.value]) : this.e('span', { class: 'muted' }, [`not known: ${f.why}`]));
+    for (const id2 of devs) {
+      const d = model.index.devices.get(id2);
+      const m = d && mlagOf(model, d);
+      if (!m || m.relation !== id) continue;
+      const li = (name: string, v: HTMLElement): HTMLElement => this.e('li', {}, [`${name}: `, v]);
+      const aggs = m.aggregates.map((a) => (a.why === undefined ? `${a.id} (${a.device})` : `${a.id} (not shared: ${a.why})`)).join(', ');
+      const f = this.derivedField(`On ${id2}`, 'mlag', [
+        'why' in m.peer
+          ? say(m.peer)
+          : this.e('ul', { class: 'derived-list' }, [li('Peer link', say(m.peerLink)), li('Interface to the peer', say(m.peerInterface)), li('Address of the peer', say(m.peerAddress)), li('Shared aggregates', aggs ? this.e('span', {}, [aggs]) : this.e('span', { class: 'muted' }, ['none']))]),
+      ], 'From the cables, the aggregates and the VLAN interfaces.');
+      f.setAttribute('data-mlag', id2);
+      kids.push(f);
+    }
+    return this.group('MLAG', kids, 'mlag');
+  }
+
+  /** Is a virtual interface a VLAN interface, by its VLAN or by the network its address is in? */
+  private isVlanIface(devIndex: number, id: string | undefined): boolean {
+    const m = this.doc.result.model;
+    const i = m && m.index.interfaces.get(ifaceKey(this.doc.text(['devices', devIndex, 'id']) || '', id || ''));
+    return !!m && !!i && isVlanInterface(m, i);
+  }
+
   private paramGrid(base: Path, def: ServiceDef, params: ParamDef[], devs: string[], id: string): HTMLElement {
     const doc = this.doc;
     const model = doc.result.model;
@@ -3856,13 +4001,17 @@ export class Editor {
     // a Layer 2 switch's port has no IP: addresses, VRF and IPv6 only while its file has them (with their error)
     const caps = this.capsAt(devIndex);
     const plain = doc.switchKind(devIndex) === 'unmanaged';
-    const l2port = o === 'interface' && (plain || (caps.switchFeatures && !caps.l3Forward));
+    // (its out-of-band port, named in `management`, is no switch port: an address and a VRF, no VLANs)
+    const l2switch = !plain && caps.switchFeatures && !caps.l3Forward;
+    const oob = l2switch && o === 'interface' && !!id && this.listTexts(['devices', devIndex, 'management']).indexOf(id) >= 0;
+    const l2port = o === 'interface' && (plain || l2switch) && !oob;
     const written = (...keys: string[]): boolean => keys.some((k) => doc.get(p.concat(k)) !== undefined || doc.issuesAt(p.concat(k)).length > 0);
     // (the modules of the device types leave out what a port of theirs has no use for: ui/form-kit.ts)
-    const without = new Set<PortField>(l2port ? ['ip', 'ipv6', 'ra', 'vrf'] : []);
+    const without = new Set<PortField>(l2port ? ['ip', 'ipv6', 'ra', 'vrf'] : oob ? ['vlans', 'ra', 'dhcp_relay'] : []);
     for (const m of FORM_MODULES) if (m.hidePortFields) for (const k of m.hidePortFields(kit, entry)) without.add(k);
     const has = (k: PortField, ...keys: string[]): boolean => !without.has(k) || written(k, ...keys);
     const withIp = has('ip', 'ipv4');
+    if (l2switch && o === 'interface' && id) card.appendChild(this.outOfBandField(devIndex, id, oob));
     // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
     if (withIp) card.appendChild(this.addressField(p, loop, o, !without.has('dhcp')));
     if (withIp && !loop && !dhcp && id) {
@@ -3887,6 +4036,14 @@ export class Editor {
         const cur = Number(doc.text(p.concat('vlan')));
         card.appendChild(this.withHelpers(this.intField(p.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'VLAN interfaces only. Empty: taken from the network of an address above.'), p.concat('vlan'), 'int', model ? vlanSuggestions(model, cur) : [], 'VLAN ID', `${doc.text(['devices', devIndex, 'id']) || ''} ${id || ''}`.trim()));
       }
+      // the VTEP of a VXLAN fabric: a virtual interface that is nothing else; and a gateway every leaf answers for
+      const sw = this.capsAt(devIndex);
+      if (has('vtep_source') || (kind === 'virtual' && sw.switchFeatures && sw.l3Forward && !has('vlan') && !has('members') && !vlans.length && !addrs.length)) {
+        const loops = doc.interfaceEntries(devIndex).filter((e) => e.type === 'loopback' && !!e.id).map((e) => e.id as string);
+        card.appendChild(this.field('VTEP source', this.selectEl(p.concat('vtep_source'), 'text', o, loops, doc.text(p.concat('vtep_source')) || '', 'Not a VTEP'), p.concat('vtep_source'), 'A loopback makes this the VTEP: VXLAN leaves from its address.'));
+      }
+      if (has('anycast') || (kind === 'virtual' && (has('vlan') || this.isVlanIface(devIndex, id)) && addrs.length > 0 && sw.l3Forward && this.fabric()))
+        card.appendChild(this.field('Anycast gateway', this.selectEl(p.concat('anycast'), 'yesno', o, ['true', 'false'], doc.text(p.concat('anycast')) || '', '(not stated)'), p.concat('anycast'), 'The same address on every leaf, on purpose. Give the device an anycast MAC too.'));
       if (kind === 'virtual' && vlans.length && !has('members')) card.appendChild(this.bridgePortsField(devIndex, p));
       if (kind === 'tunnel' || has('source')) {
         const others = sortedByName(doc.interfaceEntries(devIndex).filter((e) => !!e.id && e.id !== id), (e) => e.id as string).map((e) => e.id as string);
@@ -3895,6 +4052,7 @@ export class Editor {
       if (kind === 'tunnel' || has('destination')) {
         card.appendChild(this.textField(p.concat('destination'), 'Tunnel destination', o, 'text', this.deviceIds().filter((x) => x !== doc.text(['devices', devIndex, 'id'])), 'An IP address, a device, or device:interface.', 'Address, device or device:interface'));
       }
+      if (kind === 'tunnel' || has('tunnel_mode')) card.appendChild(this.tunnelModeField(devIndex, p, id || '', o));
     }
     // its groups of the device's services (a VRRP group …)
     for (const sc of this.ifaceServiceCards(devIndex, p, id || '')) card.appendChild(sc);
@@ -3927,7 +4085,12 @@ export class Editor {
       const srvs = this.serviceAddrs('dhcp');
       moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
     }
-    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay'];
+    if ((addrs.length || dhcp) || doc.get(p.concat('tcp_mss'))) moreKids.push(this.textField(p.concat('tcp_mss'), 'TCP MSS clamp (bytes)', o, 'text', ['pmtu'], 'Lowers the segment size TCP connections agree on; pmtu: from the path’s MTU.', '1360 or pmtu'));
+    // a switch's access port: the VLAN its phone tags
+    if ((caps.switchFeatures && !plain && !oob && o === 'interface' && (this.cardL2(devIndex, p) || { kind: '' }).kind === 'access') || doc.get(p.concat('voice_vlan')))
+      moreKids.push(this.intField(p.concat('voice_vlan'), 'Voice VLAN', o, 'A phone on this port tags its traffic with it; the VLAN above stays untagged.'));
+    if (isLagCard || doc.get(p.concat('lacp'))) moreKids.push(this.field('Aggregation protocol', this.labelledSelect(p.concat('lacp'), o, [['static', 'None: a static aggregate']], 'As its LACP relation says'), p.concat('lacp'), 'Static: its members are bundled without LACP, on both ends.'));
+    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay', 'tcp_mss', 'voice_vlan', 'lacp'];
     const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
     const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
     more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
@@ -3970,6 +4133,42 @@ export class Editor {
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
     card.appendChild(this.otherProps(p, o));
     return card;
+  }
+
+  /** Does the model use VXLAN: an interface that is a VTEP (its fields show nowhere else)? */
+  private fabric(): boolean {
+    const m = this.doc.result.model;
+    return !!m && anyVtep(m);
+  }
+
+  /** A network's VNI beside its VLAN, once a device is a VTEP or while one is written; its route target is rare. */
+  private vniFields(base: Path, o: string): HTMLElement[] {
+    const doc = this.doc;
+    const rt = base.concat('route_target');
+    const out: HTMLElement[] = [];
+    if (this.fabric() || doc.get(base.concat('vni'))) out.push(this.intField(base.concat('vni'), 'VNI', o, 'Its VXLAN network identifier, the same on every leaf (1–16777215).', '10110'));
+    if (doc.get(base.concat('vni')) || doc.get(rt)) {
+      out.push(this.rareFold(base, ['route_target'], [
+        this.textField(rt, 'Route target', o, 'text', undefined, 'Empty: each leaf’s AS number and the VNI. Write it where the AS numbers differ.', '65000:10110'),
+      ]));
+    }
+    return out;
+  }
+
+  /** A Layer 2 switch's out-of-band management port: a switch of the port, written in the device's `management` list. */
+  private outOfBandField(devIndex: number, id: string, on: boolean): HTMLElement {
+    const mp: Path = ['devices', devIndex, 'management'];
+    const box = this.e('input', { type: 'checkbox', 'data-act': 'oob-port', 'data-p': J(mp), 'data-v': id }) as HTMLInputElement;
+    box.checked = on;
+    return this.field('Out-of-band', this.e('label', { class: 'check' }, [box, ' Management port']), mp, 'Outside the switched network: it has an address and a VRF, no VLANs.');
+  }
+
+  /** What a tunnel interface carries: written, or what the VPN's peers say (the rule of docs/DEVICE-CONFIG.md). */
+  private tunnelModeField(devIndex: number, p: Path, id: string, o: string): HTMLElement {
+    const dv = this.doc.result.model ? this.doc.result.model.index.devices.get(this.doc.text(['devices', devIndex, 'id']) || '') : undefined;
+    const auto = dv ? vpnTunnelMode(dv, id) : undefined;
+    const said = TUNNEL_MODE_TEXT.find(([k]) => k === auto);
+    return this.field('Tunnel mode', this.labelledSelect(p.concat('tunnel_mode'), o, TUNNEL_MODE_TEXT, said ? `Automatic: ${said[1]}` : '(not stated)'), p.concat('tunnel_mode'), 'How it carries its packets. A VPN peer that names it decides it.');
   }
 
   /**
@@ -5676,6 +5875,7 @@ export class Editor {
       card.appendChild(this.withHelpers(this.textField(p.concat('range'), 'Address range *', o, 'text', undefined, 'start-end, inside the network; not the gateway or a static address.', '10.1.1.100-10.1.1.199'), p.concat('range'), 'text', sug.range, 'range', owner));
       card.appendChild(this.withHelpers(this.textField(p.concat('gateway'), 'Default gateway *', o, 'text', undefined, 'The router’s address (or virtual address) in the network.', (model && suggestDhcpGateway(model, net || undefined)) || '10.1.1.1'), p.concat('gateway'), 'text', sug.gateway, 'default gateway', owner));
       card.appendChild(this.withHelpers(this.listField(p.concat('dns'), 'DNS servers *', o, '10.1.1.10', 'The DNS servers it gives its clients.'), p.concat('dns'), 'text', sug.dns, 'DNS servers', owner));
+      card.appendChild(this.listField(p.concat('ntp'), 'NTP servers', o, '10.1.1.10', 'The time servers it gives its clients (option 42).'));
       card.appendChild(this.textField(p.concat('lease'), 'Lease time', o, 'text', undefined, 'How long a lease lasts (renewed at half of it); empty: 1 day.', '1 day (default)'));
     }
     card.appendChild(this.listField(p.concat('exclude'), 'Excluded addresses', o, v6 ? '2001:db8:10::150' : '10.1.1.150', 'Addresses of the range it never leases.'));
@@ -7558,6 +7758,9 @@ export class Editor {
       case 'csv':
         doc.setTextList(p, trimmed);
         break;
+      case 'iface-param':
+        doc.setIfaceParam(p.slice(0, -3), String(p[p.length - 2]), String(p[p.length - 1]), trimmed);
+        break;
       case 'yesno':
         doc.setYesNo(p, trimmed as '' | 'true' | 'false');
         break;
@@ -8187,6 +8390,18 @@ export class Editor {
         if (card) this.open.add(card.getAttribute('data-card') as string);
         doc.addRule(p, btn.getAttribute('data-v') as string, p[p.length - 1] + ' rule');
         this.host.changed(`A ${btn.getAttribute('data-v')} rule was added at the end.`);
+        return true;
+      }
+      case 'oob-port': {
+        // a Layer 2 switch's out-of-band port on or off (the list goes with its last entry)
+        const v = btn.getAttribute('data-v') as string;
+        const cur = this.listTexts(p);
+        if ((btn as HTMLInputElement).checked) doc.appendText(p, v, `Out-of-band port ${v}`);
+        else if (cur.indexOf(v) >= 0) {
+          const n = doc.get(p);
+          doc.remove(cur.length === 1 || !n || n.kind !== 'seq' ? p : p.concat(cur.indexOf(v)), `Port ${v} is a switch port`);
+        }
+        this.host.changed((btn as HTMLInputElement).checked ? `${v} is an out-of-band management port: give it an address.` : `${v} is a switch port again: it needs its VLANs.`);
         return true;
       }
       case 'rp-red': {

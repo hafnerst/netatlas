@@ -79,6 +79,9 @@ config_profiles:
         tls_min_version: "1.2"
       l2:
         stp_mode: mstp
+        mst_region: PLANT
+        mst_revision: 1
+        mst_instances: [{id: 1, vlans: "10,20"}]
         dhcp_snooping: true
         dhcp_snooping_vlans: ["10", "20"]
         arp_inspection: true
@@ -277,6 +280,36 @@ devices:
         description: SSH from OOB
         filter-group: MGMT-CP
         source: T-4
+      - id: cm-7
+        s-host: oob
+        s-ip: 10.0.99.0/24
+        s-port: ANY
+        d-host: agg1
+        d-ip: 10.0.99.101/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: mgmt
+        egress: ANY
+        description: HTTPS from OOB
+        filter-group: MGMT-CP
+        source: T-4
+      - id: cm-8
+        s-host: oob
+        s-ip: 10.0.99.0/24
+        s-port: ANY
+        d-host: agg1
+        d-ip: 10.0.99.101/32
+        d-port: "161"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: mgmt
+        egress: ANY
+        description: SNMP from OOB
+        filter-group: MGMT-CP
+        source: T-4
     x-aruba-cx: {cli-session max-per-user: "5"}
   - id: acc1
     hostname: acc1
@@ -290,7 +323,7 @@ devices:
     igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 98: disabled}
     interfaces:
       - {id: 1/1/1, vlans: 10, profiles: [user-port], description: desk 1, admin_state: up}
-      - {id: 1/1/2, vlans: [10, 20], native: 10, profiles: [user-port], description: desk 2 with phone, admin_state: up}
+      - {id: 1/1/2, vlans: [10, 20], native: 10, voice_vlan: 20, profiles: [user-port], description: desk 2 with phone, admin_state: up}
       - {id: 1/1/3, vlans: 30, description: PLC, admin_state: up}
       - {id: 1/1/25, vlans: [10, 20, 30, 98], native: 98, profiles: [uplink], admin_state: up}
       - {id: 1/1/49}

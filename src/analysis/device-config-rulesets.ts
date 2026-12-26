@@ -26,8 +26,7 @@ import { inspectionList } from './inspection';
 import { pairedAddressColumn } from '../model/host-list';
 import { groupsFilteringNothing } from './checks-rulesets';
 import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
-import { hostRefOf, modelHostIndex, refAddressesOf, rulesetCtx } from '../model/ruleset-ctx';
-import { IpPrefix, parsePrefix } from '../model/ip';
+import { natHostNets, rulesetCtx } from '../model/ruleset-ctx';
 import { formatAddr, networkOf } from './ipmath';
 import { natSides } from '../model/nat-ways';
 import { capabilities } from '../model/capabilities';
@@ -150,13 +149,7 @@ function pinned(cell: string | undefined, addresses: readonly string[]): boolean
 function natPrefixes(model: Model, row: RulesetRow, column: 's-host' | 'd-host'): string[] | null | undefined {
   const t = cellText(row[column]);
   if (t === '' || t.toUpperCase() === 'ANY') return undefined;
-  let found = hostRefOf(model, t) ? refAddressesOf(model, t) : [];
-  if (!hostRefOf(model, t)) {
-    const ix = modelHostIndex(model);
-    const h = ix.exact.get(t) || ix.aliases.get(t);
-    found = [h ? h.ip : t];
-  }
-  const v4 = found.map((x) => parsePrefix(x, false)).filter((p): p is IpPrefix => !!p && p.version === 4).map((p) => `${formatAddr(networkOf(p))}/${p.prefix}`);
+  const v4 = natHostNets(model, t).map((p) => `${formatAddr(networkOf(p))}/${p.prefix}`);
   // several addresses: the one the row's own address names, when it does
   const pair = pairedAddressColumn('nat_rules', row, column);
   const own = pair ? cellText(row[pair]) : '';

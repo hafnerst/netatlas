@@ -10,7 +10,8 @@
  * Configuration only: the simulation doesn't use these. Pure, DOM-free; every check is linear, the length first.
  */
 import { parseAddress, parsePrefix } from './ip';
-import type { Device } from './types';
+import { textProblems } from './settings-catalog';
+import type { Device, VpnService } from './types';
 
 export type VpnBlock = 'wireguard' | 'ipsec';
 /** The parameter block of a technology (OpenVPN has none yet). */
@@ -21,7 +22,7 @@ export const VPN_BLOCK_LABEL: { readonly [b in VpnBlock]: string } = { wireguard
 export const VPN_MAX_PEERS = 128;
 export const VPN_MAX_PREFIXES = 64;
 
-export type VpnParamType = 'name' | 'secret' | 'publicKey' | 'endpoint' | 'address' | 'prefixes' | 'tunnel' | 'int' | 'enum';
+export type VpnParamType = 'name' | 'secret' | 'publicKey' | 'endpoint' | 'address' | 'prefixes' | 'tunnel' | 'int' | 'enum' | 'identity';
 
 export interface VpnParam {
   key: string;
@@ -35,6 +36,8 @@ export interface VpnParam {
   options?: ReadonlyArray<{ id: string; label: string }>;
   /** the values the hardening guides no longer accept (`vpn-weak-crypto`) */
   weak?: readonly string[];
+  /** a rare parameter, folded in the form */
+  advanced?: true;
 }
 
 const SECRET_PH = 'vault:<path>';
@@ -43,6 +46,7 @@ const SECRET_PH = 'vault:<path>';
 export const WIREGUARD_PARAMS: readonly VpnParam[] = [
   { key: 'private_key', label: 'Private key', type: 'secret', help: 'The device’s WireGuard private key, as a reference to a vault: never the key itself.', placeholder: SECRET_PH },
   { key: 'address', label: 'Interface address', type: 'prefixes', help: 'The addresses of its WireGuard interface. Not needed when its tunnel interface has them.', placeholder: '10.250.0.1/24' },
+  { key: 'tunnel', label: 'Tunnel interface', type: 'tunnel', help: 'Which of the VPN’s tunnels is the WireGuard interface. Needed only beside IPsec.' },
   { key: 'listen_port', label: 'Listen port', type: 'int', min: 1, max: 65535, help: 'The UDP port it listens on.', placeholder: '51820' },
 ];
 
@@ -56,6 +60,33 @@ export const WIREGUARD_PEER: readonly VpnParam[] = [
   { key: 'keepalive', label: 'Keepalive', type: 'int', min: 1, max: 65535, unit: 's', help: 'Seconds between keepalives (useful behind NAT). Empty: none stated.', placeholder: '25' },
 ];
 
+type Options = ReadonlyArray<{ id: string; label: string }>;
+const ENCRYPTION: Options = [
+  { id: 'aes-256-gcm', label: 'AES-256-GCM' },
+  { id: 'aes-128-gcm', label: 'AES-128-GCM' },
+  { id: 'chacha20-poly1305', label: 'ChaCha20-Poly1305' },
+  { id: 'aes-256-cbc', label: 'AES-256-CBC' },
+  { id: 'aes-128-cbc', label: 'AES-128-CBC' },
+  { id: '3des-cbc', label: '3DES-CBC (legacy)' },
+];
+const INTEGRITY: Options = [
+  { id: 'sha-256', label: 'SHA-256' },
+  { id: 'sha-384', label: 'SHA-384' },
+  { id: 'sha-512', label: 'SHA-512' },
+  { id: 'sha-1', label: 'SHA-1 (legacy)' },
+];
+const DH_GROUPS: Options = [
+  { id: '19', label: '19 (ECP-256)' },
+  { id: '20', label: '20 (ECP-384)' },
+  { id: '21', label: '21 (ECP-521)' },
+  { id: '31', label: '31 (Curve25519)' },
+  { id: '14', label: '14 (MODP-2048)' },
+  { id: '15', label: '15 (MODP-3072)' },
+  { id: '16', label: '16 (MODP-4096)' },
+  { id: '5', label: '5 (MODP-1536, legacy)' },
+  { id: '2', label: '2 (MODP-1024, legacy)' },
+];
+
 /** One IPsec peer (`ipsec.peers`). */
 export const IPSEC_PEER: readonly VpnParam[] = [
   { key: 'name', label: 'Name', type: 'name', help: 'What the connection is called here.', placeholder: 'branch-1' },
@@ -66,33 +97,25 @@ export const IPSEC_PEER: readonly VpnParam[] = [
   { key: 'auth', label: 'Authentication', type: 'enum', options: [{ id: 'psk', label: 'Pre-shared key' }, { id: 'certificate', label: 'Certificate' }], help: 'How the two ends prove who they are.' },
   { key: 'psk', label: 'Pre-shared key', type: 'secret', help: 'As a reference to a vault: never the key itself.', placeholder: SECRET_PH },
   { key: 'certificate', label: 'Certificate', type: 'secret', help: 'The device’s certificate with its key, as a reference to a vault.', placeholder: SECRET_PH },
+  { key: 'ca', label: 'CA certificate', type: 'secret', help: 'The authority that must have signed the peer’s certificate, as a reference.', placeholder: SECRET_PH },
+  { key: 'revocation', label: 'Revocation check', type: 'enum', advanced: true, options: [{ id: 'crl', label: 'CRL' }, { id: 'ocsp', label: 'OCSP' }, { id: 'off', label: 'Off' }], help: 'How a withdrawn certificate of the peer is noticed.' },
+  { key: 'local_id', label: 'Local identity', type: 'identity', help: 'What this device calls itself to the peer: an address, a DNS name, an e-mail or a certificate’s subject.', placeholder: 'hq.example.net' },
+  { key: 'remote_id', label: 'Remote identity', type: 'identity', help: 'What the peer must call itself, or the connection is refused.', placeholder: 'branch.example.net' },
   { key: 'local_subnets', label: 'Local subnets', type: 'prefixes', help: 'The networks behind this device that the tunnel carries.', placeholder: '10.1.0.0/16' },
   { key: 'remote_subnets', label: 'Remote subnets', type: 'prefixes', help: 'The networks behind the other end.', placeholder: '10.3.0.0/16' },
   {
     key: 'encryption',
     label: 'Encryption',
     type: 'enum',
-    options: [
-      { id: 'aes-256-gcm', label: 'AES-256-GCM' },
-      { id: 'aes-128-gcm', label: 'AES-128-GCM' },
-      { id: 'chacha20-poly1305', label: 'ChaCha20-Poly1305' },
-      { id: 'aes-256-cbc', label: 'AES-256-CBC' },
-      { id: 'aes-128-cbc', label: 'AES-128-CBC' },
-      { id: '3des-cbc', label: '3DES-CBC (legacy)' },
-    ],
+    options: ENCRYPTION,
     weak: ['3des-cbc'],
-    help: 'For the key exchange and the traffic alike.',
+    help: 'For the key exchange, and for the traffic unless it has its own.',
   },
   {
     key: 'integrity',
     label: 'Integrity',
     type: 'enum',
-    options: [
-      { id: 'sha-256', label: 'SHA-256' },
-      { id: 'sha-384', label: 'SHA-384' },
-      { id: 'sha-512', label: 'SHA-512' },
-      { id: 'sha-1', label: 'SHA-1 (legacy)' },
-    ],
+    options: INTEGRITY,
     weak: ['sha-1'],
     help: 'Needed with a CBC cipher; GCM and ChaCha20-Poly1305 bring their own (it is then the key exchange’s PRF).',
   },
@@ -100,22 +123,19 @@ export const IPSEC_PEER: readonly VpnParam[] = [
     key: 'dh_group',
     label: 'DH group',
     type: 'enum',
-    options: [
-      { id: '19', label: '19 (ECP-256)' },
-      { id: '20', label: '20 (ECP-384)' },
-      { id: '21', label: '21 (ECP-521)' },
-      { id: '31', label: '31 (Curve25519)' },
-      { id: '14', label: '14 (MODP-2048)' },
-      { id: '15', label: '15 (MODP-3072)' },
-      { id: '16', label: '16 (MODP-4096)' },
-      { id: '5', label: '5 (MODP-1536, legacy)' },
-      { id: '2', label: '2 (MODP-1024, legacy)' },
-    ],
+    options: DH_GROUPS,
     weak: ['5', '2'],
-    help: 'The Diffie-Hellman group of the key exchange (and of perfect forward secrecy).',
+    help: 'The Diffie-Hellman group of the key exchange.',
   },
-  { key: 'ike_lifetime', label: 'IKE lifetime', type: 'int', min: 60, max: 604800, unit: 's', help: 'Seconds until the key exchange is renewed.', placeholder: '28800' },
-  { key: 'ipsec_lifetime', label: 'IPsec lifetime', type: 'int', min: 60, max: 604800, unit: 's', help: 'Seconds until the traffic keys are renewed.', placeholder: '3600' },
+  { key: 'esp_encryption', label: 'Data encryption', type: 'enum', options: ENCRYPTION, weak: ['3des-cbc'], help: 'The cipher of the traffic, when it is not the one of the key exchange.' },
+  { key: 'esp_integrity', label: 'Data integrity', type: 'enum', options: INTEGRITY, weak: ['sha-1'], help: 'Needed when the data encryption is a CBC cipher.' },
+  { key: 'pfs', label: 'Perfect forward secrecy', type: 'enum', advanced: true, options: [{ id: 'off', label: 'Off' }, ...DH_GROUPS], weak: ['5', '2'], help: 'The DH group of each new traffic key, so that one leaked key opens no older traffic.' },
+  { key: 'initiate', label: 'Starts the connection', type: 'enum', advanced: true, options: [{ id: 'start', label: 'At start, and again when it closes' }, { id: 'traffic', label: 'When there is traffic' }, { id: 'respond', label: 'Never: it waits for the peer' }], help: 'Who opens the tunnel.' },
+  { key: 'dpd_interval', label: 'Dead peer check', type: 'int', advanced: true, min: 0, max: 3600, unit: 's', help: 'Seconds between the checks that the peer still answers; 0: none.', placeholder: '30' },
+  { key: 'dpd_retries', label: 'Checks until it is dead', type: 'int', advanced: true, min: 1, max: 100, help: 'How many unanswered checks close the connection.', placeholder: '5' },
+  { key: 'dpd_action', label: 'When the peer is dead', type: 'enum', advanced: true, options: [{ id: 'restart', label: 'Connect again' }, { id: 'clear', label: 'Close it' }, { id: 'trap', label: 'Connect again when there is traffic' }], help: 'What happens to the connection then.' },
+  { key: 'ike_lifetime', label: 'IKE lifetime', type: 'int', advanced: true, min: 60, max: 604800, unit: 's', help: 'Seconds until the key exchange is renewed.', placeholder: '28800' },
+  { key: 'ipsec_lifetime', label: 'IPsec lifetime', type: 'int', advanced: true, min: 60, max: 604800, unit: 's', help: 'Seconds until the traffic keys are renewed.', placeholder: '3600' },
 ];
 
 export const vpnPeerParams = (b: VpnBlock): readonly VpnParam[] => (b === 'wireguard' ? WIREGUARD_PEER : IPSEC_PEER);
@@ -139,6 +159,27 @@ const LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 
 const isHostName = (t: string): boolean => t.length <= 253 && t.split('.').every((l) => LABEL.test(l)) && !/^[0-9.]+$/.test(t);
 
+const MAIL_USER = /^[A-Za-z0-9._+-]{1,64}$/;
+const RDN = /^(?:CN|O|OU|C|ST|L|DC|E|emailAddress|serialNumber|UID)=[^=]+$/;
+
+/**
+ * What is wrong with an IKE identity ('': nothing): an address, a DNS name, an e-mail address or a certificate's subject
+ * (`CN=…, O=…`). Generators paste it into a quoted string, so quotes, backslashes and characters nobody sees are
+ * refused; so is one that every peer matches. The text is never quoted: a key could have been pasted here.
+ */
+function identityProblem(t: string): string {
+  if (t.length > 255) return `is ${t.length} characters long (at most 255)`;
+  if (/["'`\\;{}]/.test(t) || textProblems(t, 255).some((x) => x.severity === 'error')) return 'may hold no quotes, backslashes, braces, semicolons, line breaks or invisible characters';
+  const a = parseAddress(t);
+  // ("any" is a DNS name by its form, and every peer to some devices)
+  if (t.toLowerCase() === 'any' || t.indexOf('*') >= 0 || t.charAt(0) === '%' || (a && a.bytes.every((b) => b === 0))) return 'must name one peer: a value that every peer matches checks nothing';
+  if (a || isHostName(t)) return '';
+  const at = t.indexOf('@');
+  if (at > 0 && MAIL_USER.test(t.slice(0, at)) && isHostName(t.slice(at + 1))) return '';
+  if (t.indexOf('=') > 0 && t.split(',').every((x) => RDN.test(x.trim()))) return '';
+  return 'must be an address, a DNS name, an e-mail address or a certificate’s subject (CN=…, O=…)';
+}
+
 /** What is wrong with one value of a parameter ('' : nothing). A key's text is never quoted: it could be a private one. */
 export function vpnValueProblem(p: VpnParam, t: string): string {
   if (t.length > 300) return `is ${t.length} characters long`;
@@ -150,6 +191,8 @@ export function vpnValueProblem(p: VpnParam, t: string): string {
       return KEY.test(t) ? '' : 'must be a WireGuard public key: 44 characters of base64, ending in "="';
     case 'address':
       return parseAddress(t) ? '' : `${q} is no IP address`;
+    case 'identity':
+      return identityProblem(t);
     case 'prefixes':
       return parsePrefix(t) ? '' : `${q} is no prefix (write it with its length, e.g. 10.0.0.0/24)`;
     case 'endpoint': {
@@ -203,9 +246,41 @@ export function vpnMissing(v: VpnParams, operation: string | undefined, tunnelAd
     if (p.get('auth') === 'certificate') need('certificate', 'the certificate (a secret reference)');
     need('encryption', 'the encryption');
     if (p.has('encryption') && !isAead(p.get('encryption'))) need('integrity', 'the integrity algorithm (a CBC cipher has none of its own)');
+    if (p.has('esp_encryption') && !isAead(p.get('esp_encryption'))) need('esp_integrity', 'the integrity algorithm of the data (a CBC cipher has none of its own)');
     need('dh_group', 'the DH group');
   });
   return out;
+}
+
+/**
+ * What an IPsec peer leaves open that a careful configuration states, by peer and key: for the export's `not_stated`
+ * only, never a warning (the models before these keys had no way to write them).
+ */
+export function vpnUnstated(v: VpnParams): Array<{ peer: number; key: string }> {
+  const out: Array<{ peer: number; key: string }> = [];
+  if (v.block !== 'ipsec') return out;
+  v.peers.forEach((p, peer) => {
+    const cert = p.get('auth') === 'certificate';
+    for (const key of cert ? ['ca', 'remote_id', ...(p.has('ca') ? ['revocation'] : []), 'pfs'] : ['pfs']) if (!p.has(key)) out.push({ peer, key });
+  });
+  return out;
+}
+
+/** What a row's ingress starts with when it names an IPsec peer (`ipsec:partner-b`). */
+export const IPSEC_PLACE = 'ipsec:';
+
+/** The parameter sets of a VPN: of its technology, then of its second one. */
+export const vpnParamSets = (v: VpnService): VpnParams[] => [v.params, v.secondParams].filter((x): x is VpnParams => !!x);
+
+/** How a tunnel interface carries packets when nobody writes its `tunnel_mode`: what the device's VPN says about it ('' : nothing does). */
+export function vpnTunnelMode(dev: Device, id: string): VpnBlock | '' {
+  const v = dev.vpn;
+  if (!v || v.tunnels.indexOf(id) < 0) return '';
+  for (const ps of vpnParamSets(v)) {
+    if (ps.block === 'ipsec' && ps.peers.some((p) => p.get('tunnel') === id)) return 'ipsec';
+    if (ps.block === 'wireguard' && (ps.own.get('tunnel') === id || (ps.own.get('tunnel') === undefined && !v.secondTechnology && v.tunnels.length === 1))) return 'wireguard';
+  }
+  return '';
 }
 
 /** Does a tunnel interface of the device's VPN have an address? */

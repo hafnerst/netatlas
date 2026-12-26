@@ -131,6 +131,13 @@ nested network, unallocated), and suggests only unallocated addresses.
   network with members from both. Two listings of one network share an
   address space only where a member of one is on the switched segment of
   the other.
+* **A VXLAN fabric is configuration only.** VNIs, the VTEP's source, EVPN on a
+  BGP session, MLAG's domain and an anycast gateway go into the device
+  configuration. The simulation carries a VLAN over cables, not over VNIs, and
+  each device of an anycast gateway answers with its own MAC address.
+* **Route targets join nothing.** A VRF's `rd`, `import` and `export` go into
+  the device configuration only: a VRF that imports another one's target
+  stays apart from it here, and is joined to it on the real device.
 * **One prefix per network.** A segment with an IPv4 and an IPv6 prefix is
   two networks (they may share a VLAN). A device without addresses (an
   unmanaged switch, an access point in bridge mode) is a member of no
@@ -233,7 +240,7 @@ rather than every VLAN.
   inventory (CPU, RAM) is only compared. An overlay container network is one
   network.
 
-**Not supported.** Q-in-Q, VLAN translation, private VLANs, voice VLANs,
+**Not supported.** Q-in-Q, VLAN translation, private VLANs, voice VLANs, QoS queues, sFlow,
 dynamic VLAN assignment (802.1X, VTP, MVRP), per-VLAN port costs and MSTP
 regions; radio-frequency models (channels, coverage, interference, rates,
 roaming) and a controller's own forwarding; Kubernetes (a node is a
@@ -569,11 +576,14 @@ it.
   own packets carry no extension header except a fragment's (44): a row
   for a hop-by-hop, routing, destination-options, AH or ESP header matches
   no simulated packet.
+* **`ingress: ipsec:<peer>`** is decided by the peer's tunnel interface. For a
+  peer with subnets only, the model does not know whether a packet came
+  through the tunnel: a packet between its subnets is not evaluated.
 * **Planning fields are not enforced.** `priority` is not the order (the
   row order is); `bandwith` and `max-latency` are never applied.
 * **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
-  row translates TCP or UDP only; ICMP and other protocols leave
-  untranslated); an ICMP error about a translated packet goes back to the
+  row translates its `p-type` only: with TCP or UDP, ICMP and other
+  protocols leave untranslated; `ANY` takes them all); an ICMP error about a translated packet goes back to the
   inside host with its quoted header translated back (PMTUD through NAT) —
   (no port exhaustion, no hairpin NAT); a NAT row with an empty or invalid
   field, or a NAT service without `enabled`, is not simulated, and the log

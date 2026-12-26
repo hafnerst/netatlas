@@ -284,10 +284,10 @@ networks:
 });
 
 test('the schema: each fact has one key, in one place', () => {
-  assert.deepEqual(SCHEMA.network, ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs']);
+  assert.deepEqual(SCHEMA.network, ['id', 'label', 'cidr', 'vlan', 'vni', 'route_target', 'simulation', 'description', 'doc', 'attrs']);
   // (stack: opaque makes it a port without a network stack: model/interconnect.ts)
-  assert.deepEqual(SCHEMA.interface, ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings']);
-  assert.deepEqual(SCHEMA.logical, ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings']);
+  assert.deepEqual(SCHEMA.interface, ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings']);
+  assert.deepEqual(SCHEMA.logical, ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'members', 'min_links', 'lacp', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'tunnel_mode', 'vtep_source', 'anycast', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings']);
   // what a device is comes first: its type, kind, role, mode, a System's purpose and icon; then a guest names its host
   assert.deepEqual(SCHEMA.device.slice(SCHEMA.device.indexOf('type'), SCHEMA.device.indexOf('host') + 1), ['type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host']);
   // the built-in functions of the appliances (a VPN gateway's VPN, a Security gateway's domain separation), then the services
@@ -302,7 +302,8 @@ test('the schema: each fact has one key, in one place', () => {
   for (const f of exampleNames) {
     const r = load2(example(f));
     for (const n of r.model.networks) {
-      assert.deepEqual(Object.keys(n).sort(), ['attrs', 'cidr', 'description', 'doc', 'id', 'label', 'line', 'simulation', 'vlan'], f);
+      // (vni and route_target: only on a network that writes them)
+      assert.deepEqual(Object.keys(n).filter((k) => k !== 'vni' && k !== 'routeTarget' && k !== 'route_target').sort(), ['attrs', 'cidr', 'description', 'doc', 'id', 'label', 'line', 'simulation', 'vlan'], f);
       assert.equal(typeof n.cidr, 'string', `${f}: ${n.id} has one prefix`);
     }
     assert.ok(!/^\s*(members|kind: (subnet|vlan|vni|vrf))\b/m.test(example(f)), f);
