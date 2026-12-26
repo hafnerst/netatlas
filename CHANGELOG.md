@@ -319,7 +319,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   AH) and, with 43, the routing header's type in `p-option-code` (0 for the
   deprecated RH0). The simulation's packets carry their header chain and are
   decided per packet; Trace path leaves such a row undecided. The `.xlsx`
-  and `.xlsm` exchange checks the new combinations.
+  exchange checks the new combinations.
 - **The simulation uses the configured settings** marked as simulated, and a
   configured value wins over a simulation attribute: proxy ARP and ICMP
   redirects (off unless configured: a router then answers ARP for what it
@@ -360,11 +360,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   action: apply all (new and changed rows), add new rows, update changed
   rows, delete the rules not in the file (separate, with the count). The
   whole import is one undo step.
-- **Excel checks without macros.** The `.xlsx` and `.xlsm` of a ruleset mark
+- **Excel checks without macros.** The `.xlsx` of a ruleset marks
   addresses with an octet over 255 or a prefix over 32, ports outside
   1–65535, malformed port lists and ranges, and ICMP values over 255 by
-  their formatting alone; a one-port or ICMP cell warns as you type it. The
-  macro finds the header below a band row.
+  their formatting alone; a one-port or ICMP cell warns as you type it.
 - **Find → Device configuration**: Profiles…, Coverage…, Compare devices…
   and Roles and users…, also linked from a device's Configuration card;
   **Export → Device configuration (YAML)…** for the selected device.
@@ -376,8 +375,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   the menu key opens Insert above, Insert below, Duplicate, Edit row… and
   Delete…; on a host not in the list, Add to host list.
 - **An ICMP code must belong to its type**, in the editor, the checks, the
-  import review and both workbooks (a conditional format; the macro checks
-  it too): only the type's codes or ANY, and only ANY when the type is ANY
+  import review and both workbooks (a conditional format): only the type's codes or ANY, and only ANY when the type is ANY
   or empty. The editor's code lists hold every code IANA assigns to each
   listed type, and a filled ICMP cell shows its name, such as
   8 (Echo request).
@@ -386,6 +384,29 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   `id` and `netatlas-id`.
 
 ### Changed
+
+- **Edit several ports…** is one tool (it replaces Assign VLANs to ports…):
+  every port is shown at once, and **On** / **Off** under a port enables or
+  disables it with one click. **Port placement** stands at the top of a
+  device's interfaces; the last category is **Simulation & attributes**.
+  The hint of **Routed port** says what a routed port is.
+- **Simulation parameters are set for a whole device**, in one place of its
+  form with those of its services; ports, logical interfaces and service
+  cards show none. LACP mode and rate, storm control, link-up delay,
+  loss-of-signal detection, the PIM DR priority and others are attributes
+  of the device. The design report's Spanning tree table reads edge ports
+  from the port setting and has no column for ports without spanning tree.
+- **Rule tables:** a cell's suggestion list shows as soon as the cell is
+  edited; interface, zone and filter-group cells open with one click.
+  Choosing a NAT host no longer overwrites a written `nat-ip` or
+  `translation-ip`.
+- **Rule spreadsheets are `.xlsx` and CSV only.** A workbook with macros
+  (`.xlsm`) is refused: save it as `.xlsx`.
+- **Removed:** `simulation:` on an interface or a logical interface is
+  ignored with a warning; write the attributes in the device's
+  `simulation:`. `flapping`, `stp`, `stp_cost` and `stp_port_priority` have
+  no replacement (flapping is started during a simulation), and the device
+  export no longer writes `interfaces.<id>.stp`.
 
 - A plain syslog host means UDP 514 everywhere, as the device export says. A
   collector of the model that listens only on another port, on TCP or on TLS
@@ -516,7 +537,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   applied, and conflicting or ambiguous rows stay as they are until you
   choose for them. A row with an error still stops the whole import. A file
   without the `netatlas-id` column is no longer only appended.
-- The release size budget is 6.5 MiB (from 6 MiB), by the maintainer's decision, for the ruleset editor, the hosts view and the CSV / XLSX / XLSM exchange.
+- The release size budget is 6.5 MiB (from 6 MiB), by the maintainer's decision, for the ruleset editor, the hosts view and the CSV / XLSX exchange.
 - **A firewall without a policy is not evaluated.** It no longer permits
   the traffic of the model's relations through it and its `allow` list:
   drawing a relation creates no rule. Its traffic passes in the
@@ -533,6 +554,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   still applies where no setting is written.
 
 ### Fixed
+
+- **Communication matrix:** `filter-group` offers the device's filter groups,
+  not its zones and interfaces; NAT `network-interface` offers interfaces only.
+- **Rule spreadsheets:** an exported workbook no longer marks `ANY` in
+  `s-port` or `d-port` of a protocol without ports; NAT rules imported
+  without the `netatlas-id` column match masquerade and NO_NAT rows of one
+  interface by their hosts instead of reporting them as ambiguous.
+- An interface's configuration no longer shows an empty **Quality of
+  service** section while the device's is not on.
 
 - **`management-acl-outside` and SNMP:** a row that admits SNMP is compared
   with `snmp.allowed_networks`, the setting that limits SNMP, and no longer
