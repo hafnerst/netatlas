@@ -5,8 +5,9 @@
  * open its own Undo/Redo (Ctrl+Z/Y, the buttons) act on the draft and never reach the model's.
  *
  * Search, column filters and sorting make a VIEW over the rows: the authored order is never changed by them, and Move is
- * off while the view is sorted. Delete, Move to… and Bulk edit… name their scope (selected, filtered, all) with the row count
- * and show what they will do before they do it. Panels (Columns, Legend, Filters, Review, the scope panels, "Edit row…") open
+ * off while the view is sorted. Move to… and Bulk edit… name their scope (selected, filtered, all) with the row count
+ * and show what they will do before they do it. Every delete of rows asks first in a small pop-up of the editor that
+ * names them (askDelete); a confirmed delete takes them from the draft, and so from the table, as one undo step. Panels (Columns, Legend, Filters, Review, the scope panels, "Edit row…") open
  * inside the dialog, one at a time: `showDialog` has a single <dialog>, so nothing here opens a second one.
  * Model text reaches the page only as text nodes.
  */
@@ -91,7 +92,7 @@ export interface RulesetEditorHost {
 }
 
 /** the panels; Legend takes the editor's body (`PAGE_SHEETS`), the others dock at its right (Hosts… the widest) */
-type Sheet = 'hostlist' | 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'exchange' | 'relations';
+type Sheet = 'hostlist' | 'bulk' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'exchange' | 'relations';
 
 /** 4312 as "4,312" (the count under the search). */
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -102,7 +103,7 @@ const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n =
 const PAGE_SHEETS: ReadonlySet<string> = new Set(['legend']);
 
 /** The toolbar button that opens each panel (its aria-expanded follows the panel). */
-const SHEET_BUTTON: { [s: string]: string } = { filters: 'filters', columns: 'columns', hostlist: 'hosts', review: 'review', bulk: 'bulk', move: 'move', delete: 'delete', relations: 'relations' };
+const SHEET_BUTTON: { [s: string]: string } = { filters: 'filters', columns: 'columns', hostlist: 'hosts', review: 'review', bulk: 'bulk', move: 'move', relations: 'relations' };
 
 /** The columns whose use depends on the row's protocol or NAT type (`applies` in model/ruleset.ts): the only ones worth asking about. */
 const APPLICABILITY = new Set(['p-option-type', 'p-option-code', 's-port', 'd-port', 'nat-port', 'translation-port']);
@@ -172,6 +173,8 @@ class RulesetEditor {
   private selbar!: HTMLElement;
   private selCount!: HTMLElement;
   private lastLive = '';
+  /** closes the open delete question without deleting (null: none is open) */
+  private popup: (() => void) | null = null;
   private pending: { rows: string[][]; plan: ReturnType<typeof planPaste> } | null = null;
   private message = '';
 
@@ -559,6 +562,7 @@ class RulesetEditor {
       viewIndexOf: (id) => this.view.findIndex((k) => this.draft.rows[k].id === id),
       problem: (r, c) => this.draft.issueOf(r, c),
       isSelected: (id) => this.selected.has(id),
+      hasSelection: () => this.selected.size > 0,
       select: (ids, mode) => {
         if (mode === 'set') this.selected = new Set(ids);
         else for (const id of ids) mode === 'toggle' && this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id);
@@ -680,7 +684,7 @@ class RulesetEditor {
       this.btn('Move down', 'down', () => this.command('down'), '', 'Alt+Down'),
       this.btn('Move to…', 'move', () => this.open('move')),
       this.btn('Bulk edit…', 'bulk', () => this.open('bulk')),
-      this.btn('Delete…', 'delete', () => this.open('delete'), 'danger', 'Ctrl+Delete'),
+      this.btn('Delete…', 'delete', () => this.command('delete'), 'danger', 'Delete, Ctrl+Delete'),
       this.btn('Clear selection', 'clearsel', () => { this.selected = new Set(); this.update(false); }),
     ]);
     this.footer.setAttribute('data-rs-region', 'footer');
@@ -708,6 +712,14 @@ class RulesetEditor {
     this.root.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
       const typing = t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA';
+      // while a delete is being asked about, only Esc (and the buttons' own keys) do anything
+      if (this.popup && e.key !== 'Escape') {
+        if (e.key === 'F6' || e.key === 'F8' || e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
       if (e.key === 'Escape' && !e.defaultPrevented) {
         // Esc is the editor's own, step by step (a cell edit, a panel, then the draft's question): the dialog's `cancel` event
         // cannot be refused again without a new click in Chrome, so a second Esc would otherwise close the editor at once
@@ -819,7 +831,7 @@ class RulesetEditor {
     const draftEl = this.footer.firstChild as HTMLElement;
     draftEl.textContent = edits ? `Draft: ${plural(edits, 'edit')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}` : 'No changes yet';
     this.drawProblem();
-    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hostlist' && this.sheet !== 'exchange') {
+    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'hostlist' && this.sheet !== 'exchange') {
       // a panel that shows the draft is drawn again; the focus stays on the field it was on
       const a = this.h.doc.activeElement as HTMLElement | null;
       const keep = a && this.sheetBox.contains(a) && a.id ? a.id : '';
@@ -951,7 +963,7 @@ class RulesetEditor {
         return;
       }
       case 'delete':
-        return this.open('delete');
+        return this.askDelete(this.selected.size ? this.ids('selected') : act.id ? [act.id] : []);
       case 'up':
       case 'down': {
         if (this.sorted) return this.say('Moving is off while the view is sorted');
@@ -1105,7 +1117,7 @@ class RulesetEditor {
   /** The toolbar buttons that open panels say whether their panel is open. */
   private syncSheetButtons(): void {
     const open = this.sheet === 'exchange' ? this.exchangeKind : this.sheet ? SHEET_BUTTON[this.sheet] || '' : '';
-    for (const id of ['filters', 'columns', 'hosts', 'review', 'import', 'export', 'bulk', 'move', 'delete', 'relations']) {
+    for (const id of ['filters', 'columns', 'hosts', 'review', 'import', 'export', 'bulk', 'move', 'relations']) {
       const b = this.buttons.get(id);
       if (!b) continue;
       b.setAttribute('aria-controls', 'rs-sheet');
@@ -1152,7 +1164,9 @@ class RulesetEditor {
         } });
       }
     }
-    if (!ro) items.push({ label: 'Delete the row…', run: () => (at(), this.command('delete')), danger: true });
+    // a right-click on one of several selected rows means them all; on another row, that row
+    const many = this.selected.has(rowId) && this.selected.size > 1;
+    if (!ro) items.push({ label: many ? `Delete ${this.selected.size} rules…` : 'Delete the row…', run: () => (many ? this.command('delete') : (at(), this.command('delete'))), danger: true });
     return items;
   }
 
@@ -1259,7 +1273,7 @@ class RulesetEditor {
     if (!this.sheet) return;
     const d = this.h.doc;
     const kindName = this.h.spec.kind === 'nat_rules' ? 'NAT rules' : 'communication matrix';
-    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hostlist: 'Hosts', relations: 'Create relations', exchange: this.exchangeKind === 'export' ? `Export the ${kindName}` : `Import into the ${kindName}` }[this.sheet];
+    const title = { bulk: 'Bulk edit', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hostlist: 'Hosts', relations: 'Create relations', exchange: this.exchangeKind === 'export' ? `Export the ${kindName}` : `Import into the ${kindName}` }[this.sheet];
     const closeBtn = el(d, 'button', { type: 'button', class: 'mini rs-sheet-close', title: 'Close this panel (Esc)', 'aria-keyshortcuts': 'Escape' }, ['Close']);
     closeBtn.addEventListener('click', () => this.close());
     b.appendChild(el(d, 'div', { class: 'rs-sheet-head' }, [el(d, 'h3', { id: 'rs-sheet-title' }, [title]), closeBtn]));
@@ -1293,8 +1307,6 @@ class RulesetEditor {
         return this.exchangeSheet(body, foot);
       case 'relations':
         return this.relationsSheet(body, foot);
-      case 'delete':
-        return this.scopeSheet(body, foot, 'delete');
       case 'move':
         return this.scopeSheet(body, foot, 'move');
       case 'bulk':
@@ -1390,7 +1402,7 @@ class RulesetEditor {
     const t = el(d, 'table', { class: 'rs-legend' }, [el(d, 'thead', {}, [el(d, 'tr', {}, ['Field', 'What it means', 'Values', 'Empty', 'Example'].map((x) => el(d, 'th', { scope: 'col' }, [x])))])]);
     const tb = el(d, 'tbody');
     const ex = LEGEND_EXAMPLES[this.h.spec.kind];
-    body.appendChild(el(d, 'p', { class: 'rs-keys' }, ['Keys: Tab and Shift+Tab move from cell to cell, as in Excel. F6 and Shift+F6 move between the toolbar, the table, an open panel and the footer. A click opens a cell that has a list; Enter or F2 edits any cell, Esc cancels. F8 goes to the next problem. Shift+F10 or the menu key opens the row’s menu (Insert, Duplicate, Delete).']));
+    body.appendChild(el(d, 'p', { class: 'rs-keys' }, ['Keys: Tab and Shift+Tab move from cell to cell, as in Excel. F6 and Shift+F6 move between the toolbar, the table, an open panel and the footer. A click opens a cell that has a list; Enter or F2 edits any cell, Esc cancels. F8 goes to the next problem. Shift+F10 or the menu key opens the row’s menu (Insert, Duplicate, Delete). Click a row’s number to select it (Shift for a range, Ctrl to add); Delete then deletes the selected rows after asking. With no row selected, Delete or Backspace empties the cell.']));
     for (const c of this.h.spec.columns) tb.appendChild(el(d, 'tr', {}, [el(d, 'th', { scope: 'row', class: c.mono ? 'mono' : '' }, [c.id]), el(d, 'td', {}, [c.legend.meaning]), el(d, 'td', {}, [c.legend.values]), el(d, 'td', {}, [c.legend.empty]), el(d, 'td', { class: 'mono' }, [ex[c.id] || (c.id === 'id' ? this.h.spec.idPrefix + '1' : '')])]));
     t.appendChild(tb);
     body.appendChild(t);
@@ -1501,8 +1513,8 @@ class RulesetEditor {
     }
   }
 
-  /** Delete, Move to… and Bulk edit…: the scope first, with its count, then what will happen, then the act. */
-  private scopeSheet(body: HTMLElement, foot: HTMLElement, kind: 'delete' | 'move' | 'bulk'): void {
+  /** Move to… and Bulk edit…: the scope first, with its count, then what will happen, then the act. */
+  private scopeSheet(body: HTMLElement, foot: HTMLElement, kind: 'move' | 'bulk'): void {
     const d = this.h.doc;
     const scopes: Scope[] = kind === 'move' ? ['selected', 'filtered'] : ['selected', 'filtered', 'all'];
     const name = `rs-scope-${kind}`;
@@ -1525,7 +1537,7 @@ class RulesetEditor {
     const form = el(d, 'div', { class: 'rs-form' });
     body.appendChild(form);
     body.appendChild(out);
-    const actBtn = el(d, 'button', { type: 'button', class: 'mini ' + (kind === 'delete' ? 'danger' : 'primary') }, [kind === 'delete' ? 'Delete' : kind === 'move' ? 'Move' : 'Apply to the draft']) as HTMLButtonElement;
+    const actBtn = el(d, 'button', { type: 'button', class: 'mini primary' }, [kind === 'move' ? 'Move' : 'Apply to the draft']) as HTMLButtonElement;
     const colSel = el(d, 'select', { 'aria-label': 'Column' }, this.h.spec.columns.filter((c) => c.kind !== 'id').map((c) => el(d, 'option', { value: c.id }, [c.id]))) as HTMLSelectElement;
     const opSel = el(d, 'select', { 'aria-label': 'What to do' }, [el(d, 'option', { value: 'set' }, ['set to']), el(d, 'option', { value: 'clear' }, ['clear']), el(d, 'option', { value: 'replace' }, ['replace a whole cell'])]) as HTMLSelectElement;
     const find = el(d, 'input', { type: 'text', 'aria-label': 'The cell is exactly', placeholder: 'cell is exactly…' }) as HTMLInputElement;
@@ -1548,9 +1560,7 @@ class RulesetEditor {
       val.hidden = opSel.value === 'clear';
       let text = '';
       let ok = ids.length > 0 && !this.h.readOnly;
-      if (kind === 'delete') {
-        text = `${plural(ids.length, 'row')} (${scope}) will be deleted: ${ids.slice(0, 8).join(', ')}${ids.length > 8 ? ', …' : ''}.`;
-      } else if (kind === 'move') {
+      if (kind === 'move') {
         const p = Math.max(1, Math.floor(Number(pos.value) || 1));
         text = `${plural(ids.length, 'row')} (${scope}), keeping their relative order, will stand from position ${p} on.`;
         if (this.sorted) ok = false;
@@ -1566,10 +1576,7 @@ class RulesetEditor {
     };
     actBtn.addEventListener('click', () => {
       const ids = this.ids(scope);
-      if (kind === 'delete') {
-        const n = this.draft.remove(ids);
-        this.say(`${plural(n, 'row')} deleted from the draft`);
-      } else if (kind === 'move') {
+      if (kind === 'move') {
         this.draft.moveTo(ids, Math.floor(Number(pos.value) || 1));
         this.say(`${plural(ids.length, 'row')} moved`);
       } else {
@@ -1585,10 +1592,64 @@ class RulesetEditor {
     void radios;
   }
 
+  // ------------------------------------------------------------ deleting
+
+  /**
+   * "Delete 3 rules?" with their ids (bounded), over the editor: the page has one <dialog>, so this is a part of it and the
+   * rest is inert. Cancel has the focus, as in the project's dialogs for a deletion; Esc and Cancel change nothing.
+   */
+  private askDelete(ids: string[]): void {
+    if (this.h.readOnly) return this.say(this.h.readOnly);
+    if (!ids.length) return this.say('Select rows first');
+    if (this.popup) return;
+    const d = this.h.doc;
+    const SHOWN = 8;
+    const shown = new Set(this.view.map((k) => this.draft.rows[k].id));
+    const unseen = ids.filter((id) => !shown.has(id)).length;
+    const names = ids.slice(0, SHOWN).join(', ') + (ids.length > SHOWN ? ` and ${ids.length - SHOWN} more` : '');
+    const no = el(d, 'button', { type: 'button', class: 'mini', 'data-rs': 'confirm-cancel' }, ['Cancel']);
+    const yes = el(d, 'button', { type: 'button', class: 'mini danger', 'data-rs': 'confirm-delete' }, ['Delete']);
+    const box = el(d, 'div', { class: 'rs-confirm', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'rs-confirm-title', 'aria-describedby': 'rs-confirm-rows' }, [
+      el(d, 'h3', { id: 'rs-confirm-title' }, [`Delete ${plural(ids.length, 'rule')}?`]),
+      el(d, 'p', { id: 'rs-confirm-rows' }, [names + (unseen ? `. ${plural(unseen, 'rule')} of these not shown by the search or filter.` : '')]),
+      el(d, 'div', { class: 'rs-confirm-btns' }, [no, yes]),
+    ]);
+    const scrim = el(d, 'div', { class: 'rs-confirm-scrim' }, [box]);
+    const back = d.activeElement as HTMLElement | null;
+    // (only what was not inert already is set free again: an import review keeps the toolbar inert)
+    const held = Array.from(this.root.children).filter((c) => c !== this.live && !c.hasAttribute('inert'));
+    for (const c of held) c.setAttribute('inert', '');
+    const shut = (): void => {
+      this.popup = null;
+      scrim.remove();
+      for (const c of held) c.removeAttribute('inert');
+    };
+    this.popup = () => {
+      shut();
+      if (back && back.isConnected && this.root.contains(back)) back.focus();
+      else this.grid.focusCell();
+    };
+    no.addEventListener('click', () => this.popup && this.popup());
+    yes.addEventListener('click', () => {
+      shut();
+      const n = this.draft.remove(ids);
+      this.update();
+      if (this.view.length) this.grid.focusCell();
+      else (this.buttons.get('insert') as HTMLButtonElement).focus();
+      this.say(`${plural(n, 'rule')} deleted from the draft. Undo brings ${n === 1 ? 'it' : 'them'} back`);
+    });
+    this.root.appendChild(scrim);
+    no.focus();
+  }
+
   // ------------------------------------------------------------ ending
 
   /** Esc, ×: the inner thing first (a cell edit, a panel), then the draft's question. */
   confirmCancel(): boolean {
+    if (this.popup) {
+      this.popup();
+      return false;
+    }
     if (this.grid.isEditing) {
       this.grid.endEdit(true);
       return false;

@@ -9,8 +9,9 @@
  * move; Enter or F2 edits (a printable key starts an edit with that character); Tab and Shift+Tab move to the next and previous
  * cell; one click opens a cell that has a list (Esc closes the list, a second Esc the edit); Esc in the editor cancels the edit;
  * Alt+↑/↓, Ctrl+D, Insert, Ctrl+Delete and Shift+F10 also work from the open cell; Space toggles the row's selection, Shift+Arrow extends it, Ctrl+A selects every
- * row shown; Delete empties the cell; Alt+↑ and Alt+↓ move the selected rows; Ctrl+D duplicates, Insert inserts a row, Ctrl+Delete
- * deletes (the editor asks which rows); Shift+F10 or the menu key opens the row's menu (as a right-click does). Copy and paste
+ * row shown; Delete deletes the selected rows (the editor asks first), with none selected it empties the cell, as Backspace
+ * always does; Alt+↑ and Alt+↓ move the selected rows; Ctrl+D duplicates, Insert inserts a row, Ctrl+Delete
+ * deletes the selected rows, or the active one (asks first); Shift+F10 or the menu key opens the row's menu (as a right-click does). Copy and paste
  * are the clipboard's: the host gets the text. Tab stays Excel's on purpose: F6 (the editor's) leaves the grid.
  *
  * Model text reaches the page only as text nodes. No timer: every handler acts on its event alone.
@@ -73,6 +74,7 @@ export interface GridHost {
   viewIndexOf(id: string): number;
   problem(row: GridRow, col: string): RowProblem | null;
   isSelected(id: string): boolean;
+  hasSelection(): boolean;
   select(ids: readonly string[], mode: 'set' | 'toggle' | 'add'): void;
   /** the reason nothing can be edited ('' when it can) */
   readOnly(): string;
@@ -599,7 +601,8 @@ export class RulesetGrid {
       if (at < 0) return;
       this.activate(at, this.active.col);
       // the row the strip belongs to is the one acted on, even when others were selected
-      this.host.select([this.host.rowAt(at).id], 'set');
+      // (Delete on a selected row means the whole selection: the question it asks names the rows)
+      if (!(act.getAttribute('data-a') === 'delete' && this.host.isSelected(this.host.rowAt(at).id))) this.host.select([this.host.rowAt(at).id], 'set');
       this.host.command((act.getAttribute('data-a') || 'insert') as GridCommand);
       return;
     }
@@ -620,7 +623,7 @@ export class RulesetGrid {
       if (e.shiftKey) this.selectRange(this.anchor, c.row);
       else if (e.ctrlKey || e.metaKey) this.host.select([id], 'toggle');
       else this.host.select([id], 'set');
-      this.anchor = c.row;
+      if (!e.shiftKey) this.anchor = c.row; // (a second Shift+click still ranges from the same row)
       return;
     }
     this.activate(c.row, c.col);
@@ -669,7 +672,8 @@ export class RulesetGrid {
 
   private selectRange(a: number, b: number): void {
     const ids: string[] = [];
-    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) ids.push(this.host.rowAt(i).id);
+    const last = Math.min(Math.max(a, b), this.host.count() - 1); // (the anchor may lie past rows that were deleted since)
+    for (let i = Math.min(a, b, last); i <= last; i++) ids.push(this.host.rowAt(i).id);
     this.host.select(ids, 'set');
   }
 
@@ -763,6 +767,7 @@ export class RulesetGrid {
       case 'Delete':
       case 'Backspace': {
         e.preventDefault();
+        if (e.key === 'Delete' && this.host.hasSelection()) return this.host.command('delete');
         if (n && cols[col] && cols[col].kind !== 'id' && !this.host.readOnly()) this.host.edit(this.host.rowAt(row).id, cols[col].id, '');
         else if (this.host.readOnly()) this.host.announce(this.host.readOnly());
         return;
