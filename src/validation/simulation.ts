@@ -6,8 +6,8 @@
  * (an attribute that does not apply to it is an error) and for its range
  * and unit.
  */
-import { Applies, ParamDef, ParamLevel, ParamValue, PARAMS, deviceParamByYaml, deviceWide, formatValue, interfaceParams, levelParams, levelText, paramDef, parseValue, relationParams } from '../analysis/sim/params';
-import { ifaceFacts, deviceFacts, relFacts } from '../analysis/sim/attrs';
+import { Applies, ParamDef, ParamLevel, ParamValue, PARAMS, deviceParamByYaml, deviceWide, formatValue, levelParams, levelText, paramDef, parseValue, relationParams } from '../analysis/sim/params';
+import { relFacts } from '../analysis/sim/attrs';
 import { deviceTypeLabel, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
 import { DeviceLike, capabilities } from '../model/capabilities';
 import { LinkSimulation, Model } from '../model/types';
@@ -30,6 +30,10 @@ export function typeAllows(a: Applies, d: DeviceLike): boolean {
     case 'ip':
     case 'aggregate':
       return !c.externalTransit && !c.passThrough;
+    case 'dhcp-client':
+      return c.ipStack;
+    case 'port':
+      return !c.canBeGuest;
     case 'dhcp':
       return c.networkServices;
     case 'router':
@@ -93,7 +97,7 @@ export function readDeviceSimulation(r: Reader, c: Ctx, n: YNode | undefined, pa
       return;
     }
     if (!deviceWide(def)) {
-      // an attribute of a port, a VLAN or a relation: written there, never moved by itself
+      // an attribute of a VLAN or a relation: written there, never moved by itself
       c.error(m, `${path}.${k}`, `"${k}" (${def.label.toLowerCase()}) is set ${levelText(def)}, not for the whole device`, { key: k, line: e.keyLine });
       return;
     }
@@ -125,10 +129,10 @@ export interface SimBlock {
   lines: Map<string, number>;
 }
 
-const LEVEL_NAME: { [l in ParamLevel]: string } = { device: 'a device', interface: 'an interface', vlan: 'a VLAN (a network)', relation: 'a relation', service: 'a DHCP scope or DNS zone' };
+const LEVEL_NAME: { [l in ParamLevel]: string } = { device: 'a device', vlan: 'a VLAN (a network)', relation: 'a relation', service: 'a DHCP scope or DNS zone' };
 
 /**
- * An interface's, a network's (its VLAN's) or a relation's `simulation:`
+ * A network's (its VLAN's) or a relation's `simulation:`
  * block: every key must be an attribute of that level. One of another level
  * is an error that says where it belongs (it is not moved by itself).
  */
@@ -167,23 +171,14 @@ export function readSimBlock(r: Reader, c: Ctx, n: YNode | undefined, path: stri
 
 /**
  * With the whole model: does each attribute written on an object apply to
- * it (an edge port on a switch port, a LACP rate on an aggregate, an IKE
- * lifetime on an IPsec relation, a snooping setting on a VLAN)? One that
+ * it (an IKE lifetime on an IPsec relation, a snooping setting on a VLAN)? One that
  * doesn't is an error and is left out.
  */
-export function checkObjectBlocks(c: Ctx, model: Model, blocks: Array<{ kind: 'iface' | 'network' | 'relation'; ref: string; block: SimBlock }>): void {
+export function checkObjectBlocks(c: Ctx, model: Model, blocks: Array<{ kind: 'network' | 'relation'; ref: string; block: SimBlock }>): void {
   for (const b of blocks) {
     let allowed: ParamDef[] = [];
     let what = '';
-    if (b.kind === 'iface') {
-      const [dev, iid] = [b.ref.slice(0, b.ref.indexOf(':')), b.ref.slice(b.ref.indexOf(':') + 1)];
-      const d = model.index.devices.get(dev);
-      const i = model.index.interfaces.get(b.ref);
-      if (!d || !i) continue;
-      const f = ifaceFacts(model, d, i);
-      allowed = interfaceParams(deviceFacts(model, d), f);
-      what = `${dev}:${iid}, ${f.lag ? 'an aggregate' : f.radio ? 'a radio' : f.bridgePort ? 'a switch port' : f.port ? 'a port' : 'an interface'}${f.ip ? ' with an address' : ''}`;
-    } else if (b.kind === 'network') {
+    if (b.kind === 'network') {
       const n = model.networks.find((x) => x.id === b.ref);
       if (!n) continue;
       if (n.vlan === undefined) {
@@ -208,12 +203,12 @@ export function checkObjectBlocks(c: Ctx, model: Model, blocks: Array<{ kind: 'i
   }
 }
 
-/** A cable's `simulation:` block: latency and packet loss (flapping is an interface's: a port flaps, its cable follows). */
+/** A cable's `simulation:` block: latency and packet loss (flapping is a network event of a port, never written). */
 export function readLinkSimulation(r: Reader, c: Ctx, n: YNode | undefined, path: string): LinkSimulation | undefined {
   if (isNull(n)) return undefined;
   const m = r.map(n, path);
   if (!m) return undefined;
-  r.keys(m, ['latency', 'loss'], path, '', { flapping: 'flapping is an interface’s: write simulation: {flapping: "on"} on one of the cable’s ports (the cable follows it)' });
+  r.keys(m, ['latency', 'loss'], path, '', { flapping: 'flapping is started during the simulation: Network events → Interface actions, or an experiment’s flap action' });
   const out: LinkSimulation = {};
   const num = (key: string, def: ParamDef): number | undefined => {
     const node = get(m as YMap, key);

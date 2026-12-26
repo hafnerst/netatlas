@@ -17,7 +17,7 @@ import { FilterGroup, GROUP_KINDS, GroupKind, LOCAL_KINDS, NetPolicy, compileRul
 import { textProblems } from '../model/settings-catalog';
 import { RulesetKind, RulesetRow, cellText, parseRowId, refProblems, rowKeys, rowProblems } from '../model/ruleset';
 import { hostRefOf, ipsecPlaces, rulesetCtx } from '../model/ruleset-ctx';
-import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
+import { Device, Model, ifaceKey } from '../model/types';
 
 export { hostRefOf, rulesetCtx };
 import { YMap, YNode } from '../yaml/parse';
@@ -289,8 +289,7 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
     // a firewall's multicast passthrough: with an enabled policy its rows decide routed multicast
     if (pol && pol.enabled && capabilities(dev).firewallPolicy) {
       const mc = dev.simulation ? dev.simulation.get('mc-passthrough') : undefined;
-      const onIf = deviceInterfaces(dev).some((i) => i.simulation && i.simulation.get('mc-passthrough') !== undefined);
-      if ((mc !== undefined || onIf) && e.node) c.warn(e.node, e.path, `${dev.id} has an enabled policy: its rows decide the multicast it routes, and multicast_passthrough is not used`);
+      if (mc !== undefined && e.node) c.warn(e.node, e.path, `${dev.id} has an enabled policy: its rows decide the multicast it routes, and multicast_passthrough is not used`);
     }
   }
 }

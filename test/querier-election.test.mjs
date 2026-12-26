@@ -274,7 +274,7 @@ test('an IPv6 leave says MLD, never IGMP; the form’s note names the message, t
 
 // ------------------------------------------------------------------ flapping: interfaces only
 
-test('flapping is an interface action: a cable is refused by the simulation (not only the menus); the cable’s attribute moved to its port', () => {
+test('flapping is an interface action: a cable is refused by the simulation (not only the menus); nothing flaps from the start', () => {
   const s = sim();
   s.runTo(5000);
   const bad = s.actFlap('link:l-q1');
@@ -287,8 +287,9 @@ test('flapping is an interface action: a cable is refused by the simulation (not
   s.runTo(s.now + 1000);
   assert.deepEqual(s.engine.portStatus('rx1', 'eth0'), { admin: 'up', oper: 'down', why: 'flapping (down)' });
   assert.equal(s.engine.cableUp('l-rx1'), false);
-  // the model's flapping is a port's: protocol-simulation's acc-sw:up2 flaps from the start
-  const pe = sim(example('protocol-simulation.yaml'));
-  pe.runTo(15000);
-  assert.ok(pe.netEvents().some((e) => e.kind === 'flap' && e.ref === 'iface:acc-sw:up2'));
+  // no attribute of the model starts it: an old file's is ignored (with a warning), the port stays up
+  const old = sim(example('protocol-simulation.yaml').replace('{id: up2, ', '{id: up2, simulation: {flapping: "on"}, '));
+  old.runTo(15000);
+  assert.ok(!old.netEvents().some((e) => e.kind === 'flap'));
+  assert.equal(old.engine.portStatus('acc-sw', 'up2').oper, 'up');
 });

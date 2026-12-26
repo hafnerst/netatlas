@@ -37,7 +37,8 @@ import { evaluateExpectations } from '../analysis/expectations';
 import { singlePointsOfFailure } from '../analysis/failure';
 import { CLASS_TEXT, presentFinding } from '../analysis/findings';
 import { verdictText } from '../analysis/result';
-import { formatValue, paramDef } from '../analysis/sim/params';
+import { configuredParams } from '../analysis/settings-params';
+import { formatValue, ifaceRef, paramDef } from '../analysis/sim/params';
 import { appSummary } from '../model/applications';
 import { portL2, vlanIds, vlanRangesText } from '../model/derive';
 import { capabilities } from '../model/capabilities';
@@ -529,17 +530,17 @@ function layer2Section(model: Model): H.DocSection {
   const on = switches.filter((d) => (d.simulation ? d.simulation.get('stp-mode') : undefined) !== 'off');
   const low = on.length ? Math.min(...on.map(prio)) : 0;
   const roots = on.filter((d) => prio(d) === low);
+  const cfg = configuredParams(model);
   parts.push({
     id: 'l2-stp',
     title: 'Spanning tree',
     body: switches.length
       ? [
           H.table({
-            columns: ['Switch', 'Mode', { label: 'Bridge priority', numeric: true }, 'Priority per VLAN', 'Ports with spanning tree off', 'Edge ports (PortFast)'],
+            columns: ['Switch', 'Mode', { label: 'Bridge priority', numeric: true }, 'Priority per VLAN', 'Edge ports (PortFast)'],
             rows: switches.map((d) => {
-              const off = portsSorted(d).filter((i) => i.simulation && i.simulation.get('stp-port') === 'off').map((i) => i.id);
-              const edge = portsSorted(d).filter((i) => i.simulation && i.simulation.get('stp-edge') === 'on').map((i) => i.id);
-              return [d.id, simAttr(d, 'stp-mode') || 'not set (RSTP by default)', [String(prio(d)), d.simulation && d.simulation.has('bridge-priority') ? '' : H.span('muted', ' (default)')], simAttr(d, 'bridge-priority-vlans') || '', off.join(', '), edge.join(', ')];
+              const edge = simAttr(d, 'stp-edge') === 'on' ? 'every port' : portsSorted(d).filter((i) => (cfg.get(ifaceRef(d.id, i.id))?.get('stp-edge') || { value: 'off' }).value === 'on').map((i) => i.id).join(', ');
+              return [d.id, simAttr(d, 'stp-mode') || 'not set (RSTP by default)', [String(prio(d)), d.simulation && d.simulation.has('bridge-priority') ? '' : H.span('muted', ' (default)')], simAttr(d, 'bridge-priority-vlans') || '', edge];
             }),
           }),
           H.note(

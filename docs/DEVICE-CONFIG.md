@@ -22,7 +22,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
   anything learned or observed.
 * **Never exported, but named in `not_represented`:** the device's and a route's
   description, free-form `attrs`, MAC addresses, `simulation` blocks (except the
-  LACP and spanning tree values under [Interfaces](#interfaces)), relations the
+  LACP values under [Interfaces](#interfaces)), relations the
   file has no place for, and **secrets**. The entry says what is left out, never
   its value. A secret (an AAA secret, a Wi-Fi
   passphrase) is never written, whatever it holds; the file says only that one
@@ -78,19 +78,16 @@ on `Gi0/0`, from the format's naming rule), `admin_state` (`up` or `down`),
 method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`,
 `native`, `voice_vlan`, `routed`, `out_of_band` (a switch's port outside its
 switching, with an address of its own), `tcp_mss` (a number, or `pmtu`), `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
-(an aggregate), `stp` (a switch port), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
+(an aggregate), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
 IPsec peer names is `ipsec` and the WireGuard interface `wireguard`), and `protocols` (the settings
 of a VRRP group and the like on that interface).
 
 **LACP.** `lacp: {mode, rate}` says the aggregate uses LACP: `mode` (`active` or
-`passive`) and `rate` (`slow` or `fast`) come from its `simulation` block or from
-the LACP relation's `attrs`. `lacp: {}` means a relation says LACP and nobody
+`passive`) and `rate` (`slow` or `fast`) come from the device's `simulation` block
+(one value for all its aggregates) or from the LACP relation's `attrs`. `lacp: {}` means a relation says LACP and nobody
 stated the mode or the rate. When the model has neither a relation nor a value,
 there is no `lacp` key and `interfaces.<id>.lacp` is in `not_represented`: the
 aggregate may be static or use LACP. `lacp: {mode: static}` says it runs without.
-
-**Spanning tree.** `stp: {cost, port_priority}`, from the port's `simulation`
-block. A cost of 0 means "by speed" and is not written.
 
 **First-hop redundancy.** A VRRP, HSRP, GLBP or CARP group has `preempt: true` or
 `false` when its relation writes it (`attrs: {preempt: true}`, or per device).

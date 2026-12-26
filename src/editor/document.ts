@@ -1300,9 +1300,8 @@ export class ModelDoc {
 
   /**
    * Set (or, with undefined, remove: it inherits again) a simulation
-   * attribute of a device, an interface, a network or a relation: its
-   * `simulation:` block, created and removed with its first and last key
-   * (an interface written as "- eth0" becomes a mapping). One undo step;
+   * attribute of a device, a network or a relation: its
+   * `simulation:` block, created and removed with its first and last key. One undo step;
    * allowed while a simulation runs (the documented exception to its lock).
    */
   setSimAttrAt(owner: Path, yaml: string, value: string | undefined): void {

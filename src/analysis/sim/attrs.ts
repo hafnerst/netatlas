@@ -7,8 +7,8 @@
 import { capabilities, deviceRoutingRole } from '../../model/capabilities';
 import { ipConfigured } from '../../model/ipv6';
 import { protocolBase } from '../../model/protocols';
-import { Device, Interface, Model, Relation, deviceInterfaces, relationDevices } from '../../model/types';
-import { DeviceFacts, IfaceFacts, ParamDef, RelFacts, deviceParams, deviceParamByYaml, interfaceParams, relationParams, vlanParams } from './params';
+import { Device, Model, Relation, deviceInterfaces, relationDevices } from '../../model/types';
+import { DeviceFacts, ParamDef, RelFacts, deviceParams, deviceParamByYaml, relationParams, vlanParams } from './params';
 
 export function deviceFacts(model: Model, d: Device): DeviceFacts {
   const ifs = deviceInterfaces(d);
@@ -27,22 +27,8 @@ export function deviceFacts(model: Model, d: Device): DeviceFacts {
     hypervisor: !!d.hypervisor,
     engine: !!d.containerEngine,
     dhcpServer: !!d.netServices && !!d.netServices.dhcp,
-  };
-}
-
-/** What the applicability of an interface attribute needs: a port, an address, an aggregate, a bridge port, a radio. */
-export function ifaceFacts(model: Model, d: Device, i: Interface): IfaceFacts {
-  const lag = i.type === 'virtual' && i.members.length > 0;
-  const member = d.logical.some((x) => x.type === 'virtual' && x.members.indexOf(i.id) >= 0);
-  const port = i.type === 'physical';
-  const wireless = port && model.links.some((l) => l.medium === 'wireless' && ((l.a.device === d.id && l.a.iface === i.id) || (l.b.device === d.id && l.b.iface === i.id)));
-  return {
-    port,
-    ip: ipConfigured(i),
-    dhcp: i.dhcp,
-    lag,
-    bridgePort: capabilities(d).switchFeatures && ((port && !member && !ipConfigured(i)) || lag),
-    radio: capabilities(d).wirelessAccess && wireless,
+    dhcpClient: ifs.some((i) => i.dhcp),
+    port: d.interfaces.some((i) => i.type === 'physical'),
   };
 }
 
@@ -55,11 +41,6 @@ export function relFacts(model: Model, r: Relation): RelFacts {
     lbService: service && caps.some((c) => c.loadBalancing),
     serverService: service && caps.some((c) => c.serviceHost),
   };
-}
-
-/** The attributes an interface's Simulation subsection lists: those that apply to it, and any it has written although they don't. */
-export function interfaceAttributes(model: Model, d: Device, i: Interface, written: string[] = []): ParamDef[] {
-  return withWritten(interfaceParams(deviceFacts(model, d), ifaceFacts(model, d, i)), written);
 }
 
 /** The attributes a relation's Simulation subsection lists. */

@@ -113,9 +113,8 @@ test('multicast parameters: the query interval (Layer 3) completes its section; 
   assert.equal(Pm.formatValue(Pm.paramDef('igmp-unsolicited'), 0), 'by version: v2 10 s, v3 1 s');
   const byType = new Map(Pm.attributesByType().map((x) => [x.type, x.keys]));
   for (const k of ['igmp-version', 'igmp-unsolicited']) assert.ok(byType.get('endpoint').includes(k), k);
-  // the querier's settings are an interface's, with a device-wide default; the DR priority an interface's only
-  for (const k of ['igmp-querier', 'igmp-query', 'igmp-max-resp', 'igmp-robustness', 'igmp-lmqi', 'spt-switchover']) assert.ok(byType.get('router').includes(k), k);
-  assert.ok(!byType.get('router').includes('pim-dr-priority') && Pm.paramDef('pim-dr-priority').level === 'interface');
+  // the querier's settings and the DR priority are the device's, for all its interfaces
+  for (const k of ['igmp-querier', 'igmp-query', 'igmp-max-resp', 'igmp-robustness', 'igmp-lmqi', 'spt-switchover', 'pim-dr-priority']) assert.ok(byType.get('router').includes(k), k);
   // snooping's timers: the switch's; the querier and fast leave per VLAN (snooping itself: igmp_mld_snooping, the switch's configuration)
   for (const k of ['mrouter-aging', 'igmp-query']) assert.ok(byType.get('switch').includes(k), k);
   // (unregistered multicast: an explicit policy per VLAN, only with snooping enabled — not the old global unknown-mc)
@@ -123,9 +122,9 @@ test('multicast parameters: the query interval (Layer 3) completes its section; 
   assert.deepEqual(Pm.vlanParams().map((p) => p.key), ['snoop-querier', 'unregistered-mc', 'fast-leave']);
   assert.equal(Pm.paramDef('unregistered-mc').dflt, 'router-ports');
   assert.match(Pm.paramDef('unregistered-mc').source, /RFC 4541/);
-  assert.ok(!byType.get('firewall').includes('mc-passthrough') && Pm.paramDef('mc-passthrough').level === 'interface');
+  assert.ok(byType.get('firewall').includes('mc-passthrough') && !byType.get('router').includes('mc-passthrough'));
   assert.ok(byType.get('vpn_gateway').includes('mc-tunnel'), 'a VPN gateway’s default for its tunnels');
-  assert.ok(!byType.get('ap').includes('mc-to-unicast') && Pm.paramDef('mc-to-unicast').level === 'interface');
+  assert.ok(byType.get('ap').includes('mc-to-unicast') && !byType.get('switch').includes('mc-to-unicast'));
   assert.ok(byType.get('cloud').includes('mc-support'));
 });
 
@@ -140,7 +139,7 @@ test('multicast: blocks are checked: a group, never link-local; SSM with its sou
   assert.match(err('{join: [10.0.0.1]}')[0], /10\.0\.0\.1 is not a multicast group \(224\.0\.0\.0\/4, ff00::\/8\)/);
   assert.match(err('{join: [224.0.0.5]}')[0], /224\.0\.0\.5 is a link-local group \(224\.0\.0\.0\/24\): it is never joined or routed/);
   assert.match(err('{join: [232.1.1.1]}')[0], /232\.1\.1\.1 is a source-specific group \(232\.0\.0\.0\/8\): write its sources/);
-  assert.match(err('{join: [{group: 239.1.1.1, sources: [10.0.0.9]}]}', '\n    simulation: {igmp_version: v2}')[0], /needs IGMPv3 \(MLDv2\): the interface's \(or its device's\) simulation sets igmp_version: v2/);
+  assert.match(err('{join: [{group: 239.1.1.1, sources: [10.0.0.9]}]}', '\n    simulation: {igmp_version: v2}')[0], /needs IGMPv3 \(MLDv2\): the device's simulation sets igmp_version: v2/);
   assert.match(err('{join: [239.1.1.1, 239.1.1.1]}')[0], /239\.1\.1\.1 is joined twice/);
   assert.match(err('{streams: [{group: 239.1.1.1, port: 0}]}')[0], /UDP port/);
   assert.match(err('{stream: []}')[0], /unknown key "stream"/);
@@ -394,7 +393,7 @@ test('dense mode: the first packets flood to every PIM neighbour; a router witho
 
 test('a firewall routing multicast and its policy (static ↔ simulation): no policy, passthrough on — passed and marked “not evaluated”; an enabled policy decides by its rows (DENY drops it, a row with an empty field passes it, marked); the same decision statically', () => {
   const PO = load('analysis/policy.js');
-  const fwNet = (r2) => NET({ r2 }).replace('  - id: r2\n    type: router', '  - id: r2\n    type: firewall').replace('{id: g0, ip: 10.0.12.2/30}', '{id: g0, ip: 10.0.12.2/30, simulation: {multicast_passthrough: "on"}}');
+  const fwNet = (r2) => NET({ r2 }).replace('  - id: r2\n    type: router', '  - id: r2\n    type: firewall\n    simulation: {multicast_passthrough: "on"}');
   const flow = { src: { version: 4, bytes: [10, 1, 0, 10] }, dst: { version: 4, bytes: [239, 1, 1, 1] }, proto: 'udp', dport: 5004, inIface: 'g0' };
   const marked = (s) => ev(s, (e) => e.device === 'r2' && e.what === 'not evaluated' && /routes multicast for 239\.1\.1\.1 from 10\.1\.0\.10 .* unevaluated: r2 has no policy written/.test(e.detail)).length;
   // no policy: its passthrough lets the stream through — not evaluated, marked once per source and group
@@ -432,7 +431,7 @@ test('never routed: link-local groups and TTL 1; a router without PIM routes no 
   const fw = sim(NET().replace('  - id: r2\n    type: router', '  - id: r2\n    type: firewall'));
   fw.runTo(20000);
   assert.ok(ev(fw, (e) => e.device === 'r2' && /r2 drops multicast for 239\.1\.1\.1 from 10\.1\.0\.10: multicast passthrough Off \(default\)/.test(e.detail)).length >= 1);
-  const pass = sim(NET().replace('{id: g0, ip: 10.0.12.2/30}', '{id: g0, ip: 10.0.12.2/30, simulation: {multicast_passthrough: "on"}}').replace('  - id: r2\n    type: router', '  - id: r2\n    type: firewall'));
+  const pass = sim(NET().replace('  - id: r2\n    type: router', '  - id: r2\n    type: firewall\n    simulation: {multicast_passthrough: "on"}'));
   pass.runTo(30000);
   assert.equal(status(pass, 'rxa member of 239.1.1.1').state, 'Receiving');
   // a cloud between r1 and r2
@@ -491,7 +490,7 @@ title: ap
 devices:
   - {id: q, type: router, protocols: {pim: {}}, interfaces: [{id: g0, ip: 10.6.0.1/24}]}
   - {id: src, type: server, interfaces: [{id: eth0, ip: 10.6.0.10/24, multicast: {streams: [{group: 239.6.6.6}]}}]}
-  - {id: ap, type: ap, services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: w1, security: open}]}}, interfaces: [up, ${m2u ? '{id: w1, simulation: {multicast_to_unicast: "on"}}' : 'w1'}, w2]}
+  - {id: ap, type: ap, services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: w1, security: open}]}}, interfaces: [up, w1, w2]${m2u ? ', simulation: {multicast_to_unicast: "on"}' : ''}}
   - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
   - {id: phone, type: endpoint, interfaces: [{id: wlan0, ip: 10.6.0.21/24, multicast: {join: [239.6.6.6]}}]}
 links:

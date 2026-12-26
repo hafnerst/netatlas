@@ -234,7 +234,7 @@ test('validation: ids unique in the model, the earlier rules key refused beside 
   assert.ok(zone.errors.some((e) => /zone "in" has the name of an interface/.test(e.message)));
   const noEn = ws(NET([ROW()], 'default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]'));
   assert.ok(noEn.warnings.some((w) => /doesn't say whether it is enabled/.test(w.message)));
-  const mc = ws(NET([ROW()]).replace('{id: in, ip: 10.0.1.1/24}', '{id: in, ip: 10.0.1.1/24, simulation: {multicast_passthrough: "on"}}'));
+  const mc = ws(NET([ROW()], undefined, '    simulation: {multicast_passthrough: "on"}\n'));
   assert.deepEqual(mc.errors.map((e) => e.message), []);
   assert.ok(mc.warnings.some((w) => /its rows decide the multicast it routes, and multicast_passthrough is not used/.test(w.message)), mc.warnings.map((w) => w.message).join(' | '));
   const noPol = ws(NET([ROW()], null));

@@ -61,8 +61,8 @@ import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distance
 import { Device, Model, relationDevices } from '../model/types';
 import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
 import { technologySuggestions } from './ic-class';
-import { deviceAttributes, interfaceAttributes, relationAttributes, vlanAttributes } from '../analysis/sim/attrs';
-import { ParamDef as SimParamDef, ParamValue, SimParams, ceRef, deviceParamByYaml, fieldText, fieldUnit, formatValue, hvRef, ifaceRef, parseValue, relRef, scopeRef, serviceParams, vlanRef, vswRef, zoneRef } from '../analysis/sim/params';
+import { deviceAttributes, relationAttributes, vlanAttributes } from '../analysis/sim/attrs';
+import { ParamDef as SimParamDef, ParamValue, SimParams, ceRef, deviceParamByYaml, fieldText, fieldUnit, formatValue, hvRef, parseValue, relRef, scopeRef, serviceParams, vlanRef, vswRef, zoneRef } from '../analysis/sim/params';
 import { derivedRecords } from '../model/netservices';
 import { CONTAINER_DRIVERS, CONTAINER_ENGINES, HOST_IFACE_ROLES, HV_PLATFORMS, IPVLAN_MODES, MACVLAN_MODES, TEAMINGS, VSWITCH_TYPES } from '../model/types';
 import { containerNetworks, hostOf, portGroupAttachments, portGroupL2, portGroupText, vethNetwork, isGuest, isVm, isContainer, mayHostVms, mayHostContainers } from '../model/virtual';
@@ -789,8 +789,6 @@ export class Editor {
 
   /** a simulation is running: the device's Simulation section is drawn by renderSimSection (editable), not in the read-only form */
   private simOutside = false;
-  /** the simulation parameters (YAML names) a category of the form drew itself: Simulation & other leaves them out */
-  private simTaken = new Set<string>();
   /** the helpers of the device's form being drawn (renderDevice makes them anew each time) */
   private kit: FormKit | null = null;
 
@@ -1784,7 +1782,6 @@ export class Editor {
     const doc = this.doc;
     const form = doc.deviceForm(index);
     const kit = (this.kit = this.formKit(index, form));
-    this.simTaken = new Set();
     const unmanaged = doc.switchKind(index) === 'unmanaged';
     w.appendChild(this.identityPart(base, index, kit.caps.canBeGuest !== null));
     if (unmanaged) w.appendChild(this.e('p', { class: 'unmanaged-note muted small' }, ['Unmanaged: no configuration, VLANs or services. It forwards every frame it receives.']));
@@ -1844,8 +1841,6 @@ export class Editor {
       partKids: (part) => this.partKids(part),
       serviceFields: (def) => this.serviceFields(base.concat('services', def.id), def, index),
       serviceSwitch: (sid, label) => this.useToggle('remove-service', index, sid, label, id, `Turn ${label} off (asks first when it has values)`),
-      simRows: (yaml) => this.simRows(index, yaml),
-      simSaid: (yaml) => this.simSaid(index, yaml),
       vpnFill: this.vpnFills(base),
     };
   }
@@ -1877,10 +1872,9 @@ export class Editor {
         const n = this.itemsAt(base.concat('opaque_transit'));
         return spec(own('opaque-transit'), n ? plural(n, 'group') : 'none: nothing passes');
       }
-      case 'transit': {
-        const rows = kit.simRows(['latency', 'loss']);
-        return rows.length ? spec(rows, '') : null;
-      }
+      case 'transit':
+        // (what a cloud does to the traffic that crosses it is simulation only: with the device's other simulation parameters)
+        return null;
       case 'ifaces':
         return this.ifacesPart(kit, part, appl('port-pairs'), appl('management'));
       case 'routing':
@@ -1905,10 +1899,10 @@ export class Editor {
         const rest = this.otherProps(base, 'device');
         if (rest.firstChild) extra.push(rest);
         const nAttrs = extra.reduce((n, x) => n + x.querySelectorAll('.g-row').length, 0);
-        const nSim = this.writtenSim(base).filter((y) => !this.simTaken.has(y)).length;
+        const nSim = [base].concat(this.serviceSimOwners(index).map((x) => x.o.path)).reduce((n, p) => n + this.writtenSim(p).length, 0);
         const placed = ['port_sides', 'logical_side', 'tier'].some((k) => !!doc.get(base.concat(k)));
         const said = [nSim ? plural(nSim, 'simulation value') : '', placed ? 'diagram placement' : '', nAttrs ? plural(nAttrs, 'attribute') : ''].filter((x) => !!x);
-        return spec([sim, this.placementGroup(base, o), this.group('Attributes', extra, 'more', nAttrs ? `${nAttrs} set` : 'nothing set')], said.join(' · ') || 'nothing set', 'The simulation parameters, where its ports sit in the diagram, and free attributes.');
+        return spec([sim, ...(this.simOutside ? [] : this.serviceSimSections(index)), this.placementGroup(base, o), this.group('Attributes', extra, 'more', nAttrs ? `${nAttrs} set` : 'nothing set')], said.join(' · ') || 'nothing set', 'The simulation parameters, where its ports sit in the diagram, and free attributes.');
       }
       case 'unused':
         return this.unusedPart(kit, part);
@@ -4097,11 +4091,6 @@ export class Editor {
     for (const f of moreKids) more.appendChild(f);
     if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
     card.appendChild(more);
-    // its simulation attributes (drawn in the Actions panel while a simulation runs)
-    if (id && !this.simOutside) {
-      const sim = this.ifaceSimSection(devIndex, p, id);
-      if (sim) card.appendChild(sim);
-    }
     card.appendChild(this.textField(p.concat('description'), 'Description', o, 'textarea'));
     if (id) {
       const dev = doc.text(['devices', devIndex, 'id']);
@@ -4131,7 +4120,8 @@ export class Editor {
       }
     }
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
-    card.appendChild(this.otherProps(p, o));
+    // (an interface's old `simulation:` is removed and ignored: its warning has the Delete button)
+    card.appendChild(this.otherProps(p, o, ['simulation']));
     return card;
   }
 
@@ -5541,7 +5531,7 @@ export class Editor {
   /**
    * The Hypervisor service: its platform, HA cluster and inventory, the
    * VMs it runs, its virtual switches (each with uplinks, teaming, MTU and
-   * port groups) and its Simulation subsection; a collapsible card.
+   * port groups); a collapsible card.
    */
   private hypervisorCard(hp: Path, dev: string, devIndex: number): HTMLElement {
     const doc = this.doc;
@@ -5564,12 +5554,10 @@ export class Editor {
     const vp = hp.concat('vswitches');
     vsItems.forEach((_it, k) => card.appendChild(this.vswitchCard(vp.concat(k), dev, devIndex, k)));
     card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(vp), 'data-what': 'virtual switch' }, ['+ Add virtual switch'])]));
-    const sim = this.simSection({ path: hp, device: dev, at: hvRef(dev), idBase: `hv-${dev}`, what: 'the Hypervisor', name: `${dev} Hypervisor` }, serviceParams('hypervisor'));
-    if (sim) card.appendChild(sim);
     return card;
   }
 
-  /** A virtual switch: name, type, uplinks (the host's ports and bonds), teaming, MTU, its port groups; its Simulation subsection. */
+  /** A virtual switch: name, type, uplinks (the host's ports and bonds), teaming, MTU, its port groups. */
   private vswitchCard(vp: Path, dev: string, devIndex: number, k: number): HTMLElement {
     const doc = this.doc;
     const o = 'vswitch';
@@ -5617,8 +5605,6 @@ export class Editor {
     (pn && pn.kind === 'seq' ? pn.items : []).forEach((_it, j) => pbox.appendChild(this.portGroupRow(pp.concat(j), dev, j)));
     pbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp), 'data-what': 'port group' }, ['+ Add port group']));
     card.appendChild(this.field('Port groups *', pbox, pp, 'Each with its VLAN mode, as on a port: one VLAN (access), several (a trunk, with a native VLAN), or guest tagging.'));
-    const sim = name ? this.simSection({ path: vp, device: dev, at: vswRef(dev, name), idBase: `vsw-${dev}-${name}`, what: `virtual switch ${name}`, name: `${dev} ${name}` }, serviceParams('vswitch')) : null;
-    if (sim) card.appendChild(sim);
     return card;
   }
 
@@ -5656,7 +5642,7 @@ export class Editor {
     return row;
   }
 
-  /** The Container engine service: its engine, the containers it runs, its networks; its Simulation subsection. */
+  /** The Container engine service: its engine, the containers it runs, its networks. */
   private engineCard(ep: Path, dev: string, devIndex: number): HTMLElement {
     const doc = this.doc;
     const o = 'containerEngine';
@@ -5673,8 +5659,6 @@ export class Editor {
     const np = ep.concat('networks');
     nItems.forEach((_it, k) => card.appendChild(this.cnetCard(np.concat(k), dev, devIndex, k)));
     card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(np), 'data-what': 'container network' }, ['+ Add container network'])]));
-    const sim = this.simSection({ path: ep, device: dev, at: ceRef(dev), idBase: `ce-${dev}`, what: 'the Container engine', name: `${dev} Container engine` }, serviceParams('container_engine'));
-    if (sim) card.appendChild(sim);
     return card;
   }
 
@@ -5848,7 +5832,7 @@ export class Editor {
     return hi ? platformOui(doc.text(['devices', hi.index, 'services', 'hypervisor', 'platform'])) : undefined;
   }
 
-  /** A DHCP scope: its network, range, gateway, DNS servers, lease time, exclusions, reservations, domain; its Simulation subsection. */
+  /** A DHCP scope: its network, range, gateway, DNS servers, lease time, exclusions, reservations, domain. */
   private scopeCard(p: Path, dev: string, k: number, model: Model | null): HTMLElement {
     const doc = this.doc;
     const o = 'dhcpScope';
@@ -5902,13 +5886,11 @@ export class Editor {
     rbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(rp), 'data-what': 'reservation' }, ['+ Add reservation']));
     card.appendChild(this.field('Reservations', rbox, rp, 'A client (its MAC address) always gets this address.'));
     card.appendChild(this.textField(p.concat('domain'), 'Domain name', o, 'text', undefined, 'The domain its clients get (option 15).', 'hq.example'));
-    const sim = this.simSection({ path: p, device: dev, at: scopeRef(dev, k), idBase: `scope-${dev}-${k}`, what: `scope ${k + 1}`, name: owner }, serviceParams('dhcp'));
-    if (sim) card.appendChild(sim);
     for (const is of iss.filter((x) => !x.key)) card.appendChild(this.issueMsg(is));
     return card;
   }
 
-  /** A DNS zone: its name, the records the model's DNS names give (read-only, with their source), its own records; its Simulation subsection. */
+  /** A DNS zone: its name, the records the model's DNS names give (read-only, with their source), its own records. */
   private zoneCard(p: Path, dev: string, model: Model | null): HTMLElement {
     const doc = this.doc;
     const o = 'dnsZone';
@@ -5950,8 +5932,6 @@ export class Editor {
     });
     rbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(rp), 'data-what': 'record' }, ['+ Add record']));
     card.appendChild(this.field('Its own records (A, AAAA, CNAME)', rbox, rp));
-    const sim = name ? this.simSection({ path: p, device: dev, at: zoneRef(dev, name), idBase: `zone-${dev}-${name}`, what: `zone ${name}`, name: `${dev} zone ${name}` }, serviceParams('dns')) : null;
-    if (sim) card.appendChild(sim);
     return card;
   }
 
@@ -5998,46 +5978,8 @@ export class Editor {
     const polls = !c.monitoring || c.passiveCopy || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
     // (a transparent firewall routes nothing: proxy ARP and redirects only while written)
     const idle = c.firewallPolicy && !c.l3Forward ? ['proxy_arp', 'icmp_redirects'].filter((k) => written.indexOf(k) < 0) : [];
-    const defs = deviceAttributes(model, live, written).filter((x) => idle.indexOf(x.yaml) < 0 && (this.simOutside || !this.simTaken.has(x.yaml)) && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
+    const defs = deviceAttributes(model, live, written).filter((x) => idle.indexOf(x.yaml) < 0 && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
     return this.simSection({ path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true }, defs);
-  }
-
-  /** The rows of some of a device's simulation parameters, for a category of their own (ui/form-kit.ts simRows). */
-  private simRows(devIndex: number, yaml: readonly string[]): HTMLElement[] {
-    const model = this.doc.result.model;
-    const path: Path = ['devices', devIndex];
-    const id = this.doc.text(path.concat('id')) || '';
-    const live = model ? model.index.devices.get(id) : undefined;
-    if (this.simOutside || !model || !live) return [];
-    const o: SimOwner = { path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true };
-    const defs = deviceAttributes(model, live, this.writtenSim(path)).filter((x) => yaml.indexOf(x.yaml) >= 0);
-    for (const x of defs) this.simTaken.add(x.yaml);
-    const params = new SimParams(this.host.simParams ? this.host.simParams() : {}, new Map([[id, { type: live.type, values: live.simulation || new Map() }]]));
-    return defs.map((def) => this.simAttrRow(o, def, params, this.doc.text(path.concat('simulation', def.yaml))));
-  }
-
-  /** A device's simulation parameter as it is in effect, as text ('' without one). */
-  private simSaid(devIndex: number, yaml: string): string {
-    const model = this.doc.result.model;
-    const id = this.doc.text(['devices', devIndex, 'id']) || '';
-    const live = model ? model.index.devices.get(id) : undefined;
-    const def = deviceParamByYaml(yaml);
-    if (!live || !def) return '';
-    const params = new SimParams(this.host.simParams ? this.host.simParams() : {}, new Map([[id, { type: live.type, values: live.simulation || new Map() }]]));
-    const own = params.deviceValue(id, def.key);
-    return formatValue(def, own !== undefined ? own : params.inherited(def.key, id).value);
-  }
-
-  /** An interface's Simulation subsection (a port's spanning tree settings, an interface's ARP timeout …), collapsed. */
-  ifaceSimSection(devIndex: number, p: Path, ifId: string): HTMLElement | null {
-    const doc = this.getDoc();
-    const model = doc ? doc.result.model : null;
-    const dev = doc ? doc.text(['devices', devIndex, 'id']) || '' : '';
-    const d = model ? model.index.devices.get(dev) : undefined;
-    const i = model && d ? model.index.interfaces.get(dev + ':' + ifId) : undefined;
-    if (!model || !d || !i) return null;
-    const defs = interfaceAttributes(model, d, i, this.writtenSim(p));
-    return this.simSection({ path: p, device: dev, at: ifaceRef(dev, ifId), idBase: 'if-' + dev + '-' + ifId, what: 'this interface', name: `${dev}:${ifId}` }, defs);
   }
 
   /** A network's Simulation subsection: its VLAN's (the snooping querier, fast leave), for every switch carrying it (snooping itself is each switch's own configuration). */
@@ -6182,32 +6124,46 @@ export class Editor {
     return true;
   }
 
-  /** A device's Hypervisor, virtual switch and Container engine Simulation subsections (the simulation's Actions panel). */
-  private serviceSimSections(devIndex: number): HTMLElement[] {
+  /** The objects of a device's services with simulation attributes: its Hypervisor and virtual switches, its Container engine, its DHCP scopes and DNS zones. */
+  private serviceSimOwners(devIndex: number): Array<{ title: string; o: SimOwner; defs: SimParamDef[] }> {
     const doc = this.getDoc();
     if (!doc) return [];
     const dev = doc.text(['devices', devIndex, 'id']) || '';
     const sp: Path = ['devices', devIndex, 'services'];
+    const count = (p: Path): number => {
+      const n = doc.get(p);
+      return n && n.kind === 'seq' ? n.items.length : 0;
+    };
+    const out: Array<{ title: string; o: SimOwner; defs: SimParamDef[] }> = [];
+    const hp = sp.concat('hypervisor');
+    if (doc.get(hp)) {
+      out.push({ title: 'Hypervisor', o: { path: hp, device: dev, at: hvRef(dev), idBase: `hv-${dev}`, what: 'the Hypervisor', name: `${dev} Hypervisor` }, defs: serviceParams('hypervisor') });
+      for (let k = 0; k < count(hp.concat('vswitches')); k++) {
+        const vp = hp.concat('vswitches', k);
+        const name = doc.text(vp.concat('name')) || '';
+        if (name) out.push({ title: name, o: { path: vp, device: dev, at: vswRef(dev, name), idBase: `vsw-${dev}-${name}`, what: `virtual switch ${name}`, name: `${dev} ${name}` }, defs: serviceParams('vswitch') });
+      }
+    }
+    const ep = sp.concat('container_engine');
+    if (doc.get(ep)) out.push({ title: 'Container engine', o: { path: ep, device: dev, at: ceRef(dev), idBase: `ce-${dev}`, what: 'the Container engine', name: `${dev} Container engine` }, defs: serviceParams('container_engine') });
+    for (let k = 0; k < count(sp.concat('dhcp', 'scopes')); k++) out.push({ title: `DHCP scope ${k + 1}`, o: { path: sp.concat('dhcp', 'scopes', k), device: dev, at: scopeRef(dev, k), idBase: `scope-${dev}-${k}`, what: `scope ${k + 1}`, name: `${dev} DHCP scope ${k + 1}` }, defs: serviceParams('dhcp') });
+    for (let k = 0; k < count(sp.concat('dns', 'zones')); k++) {
+      const zp = sp.concat('dns', 'zones', k);
+      const name = doc.text(zp.concat('name')) || '';
+      if (name) out.push({ title: `DNS zone ${name}`, o: { path: zp, device: dev, at: zoneRef(dev, name), idBase: `zone-${dev}-${name}`, what: `zone ${name}`, name: `${dev} zone ${name}` }, defs: serviceParams('dns') });
+    }
+    return out;
+  }
+
+  /** The Simulation subsections of a device's services, each collapsed under its name: drawn with the device's own, never in the services' cards. */
+  private serviceSimSections(devIndex: number): HTMLElement[] {
     const out: HTMLElement[] = [];
-    const titled = (sec: HTMLElement | null, title: string): void => {
-      if (!sec) return;
+    for (const { title, o, defs } of this.serviceSimOwners(devIndex)) {
+      const sec = this.simSection(o, defs);
+      if (!sec) continue;
       const t = sec.querySelector('.fgroup-toggle');
       if (t) t.textContent = `${title}: ${t.textContent || ''}`;
       out.push(sec);
-    };
-    if (doc.get(sp.concat('hypervisor'))) {
-      const hp = sp.concat('hypervisor');
-      titled(this.simSection({ path: hp, device: dev, at: hvRef(dev), idBase: `hv-${dev}`, what: 'the Hypervisor', name: `${dev} Hypervisor` }, serviceParams('hypervisor')), 'Hypervisor');
-      const n = doc.get(hp.concat('vswitches'));
-      const count = n && n.kind === 'seq' ? n.items.length : 0;
-      for (let k = 0; k < count; k++) {
-        const vp = hp.concat('vswitches', k);
-        const name = doc.text(vp.concat('name')) || '';
-        if (name) titled(this.simSection({ path: vp, device: dev, at: vswRef(dev, name), idBase: `vsw-${dev}-${name}`, what: `virtual switch ${name}`, name: `${dev} ${name}` }, serviceParams('vswitch')), name);
-      }
-    }
-    if (doc.get(sp.concat('container_engine'))) {
-      titled(this.simSection({ path: sp.concat('container_engine'), device: dev, at: ceRef(dev), idBase: `ce-${dev}`, what: 'the Container engine', name: `${dev} Container engine` }, serviceParams('container_engine')), 'Container engine');
     }
     return out;
   }
@@ -6219,17 +6175,8 @@ export class Editor {
     const secs: Array<HTMLElement | null> = [];
     if (s.kind === 'device') {
       secs.push(this.simulationSection(s.index));
-      // its Hypervisor (and each virtual switch) and its Container engine (each collapsed, under its name)
+      // what its services have (each collapsed, under its name)
       secs.push(...this.serviceSimSections(s.index));
-      // and its interfaces' (each collapsed, under its name)
-      for (const entry of this.doc.interfaceEntries(s.index)) {
-        if (!entry.id) continue;
-        const sec = this.ifaceSimSection(s.index, entry.path, entry.id);
-        if (!sec) continue;
-        const title = sec.querySelector('.fgroup-toggle');
-        if (title) title.textContent = `${entry.id}: Simulation (${title.textContent ? title.textContent.replace(/^Simulation \((\d+)\)$/, '$1') : ''})`;
-        secs.push(sec);
-      }
     } else if (s.kind === 'network') secs.push(this.vlanSimSection(s.index));
     else if (s.kind === 'relation') secs.push(this.relationSimSection(s.index));
     const shown = secs.filter((x): x is HTMLElement => !!x);

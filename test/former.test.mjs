@@ -21,6 +21,7 @@ const FILES = {
   'top key risk_groups': { text: H + 'risk_groups: []\n', key: 'risk_groups', now: 'failure_domains' },
   'device key asn': { text: H + DEV('    asn: 65000\n'), key: 'asn', now: 'protocols: {bgp: {asn' },
   'interface key dhcp': { text: H + 'devices:\n  - id: a\n    type: router\n    interfaces:\n      - id: e0\n        dhcp: true\n', key: 'dhcp', now: 'ipv4: dhcp' },
+  'interface key simulation': { text: H + 'devices:\n  - id: a\n    type: router\n    interfaces:\n      - id: e0\n        simulation: {arp_timeout: 60}\n', key: 'simulation', now: "the whole device's" },
   'linkEnd key mode': { text: H + DEV() + 'links:\n  - id: l\n    a: {device: a, interface: e0, mode: trunk}\n    b: b:e0\n', key: 'mode', now: '"vlans"' },
   'linkEnd key untagged': { text: H + DEV() + 'links:\n  - id: l\n    a: {device: a, interface: e0, untagged: 10}\n    b: b:e0\n', key: 'untagged', now: '"native"' },
   'linkEnd key tagged': { text: H + DEV() + 'links:\n  - id: l\n    a: {device: a, interface: e0, tagged: [10]}\n    b: b:e0\n', key: 'tagged', now: '"vlans"' },
@@ -46,7 +47,7 @@ test('every entry of FORMER has a file, and each file’s error names the replac
   const names = FORMER.map((f) => `${f.scope} ${f.kind === 'key' ? 'key' : 'value'} ${f.old}`);
   assert.deepEqual(Object.keys(FILES).sort(), names.sort(), 'one file per FORMER entry, and no entry without a file');
   for (const f of FORMER) assert.match(f.since, /^0\.1\.\d+$/, `${f.old}: the release`);
-  assert.deepEqual(FORMER.filter((f) => f.severity !== undefined).map((f) => `${f.scope} ${f.old} ${f.severity}`), ['nat inside warn', 'nat outside warn', 'wireless_controller aps warn'], 'only these load with a warning; every other entry is an error');
+  assert.deepEqual(FORMER.filter((f) => f.severity !== undefined).map((f) => `${f.scope} ${f.old} ${f.severity}`), ['interface simulation warn', 'nat inside warn', 'nat outside warn', 'wireless_controller aps warn'], 'only these load with a warning; every other entry is an error');
   for (const [name, c] of Object.entries(FILES)) {
     const f = FORMER.find((x) => `${x.scope} ${x.kind} ${x.old}` === name);
     if (f.severity === 'warn') {

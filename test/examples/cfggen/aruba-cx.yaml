@@ -142,6 +142,7 @@ devices:
       l3: {ip_routing: true}
       security: {icmp_redirects: false, proxy_arp: false}
     igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 98: disabled}
+    simulation: {lacp_rate: fast, lacp_mode: active}
     interfaces:
       - {id: 1/1/1, vlans: [10, 20, 30, 98], native: 98, description: acc1 1/1/25, admin_state: up}
       - {id: 1/1/2, routed: true, ip: 10.0.40.2/30, description: grandmaster, admin_state: up, mtu: 1500}
@@ -159,7 +160,6 @@ devices:
         native: 98
         description: LACP to acc1
         profiles: [uplink]
-        simulation: {lacp_rate: fast, lacp_mode: active, stp_cost: 2000}
       - {id: vlan10, type: virtual, vlan: 10, ip: 10.0.10.1/24, description: users gateway, dhcp_relay: [10.0.99.40]}
       - {id: vlan20, type: virtual, vlan: 20, ip: 10.0.20.1/24}
       - {id: vlan30, type: virtual, vlan: 30, ip: 10.0.30.1/24}

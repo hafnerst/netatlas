@@ -35,9 +35,8 @@ export function readPortKeys(r: Reader, c: Ctx, im: YMap, path: string, i: Inter
   }
   if (has('lacp')) {
     const t = r.str(node('lacp'), path + '.lacp', 20);
-    if (t !== undefined && t !== 'static') c.error(node('lacp'), path + '.lacp', `"${t}" can't be written here: "static" says that the aggregate runs without LACP; LACP itself is an LACP relation or the simulation keys lacp_mode and lacp_rate`);
+    if (t !== undefined && t !== 'static') c.error(node('lacp'), path + '.lacp', `"${t}" can't be written here: "static" says that the aggregate runs without LACP; LACP itself is an LACP relation or the device's simulation keys lacp_mode and lacp_rate`);
     else if (t !== undefined && i.members.length === 0) c.error(node('lacp'), path + '.lacp', `"lacp" applies to an aggregate: "${i.id}" has no member ports`);
-    else if (t !== undefined && i.simulation && (i.simulation.has('lacp-mode') || i.simulation.has('lacp-rate'))) c.error(node('lacp'), path + '.lacp', `"${i.id}" is static here and has an LACP mode or rate in its simulation block: delete one of them`);
     else if (t !== undefined) i.lacpStatic = true;
   }
   if (has('vtep_source')) {

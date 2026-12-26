@@ -92,7 +92,7 @@ import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
 import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } from '../trace';
 import { ASSUMED_ENCAP, EncapDef, encapDef, ipHeaderBytes, layerText, maxInnerStack, outerLength } from '../encap';
 import { BROADCAST, isGroupMac, isLinkLocalGroup, isMulticastIp, multicastMac, rng, solicitedNode, modelSeed, shortMac } from '../mac';
-import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, stpNeighbours, unmanagedLoops, linkPort } from '../net';
+import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, STP_DEFAULTS, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, stpNeighbours, unmanagedLoops, linkPort } from '../net';
 import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef } from './params';
 import { ArpRow, ArpType, Cast, DropCause, Flight, Headers, L4, MacRow, McDecision, McPort, Msg, NdState, NetEvent, PacketRecord, Pkt, Quote, SimEvent, SnoopResult, TableTimer, Track, Transition, WaitRecord } from './types';
 import { parseSpeed } from '../../model/speed';
@@ -301,8 +301,6 @@ export interface Flap {
   down: boolean;
   done: number;
   token: number;
-  /** the model's own (an interface's flapping attribute): the scenario, not a change from outside */
-  configured?: boolean;
   /** how it ended (its cycles done, or Stop flapping) and when; unset while it flaps */
   ended?: 'done' | 'stopped';
   endedAt?: number;
@@ -1558,8 +1556,8 @@ export class Engine {
   /**
    * What the spanning tree reads of the switches and their ports: the
    * bridge priority (per VLAN with MSTP or PVST), each port's path cost (by
-   * its speed unless set: 20 Tbit/s ÷ speed, IEEE 802.1D-2004 Table 17-3),
-   * port priority, whether it takes part, root guard.
+   * its speed: 20 Tbit/s ÷ speed, IEEE 802.1D-2004 Table 17-3) and its root
+   * guard (the setting l2.root_guard); the port priority is the default.
    */
   private stpConfig(): StpConfig {
     return {
@@ -1571,12 +1569,10 @@ export class Engine {
         return v !== undefined ? v : base;
       },
       cost: (dev, bp) => {
-        const own = this.params.num('stp-cost', dev, null, ifaceRef(dev, bp));
-        if (own > 0) return own;
         return Math.max(1, Math.round(20e12 / this.portSpeed(dev, bp)));
       },
-      portPriority: (dev, bp) => this.params.num('stp-port-priority', dev, null, ifaceRef(dev, bp)),
-      enabled: (dev, bp) => this.params.str('stp-port', dev, ifaceRef(dev, bp)) === 'on',
+      portPriority: STP_DEFAULTS.portPriority,
+      enabled: STP_DEFAULTS.enabled,
       rootGuard: (dev, bp) => this.params.str('stp-root-guard', dev, ifaceRef(dev, bp)) === 'on',
     };
   }
@@ -1614,10 +1610,9 @@ export class Engine {
     const bp = sd.portOf.get(port);
     if (bp === undefined || this.stpOff(dev)) return;
     const at = ifaceRef(dev, bp);
-    if (this.params.str('stp-port', dev, at) !== 'on') return;
     const far = otherEnd(this.net, this.net.ends.get(portKey(dev, port)) as CableEnd);
     // the bridge whose BPDUs it hears: at its cable's far end, or behind unmanaged switches (they pass BPDUs)
-    const heard = this.bridgesHeard(dev, port).filter((x) => !this.stpOff(x.dev) && this.params.str('stp-port', x.dev, ifaceRef(x.dev, x.bp)) === 'on')[0];
+    const heard = this.bridgesHeard(dev, port).filter((x) => !this.stpOff(x.dev))[0];
     const bridge = !!heard;
     const o = heard ? { device: heard.dev, port: heard.port } : far;
     const edge = this.params.get('stp-edge', dev, null, at);
@@ -4428,14 +4423,13 @@ export class Engine {
    * for the up time, for the cycles (0: until stopped); its cable follows (down while the port is). A cable is
    * no target, and one cable flaps from one of its ends at a time.
    */
-  startFlap(ref: string, why = '', configured = false): boolean {
+  startFlap(ref: string): boolean {
     const link = this.flapLink(ref);
     if (!link || this.flaps.has(link)) return false;
     const fl: Flap = { link, ref, since: this.now, down: false, done: 0, token: ++this.tokens };
-    if (configured) fl.configured = true;
     this.flaps.set(link, fl);
     const p = (k: string): string => resolvedText(this.params.get(k));
-    this.note('link', 'link', '', '', 'Flapping', 'flapping', `Port ${ref.slice(6)} starts flapping${why} (its cable ${link} follows): down ${p('flap-down')}, up ${p('flap-up')}, ${p('flap-cycles')} cycles`);
+    this.note('link', 'link', '', '', 'Flapping', 'flapping', `Port ${ref.slice(6)} starts flapping (its cable ${link} follows): down ${p('flap-down')}, up ${p('flap-up')}, ${p('flap-cycles')} cycles`);
     this.stateVersion++;
     this.flapStep(fl);
     return true;
@@ -4445,9 +4439,8 @@ export class Engine {
     if (this.flaps.get(fl.link) !== fl) return;
     fl.down = !fl.down;
     if (!fl.down) fl.done++;
-    // (a transition of flapping started from outside changes the network: the display's steady state starts afresh;
-    // the model's own flapping is the scenario)
-    if (!fl.configured) this.flapTransitions++;
+    // (a transition changes the network: the display's steady state starts afresh)
+    this.flapTransitions++;
     const cycles = this.params.num('flap-cycles');
     this.note('link', 'link', '', '', fl.down ? 'Flap down' : 'Flap up', fl.down ? 'down' : 'up', `Flapping port ${fl.ref.slice(6)}: ${fl.down ? 'down' : 'up'}, its cable ${fl.link} with it (cycle ${fl.done + (fl.down ? 1 : 0)}${cycles ? ' of ' + cycles : ''})`);
     this.updateCable(fl.link);
@@ -4870,16 +4863,6 @@ export class Engine {
     return out.filter((r) => !(r.indexOf('link:~') === 0 && this.parked.has(r.slice(5)))).sort(cmp);
   }
 
-  /** Ports with `simulation: {flapping: "on"}` start flapping once the network had time to come up (after the flapping up time). */
-  startConfigured(): void {
-    for (const d of this.model.devices.slice().sort((a, b) => cmp(a.id, b.id))) {
-      for (const i of d.interfaces) {
-        if (!i.simulation || i.simulation.get('flapping') !== 'on') continue;
-        this.at(this.params.num('flap-up'), () => this.startFlap(`iface:${d.id}:${i.id}`, ' (configured on the interface)', true));
-      }
-    }
-  }
-
   // ------------------------------------------------------------ parameters during the simulation
 
   /** Set a simulation-wide parameter now (undefined: back to its default). */
@@ -4890,12 +4873,11 @@ export class Engine {
   }
 
   /**
-   * The objects' attributes of a model (interfaces, VLANs, relations): set
+   * The objects' attributes of a model (VLANs, relations, services): set
    * (they apply now, as a device's do); returns the changes in effect.
    */
   objectParamsFrom(model: Model): ParamChange[] {
     const want = new Map<string, { dev?: string; values: Map<string, ParamValue> }>();
-    for (const d of model.devices) for (const i of d.interfaces.concat(d.logical)) if (i.simulation && i.simulation.size) want.set(ifaceRef(d.id, i.id), { dev: d.id, values: i.simulation });
     for (const n of model.networks) {
       if (n.vlan === undefined || !n.simulation || !n.simulation.size) continue;
       // (two networks of one VLAN, IPv4 and IPv6: their values together)

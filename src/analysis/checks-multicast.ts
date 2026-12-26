@@ -138,8 +138,7 @@ export const MULTICAST_CHECKS: McCheck[] = [
         const own = addrs(j.i);
         const served = routers.some((r) =>
           deviceInterfaces(r).some((ri) => {
-            // the querier setting of that interface, else the router's
-            const q = (ri.simulation && ri.simulation.get('igmp-querier')) || (r.simulation && r.simulation.get('igmp-querier'));
+            const q = r.simulation && r.simulation.get('igmp-querier');
             return q !== 'off' && addrs(ri).some((ra) => own.some((o) => o.addr.version === ra.addr.version && o.prefix === ra.prefix && sameNet(o.addr, ra.addr, o.prefix)));
           }),
         );

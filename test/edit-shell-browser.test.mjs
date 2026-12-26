@@ -166,7 +166,7 @@ test('The Edit form of every device: switches, the default gateway, a VM’s rol
     // a System that is a host polls others only with the Monitoring service; a guest has no port to place on an edge
     const sims = () => page.eval(`Array.from(document.querySelectorAll('#side-body [data-cat="other"] [data-sim-attr]')).map((x) => x.getAttribute('data-sim-attr'))`);
     await go('mon', 'grp|other', 'sim-section|["devices",6]', 'grp|netservices', 'more|services');
-    assert.deepEqual(await sims(), ['boot_time']);
+    assert.deepEqual((await sims()).sort(), ['boot_time', 'link_up_delay', 'los_detection']);
     await click('#side-body [data-off="monitoring"] [role="switch"]');
     assert.ok((await sims()).includes('snmp_interval'), (await sims()).join());
     await undo();
