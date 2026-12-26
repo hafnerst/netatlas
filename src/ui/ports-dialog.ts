@@ -1,10 +1,11 @@
 /**
  * Edit several ports…: one dialog for the ports of a device. Its ports are shown at once as compact tiles in the device's
  * order (click, Shift+click a run, drag; the arrow keys, Space, Shift+arrows; a filter), each with a switch that enables or
- * disables that port with one click (one undo step). Below them: what the chosen ports get (an access VLAN, a trunk's
- * VLANs, one VLAN more or less on trunks, no VLANs, their state, a port profile), then a preview, one line per change and one
- * per reason for the ports left alone. Nothing of that changes before Apply, which is one undo step for every port; the
- * dialog stays open for the next change.
+ * disables that port with one click (one undo step). Below them: what the chosen ports get (an access VLAN, a whole VLAN
+ * list, VLANs added or removed, a port profile). Under the scrolling part, right above Apply and so always in view: the
+ * preview, one line per change and one per reason for the ports left alone, or what is missing or wrong while Apply is
+ * unavailable; then what was done. Nothing of that changes before Apply, which is one undo step for every port; the dialog
+ * stays open for the next change.
  *
  * DOM only: it reads the ports and previews through `PortsDialogHost`, which also writes. Nothing is chosen for the person:
  * an action's values start empty and the preview says what is missing. Model text reaches the page only as text nodes and
@@ -30,14 +31,13 @@ export interface PortTile {
   state: 'up' | 'down' | '';
 }
 
-export type PortsAction = 'access' | 'trunk' | 'trunk-vlan' | 'clear' | 'state' | 'profile';
+export type PortsAction = 'access' | 'trunk' | 'add' | 'remove' | 'profile';
 
 /** One complete change, as the host previews and applies it. */
 export type PortsOp =
   | { kind: 'access'; vlan: number }
   | { kind: 'trunk'; vlans: number[]; native?: number }
-  | { kind: 'add' | 'remove'; vlan: number }
-  | { kind: 'clear' }
+  | { kind: 'add' | 'remove'; vlans: number[] }
   | { kind: 'state'; state: 'up' | 'down' }
   | { kind: 'profile'; id: string };
 
@@ -52,10 +52,10 @@ export interface PortsDialogHost {
   device: string;
   /** the ports as they are now, in the device's order, then its aggregates */
   tiles(): PortTile[];
-  /** may its ports carry VLANs (else only their state and profile are offered)? */
+  /** may its ports carry VLANs (else only a port profile is offered)? */
   carriesVlans: boolean;
-  /** the VLANs the model knows, with a network's name ('' none) */
-  vlans: ReadonlyArray<{ id: number; name: string }>;
+  /** the VLANs the model knows now, with a network's name ('' none) */
+  vlans(): ReadonlyArray<{ id: number; name: string }>;
   /** the model's port profiles (none: the action is not offered) */
   profiles: ReadonlyArray<{ id: string; label?: string }>;
   preview(ports: string[], op: PortsOp): PortsPreview;
@@ -69,19 +69,26 @@ export interface PortsDialogHost {
 
 const ACTIONS: ReadonlyArray<{ id: PortsAction; label: string; help: string }> = [
   { id: 'access', label: 'Access VLAN', help: 'One untagged VLAN: it replaces the VLANs of every chosen port.' },
-  { id: 'trunk', label: 'Trunk VLANs', help: 'Sets the whole list: every chosen port becomes a trunk of exactly these VLANs.' },
-  { id: 'trunk-vlan', label: 'VLAN on trunks', help: 'Adds or removes one VLAN and keeps the others. Only trunks change, access ports don’t.' },
-  { id: 'clear', label: 'Remove VLANs', help: 'The ports carry no VLANs and lose their native VLAN. Their other settings stay.' },
-  { id: 'state', label: 'Enable / disable', help: 'The state of every chosen port at once. For a single port, press its On or Off above.' },
+  { id: 'trunk', label: 'Set VLAN list', help: 'Replaces the whole list: every chosen port becomes a trunk of exactly these VLANs.' },
+  { id: 'add', label: 'Add VLANs', help: 'Adds these VLANs to every chosen port and keeps its others. An access port becomes a trunk; its own VLAN stays untagged.' },
+  { id: 'remove', label: 'Remove VLANs', help: 'Takes these VLANs off every chosen port and keeps its others. One VLAN left makes an access port; 1-4094 removes them all.' },
   { id: 'profile', label: 'Port profile', help: 'Added after a port’s other profiles; its own values still win.' },
 ];
 
-/** "10, 20, 30-39" as VLAN IDs, or what is wrong with it. */
+/** The dashes a person pastes from a document or a web page, read as "-". */
+const DASHES = /[\u2010-\u2015\u2212]/g;
+
+/** "10, 20, 30-39" as VLAN IDs, or what is wrong with it. Spaces around a range's dash are fine: "30 - 39". */
 export function parseVlanList(t: string): number[] | string {
   const out = new Set<number>();
-  for (const part of t.split(/[\s,]+/).filter((x) => x)) {
+  const tokens = t.replace(DASHES, '-').match(/[^\s,;-]+|[,;-]/g) || [];
+  for (let k = 0; k < tokens.length; k++) {
+    if (tokens[k] === ',' || tokens[k] === ';') continue;
+    // (an entry is one word, or everything a dash joins)
+    let part = tokens[k];
+    while (k + 1 < tokens.length && tokens[k + 1] !== ',' && tokens[k + 1] !== ';' && (tokens[k] === '-' || tokens[k + 1] === '-')) part += tokens[++k];
     const shown = part.length > 20 ? part.slice(0, 20) + '…' : part;
-    const m = /^(\d{1,4})(?:[-–—](\d{1,4}))?$/.exec(part);
+    const m = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(part);
     if (!m) return `“${shown}” is not a VLAN ID (1–4094) or a range such as 100-110.`;
     const a = Number(m[1]);
     const b = m[2] ? Number(m[2]) : a;
@@ -137,8 +144,11 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   let at = chosen()[0] || ids[0] || '';
   let anchor = at;
   let before = new Set(chosenSet);
-  const offered = ACTIONS.filter((a) => (a.id === 'state' ? true : a.id === 'profile' ? h.profiles.length > 0 : h.carriesVlans));
-  let action: PortsAction = offered[0].id;
+  const offered = ACTIONS.filter((a) => (a.id === 'profile' ? h.profiles.length > 0 : h.carriesVlans));
+  // (none, on a device without VLANs and profiles: its ports are only enabled and disabled)
+  let action: PortsAction = offered.length ? offered[0].id : 'access';
+  let vlans = h.vlans();
+  let names = new Map(vlans.map((v) => [v.id, v.name]));
 
   // ---------------------------------------------------------------- the ports
   const strip = e('div', { id: 'ports-strip', class: 'ports-strip', role: 'group', 'aria-label': `Ports of ${h.device}`, 'aria-describedby': 'ports-keys' });
@@ -268,11 +278,10 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   };
   const by = (f: (t: PortTile) => boolean): string[] => now.filter(f).map((t) => t.id);
   const vlanName = (v: number): string => {
-    const k = h.vlans.find((x) => x.id === v);
-    return k && k.name ? `${v} · ${k.name}` : String(v);
+    const n = names.get(v);
+    return n ? `${v} · ${n}` : String(v);
   };
-  const accessVlans = Array.from(new Set(now.filter((t) => t.mode === 'access').map((t) => t.vlan as number))).sort((a, b) => a - b);
-  const pickSel = e('select', { id: 'ports-pick-vlan', 'aria-label': 'Choose every access port of a VLAN' }, [e('option', { value: '' }, ['Access in VLAN…'])].concat(accessVlans.map((v) => e('option', { value: String(v) }, [vlanName(v)])))) as HTMLSelectElement;
+  const pickSel = e('select', { id: 'ports-pick-vlan', 'aria-label': 'Choose every access port of a VLAN' }) as HTMLSelectElement;
   pickSel.addEventListener('change', () => {
     if (!pickSel.value) return;
     const vis = new Set(shown());
@@ -282,6 +291,15 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     pickSel.value = '';
     sync();
   });
+  const trunks = pick('trunks', 'Trunks', 'Choose every trunk shown', () => by((t) => t.mode === 'trunk'));
+  /** the quick choices follow the ports as they are now: a change made here can bring the first trunk, or a new VLAN */
+  const syncPicks = (): void => {
+    const access = Array.from(new Set(now.filter((t) => t.mode === 'access').map((t) => t.vlan as number))).sort((a, b) => a - b);
+    pickSel.textContent = '';
+    pickSel.append(e('option', { value: '' }, ['Access in VLAN…']), ...access.map((v) => e('option', { value: String(v) }, [vlanName(v)])));
+    pickSel.hidden = !access.length;
+    trunks.hidden = !now.some((t) => t.mode === 'trunk');
+  };
   const none = pick('none', 'None', 'Choose no port', () => []);
   const filter = e('input', { type: 'search', id: 'ports-filter', class: 'ports-filter', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Show only the ports that match: a name, a mode such as trunk, a VLAN, a neighbour, or disabled', placeholder: 'Filter: Gi1/0/1, trunk, VLAN 10 …' }) as HTMLInputElement;
   const empty = e('p', { id: 'ports-none-shown', class: 'muted small' }, ['No port matches the filter.']);
@@ -299,8 +317,8 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     e('div', { class: 'ports-picks', role: 'group', 'aria-label': 'Choose ports' }, [
       ids.length > 8 ? filter : null,
       pick('all', 'All', 'Choose every port shown', () => ids),
-      by((t) => t.mode === 'trunk').length ? pick('trunks', 'Trunks', 'Choose every trunk shown', () => by((t) => t.mode === 'trunk')) : null,
-      accessVlans.length ? pickSel : null,
+      trunks,
+      pickSel,
       by((t) => !t.peer).length ? pick('uncabled', 'Without a cable', 'Choose every port without a cable', () => by((t) => !t.peer)) : null,
       none,
     ]),
@@ -310,7 +328,7 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   ]);
 
   // --------------------------------------------------------------- the action
-  const value = { vlan: '', vlanOther: '', more: '', native: '', change: '' as '' | 'add' | 'remove', state: '' as '' | 'up' | 'down', profile: '' };
+  const value = { vlan: '', vlanOther: '', more: '', native: '', profile: '' };
   const checked = new Set<number>();
   const uid = 'pd-' + ++uidN;
   /** a row of radio buttons drawn as one segmented control */
@@ -343,7 +361,9 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   const vlanField = (label: string): HTMLElement[] => {
     const other = text('ports-vlan-other', 'vlanOther', 'VLAN ID (1–4094)', 'The VLAN ID');
     other.hidden = value.vlan !== 'other';
-    const sel = e('select', { id: 'ports-vlan' }, [e('option', { value: '' }, ['Choose a VLAN…'])].concat(h.vlans.map((v) => e('option', { value: String(v.id) }, [vlanName(v.id)])), e('option', { value: 'other' }, ['Other…']))) as HTMLSelectElement;
+    const sel = e('select', { id: 'ports-vlan' }, [e('option', { value: '' }, ['Choose a VLAN…'])].concat(vlans.map((v) => e('option', { value: String(v.id) }, [vlanName(v.id)])), e('option', { value: 'other' }, ['Other…']))) as HTMLSelectElement;
+    // (the chosen VLAN can be gone from the model, after Undo: then none is chosen)
+    if (value.vlan !== 'other' && !vlans.some((v) => String(v.id) === value.vlan)) value.vlan = '';
     sel.value = value.vlan;
     sel.addEventListener('change', () => {
       value.vlan = sel.value;
@@ -353,7 +373,8 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     });
     return [e('label', { class: 'dl-label' }, [label, sel]), other];
   };
-  const trunkVlans = (): number[] | string => {
+  /** the VLANs ticked and typed: one picker for the whole list, and for adding and removing */
+  const pickedVlans = (): number[] | string => {
     const more = parseVlanList(value.more);
     return typeof more === 'string' ? more : Array.from(new Set(more.concat(Array.from(checked)))).sort((a, b) => a - b);
   };
@@ -362,7 +383,7 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   /** the native VLAN's choices follow the trunk's VLANs: only a carried one can be chosen */
   const syncNative = (): void => {
     if (!native) return;
-    const vs = trunkVlans();
+    const vs = pickedVlans();
     const list = typeof vs === 'string' ? [] : vs;
     const key = 'k' + list.join();
     if (key === nativeKey) return;
@@ -380,37 +401,35 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     nativeKey = '';
     help.textContent = (ACTIONS.find((x) => x.id === action) as (typeof ACTIONS)[number]).help;
     if (action === 'access') values.append(...vlanField('VLAN (untagged)'));
-    else if (action === 'trunk-vlan') {
-      values.append(
-        segments('Add or remove', 'data-vlan-change', [{ id: 'add', label: 'Add' }, { id: 'remove', label: 'Remove' }], () => value.change, (v: 'add' | 'remove') => (value.change = v)),
-        ...vlanField('VLAN'),
-      );
-    } else if (action === 'trunk') {
-      const list = e('div', { id: 'ports-trunk-list', class: 'assign-checks', role: 'group', 'aria-label': 'The VLANs of the trunk' }, h.vlans.map((v) => {
-        const c = e('input', { type: 'checkbox', 'data-vlan': String(v.id) }) as HTMLInputElement;
-        c.checked = checked.has(v.id);
+    else if (action !== 'profile') {
+      // (a ticked VLAN the model no longer has, after Undo, stays there to untick)
+      const known = Array.from(new Set(vlans.map((v) => v.id).concat(Array.from(checked)))).sort((a, b) => a - b);
+      const label = action === 'add' ? 'VLANs to add' : action === 'remove' ? 'VLANs to remove' : 'VLANs (tagged)';
+      const list = e('div', { id: 'ports-trunk-list', class: 'assign-checks', role: 'group', 'aria-label': label }, known.map((v) => {
+        const c = e('input', { type: 'checkbox', 'data-vlan': String(v) }) as HTMLInputElement;
+        c.checked = checked.has(v);
         c.addEventListener('change', () => {
-          if (c.checked) checked.add(v.id);
-          else checked.delete(v.id);
+          if (c.checked) checked.add(v);
+          else checked.delete(v);
           sync();
         });
-        return e('label', { class: 'assign-check' }, [c, e('span', {}, [vlanName(v.id)])]);
+        return e('label', { class: 'assign-check' }, [c, e('span', {}, [vlanName(v)])]);
       }));
-      if (!h.vlans.length) list.appendChild(e('span', { class: 'muted small' }, ['The model has no VLANs yet: write them below.']));
-      const sel = e('select', { id: 'ports-native' }) as HTMLSelectElement;
-      sel.addEventListener('change', () => {
-        value.native = sel.value;
-        sync();
-      });
-      native = sel;
+      if (!known.length) list.appendChild(e('span', { class: 'muted small' }, ['The model has no VLANs yet: write them below.']));
       values.append(
-        e('div', { class: 'dl-label' }, ['VLANs (tagged)', list]),
+        e('div', { class: 'dl-label' }, [label, list]),
         e('label', { class: 'dl-label' }, ['More VLANs or ranges', text('ports-vlans', 'more', '40, 100-110')]),
-        e('label', { class: 'dl-label' }, ['Native VLAN (untagged)', sel]),
       );
-    } else if (action === 'state') {
-      values.append(segments('Enable or disable', 'data-port-state', [{ id: 'up', label: 'Enable' }, { id: 'down', label: 'Disable' }], () => value.state, (v: 'up' | 'down') => (value.state = v)));
-    } else if (action === 'profile') {
+      if (action === 'trunk') {
+        const sel = e('select', { id: 'ports-native' }) as HTMLSelectElement;
+        sel.addEventListener('change', () => {
+          value.native = sel.value;
+          sync();
+        });
+        native = sel;
+        values.append(e('label', { class: 'dl-label' }, ['Native VLAN (untagged)', sel]));
+      }
+    } else {
       const sel = e('select', { id: 'ports-profile' }, [e('option', { value: '' }, ['Choose a port profile…'])].concat(h.profiles.map((p) => e('option', { value: p.id }, [p.label && p.label !== p.id ? `${p.label} (${p.id})` : p.id])))) as HTMLSelectElement;
       sel.value = value.profile;
       sel.addEventListener('change', () => {
@@ -423,33 +442,47 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   };
   /** the complete operation the fields describe; or what is still missing (`hint`) or wrong (`error`) */
   const opOf = (): { op: PortsOp } | { hint: string } | { error: string } => {
-    if (action === 'clear') return { op: { kind: 'clear' } };
-    if (action === 'state') return value.state ? { op: { kind: 'state', state: value.state } } : { hint: 'Choose Enable or Disable.' };
     if (action === 'profile') return value.profile ? { op: { kind: 'profile', id: value.profile } } : { hint: 'Choose a port profile.' };
-    if (action === 'trunk') {
-      const l = trunkVlans();
+    if (action !== 'access') {
+      const l = pickedVlans();
       if (typeof l === 'string') return { error: l };
+      if (action !== 'trunk') return l.length ? { op: { kind: action, vlans: l } } : { hint: `Choose the VLANs to ${action}.` };
       if (!l.length) return { hint: 'Choose the VLANs of the trunk.' };
       if (l.length < 2) return { error: 'A trunk carries two or more VLANs. For one VLAN, choose Access VLAN.' };
       return { op: { kind: 'trunk', vlans: l, ...(value.native ? { native: Number(value.native) } : {}) } };
     }
-    if (action === 'trunk-vlan' && !value.change) return { hint: 'Choose Add or Remove.' };
     if (!value.vlan || (value.vlan === 'other' && !value.vlanOther.trim())) return { hint: 'Choose the VLAN.' };
     const l = parseVlanList(value.vlan === 'other' ? value.vlanOther : value.vlan);
     if (typeof l === 'string') return { error: l };
-    if (l.length !== 1) return { error: action === 'access' ? 'Enter one VLAN ID. Several VLANs make a trunk.' : 'Enter one VLAN ID.' };
-    return { op: action === 'access' ? { kind: 'access', vlan: l[0] } : { kind: value.change as 'add' | 'remove', vlan: l[0] } };
+    if (l.length !== 1) return { error: 'An access port has one VLAN. For several VLANs or a range, choose Set VLAN list.' };
+    return { op: { kind: 'access', vlan: l[0] } };
   };
 
   const preview = e('div', { id: 'ports-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite', 'aria-label': 'Preview' });
-  const apply = e('button', { type: 'button', id: 'ports-apply', class: 'primary', title: 'One undo step for every port' }, ['Apply']) as HTMLButtonElement;
+  const apply = e('button', { type: 'button', id: 'ports-apply', class: 'primary', title: 'One undo step for every port', 'aria-describedby': 'ports-preview' }, ['Apply']) as HTMLButtonElement;
   const undo = e('button', { type: 'button', id: 'ports-undo', title: 'Take back the last change made here (Ctrl+Z)' }, ['Undo']) as HTMLButtonElement;
   const done = e('p', { id: 'ports-done', class: 'small', role: 'status', 'aria-live': 'polite' });
   /** the steps written since the dialog opened: only these are undone from here */
   let steps = 0;
+  /** what Apply just wrote, shown until the ports or the values change (else the preview would say that nothing changes) */
+  let applied: { key: string; lines: string[] } | null = null;
+  const opKey = (ps: string[], op: PortsOp): string => JSON.stringify([ps, op]);
+  const focusPorts = (): void => ((cells.get(at) as Cell).box.hidden ? filter : (cells.get(at) as Cell).tile).focus({ preventScroll: true });
   const reread = (said: string): void => {
     now = h.tiles();
     drawTiles();
+    const known = JSON.stringify(vlans);
+    vlans = h.vlans();
+    names = new Map(vlans.map((v) => [v.id, v.name]));
+    syncPicks();
+    if (JSON.stringify(vlans) !== known) {
+      // the VLANs to choose from changed with the model: drawn again, with the focus where it was
+      const f = d.activeElement;
+      const sel = f && values.contains(f) ? (f.id ? `#${f.id}` : `[data-vlan="${f.getAttribute('data-vlan')}"]`) : '';
+      drawValues();
+      const to = sel ? (values.querySelector(sel) as HTMLElement | null) : null;
+      if (to) to.focus({ preventScroll: true });
+    }
     done.textContent = said;
     undo.disabled = !steps;
     sync();
@@ -461,18 +494,23 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
   const takeBack = (): void => {
     if (!steps) return;
     steps--;
+    applied = null;
     h.undo();
     reread('Undone.');
-    if (undo.disabled && d.activeElement !== strip && !strip.contains(d.activeElement)) (cells.get(at) as Cell).tile.focus();
+    if (undo.disabled && (d.activeElement === undo || d.activeElement === d.body)) focusPorts();
   };
   undo.disabled = true;
   undo.addEventListener('click', takeBack);
   apply.addEventListener('click', () => {
     const o = opOf();
     if (apply.disabled || !('op' in o)) return;
-    did(h.apply(chosen(), o.op));
+    const ps = chosen();
+    const lines = h.preview(ps, o.op).changes;
+    const said = h.apply(ps, o.op);
+    applied = said ? { key: opKey(ps, o.op), lines } : null;
+    did(said);
     // (Apply is off now: the keyboard goes back to the ports)
-    if (apply.disabled) (cells.get(at) as Cell).tile.focus({ preventScroll: true });
+    if (apply.disabled) focusPorts();
   });
 
   // ------------------------------------------------- what follows from the state
@@ -485,7 +523,9 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
       c.tile.tabIndex = c.sw.tabIndex = id === at ? 0 : -1;
     });
     const hidden = ids.length - shown().length;
-    count.textContent = `${ps.length} of ${plural(ids.length, 'port')} chosen${hidden ? `, ${ids.length - hidden} shown` : ''}`;
+    // (a chosen port the filter hides is still changed by Apply: said)
+    const unseen = ps.filter((p) => (cells.get(p) as Cell).box.hidden).length;
+    count.textContent = `${ps.length} of ${plural(ids.length, 'port')} chosen${unseen ? ` (${unseen} hidden by the filter)` : ''}${hidden ? `, ${ids.length - hidden} shown` : ''}`;
     none.disabled = !ps.length;
     syncNative();
     const key = ps.join('\n');
@@ -499,32 +539,44 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     const hint = wrong ? '' : !ps.length ? 'Choose the ports to change.' : 'hint' in o ? o.hint : '';
     const p: PortsPreview = !wrong && !hint && 'op' in o ? h.preview(ps, o.op) : { changes: [], left: [] };
     apply.disabled = !p.changes.length;
-    const now2 = JSON.stringify([wrong, hint, p]);
+    const wrote = applied && !wrong && !hint && 'op' in o && applied.key === opKey(ps, o.op) && !p.changes.length ? applied.lines : null;
+    const now2 = JSON.stringify([wrong, hint, p, wrote]);
     if (now2 === drawn) return;
     drawn = now2;
     preview.textContent = '';
     preview.setAttribute('data-state', wrong ? 'error' : hint ? 'incomplete' : 'ok');
     if (wrong || hint) preview.appendChild(e('div', { class: wrong ? 'field-err' : 'range-hint muted' }, [wrong || hint]));
-    else {
-      if (!p.changes.length) preview.appendChild(e('div', { class: 'range-count' }, ['Nothing changes.']));
+    else if (wrote) {
+      preview.appendChild(e('div', { class: 'range-count' }, ['Applied:']));
+      for (const x of wrote) preview.appendChild(e('div', { 'data-preview': 'applied' }, [x]));
+    } else {
+      if (!p.changes.length) preview.appendChild(e('div', { class: 'range-count' }, ['Nothing to apply: no chosen port would change.']));
       for (const x of p.changes) preview.appendChild(e('div', { 'data-preview': 'change' }, [x]));
       for (const x of p.left) preview.appendChild(e('div', { 'data-preview': 'left', class: 'muted' }, [x]));
     }
+    // (a longer preview leaves less room above it: the field being filled in stays in view)
+    const f = d.activeElement;
+    if (f && values.contains(f)) f.scrollIntoView({ block: 'nearest' });
   };
   drawTiles();
+  syncPicks();
   drawValues();
   const acts = segments('What the chosen ports get', 'data-ports-action', offered, () => action, (a: PortsAction) => {
     action = a;
     drawValues();
   });
-  const root = e('div', { id: 'ports-dialog', class: 'ports-dialog-body' }, [portsBox, e('div', { class: 'dl-label' }, ['The chosen ports get', acts]), help, values, preview, done]);
-  root.addEventListener('keydown', (ev) => {
+  const root = e('div', { id: 'ports-dialog', class: 'ports-dialog-body' }, [portsBox].concat(offered.length ? [e('div', { class: 'dl-label' }, ['The chosen ports get', acts]), help, values] : []));
+  // on the page while the dialog is open: the focus may be on its buttons, or on nothing after a click beside a control
+  const onKey = (ev: KeyboardEvent): void => {
     const t = ev.target as HTMLInputElement;
+    const dialog = root.closest('dialog');
+    if (!dialog || !(t === (d.body as HTMLElement) || dialog.contains(t))) return;
     if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'z' && !(t.tagName === 'INPUT' && (t.type === 'text' || t.type === 'search'))) {
       ev.preventDefault();
       takeBack();
     }
-  });
+  };
+  d.addEventListener('keydown', onKey);
   sync();
   await showDialog({
     title: `Edit several ports of ${h.device}`,
@@ -533,13 +585,16 @@ export async function editPorts(h: PortsDialogHost, showDialog: (o: DialogOpts) 
     focus: '#ports-strip .port-tile[tabindex="0"]',
     body: [root],
     buttons: [{ label: 'Close', value: 'cancel' }],
-    // (Apply and Undo leave the dialog open, so they are not buttons of showDialog)
+    // (Apply and Undo leave the dialog open, so they are not buttons of showDialog; the preview is between the scrolling
+    // part and the buttons, so why Apply is unavailable, and what it did, can always be read)
     ready: (dialog) => {
       const btns = dialog.querySelector('.modal-btns') as HTMLElement;
       btns.prepend(undo);
-      btns.append(apply);
+      btns.before(e('div', { class: 'ports-result' }, [offered.length ? preview : null, done]));
+      if (offered.length) btns.append(apply);
     },
   });
+  d.removeEventListener('keydown', onKey);
   h.selected([]);
 }
 

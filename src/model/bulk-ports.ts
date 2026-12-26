@@ -6,24 +6,23 @@
  *
  *   access     the ports become access ports of one VLAN (no native);
  *   trunk      the ports become trunks of a VLAN list, with an optional native;
- *   add        a VLAN is added to each trunk's list;
- *   remove     a VLAN is taken out of each trunk's list (a native that is
- *              removed goes too);
- *   clear      the ports lose their VLANs and their native VLAN;
+ *   add        VLANs are added to each port's own; an access port becomes a
+ *              trunk whose native VLAN is the one it had (it stays untagged);
+ *   remove     VLANs are taken off each port (a native that is removed goes
+ *              too); with one left it is an access port, with none it has no
+ *              VLAN;
  *   state      the ports' administrative state, up or down.
  *
  * A port is a physical one or an aggregate (a logical interface with members).
  *
- * add and remove change trunks only: an access port is never made a trunk by
- * them, nor a trunk an access port (one VLAN left would be one). A routed
- * port, a VLAN interface, an aggregate's member (it takes the aggregate's
- * VLANs) and a port without the VLAN (remove) are left as they are, and said
- * so. Every VLAN operation is linear in a port's VLANs: a plan runs on each
+ * A routed port, an aggregate's member (it takes the aggregate's VLANs) and a
+ * port that carries all of the VLANs already (add) or none of them (remove)
+ * are left as they are, and said so. Every VLAN operation is linear in a port's VLANs: a plan runs on each
  * key a person types.
  */
 import { Device, Interface, VLAN_MAX, VlanRange } from './types';
 
-export type BulkOp = { kind: 'access'; vlan: number } | { kind: 'trunk'; vlans: number[]; native?: number } | { kind: 'add'; vlan: number } | { kind: 'remove'; vlan: number } | { kind: 'clear' } | { kind: 'state'; state: 'up' | 'down' };
+export type BulkOp = { kind: 'access'; vlan: number } | { kind: 'trunk'; vlans: number[]; native?: number } | { kind: 'add' | 'remove'; vlans: number[] } | { kind: 'state'; state: 'up' | 'down' };
 
 /** What is written on a port: its VLANs and native (none: removed), or its administrative state. */
 export type PortWrite = { vlans: number[]; native?: number } | { adminState: 'up' | 'down' };
@@ -80,6 +79,7 @@ export function planPortEdit(device: Device, ports: string[], op: BulkOp, member
   for (const l of device.logical) for (const m of l.members) if (!lagOf.has(m)) lagOf.set(m, l.id);
   // (one list for every port that gets it)
   const list = op.kind === 'trunk' ? Array.from(new Set(op.native !== undefined ? op.vlans.concat([op.native]) : op.vlans)).sort((a, b) => a - b) : [];
+  const named = new Set(op.kind === 'add' || op.kind === 'remove' ? op.vlans : []);
   bulkPorts(device).forEach((i) => {
     if (!wanted.has(i.id)) return;
     if (op.kind === 'state') {
@@ -98,22 +98,22 @@ export function planPortEdit(device: Device, ports: string[], op: BulkOp, member
     if (lag !== undefined) return left(`a member of ${lag}: it takes the VLANs of ${lag}`);
     let next: { vlans: number[]; native?: number };
     if (op.kind === 'access') next = { vlans: [op.vlan] };
-    else if (op.kind === 'clear') next = { vlans: [] };
     else if (op.kind === 'trunk') {
       if (list.length === 1) return left('one VLAN makes an access port: use Access VLAN, or name more VLANs');
       next = { vlans: list, native: op.native };
     } else {
-      if (!cur.length) return left('no VLAN: not a trunk');
-      if (cur.length === 1) return left('an access port');
-      const has = cur.indexOf(op.vlan) >= 0;
+      const had = new Set(cur);
+      const these = named.size === 1 ? `VLAN ${op.vlans[0]}` : 'these VLANs';
       if (op.kind === 'add') {
-        if (has) return left(`already carries VLAN ${op.vlan}`);
-        next = { vlans: cur.concat([op.vlan]).sort((a, b) => a - b), native: i.native };
+        const more = Array.from(named).filter((v) => !had.has(v));
+        if (!more.length) return left(`already carries ${these}`);
+        // (an access port's VLAN is untagged: as the trunk's native it stays so)
+        next = { vlans: cur.concat(more).sort((a, b) => a - b), native: cur.length === 1 ? cur[0] : i.native };
       } else {
-        if (!has) return left(`does not carry VLAN ${op.vlan}`);
-        const rest = cur.filter((v) => v !== op.vlan);
-        if (rest.length < 2) return left(rest.length ? `only VLAN ${rest[0]} would be left, which makes it an access port` : 'its only VLAN');
-        next = { vlans: rest, native: i.native === op.vlan ? undefined : i.native };
+        const rest = cur.filter((v) => !named.has(v));
+        if (rest.length === cur.length) return left(named.size === 1 ? `does not carry ${these}` : `carries none of ${these}`);
+        // (one VLAN is an access port, which has no native)
+        next = { vlans: rest, native: rest.length < 2 || (i.native !== undefined && named.has(i.native)) ? undefined : i.native };
       }
     }
     const after = portText(next.vlans, next.native);

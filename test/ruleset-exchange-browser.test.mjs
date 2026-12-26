@@ -5,6 +5,7 @@
 //   - Import… of an edited CSV (a changed port, a new row with a blank id): the plan names both, Import writes ONE
 //     undo step, the editor reopens over the new rows, one Undo gives the YAML back byte for byte;
 //   - a file with an error (-1 port, a bare address instead of a CIDR) shows the plan with the error and writes nothing;
+//   - Import… of an .xlsm with a corrupt VBA project: its rows, and the note that the macros were ignored;
 //   - a stale file (the model changed after the export) is a conflict until the user takes the file's version;
 //   - view only: Import… refuses, the model unchanged.
 import { test } from 'node:test';
@@ -22,6 +23,23 @@ const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETAT
 const S = load('model/ruleset-sheets.js');
 const IP = load('model/ruleset-import-plan.js');
 const C = load('model/rules-csv.js');
+const Z = load('model/zip.js');
+
+/** An exported .xlsx as a macro-enabled workbook with a VBA project (stored, its checksum then broken: reading it would fail). */
+async function xlsmOf(bytes) {
+  const dir = Z.readZipDirectory(bytes);
+  const files = [];
+  for (const name of dir.entries.keys()) {
+    const { data } = await Z.readZipPart(dir, name);
+    const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
+    files.push({ name, data: name === '[Content_Types].xml' ? new TextEncoder().encode(new TextDecoder().decode(data).replace(type, 'application/vnd.ms-excel.sheet.macroEnabled.main+xml')) : data });
+  }
+  const mark = 'NOT A VBA PROJECT';
+  const out = Buffer.from(Z.storedZip(files.concat([{ name: 'xl/vbaProject.bin', data: new TextEncoder().encode(mark) }])));
+  out[out.indexOf(mark)] ^= 1;
+  assert.match((await Z.readZipPart(Z.readZipDirectory(new Uint8Array(out)), 'xl/vbaProject.bin')).error, /checksum/);
+  return out;
+}
 
 /** The page's downloads (Blob URLs and anchor clicks captured, nothing saved): [{name, base64}]. */
 const CAPTURE = `(() => {
@@ -144,6 +162,19 @@ test('export CSV/XLSX and import through the ruleset editor: one undo step, noth
     await page.eval('netatlas.undo(), true');
     await page.settle(50);
     assert.equal(await page.eval('netatlas.exportText()'), before, 'one Undo: the YAML is byte-identical');
+
+    // ---- the same edit in an .xlsm: read like an .xlsx, the note names the ignored macros
+    const macroRows = rows.map((r, i) => (i === target ? { ...r, 'd-port': edited[target][dport] } : r));
+    const macroPath = join(dir, 'edited.xlsm');
+    writeFileSync(macroPath, await xlsmOf(S.rulesetXlsx({ kind: 'communication_matrix', device: 'edge1', rows: macroRows }).bytes));
+    await openExchange(page, 'communication_matrix', 'import');
+    assert.match(await page.eval(`document.querySelector('#modal input[data-act="rs-import-file"]').accept`), /\.xlsm/);
+    await importFile(page, macroPath);
+    assert.equal(await page.eval(`document.querySelectorAll('#modal .rs-rv-row').length`), 1, 'one changed row (the rest unchanged and hidden)');
+    assert.match(await page.eval(`document.querySelector('#modal .rs-rv-notes').textContent`), /The workbook's macros were ignored: NetAtlas reads only its cells\./);
+    assert.ok(await page.eval(`document.querySelector('#modal .rs-rv-notes').checkVisibility()`), 'the note is shown');
+    await closeEditor(page);
+    assert.equal(await page.eval('netatlas.exportText()'), before, 'closed without taking anything');
 
     // ---- a file with errors: the review shows them, nothing can be applied
     const bad = table.rows.map((r) => r.slice());

@@ -98,6 +98,8 @@ async function main() {
     const r = await office(args);
     check(`LibreOffice opens and saves ${x.name} again`, !r.timeout && existsSync(join(out, x.name)), r.timeout ? 'timed out' : '');
     if (x.f !== 'csv') {
+      // saved as .xlsm: LibreOffice's macro-enabled workbook, for the import below
+      await office(['--convert-to', 'xlsm:Calc MS Excel 2007 VBA XML', '--outdir', out, x.p]);
       const fo = join(dir, 'fods', x.f);
       mkdirSync(fo, { recursive: true });
       await office(['--convert-to', 'fods', '--outdir', fo, x.p]);
@@ -146,6 +148,16 @@ async function main() {
     const plan = IP.planRulesetImport('edge1', rowsOf(x.kind), t);
     const c = plan.counts;
     check(`${x.name} after LibreOffice: every row unchanged`, c.unchanged === rowsOf(x.kind).length && !c.changed && !c.new && !c.conflict && !c.invalid, JSON.stringify(c));
+  }
+  for (const x of files.filter((f) => f.f === 'xlsx')) {
+    const p = join(dir, 'resaved', x.f, x.name.replace(/\.xlsx$/, '.xlsm'));
+    if (!existsSync(p)) {
+      check(`LibreOffice saves ${x.name} as .xlsm`, false);
+      continue;
+    }
+    const r = await E.readImportFile(new File([readFileSync(p)], 'rules.xlsm'), x.kind);
+    const c = r.error ? null : IP.planRulesetImport('edge1', rowsOf(x.kind), r.table).counts;
+    check(`${x.name} saved as .xlsm by LibreOffice: every row unchanged`, !!c && c.unchanged === rowsOf(x.kind).length && !c.changed && !c.new && !c.conflict && !c.invalid, r.error || JSON.stringify(c));
   }
   note('a CSV opened in LibreOffice with the default (Standard) columns turns "80,443" into 80443: NetAtlas refuses that row on import; read CSVs with every column as Text, or use the .xlsx');
 

@@ -148,12 +148,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   their settings name by a management interface only, in Trace path, the
   dependencies and the simulation, also when the management cable fails.
 
-- **Edit several ports…** (formerly *Bulk edit ports…*) opens in the
-  Inspector in place of *Interfaces & VLANs*, not in a floating window.
-  Ports are picked on a port strip (click, `Shift`+click or drag for a run,
-  quick picks), the picked ports are marked in the diagram, and five actions
-  remain: Access VLAN, Trunk VLANs, VLAN on trunks, Enable / disable (new)
-  and Port profile. The preview groups the changes.
+- **Edit several ports…** (formerly *Bulk edit ports…*): ports are picked
+  on a port strip (click, `Shift`+click or drag for a run, quick picks), the
+  picked ports are marked in the diagram, and the actions are Access VLAN,
+  Set VLAN list, Add VLANs, Remove VLANs and Port profile; each port has its
+  own On / Off. The preview groups the changes.
 - **One NAT rule for TCP and UDP**: `p-type: TCP,UDP` on a NAT row.
 - **Clients from the device settings**: a switch, router or firewall whose
   settings name an AAA, syslog or NTP server (`aaa.servers`,
@@ -411,8 +410,18 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   the row keys also work from the open cell.
   Choosing a NAT host no longer overwrites a written `nat-ip` or
   `translation-ip`.
-- **Rule spreadsheets are `.xlsx` and CSV only.** A workbook with macros
-  (`.xlsm`) is refused: save it as `.xlsx`.
+- **Rule spreadsheets:** import reads CSV, `.xlsx` and `.xlsm` (its macros
+  are ignored: only the cells are read); export writes `.xlsx` and CSV.
+- **Edit several ports…** has **Set VLAN list** (was *Trunk VLANs*), **Add
+  VLANs** and **Remove VLANs**: the last two take several VLANs and ranges,
+  work on every chosen port and keep its other VLANs (an access port that
+  gains a VLAN becomes a trunk with its VLAN as native). The bulk *Enable /
+  disable* is gone: each port has its On / Off.
+- **Rule grids** (communication matrix, NAT rules): select several rows and
+  delete them at once with `Delete`, the bar's **Delete…** or the row menu.
+  Every delete of rows asks first in a small pop-up that names them, in
+  place of the "Delete rows" panel; `Delete` with rows selected deletes them
+  rather than emptying a cell.
 - **Removed:** `simulation:` on an interface or a logical interface is
   ignored with a warning; write the attributes in the device's
   `simulation:`. `stp_cost`, `stp_port_priority` and `stp_root_guard` are
@@ -566,6 +575,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   still applies where no setting is written.
 
 ### Fixed
+
+- **Edit several ports…** always shows why **Apply** is unavailable and what
+  it changed, right above the button; with many ports or in a small window
+  this was out of view. VLAN ranges with spaces (`1 - 100`) or a pasted dash
+  are accepted, and the quick picks follow changes made in the dialog.
 
 - **Communication matrix:** `filter-group` offers the device's filter groups,
   not its zones and interfaces; NAT `network-interface` offers interfaces only.

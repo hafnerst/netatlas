@@ -2739,8 +2739,8 @@ export class ModelDoc {
         if (!base) continue;
         const w = r.write as PortWrite;
         const order = this.orderFor(base);
+        this.ensureMap(base, order);
         if ('adminState' in w) {
-          this.ensureMap(base, order);
           this.setAt(base.concat('admin_state'), strNode(w.adminState), order);
           n++;
           continue;
