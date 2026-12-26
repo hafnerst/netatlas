@@ -14,6 +14,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Consistency check `stp-on-aggregate-member`:** a member of an aggregate
+  whose own settings or port profile state PortFast, BPDU, root or loop
+  guard, STP path cost or port priority: the aggregate is the spanning-tree
+  port, so the member's value has no effect.
+
 - **STP path cost and port priority of a switch port** (`l2.stp_cost`,
   `l2.stp_port_priority`): settings in the port's Configuration card, under
   More…. The simulation elects the spanning tree with them, and the device

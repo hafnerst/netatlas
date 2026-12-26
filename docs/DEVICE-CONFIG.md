@@ -291,7 +291,8 @@ are written by the same rules as everything else in this file.
   a priority it is 128. The cost is on the long scale (20 000 at 1 Gbit/s): a
   generator for a platform on the short scale switches it to the long one
   (Cisco: `spanning-tree pathcost method long`). An aggregate's values are the
-  aggregate's, not its members'.
+  aggregate's, not its members': a spanning-tree setting stated on a member is
+  exported as written, and the check `stp-on-aggregate-member` warns about it.
 * **An IDS/IPS's and a Security gateway's data ports carry no `settings`.** Only
   their management interfaces do: a port setting of the device or of a profile
   (LLDP, CDP) is written on those, and never on an inspected or a domain port.

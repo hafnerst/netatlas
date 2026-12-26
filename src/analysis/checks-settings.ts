@@ -14,6 +14,9 @@
  *   management-admitted-nowhere  a login service or SNMP that is stated on, where an input / control-plane group that
  *                           applies everywhere (no bind, or one at ANY) and denies by default has no row that admits
  *                           its port: nobody can reach it (a group bound to some interfaces shuts it there on purpose);
+ *   stp-on-aggregate-member  a spanning-tree port setting (PortFast, BPDU, root or loop guard, path cost, port priority)
+ *                           written on a member of an aggregate or by its port profile: the aggregate is the bridge port,
+ *                           so the member's value has no effect (a device-wide port default is not reported);
  *   secure-off-not-stated   a feature whose hardened state is off (Telnet, HTTP, CDP …) that nobody states: the
  *                           device's own default decides, and it is often on (one finding per device);
  *   feature-incomplete      a feature that is on without what it needs (NTP without servers, SNMPv3 without users,
@@ -54,6 +57,9 @@ const sd = (d: Device): SettingsDevice => ({ ...(d as unknown as SettingsDevice)
 /** The services the allowed networks limit: logins by management.allowed_networks, SNMP by snmp.allowed_networks. */
 const LOGIN_PORTS = [22, 23, 80, 443, 830];
 const SNMP_PORT = 161;
+
+/** The spanning-tree settings of a port: on a member of an aggregate the aggregate holds them (the simulation reads its bridge port). */
+const STP_PORT_SETTINGS = ['l2.portfast', 'l2.bpdu_guard', 'l2.root_guard', 'l2.loop_guard', 'l2.stp_cost', 'l2.stp_port_priority'];
 
 /** The login services and SNMP a device states on, with the port each answers on (an SSH port it states moves SSH). */
 function servicesOn(eff: Map<string, { value: unknown }>): Array<{ label: string; ptype: 'TCP' | 'UDP'; port: number }> {
@@ -209,6 +215,36 @@ export const SETTINGS_CHECKS: CheckDef[] = [
           const admits = (s: { ptype: string; port: number }) => accepts.some((r) => r.gaps.length > 0 || r.ptype === undefined || r.ptype === 'IPV4' || r.ptype === 'IPV6' || (r.ptype === s.ptype && (!r.dport || portsHold(r.dport, s.port))));
           const shut = services.filter((s) => !admits(s));
           if (shut.length) emit({ message: `${d.id}: ${shut.map((s) => `${s.label} (${s.ptype} ${s.port})`).join(', ')} ${shut.length > 1 ? 'are' : 'is'} on, but its ${g.kind} group ${g.name} denies by default and no row admits ${shut.length > 1 ? 'them' : 'it'}: the group holds every way in, so nobody can reach ${shut.length > 1 ? 'them' : 'it'}. Add a row from the management network, or turn the service off`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'policy.filter_groups' } });
+        }
+      }
+    },
+  },
+  {
+    id: 'stp-on-aggregate-member',
+    severity: 'warning',
+    title: 'A spanning-tree setting on a member of an aggregate: the aggregate is the spanning-tree port',
+    reads: 'logical interfaces: members; settings: l2.portfast / bpdu_guard / root_guard / loop_guard / stp_cost / stp_port_priority of the members (switches with settings)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!configured(d)) continue;
+        const cls = settingsClass(d);
+        if (cls !== 'l2switch' && cls !== 'l3switch') continue;
+        for (const agg of d.logical) {
+          for (const m of agg.members) {
+            const eff = effectiveSettings(sm(model), sd(d), m);
+            // written for this port (its own value or its port profile); a device-wide default of every port is not its choice
+            const own = STP_PORT_SETTINGS.filter((id) => {
+              const v = eff.get(id);
+              return !!v && (v.origin.kind === 'port' || v.origin.kind === 'port-profile');
+            });
+            if (!own.length) continue;
+            const labels = own.map((id) => (catalogSetting(id) as SettingDef).label);
+            emit({
+              message: `${d.id}:${m} is a member of ${agg.id}, yet states ${labels.join(', ')}: the aggregate is the spanning-tree port, so the member’s value has no effect. Write it on ${agg.id}`,
+              refs: [`iface:${d.id}:${agg.id}`, `iface:${d.id}:${m}`],
+              at: { ref: `iface:${d.id}:${m}`, field: 'settings' },
+            });
+          }
         }
       }
     },
