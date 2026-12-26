@@ -53,6 +53,7 @@ import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
 import { HostDraft } from '../model/host-draft';
 import { modelAddresses } from '../model/host-picks';
 import { hostModelInfo, ipsecPlaces, rulesetCtx } from '../model/ruleset-ctx';
+import { CellNames, cellSuggestions } from '../model/rule-suggest';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -3175,18 +3176,17 @@ export class App {
     const pol = dev.policy;
     const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
     const version = md.version;
-    const suggest = (col: { kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
+    const names: CellNames = {
+      devices: model.devices.map((d) => d.id),
+      networks: model.networks,
+      interfaces: ifaces.map((i) => i.id),
+      zones: pol ? pol.zones.map((z) => z.name) : [],
+      groups: pol ? pol.filterGroups.map((g) => g.name) : [],
+      ipsec: ipsecPlaces(dev),
+    };
+    const suggest = (col: { id: string; kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
       const f2 = filter.trim().toLowerCase();
-      const all: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
-      if (col.kind === 'host') {
-        // (the editor itself offers the hosts, each with its address: model/host-list.ts suggestHosts)
-        for (const d of model.devices) all.push({ value: d.id, detail: 'Device' });
-        for (const n of model.networks) all.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
-      }
-      for (const i of ifaces) all.push({ value: i.id, detail: 'Interface' });
-      for (const z of dev.policy ? dev.policy.zones : []) all.push({ value: z.name, detail: 'Zone' });
-      if ((col as { id?: string }).id === 'ingress') for (const p of ipsecPlaces(dev)) all.push({ value: p, detail: 'Came through this IPsec peer' });
-      return all.filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
+      return cellSuggestions(col, names).filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
     };
     const res = await openRulesetEditor({
       doc: this.doc,

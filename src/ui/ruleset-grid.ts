@@ -619,10 +619,11 @@ export class RulesetGrid {
     }
     this.activate(c.row, c.col);
     // A second press starts the edit from `click`'s detail: the first click does not replace the cells any more, so the
-    // browser's own dblclick works too, but a script or an older browser may send only the clicks. A closed list opens at once.
+    // browser's own dblclick works too, but a script or an older browser may send only the clicks. A closed list, and a cell
+    // that picks one of the device's names (an interface, a zone, a filter group), opens at once.
     const row = this.host.rowAt(c.row);
     const col = this.host.columns()[c.col];
-    if (col && col.kind !== 'id' && (e.detail >= 2 || this.listOf(row, col) !== null)) this.startEdit();
+    if (col && col.kind !== 'id' && (e.detail >= 2 || this.listOf(row, col) !== null || (picksName(col) && !this.host.readOnly()))) this.startEdit();
   }
 
   /** The closed list a cell offers now (null: free text, or the cell takes no value). */
@@ -792,12 +793,18 @@ export class RulesetGrid {
       const inp = el(d, 'input', { type: 'text', class: 'rs-field' + (col.mono ? ' mono' : ''), 'aria-label': `${col.id} of ${row.id}`, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
       inp.value = initial !== undefined ? initial : current;
       field = inp;
+      // the list is there as soon as the cell is edited: the whole list until something is typed (the cell's text is no filter)
+      let typed = initial !== undefined;
+      inp.addEventListener('input', () => {
+        typed = true;
+      });
+      const filter = (f: string): string => (typed ? f : '');
       if (this.host.hostSuggest && this.host.hostSuggest(row, col, '') !== null) {
         // a host with its address: a pick fills this cell and the one beside it. Nothing is active until an arrow key says so,
         // so Enter and Tab still take what was typed
-        suggest = new Suggest(inp, wrap, (f) => this.host.hostSuggest!(row, col, f) || [], `Hosts and addresses for ${col.id}`, (_v, it) => this.commit(true, 0, 0, it));
-      } else if (col.kind === 'host' || col.kind === 'place' || col.kind === 'group' || col.kind === 'iface') {
-        suggest = new Suggest(inp, wrap, (f) => this.host.suggest(col, f), `Suggestions for ${col.id}`, () => this.commit(true));
+        suggest = new Suggest(inp, wrap, (f) => this.host.hostSuggest!(row, col, filter(f)) || [], `Hosts and addresses for ${col.id}`, (_v, it) => this.commit(true, 0, 0, it));
+      } else if (col.kind === 'host' || picksName(col)) {
+        suggest = new Suggest(inp, wrap, (f) => this.host.suggest(col, filter(f)), `Suggestions for ${col.id}`, () => this.commit(true));
       }
     }
     wrap.appendChild(field);
@@ -820,9 +827,10 @@ export class RulesetGrid {
     if (field instanceof HTMLInputElement) {
       if (initial === undefined) field.select();
       else field.setSelectionRange(field.value.length, field.value.length);
-      if (suggest && (initial !== undefined || list)) {
+      if (suggest) {
         suggest.show();
-        if (list && initial === undefined) suggest.activate(current);
+        // (a host or address list has nothing active: Enter and Tab keep what the cell holds, a pick writes the cell beside it too)
+        if ((list || picksName(col)) && initial === undefined) suggest.activate(current);
       }
     }
   }
@@ -862,10 +870,9 @@ export class RulesetGrid {
     this.removeEditor();
     if (row && item && item.cells && this.host.pick) this.host.pick(ed.id, ed.col.id, item);
     else if (row && text.trim() !== cellOf(row, ed.col.id)) this.host.edit(ed.id, ed.col.id, text);
-    if (!refocus) {
-      this.refresh();
-      return;
-    }
+    // left for another place: a change has redrawn the rows already (the host's update), and without one a redraw here would
+    // take away the cell that is being clicked before its click arrives
+    if (!refocus) return;
     const n = this.host.count();
     const cols = this.host.columns();
     let r = this.active.row + dRow;
@@ -917,6 +924,11 @@ export class RulesetGrid {
     e.preventDefault();
     e.clipboardData.setData('text/plain', text);
   }
+}
+
+/** A cell whose value is one of the device's names: an interface, a zone or a filter group. */
+function picksName(col: GridColumn): boolean {
+  return col.kind === 'place' || col.kind === 'group' || col.kind === 'iface';
 }
 
 /** An id as a CSS attribute value (ids hold letters, digits and a hyphen: anything else is dropped from the selector). */
