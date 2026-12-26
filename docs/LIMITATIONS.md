@@ -980,6 +980,15 @@ and device actions) from the user.
   from them), so where route convergence dominates, a smaller scope gains
   little: the routes are computed again for each routing message's
   estimate, which grows with the domain.
+* **Satellite time and position are simulated as states.** The simulation
+  asks the same rule as Analyze which clock has its stated reference and
+  which device has a position, and adds when a holdover runs out. No signal,
+  drift, time step or position offset is computed: a spoofed or jammed
+  receiver is one without a usable signal. A PTP clock announces its new
+  class and the election runs; an NTP client learns a new stratum with the
+  next response (up to 64 s later). Whether position data over IP arrives is
+  the static path check on the simulated state, not the delivery of its
+  messages. GNSS faults are set by experiments only, not by Network events.
 * **Saved experiments run on scenario time.** A run starts from the
   experiment's defined start (freshly booted, settled, or a cold start) and
   is repeatable; at one time, actions apply in the order written. A step

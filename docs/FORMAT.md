@@ -4465,13 +4465,14 @@ said).
 | `do` | Target | Required / optional |
 |---|---|---|
 | `send` | the source (device, device:interface, device/application, address) | `to` / `service` (`tcp/443`, `udp/53`, `icmp`), `count`, `interval`; prepared from the communication's identity, as Trace path's handoff |
-| `fail`, `restore` | a device (powered off, on), a cable, a relation, a failure domain (its members) | — / `for` (fail: restored after it) |
+| `fail`, `restore` | a device (powered off, on), a cable, a relation, a non-IP interconnect, a failure domain (its members) | — / `for` (fail: restored after it) |
 | `shut`, `no_shut` | device:interface | — / `for` (shut: brought up after it) |
 | `flap`, `stop_flap` | device:interface | — / `for` (flap: stopped after it) |
 | `power_off`, `power_on` | a device | — / `for` (power_off: powered on again after it, and booting) |
 | `join`, `leave` | a host's device:interface | `group` |
 | `start_stream`, `stop_stream` | a host's device:interface | `group` / `port` (5000), `interval` (1s), `size` (1000), `for`; on scenario time |
 | `start_app`, `stop_app` | device/application | — / `for` (start_app: stopped after it) |
+| `gnss_loss`, `jam`, `spoof`, `gnss_restore` | a GNSS receiver or antenna | — / `for` (the first three: the signal back after it) |
 
 `for` is how long an action lasts; an action that is instantaneous (a join,
 a send, a power-on) has none.
@@ -4492,6 +4493,8 @@ a send, a power-on) has none.
 | `session` | a device | `protocol` / `to` (the peer) | `established`, `down` | state | the protocol's session state |
 | `member` | a multicast router | `group` | `present`, `absent` | state | its IGMP / MLD membership table |
 | `timing` | a device | — / `protocol` (`ptp`, `ntp`) | `synchronized`, `unsynchronized` | state | its PTP clock state, or its NTP client's |
+| `reference` | a device | — / `protocol` (`ptp`, `ntp`) | `locked`, `holdover`, `lost` | state | the state of the clock's stated `reference` |
+| `position` | a device | | `available`, `unavailable` | state | the source, receiver, antenna and data path of its position |
 | `expectations` | `*` (all) or saved expectation ids | | `satisfied`, `violated` | state | the saved expectations evaluated on the run's state |
 
 **Evaluation.** `within` is an evaluation window: a *state* is satisfied as

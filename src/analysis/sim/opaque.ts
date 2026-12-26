@@ -127,6 +127,8 @@ export class OpaqueSim {
   /** the hops on their way now (their transfer cut when a failure takes their interconnect, port, attachment or device) */
   private live = new Set<LiveHop>();
   private seq = 0;
+  /** told when a failure or a restore took effect (gnss.ts) */
+  onChange?: () => void;
 
   constructor(
     private e: Engine,
@@ -369,12 +371,14 @@ export class OpaqueSim {
     this.failed.add(id);
     this.e.note('state', 'opaque', '', '', 'interconnect failed', 'failed', `The interconnect ${id} is failed: no illustrative data crosses it (no electrical fault beyond it is inferred)`);
     this.invalidate();
+    this.onChange?.();
     return null;
   }
 
   restoreInterconnect(id: string): boolean {
     if (!this.failed.delete(id)) return false;
     this.e.note('state', 'opaque', '', '', 'interconnect restored', 'up', `The interconnect ${id} is restored`);
+    this.onChange?.();
     return true;
   }
 
@@ -387,6 +391,7 @@ export class OpaqueSim {
     this.detached.add(k);
     this.e.note('state', 'opaque', key.split(':')[0], '', 'detached', 'detached', `${key} is detached from ${at.ic.id}: it sends and receives nothing there; the others go on`);
     this.invalidate();
+    this.onChange?.();
     return null;
   }
 
@@ -394,6 +399,7 @@ export class OpaqueSim {
     const at = this.attachment(key);
     if (!at || !this.detached.delete(`${at.ic.id}|${key}`)) return false;
     this.e.note('state', 'opaque', key.split(':')[0], '', 'attached', 'attached', `${key} is attached to ${at.ic.id} again`);
+    this.onChange?.();
     return true;
   }
 
@@ -404,12 +410,14 @@ export class OpaqueSim {
     this.shut.add(key);
     this.e.note('state', 'opaque', key.split(':')[0], '', 'port shut', 'shut', `The opaque port ${key} is shut`);
     this.invalidate();
+    this.onChange?.();
     return null;
   }
 
   noShutPort(key: string): boolean {
     if (!this.shut.delete(key)) return false;
     this.e.note('state', 'opaque', key.split(':')[0], '', 'port up', 'up', `The opaque port ${key} is up again`);
+    this.onChange?.();
     return true;
   }
 }
