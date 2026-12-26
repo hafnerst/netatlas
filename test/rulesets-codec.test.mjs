@@ -841,7 +841,11 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   assert.ok(legend.includes(W.ooxmlText(S.ID_NOTE)));
   assert.match(legend, /<sheetProtection sheet="1"/);
   // a workbook NetAtlas writes holds no code
-  assert.ok(!Array.from(p.keys()).some((n) => /vba|macro|\.bin$/i.test(n)));
+  const codeParts = Array.from(p.keys()).filter((n) => {
+    const low = n.toLowerCase();
+    return low.includes('vba') || low.includes('macro') || low.endsWith('.bin');
+  });
+  assert.deepEqual(codeParts, [], 'no part holds or names code');
   assert.ok(!/macro|vba|codeName/i.test(p.get('[Content_Types].xml') + wb + p.get('xl/_rels/workbook.xml.rels')));
   assert.match(p.get('[Content_Types].xml'), /sheet\.main\+xml/);
 });
