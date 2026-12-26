@@ -108802,7 +108802,7 @@ undo: () => this.host.undo && this.host.undo(),
 selected: (ports) => this.host.portsChosen && this.host.portsChosen(device, ports),
 }, (o) => this.host.dialog(o), ref.indexOf(pre) === 0 ? [ref.slice(pre.length)] : []);
 const at = this.d.activeElement;
-if (at && at !== this.d.body && !at.closest('dialog'))
+if (at && at.isConnected && at.matches('#side-body [data-command="edit.bulk-ports"]'))
 return;
 const b = this.d.querySelector('#side-body [data-command="edit.bulk-ports"]');
 const fold = b ? b.closest('details:not([open])') : null;

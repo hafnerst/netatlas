@@ -2485,9 +2485,11 @@ export class Editor {
       undo: () => this.host.undo && this.host.undo(),
       selected: (ports) => this.host.portsChosen && this.host.portsChosen(device, ports),
     }, (o) => this.host.dialog(o), ref.indexOf(pre) === 0 ? [ref.slice(pre.length)] : []);
-    // the form was drawn again by a change: its button is a new one
-    const at = this.d.activeElement;
-    if (at && at !== this.d.body && !at.closest('dialog')) return;
+    // the form was drawn again by a change: its button is a new one. Nobody could move the focus while the dialog was
+    // modal, so wherever it is now (the page, the closed dialog, or the diagram a deferred task focused in between) it
+    // goes back to the button, unless it is there already
+    const at = this.d.activeElement as HTMLElement | null;
+    if (at && at.isConnected && at.matches('#side-body [data-command="edit.bulk-ports"]')) return;
     const b = this.d.querySelector('#side-body [data-command="edit.bulk-ports"]') as HTMLElement | null;
     // (opened from the command palette, its category may be folded: the focus goes to the category's line)
     const fold = b ? (b.closest('details:not([open])') as HTMLElement | null) : null;
