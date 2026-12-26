@@ -26,6 +26,8 @@
 
 import { hasHostBits, parseAddress, parseIPv4, parsePrefix } from './ip';
 import { icmpCodeProblem } from './icmp-types';
+import { literalSecretIn, secretFindingText } from './secret-ref';
+import { textProblems } from './text-problems';
 
 export type RulesetKind = 'communication_matrix' | 'nat_rules';
 export const RULESET_KINDS: readonly RulesetKind[] = ['communication_matrix', 'nat_rules'];
@@ -168,12 +170,14 @@ export interface RulesetRow {
 export interface RowProblem {
   /** the column id ('id' for the row id) */
   column: string;
-  /** the cell as written */
+  /** the cell as written; '' for a text that must not be shown (`leftOut`) */
   value: string;
   /** what the cell takes */
   expected: string;
   message: string;
   severity: 'error' | 'warning';
+  /** the cell is a free text that the device configuration export leaves out of the row (`freeTextProblem`) */
+  leftOut?: true;
 }
 
 /** Is a cell empty (absent, or only white space)? */
@@ -191,6 +195,26 @@ export function cellText(v: string | undefined): string {
   while (a < b && v.charCodeAt(a) <= 32) a++;
   while (b > a && v.charCodeAt(b - 1) <= 32) b--;
   return v.slice(a, b);
+}
+
+/**
+ * Why a free text of a rule (description, source, Comment, a host label) is not written into a device's configuration, or
+ * '': it holds a line break, a control or a text-direction character (a generator puts it into one line), or what looks
+ * like a secret. The rule of every other free text the export writes. The reason never quotes the text. A cell over
+ * CELL_MAX has its own error.
+ */
+export function freeTextProblem(raw: string | undefined): string {
+  const t = cellText(raw);
+  if (t === '' || t.length > CELL_MAX) return '';
+  const p = textProblems(t, CELL_MAX).find((x) => x.severity === 'error');
+  if (p) return p.message;
+  const f = literalSecretIn(t, 'prose');
+  return f.length ? secretFindingText(f[0], false) : '';
+}
+
+/** The warning of a free-text cell that the export leaves out: it names the column and never holds the text. */
+function leftOutProblem(col: Column, why: string): RowProblem {
+  return { column: col.id, value: '', expected: col.legend.values, message: `${col.id} ${why}; the device configuration leaves this text out`, severity: 'warning', leftOut: true };
 }
 
 /** An enumerated value in contract spelling, read in any case; null when it is none of the list. */
@@ -461,7 +485,8 @@ function clip(t: string): string {
 /**
  * What is wrong with a row on its own (its cells' grammar, empties, applicability), each with its column, value,
  * what was expected and a message. Errors: a cell that is not of its grammar, one written where it doesn't
- * apply, a cell over CELL_MAX. Warnings: an empty cell that should be filled in, a range with host bits.
+ * apply, a cell over CELL_MAX. Warnings: an empty cell that should be filled in, a range with host bits, a free text
+ * that the device configuration leaves out (`freeTextProblem`; a host label's is `refProblems`', which knows the model).
  * References (interfaces, zones, groups, hosts) are `refProblems`'.
  */
 export function rowProblems(kind: RulesetKind, row: RulesetRow): RowProblem[] {
@@ -498,6 +523,10 @@ export function rowProblems(kind: RulesetKind, row: RulesetRow): RowProblem[] {
     if (fit) {
       out.push({ column: col.id, value, expected, message: `${col.id}: ${fit}`, severity: 'error' });
       continue;
+    }
+    if (col.kind === 'text') {
+      const why = freeTextProblem(value);
+      if (why) out.push(leftOutProblem(col, why));
     }
     if (col.kind === 'cidr') {
       const c = parseCidrCell(value);
@@ -567,6 +596,15 @@ export interface RulesetDeviceCtx {
 export function refProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDeviceCtx): RowProblem[] {
   const out: RowProblem[] = [];
   const has = (list: readonly string[], v: string): boolean => list.indexOf(v) >= 0;
+  // a host cell that names no model object is a free label: the rule of the text columns
+  const unsafeHosts = new Set<string>();
+  for (const col of COLUMNS[kind]) {
+    if (col.kind !== 'host') continue;
+    const why = freeTextProblem(row[col.id]);
+    if (!why || (ctx.host && ctx.host(cellText(row[col.id])))) continue;
+    unsafeHosts.add(col.id);
+    out.push(leftOutProblem(col, why));
+  }
   if (kind === 'communication_matrix') {
     const redirect = parseEnum(ACTIONS, row.action || '') === 'DENY_REDIRECT';
     for (const col of ['ingress', 'egress']) {
@@ -592,7 +630,8 @@ export function refProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDevi
     if (nt === 'NO_NAT' && ctx.natNets) {
       for (const col of ['s-host', 'd-host'] as const) {
         const h = cellText(row[col]);
-        if (h !== '' && h.length <= CELL_MAX && !isAny(h) && !(col === 's-host' && !isEmptyCell(row['nat-ip'])) && !ctx.natNets(h).length) out.push({ column: col, value: h, expected: 'a device, network or host with an IPv4 address, a network such as 10.3.0.0/16, or ANY', message: `${col}: "${clip(h)}" stands for no IPv4 address or network, so the row isn't simulated`, severity: 'warning' });
+        // (the message quotes the name: not one that is left out)
+        if (h !== '' && !unsafeHosts.has(col) && h.length <= CELL_MAX && !isAny(h) && !(col === 's-host' && !isEmptyCell(row['nat-ip'])) && !ctx.natNets(h).length) out.push({ column: col, value: h, expected: 'a device, network or host with an IPv4 address, a network such as 10.3.0.0/16, or ANY', message: `${col}: "${clip(h)}" stands for no IPv4 address or network, so the row isn't simulated`, severity: 'warning' });
       }
     }
     const way = ctx.natWay ? ctx.natWay(row) : null;

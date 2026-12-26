@@ -600,10 +600,11 @@ fix the code, reply in the thread, then resolve it.
   number. Its error message and the comparison never quote refused text.
 * **Model text the device export writes** passes `textProblems` (no line
   breaks, control, invisible or bidi characters) and `literalSecretIn`;
-  otherwise it is left out and listed in `not_represented`. Two exceptions,
-  which DEVICE-CONFIG.md and LIMITATIONS.md state: a rule's free text
-  (`description`, `source`, `Comment`) is written as it is, and a banner that
-  looks like it holds a secret only gets a warning. A name a
+  otherwise it is left out and listed in `not_represented`. A rule's free
+  text follows it through `freeTextProblem` (`model/ruleset.ts`), which also
+  warns at the cell. Two exceptions, which LIMITATIONS.md states: a
+  banner that looks like it holds a secret only gets a warning, and the names
+  of zones and filter groups are not checked. A name a
   generator pastes into a quoted string also refuses quotes and
   backslashes when it is loaded (`model/vpn-params.ts`), and the message
   does not quote it.

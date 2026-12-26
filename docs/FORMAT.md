@@ -959,7 +959,11 @@ are one IPv4 address; `nat-port` and `translation-port` one port 1–65535;
 interface or a zone of the device, or `ANY` (a zone may not have the name of
 an interface); `filter-group` a group of its policy; `network-interface` an
 interface of the device. Invalid values are never changed to `ANY`, 0 or a
-default.
+default. `description`, `source`, `Comment` and a host name that is no object
+of the model are free text: a line break, a control or text-direction
+character, or what looks like a secret is a warning (which never quotes the
+text), and the [device configuration](DEVICE-CONFIG.md#texts) leaves that
+text out. It changes nothing in the evaluation.
 
 **Ids.** Each row has an `id`: `cm-<n>` in the communication matrix,
 `nat-<n>` in the NAT rules, unique in the model. A new row gets one more

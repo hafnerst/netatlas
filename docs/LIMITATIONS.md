@@ -1289,9 +1289,8 @@ helpers and the command palette.
   shared secret and a Wi-Fi passphrase (`services`) written as text are only
   warned about and stay in the model file (and in a link to the model); the
   documents, the pictures and the device configuration never show them. In
-  banners, descriptions and vendor lines a secret is found by keywords and
-  known forms, so an unusual one passes. A rule's `description`, `source` and
-  `Comment` are not searched at all.
+  banners, descriptions, a rule's texts and vendor lines a secret is found by
+  keywords and known forms, so an unusual one passes.
 * **Relations name only their underlay.** A network a relation carries (a
   VNI, the customer networks of an L3VPN) and endpoint roles go into the
   relation's `attrs`.
@@ -1342,12 +1341,13 @@ file leaves out (`not_represented`).
   applications, OpenVPN's parameters, router advertisements and free `attrs`
   are in `not_represented`, not in the file. Read that list and `not_stated`
   before you use the file.
-* **Texts are data.** Interface descriptions, VLAN names and relation texts with
-  a line break, an invisible or direction character, or what looks like a
-  secret are left out. **A rule's `description`, `source` and `Comment` are
-  written as they are**, whatever they hold, and a banner that looks like it
-  holds a secret only gets a warning: never write a secret there, and let the
-  generator quote or escape every text.
+* **Texts are data.** Interface descriptions, VLAN names, relation texts and
+  a rule's texts (`description`, `source`, `Comment`, a free host name) with a
+  line break, a control or direction character, or what looks like a secret
+  are left out and listed. A banner that looks like it holds a secret only
+  gets a warning, and the names of zones and filter groups are written
+  without this check: never write a secret there, and let the generator
+  quote or escape every text.
 * **Worked-out values can be missing.** Route distinguishers and targets, the
   MLAG peer link and address and a VLAN's name follow from the model; where
   they don't follow clearly, none is written and the file says so.
