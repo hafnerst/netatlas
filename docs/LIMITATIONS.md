@@ -787,7 +787,46 @@ a snapshot adds the synchronization the simulation observed.
 **Not supported.** One-step clocks, peer delay, gPTP / IEEE 802.1AS,
 telecom or power profiles, IPv6 or Layer 2 PTP transport (a clock can be
 configured and exported with them, but it is then no clock of the simulation
-and a timing check calls it unsupported), management messages, TSN, holdover quality; NTP and PTP never discipline each other.
+and a timing check calls it unsupported), management messages, TSN, holdover quality. An NTP server takes its time from the PTP clock of the same device only where its `reference` says so; nothing else ties the two together.
+
+## Time and position by satellite
+
+**Implemented.** GNSS receivers and antennas, the ports and cables that carry
+their signals, what a PTP or NTP clock takes its time from (`reference`), how
+long it keeps it (`holdover`), and which devices take their position from a
+receiver, over a serial port or by NMEA over IP. The analysis follows each of
+them to the antenna and its power, and says what a failure takes away.
+
+**Simplifications.**
+
+* **No satellites and no signals.** A receiver has its time and position when
+  the way to an antenna is whole and powered. Sky view, satellites in view,
+  signal levels, cable delay and accuracy are not modeled; the
+  constellations and bands of a receiver and its antenna are not compared.
+  A receiver without an antenna in the model is taken as given.
+* **Holdover is a state and a time.** For the stated `holdover` a clock counts
+  as within its specification, after it as degraded. The `oscillator` is
+  documentation: no drift is computed, and nothing checks that it can keep the
+  stated time.
+* **The military signal is configuration only.** No cryptography is simulated: not
+  the key, its loading or its validity, nor whether the receiver may use the
+  signal. `key_expires` is compared with the model's own date (`as_of`), and
+  not at all without one.
+* **Resistance is stated, never verified.** `anti_jam` and `anti_spoof` say what
+  the receiver is meant to resist. An analysis that counts on them says "as
+  stated": it is no evidence that a real receiver would keep its time or its
+  position. A receiver that states nothing loses them when it is jammed or
+  spoofed.
+* **Position data over IP is not protected.** NMEA 0183 has no authentication,
+  integrity protection or encryption: whoever reaches a UDP consumer's port can
+  send it a false position, and whoever is on the path can read or change a
+  real one. NetAtlas shows whether the data arrives, not whether it can be
+  trusted, and no check warns about it. Limit the sources with the
+  communication matrix, or carry the data through a VPN. Broadcast and
+  multicast senders are not modeled.
+* **A position can be sensitive.** A receiver's fixed `position` is in the model
+  file, a link to the model, the device export and a comparison of two models.
+  NetAtlas doesn't treat it as a secret: leave it out if the file will be shared.
 
 ## Applications and services
 
@@ -1230,9 +1269,9 @@ report and the cable plan.
 
 **Simplifications.**
 
-* **No power-failure analysis.** Switching off a supply, a PDU or a breakout
-  box does not show in Analyze's weak spots and what-if or the
-  simulation. *Powered by* is read from the model, not computed from a
+* **Almost no power-failure analysis.** Switching off a supply, a PDU or a breakout
+  box shows only where a GNSS receiver or antenna hangs on it (a clock's stated
+  `reference`, a position); no other device goes down with its power. *Powered by* is read from the model, not computed from a
   failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
   supplies, loads, inputs or outputs, and a way names at most 16
@@ -1350,7 +1389,7 @@ file leaves out (`not_represented`).
   applications, OpenVPN's parameters, router advertisements and free `attrs`
   are in `not_represented`, not in the file. Read that list and `not_stated`
   before you use the file.
-* **Texts are data.** Interface descriptions, VLAN names, relation texts and
+* **Texts are data.** Interface and signal port descriptions, VLAN names, relation texts and
   a rule's texts (`description`, `source`, `Comment`, a free host name) with a
   line break, a control or direction character, or what looks like a secret
   are left out and listed. A banner that looks like it holds a secret only

@@ -28,7 +28,7 @@
 import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
 import { deviceSettingsBlock } from './device-config-settings';
-import { bgpNeighbours, endpointValue, fhrpPreempt, lacpEntry, modelGaps, policyEntries, relationsOf, unsafeText, vlanNames } from './device-config-relations';
+import { bgpNeighbours, durationText, endpointValue, fhrpPreempt, lacpEntry, modelGaps, policyEntries, relationsOf, unsafeText, vlanNames } from './device-config-relations';
 import { mergedNtpServers } from './service-clients';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
@@ -40,6 +40,7 @@ import type { Device, Interface, Model, Route, ServiceConfig, VpnService } from 
 import { deviceInterfaces } from '../model/types';
 import { capabilities } from '../model/capabilities';
 import { deviceVrfs } from '../model/vrfs';
+import { gnssConfig, signalPorts } from './device-config-gnss';
 import { bfdOn, mlagBlock, vniRows, vrfRows } from './device-config-fabric';
 import { VpnParam, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnParamSets, vpnPeerName, vpnPeerParams, vpnTunnelAddress, vpnUnstated } from '../model/vpn-params';
 import { isSecretRef } from '../model/secret-ref';
@@ -48,7 +49,7 @@ import { isSecretRef } from '../model/secret-ref';
 export const DEVICE_CONFIG_VERSION = 1;
 const VLAN_MAX = 4094;
 
-/** A value of the exported tree: text, a whole number, a flag, a list, or an ordered mapping. */
+/** A value of the exported tree: text, a number, a flag, a list, or an ordered mapping. */
 export type DcValue = string | number | boolean | DcValue[] | DcObj;
 /** An ordered mapping: its entries are written in this order. */
 export interface DcObj {
@@ -314,7 +315,7 @@ function genericService(def: SvcDef, inst: { values: SvcValues; lists: { [k: str
       return null;
     }
     // (the registry keeps a duration in milliseconds: written with its unit)
-    const x = p.type === 'duration' && typeof v === 'number' ? (v % 1000 ? `${v}ms` : `${v / 1000}s`) : plain(v);
+    const x = p.type === 'duration' && typeof v === 'number' ? durationText(v) : plain(v);
     return x === undefined ? null : [p.key, x];
   };
   for (const p of def.params) {
@@ -500,6 +501,8 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   const vnis = vniRows(model, dev, vlans, notRep);
   const mlag = mlagBlock(model, dev, notRep);
 
+  const signals = signalPorts(model, dev, notRep);
+
   const routes = dev.routes.slice().sort(compareRoutes).map(routeEntry);
 
   // services of the registry (generic ones), then the DHCP and DNS servers
@@ -518,6 +521,8 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     }
   }
   netServices(model, dev, svc);
+  const gnss = gnssConfig(dev, notRep);
+  if (gnss) svc.push(['gnss', gnss]);
   if (dev.vpn) svc.push(['vpn', vpnConfig(model, dev, notRep)]);
   if (dev.wireless) notRep.push({ what: 'services.wireless', why: 'Wi-Fi networks are not part of the document yet (a passphrase is a secret and is never exported)' });
   if (dev.hypervisor) notRep.push({ what: 'services.hypervisor', why: 'virtualization is not part of the document' });
@@ -554,6 +559,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     ['vlan_names', named.length ? named : undefined],
     ['vnis', vnis.length ? vnis : undefined],
     ['interfaces', interfaces.length ? interfaces : undefined],
+    ['signal_ports', signals.length ? signals : undefined],
     ['mlag', mlag],
     ['routes', routes.length ? routes : undefined],
     ['igmp_mld_snooping', snoop],
