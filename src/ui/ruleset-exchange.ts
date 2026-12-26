@@ -1,14 +1,13 @@
 /**
- * Export and import of a ruleset as CSV, XLSX or XLSM (REQ-RULESETS, 2026-12-22): the panel the ruleset editor
+ * Export and import of a ruleset as CSV or XLSX (REQ-RULESETS, 2026-12-22): the panel the ruleset editor
  * shows in its sheet area for Export… and Import… (RulesetEditorHost.exchange: the page has one <dialog>, the
  * editor's, so nothing here opens another).
  *
  *  Export: the model's rows (all, or the editor's selected ones, marked as a selection in the file) as a workbook
- *  (model/ruleset-sheets.ts rulesetXlsx: Table, Defines, Legend, warnings; XLSM with NetAtlas's checks macro from
- *  model/ruleset-vba.ts) or a CSV (values only). Downloaded locally; nothing leaves the machine.
+ *  (model/ruleset-sheets.ts rulesetXlsx: Table, Defines, Legend, warnings) or a CSV (values only). Downloaded locally; nothing leaves the machine.
  *
- *  Import: a file the user picks (CSV, XLSX or XLSM; the size refused before reading; macros never unpacked or
- *  read), read and validated (model/ruleset-sheets.ts), matched by netatlas-id to the model's rows
+ *  Import: a file the user picks (CSV or XLSX; the size refused before reading; a workbook with macros refused),
+ *  read and validated (model/ruleset-sheets.ts), matched by netatlas-id to the model's rows
  *  (model/ruleset-import-plan.ts), shown as a plan (the editor's plan view: added, changed, unchanged, conflicting;
  *  field before → after; rows the file lacks are listed and kept), then written into the model as ONE change (one
  *  undo step): update + append. Replace all is separate, confirmed, and never comes from a selection. Any error in
@@ -20,7 +19,7 @@ import { RulePlan, PlanRow, PlanStatus, PLAN_STATUSES } from '../model/rule-plan
 import { columnIds, RulesetKind, RulesetRow } from '../model/ruleset';
 import { ImportPlan, planRulesetImport, bulkChoices, replaceAllRows, updatedRows } from '../model/ruleset-import-plan';
 import { importRulesetCsv, importRulesetXlsx, ImportedTable, rulesetCsv, rulesetXlsx } from '../model/ruleset-sheets';
-import { vbaModuleSource } from '../model/ruleset-vba';
+import { MACROS_REFUSED } from '../model/xlsx-read';
 import { ZIP_CAPS } from '../model/zip';
 import { el } from './dom';
 import { downloadBlob, downloadText, readTextFile, safeFileNamePart } from './files';
@@ -47,19 +46,14 @@ export interface ExchangeHost {
   review?: (table: ImportedTable, notes: string[]) => void;
 }
 
-export type ExportFormat = 'xlsx' | 'xlsm' | 'csv';
+export type ExportFormat = 'xlsx' | 'csv';
 
-/** The texts of the format choice (the README's and the manual's note on the macro say the same). */
+/** The texts of the format choice (the README's and the manual's notes say the same). */
 export const FORMAT_TEXT: { [f in ExportFormat]: { label: string; short: string; hint: string } } = {
   xlsx: {
     label: 'Excel workbook (.xlsx)',
-    short: 'Dropdowns and highlighting of problems by formulas; no macros. Recommended.',
-    hint: 'Columns in groups (Source, Destination, Protocol, Decision, Extras), dropdowns for the list columns, and highlighting by formulas: empty required cells, values not in a list, fields that do not apply, and malformed IPv4 ranges, ports and ICMP values. No macros. A Legend sheet explains every column. Recommended.',
-  },
-  xlsm: {
-    label: 'Excel workbook with NetAtlas checks (.xlsm)',
-    short: 'As .xlsx, plus a macro that checks every cell as NetAtlas does and explains each problem.',
-    hint: "As .xlsx, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (IPv6 too) and explains a problem in a note. A cell right of the table says whether the macros run. Excel blocks the macros of a downloaded file: right-click the file, Properties, tick Unblock, then open it and click Enable Content. If you don't want to run macros, use .xlsx (the highlighting, without the explanations) or CSV.",
+    short: 'Dropdowns and highlighting of problems by formulas. Recommended.',
+    hint: 'Columns in groups (Source, Destination, Protocol, Decision, Extras), dropdowns for the list columns, and highlighting by formulas: empty required cells, values not in a list, fields that do not apply, and malformed IPv4 ranges, ports and ICMP values. A Legend sheet explains every column. Recommended.',
   },
   csv: { label: 'CSV (.csv)', short: 'Only the values; NetAtlas checks every cell on import.', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated. No checks in the file; NetAtlas checks every cell on import.' },
 };
@@ -88,9 +82,9 @@ export function exportFile(h: Pick<ExchangeHost, 'kind' | 'device' | 'rows' | 'c
     const notes = c.notRoundTripping.length ? [`${plural(c.notRoundTripping.length, 'cell')} start with an apostrophe before =, +, - or @ and will not come back unchanged from a CSV file; the .xlsx keeps them.`] : [];
     return { name, text: c.text, notes };
   }
-  const x = rulesetXlsx(e, format === 'xlsm' ? { vbaSource: vbaModuleSource(h.kind) } : {});
+  const x = rulesetXlsx(e);
   if ('error' in x) return x;
-  const type = format === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   return { name, blob: new Blob([x.bytes as BlobPart], { type }), notes: [] };
 }
 
@@ -104,7 +98,8 @@ export async function readImportFile(file: File, kind: RulesetKind): Promise<{ t
     if ('error' in r) return { error: r.line ? `Line ${r.line}: ${r.error}` : r.error };
     return { table: r, notes: [] };
   }
-  if (!/\.xlsx$|\.xlsm$/.test(name)) return { error: 'Choose a .csv, .xlsx or .xlsm file (.xls and .xlsb are not supported).' };
+  if (/\.xlsm$/.test(name)) return { error: MACROS_REFUSED };
+  if (!/\.xlsx$/.test(name)) return { error: 'Choose a .csv or .xlsx file (.xls, .xlsm and .xlsb are not supported).' };
   if (file.size > ZIP_CAPS.maxFile) return { error: `The file is ${(file.size / 1048576).toFixed(1)} MiB; the limit is ${ZIP_CAPS.maxFile / 1048576} MiB.` };
   const r = await importRulesetXlsx(new Uint8Array(await file.arrayBuffer()), [kind]);
   if ('error' in r) return r;
@@ -113,7 +108,7 @@ export async function readImportFile(file: File, kind: RulesetKind): Promise<{ t
     const near = r.caseVariants.length ? ` (it has "${r.caseVariants[0][1].slice(0, 40)}": the name must be exactly ${kind})` : '';
     return { error: `The workbook has no sheet named ${kind}${near}.` };
   }
-  return { table: t, notes: r.macros ? ['The workbook holds macros: they were ignored (never opened or run).'] : [] };
+  return { table: t, notes: [] };
 }
 
 const REASON: { [k: string]: string } = {
@@ -178,7 +173,7 @@ function exportPanel(h: ExchangeHost, selectedIds: string[], close: (result: 're
     el(d, 'fieldset', {}, [el(d, 'legend', {}, ['Format'])].concat(radios)),
     more,
     scope,
-    el(d, 'p', { class: 'hint' }, ['The file holds the rows as they are in the model; changes not yet applied in the editor are not in it. NetAtlas fills the last column, netatlas-id: leave it blank for new rows.']),
+    el(d, 'p', { class: 'hint' }, ['The file holds the rows as they are in the model; changes not yet applied in the editor are not in it. NetAtlas fills the last column, netatlas-id, so that importing updates the right row even after sorting: leave it blank for new rows.']),
     msg,
     // (the editor moves the actions into its panel's footer, which stays in sight)
     el(d, 'div', { class: 'rs-exchange-actions' }, [go]),
@@ -205,10 +200,10 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
   const d = h.doc;
   const msg = el(d, 'p', { class: 'rs-exchange-msg', role: 'status', 'aria-live': 'polite' });
   const planBox = el(d, 'div', { class: 'rs-exchange-plan' });
-  const input = el(d, 'input', { type: 'file', accept: '.csv,.xlsx,.xlsm,text/csv', 'aria-label': 'The file to import', 'data-act': 'rs-import-file', ...(h.readOnly ? { disabled: '' } : {}) }) as HTMLInputElement;
+  const input = el(d, 'input', { type: 'file', accept: '.csv,.xlsx,text/csv', 'aria-label': 'The file to import', 'data-act': 'rs-import-file', ...(h.readOnly ? { disabled: '' } : {}) }) as HTMLInputElement;
   const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': `Import into ${kindTitle(h.kind)} of ${h.device}` }, [
     el(d, 'p', { class: 'hint' }, [
-      `A CSV, .xlsx or .xlsm file with the columns of ${kindTitle(h.kind)}, in any order (a workbook may have NetAtlas's column groups in row 1). A row is matched by its id where the file has one (the column netatlas-id, which Export fills, or a column named id), otherwise by what the rule matches (addresses, ports, protocol, direction, interfaces, filter group). You never need an id column. You review every row before anything goes into the draft.`,
+      `A CSV or .xlsx file with the columns of ${kindTitle(h.kind)}, in any order (a workbook may have NetAtlas's column groups in row 1). A row is matched by its id where the file has one (the column netatlas-id, which Export fills, or a column named id), otherwise by what the rule matches (addresses, ports, protocol, direction, interfaces, filter group). You never need an id column. You review every row before anything goes into the draft.`,
     ]),
     h.readOnly ? el(d, 'p', { class: 'rs-readonly' }, [`Import is off: ${h.readOnly}.`]) : null,
     input,

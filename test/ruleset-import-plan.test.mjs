@@ -260,3 +260,36 @@ test('NAT: a changed translation target is an update of the same rule (not in th
   assert.deepEqual(plan.entries[k].diffs.map((d) => d.column), ['translation-ip']);
   assert.equal(plan.entries[k].id, dev.natRules[k].id);
 });
+
+test('NAT rules without ids: masquerade and NO_NAT rows of one interface are told apart by their hosts', () => {
+  const nat = 'nat_rules';
+  const rows = [
+    { id: 'nat-1', 'nat-type': 'NO_NAT', 's-host': '10.1.0.0/16', 'd-host': '10.3.0.0/16', 'p-type': 'ANY', 'network-interface': 'lan' },
+    { id: 'nat-2', 'nat-type': 'NO_NAT', 's-host': '10.1.0.0/16', 'd-host': '10.4.0.0/16', 'p-type': 'ANY', 'network-interface': 'lan' },
+    { id: 'nat-3', 'nat-type': 'SNAT', 's-host': 'staff', 'd-host': 'ANY', 'translation-ip': 'wan', 'p-type': 'ANY', 'network-interface': 'lan' },
+    { id: 'nat-4', 'nat-type': 'SNAT', 's-host': 'guests', 'd-host': 'ANY', 'translation-ip': 'wan', 'p-type': 'ANY', 'network-interface': 'lan' },
+    { id: 'nat-5', 'nat-type': 'DNAT', 's-host': 'ANY', 'd-host': 'web', 'nat-ip': '203.0.113.5', 'translation-ip': '10.0.0.10', 'p-type': 'TCP', 'nat-port': '443', 'translation-port': '8443' },
+  ];
+  const exp = S.rulesetTable({ kind: nat, device: 'fw-1', rows });
+  const header = exp.header.slice(0, -1);
+  const planOf = (edit) => {
+    const cells = exp.rows.map((r) => r.slice(0, -1));
+    edit(cells, (c) => header.indexOf(c));
+    return IP.planRulesetImport('fw-1', rows, S.importRulesetCsv(nat, C.csvFile(header, cells)));
+  };
+  assert.deepEqual(planOf(() => {}).entries.map((e) => [e.kind, e.by, e.id]), rows.map((r) => ['unchanged', 'key', r.id]));
+  // the translation is the outcome: a change of it is an update of the right row
+  const moved = planOf((x, c) => (x[3][c('translation-ip')] = 'wan2'));
+  assert.deepEqual(moved.entries.map((e) => e.kind), ['unchanged', 'unchanged', 'unchanged', 'changed', 'unchanged']);
+  assert.equal(moved.entries[3].id, 'nat-4');
+  // another source: a new rule, hinted as the old one with the column that differs
+  const other = planOf((x, c) => (x[3][c('s-host')] = 'visitors'));
+  const fresh = other.entries.find((e) => e.kind === 'new');
+  assert.equal(fresh.hint.column, 's-host');
+  assert.equal(other.entries[fresh.hint.entry].id, 'nat-4');
+  // where the addresses say what a row matches, a host stays a label: renaming it is a change of the same rule
+  const label = planOf((x, c) => (x[4][c('d-host')] = 'www'));
+  assert.deepEqual([label.entries[4].kind, label.entries[4].id], ['changed', 'nat-5']);
+  // two rows with the same key are still left to the person
+  assert.equal(planOf((x) => (x[3] = x[2].slice())).counts.ambiguous, 2);
+});

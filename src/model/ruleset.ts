@@ -196,7 +196,7 @@ export function cellText(v: string | undefined): string {
 /** An enumerated value in contract spelling, read in any case; null when it is none of the list. */
 /**
  * ASCII upper case: a–z only. The contract's values are ASCII, and String.prototype.toUpperCase maps look-alikes onto
- * them (dotless i \u0131 → I, long s \u017f → S), which the VBA's NA_Up does not: a value matches only in ASCII.
+ * them (dotless i \u0131 → I, long s \u017f → S): a value matches only in ASCII.
  */
 export function asciiUpper(t: string): string {
   let out = '';
@@ -518,7 +518,7 @@ export const ID_ALIAS = 'id';
 
 /**
  * What is wrong with a cell of the plain `id` column ('' when it is blank or a row id of this ruleset): a warning on
- * import, where the row is then matched by its content. The same message as the workbook's macro.
+ * import, where the row is then matched by its content.
  */
 export function idAliasProblem(kind: RulesetKind, raw: string): string {
   const t = cellText(raw);

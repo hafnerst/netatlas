@@ -31,7 +31,7 @@ export interface ReviewHost {
   apply(edits: PlanEdits, label: string): string | null;
   /** leave the review */
   cancel(): void;
-  /** what the reader said about the file (columns read as, macros ignored …) */
+  /** what the reader said about the file (columns read as, blank rows left out …) */
   notes: string[];
   announce(text: string): void;
 }

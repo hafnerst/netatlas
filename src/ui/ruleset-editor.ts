@@ -81,7 +81,7 @@ export interface RulesetEditorHost {
   /** Write the rows, the host list, other devices' renames and the relations of the rows `relationsFor` as ONE undo step; why not, or null when written. */
   applyAll(rows: GridRow[], hosts: HostDraft, label: string, relationsFor: string[]): string | null;
   /**
-   * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX, XLSM). `panel` returns the element the editor shows in its
+   * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX). `panel` returns the element the editor shows in its
    * sheet area (one panel at a time, Esc closes it): it owns its own steps and calls `close('done', message)` when finished (the
    * panel closes, the message is announced) or `close('reload', message)` after writing rows into the model: the editor then closes
    * and the host opens it again over the new rows. Import… is offered only when the editor is not read only and the draft has no edits.
@@ -663,7 +663,7 @@ class RulesetEditor {
       this.btn('Add rule', 'insert', () => this.command('insert'), 'primary', 'Add an empty row below the active one (Insert)'),
       this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
       this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
-      ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM')] : []),
+      ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV or XLSX; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV or XLSX')] : []),
       this.btn('Hosts…', 'hosts', () => this.open('hostlist'), '', 'Every host the rules name, with its address, and hosts to add from the model'),
       this.btn('Columns', 'columns', () => this.open('columns'), '', 'Which columns are shown'),
       el(d, 'span', { class: 'rs-more' }, [more, moreMenu]),

@@ -19,7 +19,6 @@ const S = load('model/ruleset-sheets.js');
 const RS = load('model/ruleset.js');
 const G = load('model/column-groups.js');
 const L = load('model/sheet-look.js');
-const V = load('model/vba-project.js');
 const dec = new TextDecoder();
 const enc = new TextEncoder();
 
@@ -28,7 +27,6 @@ const ROWS = [
   { id: 'cm-2', 's-host': 'mon', 's-ip': '10.0.2.0/24', 's-port': 'ANY', 'd-host': 'web', 'd-ip': '10.0.0.10/32', 'd-port': 'ANY', 'p-type': 'ICMP', 'p-option-type': '8', 'p-option-code': '0', dir: 'UNI', action: 'ACCEPT', ingress: 'inside', egress: 'outside', description: 'ping', 'filter-group': 'main', source: 'ticket 13' },
 ];
 const EXPORT = { kind: 'communication_matrix', device: 'fw-1', rows: ROWS };
-const STUB = 'Attribute VB_Name = "NetAtlasChecks"\r\nOption Explicit\r\n\r\nPublic Sub NetAtlasCheckRange(ByVal target As Range)\r\nEnd Sub\r\n\r\nPublic Sub NetAtlasCheckAll()\r\nEnd Sub\r\n';
 
 async function parts(bytes) {
   const dir = Z.readZipDirectory(bytes);
@@ -102,7 +100,6 @@ test('the group colours: one definition in styles.css (both themes), the workboo
 
 test('the exported sheet: band in row 1 (merged, coloured), header in row 2, data from row 3, status cell, prompts', async () => {
   const plain = await parts(S.rulesetXlsx(EXPORT).bytes);
-  const macro = await parts(S.rulesetXlsx(EXPORT, { vbaSource: STUB }).bytes);
   const sheet = text(plain, 'xl/worksheets/sheet1.xml');
   const cols = S.sheetColumns('communication_matrix');
   const idCol = W.colName(cols.length);
@@ -118,8 +115,8 @@ test('the exported sheet: band in row 1 (merged, coloured), header in row 2, dat
   assert.deepEqual(merges, want);
   const row1 = /<row r="1"[^>]*>(.*?)<\/row>/.exec(sheet)[1];
   const texts = Array.from(row1.matchAll(/<c r="([A-Z]+)1" s="(\d+)"(?: t="inlineStr"><is><t xml:space="preserve">([^<]*)<\/t>)?/g), (x) => [x[1], Number(x[2]), x[3] || '']);
-  assert.deepEqual(texts.filter((x) => x[2]).map((x) => x[2]), G.COLUMN_GROUPS.communication_matrix.map((g) => g.label).concat([S.ID_BAND, S.STATUS_TEXT.xlsx]));
-  assert.equal(texts.find((x) => x[2] === S.STATUS_TEXT.xlsx)[0], statusCol, 'status cell: one empty column after netatlas-id');
+  assert.deepEqual(texts.filter((x) => x[2]).map((x) => x[2]), G.COLUMN_GROUPS.communication_matrix.map((g) => g.label).concat([S.ID_BAND, S.STATUS_TEXT]));
+  assert.equal(texts.find((x) => x[2] === S.STATUS_TEXT)[0], statusCol, 'status cell: one empty column after netatlas-id');
   assert.ok(!texts.some((x) => x[0] === W.colName(cols.length + 1)), 'the column between stays empty');
   // each band cell in its group's fill (styles 9-13 by tone)
   const st = text(plain, 'xl/styles.xml');
@@ -138,7 +135,7 @@ test('the exported sheet: band in row 1 (merged, coloured), header in row 2, dat
   const notes = text(plain, 'xl/comments1.xml');
   assert.ok(Array.from(notes.matchAll(/<comment ref="([A-Z]+)(\d+)"/g)).every((x) => x[2] === '2'));
   assert.match(notes, /Empty: stays empty without a warning\.\n\(optional\)|\(optional\)<\/t>/);
-  // the notes of the grammar columns say what runs without macros; the others don't claim it
+  // the notes of the grammar columns say what the formulas check; the others don't claim it
   for (const c of cols) {
     const m = new RegExp(`<comment ref="${W.colName(cols.indexOf(c))}2" authorId="0"><text><t xml:space="preserve">([^<]*)</t>`).exec(notes);
     assert.ok(m, c.id);
@@ -158,37 +155,16 @@ test('the exported sheet: band in row 1 (merged, coloured), header in row 2, dat
     assert.equal(m[1], c.values.join(', '));
   }
   assert.match(text(plain, 'xl/tables/table1.xml'), new RegExp(`ref="A2:${idCol}4"`));
-  // the status cell is a defined name; .xlsm: "macros are off" in the warning look until Workbook_Open replaces it
+  // the status cell is a defined name
   assert.match(text(plain, 'xl/workbook.xml'), new RegExp(`<definedName name="NA_Status">'communication_matrix'!\\$${statusCol}\\$1</definedName>`));
-  const msheet = text(macro, 'xl/worksheets/sheet1.xml');
-  assert.ok(msheet.includes(`<c r="${statusCol}1" s="14" t="inlineStr"><is><t xml:space="preserve">${S.STATUS_TEXT.macrosOff}</t>`));
-  assert.ok(sheet.includes(`<c r="${statusCol}1" s="15" t="inlineStr"><is><t xml:space="preserve">${S.STATUS_TEXT.xlsx}</t>`));
+  assert.ok(sheet.includes(`<c r="${statusCol}1" s="14" t="inlineStr"><is><t xml:space="preserve">${S.STATUS_TEXT}</t>`));
 });
 
-test('the workbook module: Workbook_Open marks the checks active, BeforeSave writes "macros are off" back; fixed ASCII code', async () => {
-  const code = S.WORKBOOK_MODULE_CODE;
-  assert.match(code, /^Private Sub Workbook_Open\(\)\r\n {4}NetAtlasStatus True\r\n {4}ThisWorkbook\.Saved = True\r\nEnd Sub\r\n/);
-  assert.match(code, /Private Sub Workbook_BeforeSave\(ByVal SaveAsUI As Boolean, Cancel As Boolean\)\r\n {4}NetAtlasStatus False\r\nEnd Sub/);
-  assert.match(code, /Private Sub Workbook_AfterSave\(ByVal Success As Boolean\)\r\n {4}NetAtlasStatus True/);
-  assert.ok(code.includes(`ThisWorkbook.Names("NA_Status").RefersToRange`));
-  assert.ok(code.includes(`.Value = "${S.STATUS_TEXT.active}"`) && code.includes(`.Value = "${S.STATUS_TEXT.macrosOff}"`));
-  assert.match(code, /Application\.EnableEvents = False[^]*Application\.EnableEvents = ev/);
-  assert.ok(/^[\x20-\x7e\r\n]*$/.test(code), 'ASCII only');
-  // a status text can't end a VBA string early or start a line of its own
-  for (const t of Object.values(S.STATUS_TEXT)) assert.ok(!/["\r\n]/.test(t) && t.length < 255, t);
-  // the module in the .xlsm's VBA project
-  const m = await parts(S.rulesetXlsx(EXPORT, { vbaSource: STUB }).bytes);
-  const bin = m.get('xl/vbaProject.bin');
-  assert.ok(bin && bin.length > 0);
-  // the source is stored compressed in the ThisWorkbook stream: compress the expected source and find it
-  const src = enc.encode(V.documentModuleSource('ThisWorkbook', 'workbook', code));
-  const packed = V.ovbaCompress(src);
-  const hay = Buffer.from(bin);
-  assert.ok(hay.indexOf(Buffer.from(packed)) >= 0, 'ThisWorkbook holds the status code');
-});
-
-test('round trip: the new layout imports unchanged (xlsx and xlsm), the old layout (header in row 1) still imports', async () => {
-  for (const bytes of [S.rulesetXlsx(EXPORT).bytes, S.rulesetXlsx(EXPORT, { vbaSource: STUB }).bytes]) {
+test('round trip: the new layout imports unchanged, also with the status text of a former .xlsm; the old layout (header in row 1) still imports', async () => {
+  // (an .xlsm of an earlier NetAtlas saved as .xlsx keeps that file's status text)
+  assert.equal(S.FORMER_STATUS_TEXTS.length, 2);
+  const former = await Promise.all(S.FORMER_STATUS_TEXTS.map((s) => tamper(exported(), (x) => x.replace(`>${S.STATUS_TEXT}<`, `>${s}<`))));
+  for (const bytes of [S.rulesetXlsx(EXPORT).bytes, ...former]) {
     const t = await imported(bytes);
     assert.ok(!t.error, t.error);
     assert.deepEqual(t.scope, { scope: 'full', device: 'fw-1', ruleset: 'communication_matrix' });
@@ -211,35 +187,39 @@ test('round trip: the new layout imports unchanged (xlsx and xlsm), the old layo
 });
 
 // TASK-UX2: the NAT rules have the matrix's whole spreadsheet path: the band of their own groups, the status cell, the
-// round trip of .xlsx, .xlsm and CSV, and the import plan
+// round trip of .xlsx and CSV, and the import plan
 const NAT_ROWS = [
   { id: 'nat-1', 'nat-type': 'DNAT', 's-host': 'ANY', 'd-host': 'web', 'nat-ip': '203.0.113.5', 'translation-ip': '10.0.0.10', 'p-type': 'TCP', 'nat-port': '443', 'translation-port': '8443', 'network-interface': 'wan', Comment: 'port forward' },
   { id: 'nat-2', 'nat-type': 'SNAT', 's-host': 'lan', 'd-host': 'ANY', 'nat-ip': '203.0.113.6', 'translation-ip': '10.0.0.0', 'p-type': 'UDP', 'network-interface': 'wan' },
 ];
 const NAT = { kind: 'nat_rules', device: 'fw-1', rows: NAT_ROWS };
 
-test('NAT rules: the band of their groups, the status cell, and the round trip of .xlsx, .xlsm and CSV; the import plan', async () => {
+test('NAT rules: the band of their groups, the status cell, and the round trip of .xlsx and CSV; the import plan; the matrix\'s id column', async () => {
   const IP = load('model/ruleset-import-plan.js');
   const plain = await parts(S.rulesetXlsx(NAT).bytes);
   const sheet = text(plain, 'xl/worksheets/sheet1.xml');
   const row1 = /<row r="1"[^>]*>(.*?)<\/row>/.exec(sheet)[1];
   const labels = Array.from(row1.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g), (x) => x[1]);
-  assert.deepEqual(labels, G.COLUMN_GROUPS.nat_rules.map((g) => g.label).concat([S.ID_BAND, S.STATUS_TEXT.xlsx]));
+  assert.deepEqual(labels, G.COLUMN_GROUPS.nat_rules.map((g) => g.label).concat([S.ID_BAND, S.STATUS_TEXT]));
   assert.deepEqual(G.COLUMN_GROUPS.nat_rules.map((g) => g.label), ['Rule', 'Addresses', 'Protocol and ports', 'Interface', 'Extras']);
   const row2 = /<row r="2">(.*?)<\/row>/.exec(sheet)[1];
   assert.deepEqual(Array.from(row2.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g), (x) => x[1]), G.groupedColumns('nat_rules').concat(['netatlas-id full fw-1 nat_rules']));
   assert.match(text(plain, 'xl/workbook.xml'), /<definedName name="NA_Status">'nat_rules'!/);
-  for (const bytes of [S.rulesetXlsx(NAT).bytes, S.rulesetXlsx(NAT, { vbaSource: STUB }).bytes]) {
-    const r = await S.importRulesetXlsx(bytes, ['nat_rules']);
-    assert.ok(!r.error, r.error);
-    const t = r.tables[0];
-    assert.deepEqual(t.scope, { scope: 'full', device: 'fw-1', ruleset: 'nat_rules' });
-    assert.deepEqual(t.rows.map((x) => x.line), [3, 4]);
-    for (let k = 0; k < NAT_ROWS.length; k++) assert.equal(RS.rowCanonical('nat_rules', t.rows[k].row), RS.rowCanonical('nat_rules', NAT_ROWS[k]));
-    assert.deepEqual(IP.planRulesetImport('fw-1', NAT_ROWS, t).entries.map((e) => [e.kind, e.by, e.id]), [['unchanged', 'id', 'nat-1'], ['unchanged', 'id', 'nat-2']]);
+  const r = await S.importRulesetXlsx(S.rulesetXlsx(NAT).bytes, ['nat_rules']);
+  assert.ok(!r.error, r.error);
+  const t = r.tables[0];
+  assert.deepEqual(t.scope, { scope: 'full', device: 'fw-1', ruleset: 'nat_rules' });
+  assert.deepEqual(t.rows.map((x) => x.line), [3, 4]);
+  for (let k = 0; k < NAT_ROWS.length; k++) assert.equal(RS.rowCanonical('nat_rules', t.rows[k].row), RS.rowCanonical('nat_rules', NAT_ROWS[k]));
+  assert.deepEqual(IP.planRulesetImport('fw-1', NAT_ROWS, t).entries.map((e) => [e.kind, e.by, e.id]), [['unchanged', 'id', 'nat-1'], ['unchanged', 'id', 'nat-2']]);
+  // the id column is the matrix's: the same note, band and Legend row (its example is an id of its own ruleset), last in both
+  const matrix = await parts(S.rulesetXlsx(EXPORT).bytes);
+  for (const [m, id] of [[plain, 'nat-12'], [matrix, 'cm-12']]) {
+    const comments = text(m, 'xl/comments1.xml');
+    assert.ok(comments.slice(comments.lastIndexOf('<comment ')).includes(W.ooxmlText(S.ID_NOTE)));
+    const legend = text(m, 'xl/worksheets/sheet3.xml');
+    assert.ok(legend.slice(legend.lastIndexOf('<row ')).includes(`>${id}@3fa9c2d1<`), id);
   }
-  const macro = await parts(S.rulesetXlsx(NAT, { vbaSource: STUB }).bytes);
-  assert.ok(macro.get('xl/vbaProject.bin'), 'the .xlsm has its VBA project');
   const csv = S.importRulesetCsv('nat_rules', S.rulesetCsv(NAT).text.replace(/^﻿/, ''));
   assert.ok(!csv.error, csv.error);
   assert.deepEqual(csv.rows.map((x) => RS.rowCanonical('nat_rules', x.row)), NAT_ROWS.map((x) => RS.rowCanonical('nat_rules', x)));
@@ -267,7 +247,7 @@ test('hostile workbooks: text above the header, a header lower down, formulas in
   // a title of one's own in row 1 instead of the band: its text would be lost, so refused
   await refuse(await tamper(base, (x) => x.replace('>Source<', '>Firewall review 2026<')), /Row 1 holds text above the header/, 'own text in the band');
   // the status cell's text changed (or a note added beside it)
-  await refuse(await tamper(base, (x) => x.replace(`>${S.STATUS_TEXT.xlsx}<`, `>${S.STATUS_TEXT.xlsx} Approved by J.<`)), /Row 1 holds text/, 'status text changed');
+  await refuse(await tamper(base, (x) => x.replace(`>${S.STATUS_TEXT}<`, `>${S.STATUS_TEXT} Approved by J.<`)), /Row 1 holds text/, 'status text changed');
   await refuse(await tamper(base, (x) => x.replace('</row>', `${cell('ZZ1', 'Source')}</row>`)), /more than 64 columns|Row 1/, 'a cell far right');
   // a number in the band
   await refuse(await tamper(base, (x) => x.replace(/<c r="A1" s="9" t="inlineStr"><is><t xml:space="preserve">Source<\/t><\/is><\/c>/, '<c r="A1" s="9"><v>7</v></c>')), /Row 1 holds text above the header/, 'a number in the band');

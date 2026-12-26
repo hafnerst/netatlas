@@ -1,6 +1,5 @@
 /**
- * Spreadsheet workbooks (.xlsx, and .xlsm with a VBA project), written
- * without a dependency: OOXML parts in a deflated zip (model/zip.ts), the
+ * Spreadsheet workbooks (.xlsx), written without a dependency: OOXML parts in a deflated zip (model/zip.ts), the
  * same input always giving the same bytes (no document properties, no time
  * stamps).
  *
@@ -28,9 +27,7 @@
  *    code) whose message is a warning, never a refusal.
  *  - A sheet can be protected (read-only, no password: a convenience, not
  *    protection).
- *  - With a VBA project (model/vba-project.ts) the workbook is
- *    macro-enabled (.xlsm): its content type, the project part and the code
- *    names that tie the sheets to their document modules.
+ *  - No macros: a workbook NetAtlas writes never holds code.
  *  - The NetAtlas Light theme's colours (model/sheet-look.ts).
  *
  * DOM-free.
@@ -64,12 +61,10 @@ export interface BandCell {
   tone: 1 | 2 | 3 | 4 | 5;
 }
 
-/** The status cell right of the table in row 1: its text, the defined name that covers it, and its look. */
+/** The status cell right of the table in row 1: its text, and the defined name that covers it. */
 export interface StatusCell {
   text: string;
   name: string;
-  /** 'warn': the warning colours; 'note': muted text */
-  look: 'warn' | 'note';
 }
 
 /** A warning by conditional formatting: where, and the formula (relative to the range's top-left cell) that is true for a cell to warn about. */
@@ -103,8 +98,6 @@ export interface SheetSpec {
   checks?: SheetCheck[];
   /** the rows below the header that keep dropdowns and warnings (default: the data rows, at least XLSX_LIST_ROWS) */
   formatRows?: number;
-  /** the VBA code name of the sheet (a macro-enabled workbook ties it to its document module) */
-  codeName?: string;
   /** the band above the header (row 1); the header moves to row 2 */
   band?: BandCell[];
   /** the status cell (with a band only) */
@@ -115,10 +108,6 @@ export interface WorkbookSpec {
   sheets: SheetSpec[];
   /** defined names (workbook scope): a name and the range it covers ("Defines!$A$2:$A$5") */
   names?: Array<{ name: string; ref: string }>;
-  /** xl/vbaProject.bin: the workbook becomes macro-enabled (.xlsm) */
-  vba?: Uint8Array;
-  /** the workbook's VBA code name (with `vba`) */
-  codeName?: string;
 }
 
 /** Excel's most characters in a cell. */
@@ -169,7 +158,7 @@ export function ooxmlText(s: string, attr = false): string {
 const xmlCode = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The style indexes of styles.xml (cellXfs) and its differential formats (dxfs). */
-const S = { header: 1, text: 2, textZebra: 3, mono: 4, monoZebra: 5, id: 6, idZebra: 7, headerOptional: 8, band: 9, statusWarn: 14, statusNote: 15 };
+const S = { header: 1, text: 2, textZebra: 3, mono: 4, monoZebra: 5, id: 6, idZebra: 7, headerOptional: 8, band: 9, status: 14 };
 /** The status cell's widest text, in characters (its column width). */
 const STATUS_WIDTH = 70;
 const DXF = { table: 0, tableHeader: 1, stripe: 2, warning: 3 };
@@ -193,14 +182,14 @@ function stylesXml(): string {
   return (
     HEAD +
     `<styleSheet xmlns="${NS_MAIN}">` +
-    `<fonts count="7">${font({ color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t['on-accent'], name: SHEET_FONTS.body, family: 2 })}${font({ color: t.text, name: SHEET_FONTS.mono, family: 3 })}${font({ color: t.muted, name: SHEET_FONTS.mono, family: 3 })}` +
-    `${font({ b: true, color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t.accent, name: SHEET_FONTS.body, family: 2 })}${font({ color: t.warn, name: SHEET_FONTS.body, family: 2 })}</fonts>` +
-    `<fills count="10"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${solid(t.accent)}${solid(t.bg)}${solid(t['an-soft'])}` +
+    `<fonts count="6">${font({ color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t['on-accent'], name: SHEET_FONTS.body, family: 2 })}${font({ color: t.text, name: SHEET_FONTS.mono, family: 3 })}${font({ color: t.muted, name: SHEET_FONTS.mono, family: 3 })}` +
+    `${font({ b: true, color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t.accent, name: SHEET_FONTS.body, family: 2 })}</fonts>` +
+    `<fills count="9"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${solid(t.accent)}${solid(t.bg)}` +
     `${solid(t['rg-1'])}${solid(t['rg-2'])}${solid(t['rg-3'])}${solid(t['rg-4'])}${solid(t['rg-5'])}</fills>` +
     `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${side('left')}${side('right')}${side('top')}${side('bottom')}<diagonal/></border></borders>` +
     `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-    `<cellXfs count="16"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(1, 2)}${xf(0, 0)}${xf(0, 3)}${xf(2, 0)}${xf(2, 3)}${xf(3, 0)}${xf(3, 3)}` +
-    `${xf(5, 3)}${[5, 6, 7, 8, 9].map((fill) => xfBand(fill)).join('')}${xfPlain(6, 4)}${xfPlain(3, 0)}</cellXfs>` +
+    `<cellXfs count="15"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(1, 2)}${xf(0, 0)}${xf(0, 3)}${xf(2, 0)}${xf(2, 3)}${xf(3, 0)}${xf(3, 3)}` +
+    `${xf(5, 3)}${[4, 5, 6, 7, 8].map((fill) => xfBand(fill)).join('')}${xfPlain(3, 0)}</cellXfs>` +
     `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
     `<dxfs count="4"><dxf>${dxfBorder}</dxf><dxf><font><b/><color rgb="${argb(t['on-accent'])}"/></font>${dxfFill(t.accent)}</dxf><dxf>${dxfFill(t.bg)}</dxf>` +
     `<dxf><font><color rgb="${argb(t.warn)}"/></font>${dxfFill(t['an-soft'])}</dxf></dxfs>` +
@@ -254,7 +243,6 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
   const lastCol = spec.status ? colName(statusCol) : last;
   const parts: string[] = [];
   parts.push(HEAD + `<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_R}">`);
-  if (spec.codeName) parts.push(`<sheetPr codeName="${spec.codeName}"/>`);
   parts.push(`<dimension ref="A1:${lastCol}${lastRow}"/>`);
   parts.push(`<sheetViews><sheetView workbookViewId="0"${index === 0 ? ' tabSelected="1"' : ''}><pane ySplit="${H}" topLeftCell="A${H + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${H + 1}" sqref="A${H + 1}"/></sheetView></sheetViews>`);
   parts.push('<sheetFormatPr defaultRowHeight="15"/>');
@@ -280,7 +268,7 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
         row += x;
       }
     if (spec.status) {
-      const x = cell(1, statusCol, spec.status.text, spec.status.look === 'warn' ? S.statusWarn : S.statusNote);
+      const x = cell(1, statusCol, spec.status.text, S.status);
       if (typeof x !== 'string') return x;
       row += x;
     }
@@ -398,7 +386,6 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
     if (!s.name || s.name.length > 31 || /[[\]:*?/\\]/.test(s.name) || names.has(s.name.toLowerCase())) return { error: `"${s.name.slice(0, 40)}" cannot be a sheet name.` };
     names.add(s.name.toLowerCase());
     if (!s.columns.length || s.columns.length > 16384) return { error: `The ${s.name} sheet has no columns, or too many.` };
-    if (s.codeName && (!/^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(s.codeName) || !spec.vba)) return { error: `The ${s.name} sheet's code name is not one, or the workbook has no VBA project.` };
     if (s.table) {
       if (!NAME_RE.test(s.table) || CELLISH.test(s.table) || globalNames.has(s.table.toLowerCase())) return { error: `"${s.table.slice(0, 40)}" cannot be a table name.` };
       globalNames.add(s.table.toLowerCase());
@@ -430,7 +417,6 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
   const add = (name: string, text: string): void => {
     files.push({ name, data: enc.encode(text) });
   };
-  const macro = !!spec.vba;
   const anyNotes = built.some((b) => b.comments);
   let t = 0;
   add(
@@ -438,9 +424,8 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
     HEAD +
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
-      (macro ? '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>' : '') +
       (anyNotes ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>' : '') +
-      `<Override PartName="/xl/workbook.xml" ContentType="${macro ? 'application/vnd.ms-excel.sheet.macroEnabled.main+xml' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'}"/>` +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       built
         .map(
           (b, i) =>
@@ -461,7 +446,6 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
     'xl/workbook.xml',
     HEAD +
       `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}">` +
-      (macro ? `<workbookPr codeName="${spec.codeName || 'ThisWorkbook'}"/>` : '') +
       '<bookViews><workbookView activeTab="0"/></bookViews><sheets>' +
       all.map((s, i) => `<sheet name="${ooxmlText(s.name, true)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
       '</sheets>' +
@@ -474,7 +458,6 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
       `<Relationships xmlns="${NS_PKG_REL}">` +
       built.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
       `<Relationship Id="rId${built.length + 1}" Type="${REL}styles" Target="styles.xml"/>` +
-      (macro ? `<Relationship Id="rId${built.length + 2}" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>` : '') +
       '</Relationships>',
   );
   add('xl/styles.xml', stylesXml());
@@ -491,7 +474,6 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
     }
     if (b.table) add(`xl/tables/table${t}.xml`, b.table);
   });
-  if (spec.vba) files.push({ name: 'xl/vbaProject.bin', data: spec.vba });
   return { bytes: zipFiles(files) };
 }
 
