@@ -213,9 +213,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   the closed lists, suggestions for hosts and interfaces), multi-cell paste
   from a spreadsheet (cells are only ever text), search, column filters and
   sorting as views that never change the evaluation order, insert,
-  duplicate, move up and down and move to a position, and delete, move and
-  bulk edit with the rows they touch (selected, filtered or all) counted and
-  previewed first. Errors and empty fields are marked in the cell, **Next
+  duplicate, move up and down and move to a position, move and bulk edit
+  with the rows they touch (selected, filtered or all) counted and previewed
+  first, and delete after a confirmation that names the rows. Errors and empty fields are marked in the cell, **Next
   problem** jumps to them, **Legend** explains every field. The editor works
   on a draft: nothing reaches the model before **Apply**, which is one undo
   step; Cancel or Esc leaves it as it was. During a simulation or in a
@@ -238,7 +238,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   port forwards), and Trace path traces a port forward on from the NAT
   device.
 - The Inspector lists both rulesets under the device's **ACL / firewall
-  policy** card (add, move, delete; the full editor comes later), and
+  policy** card (add, move, delete; **Configure entries…** opens the editor), and
   *Assign missing ids* gives rows their ids. A diagnosis names the deciding
   row by its id.
 - **Export device configuration…** (a device's right-click menu): the configuration of one device as a standalone YAML file (`schema_version: 1`, [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): interfaces with MTU, port speed and duplex (from the cable end), addresses and VLANs, VRFs, static routes, routing protocols with their parameters and interface bindings, and the services' parameters. With the rulesets it writes the ACL / firewall and NAT features with their state, and every row of `communication_matrix` and `nat_rules` in the order it was written; a disabled feature keeps its rules with `enabled: false`. It refuses (and says why) when leaving something out could change what the device allows: a feature that does not say whether it is enabled, no default action, a row with an error, a host name that stands for several addresses. Only values the model states, deterministic, never labels, attributes or secrets; a dialog names what the file leaves out and what blocks it.
@@ -255,7 +255,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   can carry its configuration: hostname and pre- and post-login banners,
   management access, AAA, users and roles, time and logging, SNMP, discovery,
   crypto, security, Layer 2 and Layer 3 settings, on the device and on each
-  port. Each of the 91 settings is defined once, with its value type and
+  port. Each of the 134 settings is defined once, with its value type and
   range, the device classes it applies to, an explanation and an example
   (FORMAT.md, *Device settings*, has the full table). A setting nobody wrote
   has no value: it is never filled in with a default, and *absent* is not
@@ -270,8 +270,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   (Hardening, Campus access switch, Core router, User port, Uplink, AP port,
   Server port) are copied into the model to change. **Find → Configuration
   profiles…** adds, duplicates, renames and deletes profiles and applies one
-  to devices or ports after a preview of what changes; **Bulk edit ports**
-  sets a port profile on many ports. **Find → Configuration coverage…**
+  to devices or ports after a preview of what changes; **Edit several
+  ports…** sets a port profile on many ports. **Find → Configuration coverage…**
   shows per device and category what is stated, partly stated or missing,
   and **Find → Compare device configurations…** sets devices side by side.
 - **Roles and users.** Six built-in roles (admin, network-engineer,
@@ -446,7 +446,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   groups leads to the button that adds one.
 - The attribute `service-proto` gives a relation of a custom protocol its
   port in the simulation.
-- The release size budget is 7 MiB (was 6.5 MiB).
+- The release size budget is 7 MiB (was 6 MiB), by the maintainer's
+  decision, for the ruleset editor, the hosts view, the spreadsheet exchange
+  and the device configuration.
 - When a device's type changes, the settings the new type can't hold are
   listed under *Not used by this device* ("Settings that do not apply"),
   with one Remove.
@@ -455,8 +457,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   ports that can hold settings.
 - **The Edit form of every device type** follows the router and switch form.
   The categories follow the device, and its main function comes second:
-  Firewall policy, Inspection, VPN, Domain separation, Wi-Fi networks,
-  Load balancing, or Transit on a cloud. A built-in function shows a
+  Firewall policy, Inspection, VPN, Domain separation, Wi-Fi networks or
+  Load balancing. A built-in function shows a
   "Built in" chip and no switch. Ports show only the fields they can use,
   unless a value is written.
 - **Services and routing protocols are switches**, on routers and switches
@@ -490,8 +492,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - The ruleset editor fills a row's empty ingress and egress from its filter
   group's binding, starts new rows in a device's only filter group, and a
   new NAT row's other host with ANY.
-- Adding or removing a VLAN on several ports changes trunks only: an access
-  port is left alone. *Remove every VLAN* is gone.
 
 - **Add from the model** (Hosts…) lists the devices folded, one line each,
   and names a picked host `<device>-<interface>`. *Rename inside these rows
@@ -558,7 +558,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   applied, and conflicting or ambiguous rows stay as they are until you
   choose for them. A row with an error still stops the whole import. A file
   without the `netatlas-id` column is no longer only appended.
-- The release size budget is 6.5 MiB (from 6 MiB), by the maintainer's decision, for the ruleset editor, the hosts view and the CSV / XLSX exchange.
 - **A firewall without a policy is not evaluated.** It no longer permits
   the traffic of the model's relations through it and its `allow` list:
   drawing a relation creates no rule. Its traffic passes in the
@@ -605,7 +604,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - A correct port forward no longer warns about its host's address; password rules
   and public SSH keys are no longer taken for secrets; `privilege 15` is
   suggested for administrators only.
-- *Assign VLANs to ports…* no longer offers opaque ports.
+- *Edit several ports…* no longer offers opaque ports.
 - A policy that is switched off no longer needs a default action (it blocked
   the device export).
 - NTP without a stratum or an upstream server gives one message, not two.
