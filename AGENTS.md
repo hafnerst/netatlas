@@ -107,6 +107,7 @@ policy, results, the support catalog) instead of writing parallel ones.
   changes what is drawn (such as `show_attrs`) goes into `TOP_SKIP`
   (`model/fingerprint.ts`). Otherwise changing it marks every result
   outdated and moves every report's fingerprint in `documents.json`.
+  A new built-in protocol goes into `LATER_PROTOCOLS` for the same reason.
 * **The layout input stays stable.** `layoutSignature` is the JSON of
   `LayoutInput`: a key that changes the layout enters it as optional plain
   data, set only when the model writes it (an always-present field
@@ -136,7 +137,9 @@ policy, results, the support catalog) instead of writing parallel ones.
   the page's ids are unique (`menu.test.mjs`). A consistency check: a case
   in `test/examples/consistency-checks.yaml`, a row in FORMAT.md and an
   entry in `src/analysis/findings.ts` (no test fails without the last); the
-  public examples must stay finding-free (`menu.test.mjs`). A removed key
+  public examples must stay finding-free (`menu.test.mjs`); the case
+  raises no validation warning (`validate.test`, `interfaces.test`), and a
+  new device in it moves `default-arrange.json`. A removed key
   that is only ignored: `severity: 'warn'` in `FORMER`, a "warning,
   ignored" row in FORMAT.md, a case in `former.test.mjs`. A key in
   `SCHEMA.interface` can push an unknown-key message past `KNOWN_LISTED`
@@ -164,7 +167,38 @@ policy, results, the support catalog) instead of writing parallel ones.
   `model/form-parts.ts`; a type's own content goes in
   `ui/form-network|security|equipment.ts` through `FormKit`, never as a
   type check in `inspector.ts`. A form part asks `Inspector.capsAt` /
-  `likeAt`, never `capabilities({type})`.
+  `likeAt`, never `capabilities({type})`. A service's source interface
+  and VRF come only from `model/service-sources.ts`; where a syslog
+  message goes only from `syslogTarget` (the entry: a plain host is UDP
+  514) and `syslogListener` (the collector), and an entry never follows
+  the collector; NTS only from `usesNts` / `offersNts`. Fabric facts:
+  VTEP, VNI, route distinguishers and targets in `model/fabric.ts` and
+  `model/vrfs.ts`, MLAG in `analysis/mlag.ts`. A form hint that shows a
+  derived value calls the export's own function (`vrfSettings`,
+  `mlagOf`), never a formula of its own. Compare a relation's protocol
+  with `protocolBase`, never by its written name (`ebgp` is `bgp`).
+* **The device export** (`analysis/device-config*.ts`, DEVICE-CONFIG.md):
+  * A new setting is `optional: true` unless every device must state it,
+    or it enters every export's `not_stated`; its `requires` names a
+    toggle. A service parameter that only the simulation reads is
+    `simulationOnly` in the registry.
+  * A derived fact is a value or a reason in `not_represented` /
+    `not_stated`, never a best guess, not even with one candidate. Never
+    derive an identifier that other devices compare (a route target) from
+    a list position: it holds on one device only.
+  * A value the loader refuses is not in the model, so a scope built from
+    the model misses it: the export blocks on errors it can't place
+    (`unplacedErrors`), and whatever it reads from outside `devices.<id>`
+    needs its path in `deviceErrorScopes`.
+  * A key whose meaning depends on another key (`integrity` beside a GCM
+    cipher is the PRF) gets a rule in DEVICE-CONFIG.md, or a generator
+    writes it wrongly. `management.allowed_networks` /
+    `snmp.allowed_networks` and an input or control-plane group are both
+    conditions: neither opens what the other refuses.
+  * Giving meaning to an attribute that was free text changes the export
+    of files that already wrote it: compare every example's export before
+    and after. A new `ingress` place must not be readable as an interface
+    or a zone (`ipsec:<peer>`).
 * **Rulesets.** Which traffic a device's rows decide is
   `analysis/policy.ts` (the engine) or `model/ruleset.ts` (the contract),
   never `sim/transport.ts` or the trace. A new filter-group or traffic kind
@@ -226,7 +260,22 @@ policy, results, the support catalog) instead of writing parallel ones.
 * **Form problems** are rendered only through `Editor.issueMsg`
   (`src/ui/inspector.ts`); `placeIssues` shows each one once, at its field,
   counted on a folded section, or in the box under the header. The
-  self-test section `form-issues` checks this.
+  self-test section `form-issues` checks this. A check about a missing
+  list entry points `at.field` at the list: the form shows it above the
+  list's add button (`add-svc-item`); a list other than
+  `policy.filter_groups` needs its own `issueMsg` line.
+* **Settings tables** are built from their columns (`ui/settings-table.ts`):
+  mark a rare column `advanced` and give it `help`. A column that names
+  something else of the device gets its choices in `namedBy`, and its
+  empty choice says what holds without it (`emptyText`). Two written hosts
+  are compared with `hostKey`, never as text; a `plain` table holds
+  strings and Maps, so read it with `hostRows`.
+* **The Configuration card** draws details only under a switch's row: a
+  setting whose `requires` is no switch hangs under the switch above it
+  (`parentOf` in `settings-card.ts`). After adding a `requires`, check in
+  the browser that the row is there; no unit test notices.
+  `[data-cfg-group]` exists in the device's card and in every port's card,
+  ports first: a query scopes to `[data-group="config"]`.
 * **Folds.** A form part that must open from a diagram click, a problem
   badge or a new entry is (or sits inside) a `<details>`. Code that
   focuses a field from outside goes through `App.focusInForm`, which opens
@@ -403,7 +452,10 @@ Never pick one side of the bundle.
   compare medians of alternating runs (before, after, before …): run-to-run
   noise on a shared machine hides a few percent.
 * A string in `src/` that reads like code to the bundle guard (`import x`,
-  `interface X {`) fails `build.test.mjs`: avoid those words in messages.
+  `interface X {`, also prose such as "the import is") fails
+  `build.test.mjs`: avoid those words in messages. A new model key or
+  device capability moves pins that only the full unit run shows
+  (`derive.test`'s schema lists, FORMAT.md's capability matrix).
   `INVISIBLE` (`model/doc-tree.ts`) is a `/g` regex: use `search()` or
   `replace()`, never `test()`, which keeps state between calls.
 * A browser test puts a value into page code with `jsLiteral`
@@ -539,6 +591,15 @@ fix the code, reply in the thread, then resolve it.
   only through `shownText` / `show`, and add a new list of objects to
   `LISTS` (`analysis/model-diff.ts`). Consistency checks run only on a file
   without format errors: empty findings beside errors are "not run".
+* **A field beside a secret gets the secret pasted into it**: a choice
+  next to one (`secret_form`), a key id, a column named "key" that holds a
+  number. Its error message and the comparison never quote refused text.
+* **Model text the device export writes** passes `textProblems` (no line
+  breaks, control, invisible or bidi characters) and `literalSecretIn`;
+  otherwise it is left out and listed in `not_represented`. A name a
+  generator pastes into a quoted string also refuses quotes and
+  backslashes when it is loaded (`model/vpn-params.ts`), and the message
+  does not quote it.
 * **Derived values don't contradict silently.** When two derived lists
   overlap or a derivation has several answers, it is a warning and a
   not-represented entry (`bothSides`, `interfaceHolding`). A name NetAtlas
