@@ -284,7 +284,7 @@ function undrawnOf(c: CommCheck): Array<{ iface: string; text: string }> {
 export function evaluateDependency(model: Model, dep: ServiceDependency, ctx: RoutingCtx = {}, devDown: (d: string) => boolean = () => false): DepState {
   const refs = new Set<string>();
   if (devDown(dep.consumer)) return { verdict: 'indeterminate', text: `${dep.consumer} itself is down`, refs, consumerDown: true };
-  const outcomes: Array<{ v: Verdict; text: string }> = [];
+  const outcomes: Array<{ v: Verdict; text: string; undrawn?: Array<{ iface: string; text: string }> }> = [];
   if (dep.kind === 'timing') {
     const t = timingSource(model, dep.consumer, ctx, dep.method || 'either');
     if (t) t.refs.forEach((r) => refs.add(r));
@@ -329,15 +329,14 @@ export function evaluateDependency(model: Model, dep: ServiceDependency, ctx: Ro
     for (const l of c.layers) for (const r of l.refs) refs.add(r);
     if (c.verdict === 'satisfied') {
       const st: DepState = { verdict: 'satisfied', via: k, text: `${o.text}: ${c.headline}`, refs, way: `${k}|${c.trace && c.trace.paths[0] ? c.trace.paths[0].hops.map((h) => h.device + (h.l2.length ? '(' + h.l2.join(',') + ')' : '')).join('>') : ''}` };
-      const undrawn = undrawnOf(c);
-      if (undrawn.length) st.undrawn = undrawn;
       return st;
     }
-    outcomes.push({ v: c.verdict, text: `${o.text}: ${c.headline}` });
+    const undrawn = undrawnOf(c);
+    outcomes.push({ v: c.verdict, text: `${o.text}: ${c.headline}`, ...(undrawn.length ? { undrawn } : {}) });
   }
-  const pick = (v: Verdict): { v: Verdict; text: string } | undefined => outcomes.find((x) => x.v === v);
+  const pick = (v: Verdict): (typeof outcomes)[number] | undefined => outcomes.find((x) => x.v === v);
   const best = pick('partial') || pick('indeterminate') || pick('beyond') || pick('unsupported') || outcomes[0];
-  return { verdict: best ? best.v : 'indeterminate', text: outcomes.map((x) => x.text).join('; '), refs };
+  return { verdict: best ? best.v : 'indeterminate', text: outcomes.map((x) => x.text).join('; '), refs, ...(best && best.undrawn ? { undrawn: best.undrawn } : {}) };
 }
 
 /**
@@ -356,7 +355,7 @@ export function positionUnder(model: Model, dev: string, ctx: RoutingCtx = {}, r
       return e && e.iface !== undefined ? `${d}:${e.iface}` : d;
     };
     const [from, to] = prof.fromServer ? [end(source), end(consumer)] : [end(consumer), end(source)];
-    const c = checkCommunication(model, { from, to, service: `${t.proto}/${t.ports[0]}` }, null, 'Service dependencies', 1, ctx);
+    const c = checkCommunication(model, { from, to, service: `${t.proto}/${t.ports[0]}`, ...(t.proto === 'udp' ? { oneWay: true } : {}) }, null, 'Service dependencies', 1, ctx);
     if (c.trace) for (const p of c.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
     for (const l of c.layers) for (const x of l.refs) refs.add(x);
     if (c.verdict === 'indeterminate' || c.verdict === 'beyond' || c.verdict === 'unsupported') unsure = unsure || `${r.id}: ${c.headline}`;
@@ -424,7 +423,7 @@ function dhcpReach(model: Model, dep: ServiceDependency, o: DepOption, ctx: Rout
         continue;
       }
       // the relay's unicast to the server: path, policy, the server's listener
-      const fwd = checkCommunication(model, { from: k, to: target, service: 'udp/67' }, null, 'Service dependencies', 1, ctx);
+      const fwd = checkCommunication(model, { from: k, to: target, service: 'udp/67', oneWay: true }, null, 'Service dependencies', 1, ctx);
       if (fwd.trace) for (const p of fwd.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
       for (const l of fwd.layers) for (const r of l.refs) refs.add(r);
       if (fwd.verdict !== 'satisfied') {
@@ -435,7 +434,7 @@ function dhcpReach(model: Model, dep: ServiceDependency, o: DepOption, ctx: Rout
         continue;
       }
       // the answer back to the relay (giaddr, UDP 67): path and policy (a relay is no listener of its own)
-      const back = checkCommunication(model, { from: srv, to: formatAddr(giaddr), service: 'udp/67' }, null, 'Service dependencies', 1, ctx);
+      const back = checkCommunication(model, { from: srv, to: formatAddr(giaddr), service: 'udp/67', oneWay: true }, null, 'Service dependencies', 1, ctx);
       if (back.trace) for (const p of back.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
       const bad = back.layers.find((l) => l.id === 'policy' && l.verdict !== 'satisfied') || back.layers.find((l) => (l.id === 'path' || l.id === 'address') && l.verdict !== 'satisfied');
       if (bad) {

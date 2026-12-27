@@ -57,6 +57,8 @@ devices:
       - e3
       - e4
       - {id: e7, ip: 10.0.17.2/30, vrf: red}
+    logical_interfaces:
+      - {id: Po1, type: virtual, members: [e3, e4], min_links: 1}
   - id: r3
     type: router
     protocols:

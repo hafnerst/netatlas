@@ -52,12 +52,11 @@
 import { IpAddr, parseAddress } from '../../model/ip';
 import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
-import { compareAddr, formatAddr } from '../ipmath';
+import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
 import { lookup } from '../routing';
 import { IcmpKind, fmtSec, hashIndex } from './engine';
 import { isMulticastIp } from '../mac';
-import { isLinkLocal6 } from './engine';
 import { L3Iface } from '../net';
 import { Seg, StreamMark, TcpStream, initialSeq, segSpace, segmentLabel, tcpFlagsText, tcpHeaderLen } from './tcp';
 import { Resolved, Target, durationText, ifaceRef, parseTargets, relRef, resolvedText, paramDef } from './params';
@@ -2730,10 +2729,6 @@ export class Transport {
 }
 
 /** An IPv6 link-local address (fe80::/10), or IPv4 169.254/16. */
-function isLinkLocalAddr(a: IpAddr): boolean {
-  return a.version === 6 ? isLinkLocal6(a) : a.bytes[0] === 169 && a.bytes[1] === 254;
-}
-
 function inNet(a: { net: IpAddr & { prefix: number } }, ip: IpAddr): boolean {
   if (a.net.version !== ip.version) return false;
   let bits = a.net.prefix;

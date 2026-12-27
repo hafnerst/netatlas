@@ -70,6 +70,8 @@ import { Device, Interface, Model, Relation, Route, deviceInterfaces, relationDe
 import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
+import { interfaceVlanPorts, subinterfaceParent } from '../model/derive';
+import { lacpHeld } from './lacp';
 import { l2Domain, netOf } from './net';
 import type { ReferenceLoss } from './reference';
 
@@ -175,8 +177,9 @@ export function connectedIn(model: Model, device: string, ctx?: RoutingCtx): Con
   return more.length ? own.concat(more) : own;
 }
 
-function isUp(ctx: RoutingCtx | undefined, device: string, iface: string): boolean {
-  return !ctx || !ctx.up || ctx.up(device, iface);
+/** Is an interface up in a state; without one (the configured model), all are but those an aggregate that never forms holds back. */
+export function isUp(model: Model, ctx: RoutingCtx | undefined, device: string, iface: string): boolean {
+  return ctx && ctx.up ? ctx.up(device, iface) : !lacpHeld(model).has(device + ':' + iface);
 }
 
 /** The state as one routing protocol's computation reads it: interfaces as that protocol last advertised them. */
@@ -499,7 +502,7 @@ function resolveCore(model: Model, e: RibEntry, ctx: RoutingCtx | undefined, sta
   resolveStats.evaluations++;
   if (e.kind === 'connected') {
     const iface = e.iface as string;
-    return isUp(ctx, e.device, iface) ? { ok: true, hops: [{ iface }], recursive: false } : { ok: false, reason: 'down', detail: `${iface} is down` };
+    return isUp(model, ctx, e.device, iface) ? { ok: true, hops: [{ iface }], recursive: false } : { ok: false, reason: 'down', detail: `${iface} is down` };
   }
   if (e.blackhole) return { ok: false, reason: 'blackhole', detail: 'a blackhole route drops the traffic' };
   const conn = memoConn(model, e.device, ctx, memo).filter((c) => c.vrf === e.vrf);
@@ -508,7 +511,7 @@ function resolveCore(model: Model, e: RibEntry, ctx: RoutingCtx | undefined, sta
   }
   if (e.iface !== undefined) {
     const iface = e.iface;
-    if (!isUp(ctx, e.device, iface)) return { ok: false, reason: 'down', detail: `exit interface ${iface} is down` };
+    if (!isUp(model, ctx, e.device, iface)) return { ok: false, reason: 'down', detail: `exit interface ${iface} is down` };
     if (!e.via) return { ok: true, hops: [{ iface }], recursive: false };
     const own = memoConn(model, e.device, ctx, memo).filter((c) => c.iface === iface);
     // (a link-local next hop, fe80::/10, is on the exit interface's link whatever its prefixes: a router's address in router discovery)
@@ -520,7 +523,7 @@ function resolveCore(model: Model, e: RibEntry, ctx: RoutingCtx | undefined, sta
   }
   const via = e.via as IpAddr;
   // directly connected: the longest connected network holding the next hop (an interface that is down gives none)
-  const direct = conn.filter((c) => inPrefix(c.net, via) && isUp(ctx, e.device, c.iface));
+  const direct = conn.filter((c) => inPrefix(c.net, via) && isUp(model, ctx, e.device, c.iface));
   if (direct.length) {
     const best = Math.max(...direct.map((c) => c.net.prefix));
     const ifaces = Array.from(new Set(direct.filter((c) => c.net.prefix === best).map((c) => c.iface))).sort(cmpStr);
@@ -582,7 +585,7 @@ export function lookup(model: Model, device: string, vrf: string, dest: IpAddr, 
 
 function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx: RoutingCtx | undefined, stack: RibEntry[], memo: ResolveMemo): Decision {
   const none: Decision = { kind: 'none', entries: [], hops: [], unusable: [] };
-  if (memoConn(model, device, ctx, memo).some((c) => c.vrf === vrf && compareAddr(c.addr, dest) === 0 && isUp(ctx, device, c.iface))) {
+  if (memoConn(model, device, ctx, memo).some((c) => c.vrf === vrf && compareAddr(c.addr, dest) === 0 && isUp(model, ctx, device, c.iface))) {
     return { kind: 'local', entries: [], hops: [], unusable: [] };
   }
   // resolving a next hop (stack not empty): default routes don't count
@@ -743,6 +746,40 @@ export function ospfPassive(model: Model, device: string, iface: string | undefi
 }
 export const ospfPassiveText = (device: string, iface: string): string => `OSPF is passive on ${device}:${iface}: no Hello is sent or taken there`;
 
+/** The MTU an interface sends with when it is written: its own, else (a VLAN interface, an aggregate, a subinterface) the smallest of its ports'. */
+export function statedMtu(model: Model, device: string, iface: string): number | undefined {
+  const i = model.index.interfaces.get(device + ':' + iface);
+  if (!i || i.mtu !== undefined) return i ? i.mtu : undefined;
+  const parent = subinterfaceParent(model, i);
+  const ports = i.members.length ? i.members : parent !== undefined ? [parent] : i.type === 'virtual' ? interfaceVlanPorts(model, i).map((p) => p.iface) : [];
+  let m: number | undefined;
+  for (const p of ports) {
+    const x = model.index.interfaces.get(device + ':' + p);
+    if (x && x.mtu !== undefined) m = m === undefined ? x.mtu : Math.min(m, x.mtu);
+  }
+  return m;
+}
+
+/** The MTU a DBD carries where the model writes none: the simulation's default (the `mtu` parameter). */
+const DEFAULT_MTU = 1500;
+
+/**
+ * Two OSPF ends with different interface MTUs: the one with the smaller MTU rejects the other's DBD (RFC 2328 §10.6),
+ * and the adjacency stays in ExStart. Where one end writes no MTU, the default is assumed for it, and the text says so;
+ * where neither does, there is nothing to compare.
+ */
+function ospfMtuRefusal(model: Model, a: Adjacency): string {
+  if (!a.iface) return '';
+  const x = statedMtu(model, a.from, a.iface);
+  const y = statedMtu(model, a.to, a.peerIface);
+  if (x === undefined && y === undefined) return '';
+  const mx = x !== undefined ? x : DEFAULT_MTU;
+  const my = y !== undefined ? y : DEFAULT_MTU;
+  if (mx === my) return '';
+  const say = (dev: string, i: string, m: number, own: boolean): string => `${m} on ${dev}:${i}${own ? '' : ' (not written: the default is assumed)'}`;
+  return `OSPF MTU ${say(a.from, a.iface, mx, x !== undefined)}, ${say(a.to, a.peerIface, my, y !== undefined)}: ${mx < my ? a.from : a.to} rejects the other’s database description, and the adjacency stays in ExStart`;
+}
+
 function ospfMaskRefusal(model: Model, r: Relation, a: Adjacency): string {
   if (a.via.version !== 4 || !a.iface) return '';
   if (ospfNetworkType(model, r, a.from) === 'point-to-point' || ospfNetworkType(model, r, a.to) === 'point-to-point') return '';
@@ -757,7 +794,9 @@ function ospfMaskRefusal(model: Model, r: Relation, a: Adjacency): string {
  * its devices, as the simulation does from their Hellos or OPENs; '' when
  * nothing written in the model does: OSPF's area, hello and dead interval
  * (RFC 2328 §10.5), IS-IS's levels, areas and system IDs (ISO 10589 §8.4),
- * EIGRP's AS number (RFC 7868 §5.3.1), BGP's peer AS (RFC 4271 §6.2). The
+ * EIGRP's AS number (RFC 7868 §5.3.1), BGP's peer AS (RFC 4271 §6.2);
+ * the interfaces' MTU and mask are compared once the ends' interfaces are
+ * known (ospfMtuRefusal, ospfMaskRefusal). The
  * simulation's own timer parameters (a device's `simulation:` block, the
  * simulation-wide values) are not read here.
  */
@@ -873,6 +912,8 @@ export interface MissingAdjacency {
   from: string;
   to: string;
   detail: string;
+  /** what is behind it: the protocol is off at an end, what the ends say refuses it, or no address of one is on a network of the other */
+  kind: 'off' | 'refused' | 'unconnected';
 }
 
 interface DynState {
@@ -968,7 +1009,7 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
     for (const b of connectedOf(model, to)) {
       if ((bIfs && bIfs.indexOf(b.iface) < 0) || !meant(toAddr, b)) continue;
       if (!inPrefix(a.net, b.addr) || !inPrefix(b.net, a.addr)) continue;
-      if (!isUp(ctx, from, a.iface) || !isUp(ctx, to, b.iface)) {
+      if (!isUp(model, ctx, from, a.iface) || !isUp(model, ctx, to, b.iface)) {
         down = true;
         continue;
       }
@@ -982,7 +1023,7 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   }
   // BGP may peer between addresses that are not on a shared network (loopbacks): the session's next hop resolves through the table
   if (protocol === 'bgp') {
-    const peer = toAddr ? connectedOf(model, to).find((c) => isUp(ctx, to, c.iface) && (!bIfs || bIfs.indexOf(c.iface) >= 0) && meant(toAddr, c)) : bgpPeerAddress(model, to, bIfs, ctx);
+    const peer = toAddr ? connectedOf(model, to).find((c) => isUp(model, ctx, to, c.iface) && (!bIfs || bIfs.indexOf(c.iface) >= 0) && meant(toAddr, c)) : bgpPeerAddress(model, to, bIfs, ctx);
     if (peer) {
       const fromVrf = aIfs && aIfs.length ? ifaceVrf(model, from, aIfs[0]) : '';
       return { relation: r.id, protocol, from, to, fromVrf, toVrf: peer.vrf, via: peer.addr, peerIface: peer.iface, cost: own !== null ? own : 1, distance, ...extra(undefined) };
@@ -1033,15 +1074,15 @@ export function isisCircuit(model: Model, from: string, to: string, aIfs: string
 function isisLinkHop(model: Model, r: Relation, from: string, to: string, aIfs: string[] | null, bIfs: string[] | null, ctx: RoutingCtx | undefined): { iface: string; peerIface: string; peer: Connected } | string | null {
   void r;
   const link = isisCircuit(model, from, to, aIfs, bIfs, ctx);
-  if (!link || !isUp(ctx, from, link.a) || !isUp(ctx, to, link.b)) return null;
+  if (!link || !isUp(model, ctx, from, link.a) || !isUp(model, ctx, to, link.b)) return null;
   if (connectedOf(model, from).some((c) => c.iface === link.a)) {
     return connectedOf(model, to).some((c) => c.iface === link.b)
       ? `the IS-IS adjacency over ${from}:${link.a} – ${to}:${link.b} has no IP next hop: the interfaces are numbered in different subnets`
       : null;
   }
-  if (!connectedOf(model, from).some((c) => isUp(ctx, from, c.iface) && c.addr.version === 4))
+  if (!connectedOf(model, from).some((c) => isUp(model, ctx, from, c.iface) && c.addr.version === 4))
     return `the IS-IS adjacency over ${from}:${link.a} – ${to}:${link.b} has no IP next hop: ${from} has no IPv4 address for its unnumbered ${link.a} to use`;
-  const peer = connectedOf(model, to).filter((c) => isUp(ctx, to, c.iface) && c.addr.version === 4);
+  const peer = connectedOf(model, to).filter((c) => isUp(model, ctx, to, c.iface) && c.addr.version === 4);
   const d = model.index.devices.get(to);
   const own = d && d.routerId && d.routerId.address ? parseAddress(d.routerId.address) : null;
   const byRid = own ? peer.find((c) => compareAddr(c.addr, own) === 0) : undefined;
@@ -1053,9 +1094,9 @@ function isisLinkHop(model: Model, r: Relation, from: string, to: string, aIfs: 
   return p ? { iface: link.a, peerIface: link.b, peer: p } : `the IS-IS adjacency over ${from}:${link.a} – ${to}:${link.b} has no IP next hop: ${to} has no IPv4 address`;
 }
 
-/** The address a BGP session to `device` is made to: its endpoint interface's address, else its BGP router ID or first loopback address. */
+/** The address a BGP session to `device` is made to: its endpoint interface's address, else its BGP router ID or first loopback address, else (as the simulation's pairSides) the first address by interface, IPv4 before IPv6. */
 function bgpPeerAddress(model: Model, device: string, ifaces: string[] | null, ctx: RoutingCtx | undefined): Connected | null {
-  const conn = connectedOf(model, device).filter((c) => isUp(ctx, device, c.iface));
+  const conn = connectedOf(model, device).filter((c) => isUp(model, ctx, device, c.iface));
   if (ifaces) return conn.find((c) => ifaces.indexOf(c.iface) >= 0) || null;
   const d = model.index.devices.get(device);
   const own = routerIdFor(d, 'bgp');
@@ -1066,7 +1107,10 @@ function bgpPeerAddress(model: Model, device: string, ifaces: string[] | null, c
     const i = model.index.interfaces.get(device + ':' + c.iface);
     return !!i && i.type === 'loopback';
   });
-  return loop || null;
+  if (loop) return loop;
+  // (the first one whatever its state: a session is not moved to another address because an interface went down)
+  const first = connectedOf(model, device).slice().sort((x, y) => x.addr.version - y.addr.version || cmpStr(x.iface, y.iface))[0];
+  return first && isUp(model, ctx, device, first.iface) ? first : null;
 }
 
 /**
@@ -1328,7 +1372,7 @@ function rank(protocol: string, a: DynRoute, b: DynRoute, bgpId?: (dev: string) 
 function directStatics(model: Model, device: string, vrf: string, ctx: RoutingCtx | undefined): IpPrefix[] {
   const d = model.index.devices.get(device);
   if (!d) return [];
-  const conn = connectedOf(model, device).filter((c) => c.vrf === vrf && isUp(ctx, device, c.iface));
+  const conn = connectedOf(model, device).filter((c) => c.vrf === vrf && isUp(model, ctx, device, c.iface));
   const out: IpPrefix[] = [];
   for (const r of d.routes) {
     if (vrfKey(r.vrf) !== vrf) continue;
@@ -1339,7 +1383,7 @@ function directStatics(model: Model, device: string, vrf: string, ctx: RoutingCt
       out.push(e.net);
       continue;
     }
-    if ((e.iface !== undefined && isUp(ctx, device, e.iface)) || (e.via && conn.some((c) => inPrefix(c.net, e.via as IpAddr)))) out.push(e.net);
+    if ((e.iface !== undefined && isUp(model, ctx, device, e.iface)) || (e.via && conn.some((c) => inPrefix(c.net, e.via as IpAddr)))) out.push(e.net);
   }
   return out;
 }
@@ -1399,19 +1443,19 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
         // only devices that enable the protocol (their protocols:) take part in its adjacencies
         const off = [from, to].filter((d) => !hasService(model, d, protocol));
         if (off.length) {
-          missing.push({ relation: r.id, protocol, from, to, detail: `${lookupProtocolLabel(model, protocol)} is not enabled on ${off.join(' and ')}` });
+          missing.push({ relation: r.id, protocol, from, to, detail: `${lookupProtocolLabel(model, protocol)} is not enabled on ${off.join(' and ')}`, kind: 'off' });
           continue;
         }
         // what the two ends' Hellos or OPENs say refuses the adjacency (the simulation's sessions refuse it alike)
         const refused = adjacencyRefusal(model, r, protocol, from, to);
         if (refused) {
-          missing.push({ relation: r.id, protocol, from, to, detail: refused });
+          missing.push({ relation: r.id, protocol, from, to, detail: refused, kind: 'refused' });
           continue;
         }
         const a = adjacencyHop(model, r, protocol, from, to, protoCtx(ctx, protocol));
-        const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfPassiveRefusal(model, a) || ospfMaskRefusal(model, r, a);
-        if (typeof a === 'string') missing.push({ relation: r.id, protocol, from, to, detail: a });
-        else if (mask) missing.push({ relation: r.id, protocol, from, to, detail: mask });
+        const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfPassiveRefusal(model, a) || ospfMaskRefusal(model, r, a) || ospfMtuRefusal(model, a);
+        if (typeof a === 'string') missing.push({ relation: r.id, protocol, from, to, detail: a, kind: 'unconnected' });
+        else if (mask) missing.push({ relation: r.id, protocol, from, to, detail: mask, kind: 'refused' });
         else adjacencies.push(a);
       }
     }
@@ -1458,7 +1502,7 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
     let v = connMemo.get(k);
     if (!v) {
       const pc = protoCtx(ctx, p);
-      connMemo.set(k, (v = connectedOf(model, dev).filter((c) => c.vrf === vrf && isUp(pc, dev, c.iface))));
+      connMemo.set(k, (v = connectedOf(model, dev).filter((c) => c.vrf === vrf && isUp(model, pc, dev, c.iface))));
     }
     return v;
   };

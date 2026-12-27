@@ -17,7 +17,7 @@
  * everything on. The diagram marks it (an-off, an-lost, an-new).
  */
 import { OnOffImpact, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
-import { Spof, singlePointsOfFailure } from '../analysis/failure';
+import { Spof, WeakSpotsJob } from '../analysis/failure';
 import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText } from '../analysis/sim/failover-time';
 import type { Session } from '../diagram/session';
 import type { Model } from '../model/types';
@@ -108,7 +108,8 @@ export class OneViewTask implements AnalyzeTaskModule {
   private impact: { model: Model; key: string; value: OnOffImpact } | null = null;
   /** the failover measurement of the current off set (a job in slices; replaced, it is cancelled) */
   private ft: { model: Model; key: string; job: FailoverJob } | null = null;
-  private weakCache: { model: Model; spofs: Spof[] } | null = null;
+  /** the weak spots, counted in slices (a job per model) */
+  private weakJob: { model: Model; job: WeakSpotsJob } | null = null;
 
   // ---- the state
 
@@ -125,11 +126,48 @@ export class OneViewTask implements AnalyzeTaskModule {
     return this.impact.value;
   }
 
-  /** The weak spots of the model, most impact first (computed when first asked, once per model). */
-  weak(): Spof[] {
+  /** The weak spots of the model, most impact first (once per model): the structural ones at once, the paths each loses counted in slices. */
+  weak(): WeakSpotsJob {
     const s = this.host.session() as Session;
-    if (!this.weakCache || this.weakCache.model !== s.model) this.weakCache = { model: s.model, spofs: singlePointsOfFailure(s.model) };
-    return this.weakCache.spofs;
+    if (this.weakJob && this.weakJob.model === s.model) {
+      if (!this.weakJob.job.done && !this.weakTicking) this.countWeak(this.weakJob.job);
+      return this.weakJob.job;
+    }
+    const job = new WeakSpotsJob(s.model);
+    this.weakJob = { model: s.model, job };
+    this.countWeak(job);
+    return job;
+  }
+
+  private weakTicking: WeakSpotsJob | null = null;
+  private countWeak(job: WeakSpotsJob): void {
+    const win = this.host.doc.defaultView;
+    if (!win) {
+      while (!job.step());
+      return;
+    }
+    this.weakTicking = job;
+    const tick = (): void => {
+      if (this.weakTicking !== job) return;
+      const old = this.host.doc.getElementById('onoff-weak');
+      // (the view is gone, or another model came: it stops here, and showing it again goes on)
+      if (!old || !this.weakJob || this.weakJob.job !== job) {
+        this.weakTicking = null;
+        return;
+      }
+      if (!job.step()) {
+        win.setTimeout(tick, 0);
+        return;
+      }
+      this.weakTicking = null;
+      const a = this.host.doc.activeElement as HTMLElement | null;
+      const key = a && old.contains(a) ? a.getAttribute('data-weak') : null;
+      const now = this.weakSpots();
+      old.replaceWith(now);
+      const t = key ? findFocusKey(now, { attr: 'data-weak', value: key }) : null;
+      if (t) t.focus({ preventScroll: true });
+    };
+    win.setTimeout(tick, 0);
   }
 
   private step(label: string, change: () => void): void {
@@ -223,7 +261,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.past = [];
     this.future = [];
     this.impact = null;
-    this.weakCache = null;
+    this.weakJob = null;
     this.stopFailover();
     this.cursor = '';
     this.said = '';
@@ -606,13 +644,16 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** Weak spots: the single points of failure, most impact first, each with its switch. */
   private weakSpots(): HTMLElement {
     const doc = this.host.doc;
-    const spofs = this.weak();
-    const sec = el(doc, 'section', { class: 'onoff-weak', 'aria-labelledby': 'onoff-weak-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-weak-h' }, ['Weak spots'])]);
+    const job = this.weak();
+    const spofs = job.spots;
+    const sec = el(doc, 'section', { class: 'onoff-weak', id: 'onoff-weak', 'aria-labelledby': 'onoff-weak-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-weak-h' }, ['Weak spots'])]);
+    if (!job.done) sec.appendChild(el(doc, 'p', { class: 'muted small', 'data-weak-counting': '' }, ['Counting the paths that each device and cable carries alone …']));
+    if (!spofs.length && !job.done) return sec;
     if (!spofs.length) {
       sec.appendChild(el(doc, 'p', { class: 'onoff-green', 'data-onoff-none': '' }, [icon(doc, 'ok'), ' No single device or cable takes anything down on its own.']));
       return sec;
     }
-    sec.appendChild(el(doc, 'p', { class: 'muted small' }, [`${plural(spofs.length, 'component')} whose loss alone cuts something off, most first.`]));
+    sec.appendChild(el(doc, 'p', { class: 'muted small' }, [`${plural(spofs.length, 'component')} whose loss alone cuts something off or ends a path between others, most first.`]));
     const ul = el(doc, 'ul', { class: 'onoff-weak-list' });
     for (const s of spofs.slice(0, WEAK_SHOWN)) ul.appendChild(this.weakRow(s));
     if (spofs.length > WEAK_SHOWN) ul.appendChild(el(doc, 'li', { class: 'muted small', 'data-more': '' }, [`… and ${spofs.length - WEAK_SHOWN} more (the first ${WEAK_SHOWN} are listed)`]));
@@ -627,6 +668,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     if (cut.length) out.push(`cuts off ${cut.slice(0, 4).join(', ')}${cut.length > 4 ? `, … (${cut.length})` : ''}`);
     if (s.relations.length) out.push(`${plural(s.relations.length, 'relation')} down`);
     if (s.guests.length) out.push(`${plural(s.guests.length, 'guest')} down`);
+    if (s.paths) out.push(`${plural(s.paths, 'path')} lost`);
     return out.join(' · ');
   }
 

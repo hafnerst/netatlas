@@ -137,6 +137,7 @@ export const FABRIC_CHECKS: CheckDef[] = [
       for (const [vni, l] of nets) {
         // (one VLAN: the IPv4 and the IPv6 network of one segment)
         if (new Set(l.map((n) => n.vlan)).size < 2) continue;
+        l.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         emit({ message: `VNI ${vni} stands for the networks ${some(l.map((n) => n.id))}, which have different VLANs: the fabric joins what the model draws apart`, refs: l.map((n) => `network:${n.id}`), at: { ref: `network:${l[0].id}`, field: 'vni' } });
       }
       const vrfs = new Map<number, Map<string, string>>();

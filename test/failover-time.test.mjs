@@ -120,11 +120,13 @@ test('OSPF without BFD: r1 notices r2 is gone only when the dead interval runs o
   assert.ok(o.detectMs > 30000 && o.detectMs <= 40000, `detected at ${o.detectMs}`);
   assert.match(o.timer, /^dead interval: 40 s \(4 × ospf hello, default/);
   assert.equal(o.switchMs, o.detectMs + 200, 'the route recomputation delay after it');
-  const p = path(r, 'r1', 'r3');
+  const p = path(r, 'h1', 'h2');
   assert.equal(p.state, 'restored');
   assert.equal(p.restoredMs, o.switchMs);
   // a path to the device that is off: lost; nothing waited past what the analysis expects
   assert.equal(path(r, 'r1', 'r2').state, 'lost');
+  // (r3's address is on its cable to r1: that path never crossed r2)
+  assert.equal(path(r, 'r1', 'r3'), undefined);
   assert.equal(r.cut, 'settled');
   // what the off router "says" itself is not the network noticing
   assert.ok(!r.rows.some((x) => x.where.startsWith('r2 ')));
@@ -138,7 +140,7 @@ test('OSPF with BFD: BFD notices in under a second (3 × 0.3 s) and takes OSPF d
   const o = row(r, 'OSPF adjacency down', 'r1 → r2');
   assert.equal(o.detectMs, b.detectMs);
   assert.equal(o.timer, 'BFD session down');
-  assert.ok(path(r, 'r1', 'r3').restoredMs < 1500, JSON.stringify(path(r, 'r1', 'r3')));
+  assert.ok(path(r, 'h1', 'h2').restoredMs < 1500, JSON.stringify(path(r, 'h1', 'h2')));
   // r3 has no BFD: its own adjacency to r2 waits for the dead interval
   assert.ok(row(r, 'OSPF adjacency down', 'r3 → r2').detectMs > 30000);
 });
@@ -157,7 +159,9 @@ test('VRRP: the backup takes over when the master down interval runs out (3 × 1
   const v = row(r, 'VRRP takeover', 'r2');
   assert.ok(v && v.detectMs > 3000 && v.detectMs < 4000, JSON.stringify(v));
   assert.match(v.timer, /^master down interval: 3\.6 s/);
-  assert.equal(path(r, 'h', 'r3').restoredMs, v.detectMs);
+  assert.equal(path(r, 'r3', 'h').restoredMs, v.detectMs);
+  // (r3's address that h knows is on its cable to r1: it goes down with r1)
+  assert.equal(path(r, 'h', 'r3').state, 'lost');
   assert.equal(path(r, 'h', 'r1').state, 'lost');
 });
 
@@ -200,13 +204,13 @@ test('the horizon ends first: what was not noticed and what did not come back is
   const o = row(r, 'OSPF adjacency down', 'r1 → r2');
   assert.deepEqual([o.detectMs, o.switchMs], [null, null]);
   assert.match(o.why, /^not noticed within 10 s \(the horizon ended\)$/);
-  const p = path(r, 'r1', 'r3');
+  const p = path(r, 'h1', 'h2');
   assert.deepEqual([p.state, p.restoredMs], ['not-measured', null]);
   assert.match(p.why, /^not measured: the horizon of 10 s ended first$/);
   // the work budget the same way
   const b = FT.failoverTimeline(model(OSPF(false)), ['device:r2'], { maxSteps: 20 });
   assert.equal(b.cut, 'budget');
-  assert.equal(path(b, 'r1', 'r3').state, 'not-measured');
+  assert.equal(path(b, 'h1', 'h2').state, 'not-measured');
 });
 
 test('deterministic: the same timeline every time and whatever the order of the set; nothing off: nothing to time', () => {

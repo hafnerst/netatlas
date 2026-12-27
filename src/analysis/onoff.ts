@@ -4,11 +4,16 @@
  * counted in paths, the ordered pairs of addressed devices of the whole
  * architecture (at most PAIR_LIMIT of them, the same pairs every time):
  *
- *   lost      reached each other before and no longer do (a pair with an off
- *             or cut-off end is lost with it);
- *   rerouted  still reach each other, over another way than before (or on
- *             some of their equal-cost paths only);
- *   kept      their way did not touch anything that is off.
+ *   lost      worked before and no longer do (a pair with an off or cut-off
+ *             end is lost with it);
+ *   rerouted  still work, over another way than before (or on some of their
+ *             equal-cost paths only);
+ *   kept      take the way they took.
+ *
+ * A path works when the answer comes back too (pair-way.ts, the rule Weak
+ * spots and Failover time share). Counted apart: `undecided`, the working
+ * paths that cross a policy which decides by the service, and `unsure`, the
+ * pairs whose way the model does not establish (they are in no other count).
  *
  * The failure propagates as the failure analysis models it (`simulate`):
  * nothing of the model is changed and nothing is timed (a static what-if has
@@ -17,7 +22,7 @@
  */
 import { Model } from '../model/types';
 import { FailureResult, ReachScope, Spof, failableRef, failureRefs, scopePairs, simulate, structuralImpact } from './failure';
-import { pathRefs, tracePath } from './trace';
+import { PairWay, configuredWay, pairWay, sameWay } from './pair-way';
 
 /** At most this many ordered pairs are traced for one set (the devices named by nothing come last, by id). */
 export const PAIR_LIMIT = 600;
@@ -29,7 +34,11 @@ export interface PairCounts {
   lost: number;
   rerouted: number;
   kept: number;
-  /** the pairs that reached each other before (lost + rerouted + kept) */
+  /** of the rerouted and kept ones: a policy on the way decides by the service, and none is asked here */
+  undecided: number;
+  /** pairs left out: the model does not establish their way, before or after */
+  unsure: number;
+  /** the pairs that worked before (lost + rerouted + kept) */
   total: number;
   /** pairs the architecture has, and the number left out by the limit */
   eligible: number;
@@ -57,29 +66,11 @@ export interface OnOffImpact {
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const NO_PAIRS: PairCounts = { lost: 0, rerouted: 0, kept: 0, total: 0, eligible: 0, omitted: 0 };
+const NO_PAIRS: PairCounts = { lost: 0, rerouted: 0, kept: 0, undecided: 0, unsure: 0, total: 0, eligible: 0, omitted: 0 };
 
 /** Can this ref be switched off here? A device or a cable. */
 export function switchable(model: Model, ref: string): boolean {
   return (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0) && failableRef(model, ref);
-}
-
-interface Way {
-  ok: boolean;
-  partial: boolean;
-  refs: Set<string>;
-}
-
-/** per model and ordered pair: its way with nothing off */
-const before = new WeakMap<Model, Map<string, Way>>();
-
-function wayOf(model: Model, a: string, b: string, ctx?: FailureResult['ctx']): Way {
-  const t = tracePath(model, { from: a, to: b }, ctx);
-  const refs = new Set<string>();
-  for (const p of t.paths) pathRefs(p).forEach((r) => refs.add(r));
-  if (t.error || !t.paths.length) return { ok: false, partial: false, refs };
-  const reached = t.paths.filter((p) => p.end.kind === 'reached').length;
-  return { ok: reached === t.paths.length, partial: reached > 0 && reached < t.paths.length, refs };
 }
 
 /** What turning off `refs` does (anything but a device or a cable is ignored). */
@@ -98,42 +89,54 @@ export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { 
     if (st === 'down' && off.indexOf('device:' + d) < 0) lost.add(d);
   });
   const sp = scopePairs(model, scope, [], PAIR_LIMIT);
-  let cache = before.get(model);
-  if (!cache) before.set(model, (cache = new Map()));
   // (what a path can lose: what is down, a cable or port that is degraded; a device merely degraded by one of its other ports changes nothing)
   const hit = new Map<string, string>();
   failureRefs(res).forEach((st, r) => {
     if (st === 'down' || r.indexOf('device:') !== 0) hit.set(r, st);
   });
-  const counts: PairCounts = { lost: 0, rerouted: 0, kept: 0, total: 0, eligible: sp.eligible, omitted: sp.omitted.length };
+  const counts: PairCounts = { lost: 0, rerouted: 0, kept: 0, undecided: 0, unsure: 0, total: 0, eligible: sp.eligible, omitted: sp.omitted.length };
   const newWay = new Set<string>();
   const rerouted: Array<[string, string]> = [];
   const lostPairs: Array<[string, string]> = [];
   const endDown: Array<[string, string]> = [];
   let shown = 0;
-  for (const [a, b] of sp.pairs) {
-    const k = a + '\n' + b;
-    let was = cache.get(k);
-    if (was === undefined) cache.set(k, (was = wayOf(model, a, b)));
-    if (!(was.ok || was.partial)) continue;
+  const keep = (w: PairWay): void => {
     counts.total++;
+    counts.kept++;
+    if (w.undecided.length) counts.undecided++;
+  };
+  for (const [a, b] of sp.pairs) {
+    const was = configuredWay(model, a, b);
+    if (was.state === 'unsure') counts.unsure++;
+    if (!works(was)) continue;
     if (res.devices.get(a) === 'down' || res.devices.get(b) === 'down') {
+      counts.total++;
       counts.lost++;
       endDown.push([a, b]);
       continue;
     }
     if (!Array.from(was.refs).some((r) => hit.has(r))) {
-      counts.kept++;
+      keep(was);
       continue;
     }
-    const now = wayOf(model, a, b, res.ctx);
-    if (now.ok || now.partial) {
+    const now = pairWay(model, a, b, res.ctx, was);
+    if (now.state === 'unsure') {
+      counts.unsure++;
+      continue;
+    }
+    if (works(now) && sameWay(was, now)) {
+      keep(now);
+      continue;
+    }
+    counts.total++;
+    if (works(now)) {
       counts.rerouted++;
+      if (now.undecided.length) counts.undecided++;
       rerouted.push([a, b]);
       if (shown < NEW_WAY_PAIRS) {
         shown++;
         now.refs.forEach((r) => {
-          if (!was!.refs.has(r) && !hit.has(r)) newWay.add(r);
+          if (!was.refs.has(r) && !hit.has(r)) newWay.add(r);
         });
       }
     } else {
@@ -143,6 +146,9 @@ export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { 
   }
   return { off, result: res, lostDevices: Array.from(lost).sort(cmp), lostRelations: structural ? structural.relations.slice() : [], pairs: counts, newWay, affected: rerouted.concat(lostPairs, endDown), structural };
 }
+
+/** Does the way work, on all of its paths or some? */
+const works = (w: PairWay): boolean => w.state === 'ok' || w.state === 'partial';
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -157,5 +163,7 @@ export function impactSentence(imp: OnOffImpact): string {
   if (imp.lostRelations.length) bits.push(`${plural(imp.lostRelations.length, 'relation')} down`);
   if (p.total) bits.push(`${p.lost} of ${plural(p.total, 'path')} lost, ${p.rerouted} rerouted, ${p.kept} kept`);
   if (!bits.length) return `With ${what} off, nothing is lost${p.total ? `: all ${plural(p.total, 'path')} are kept` : ''}.`;
-  return `With ${what} off: ${bits.join('; ')}.`;
+  const more = p.undecided ? ` ${p.undecided} of the paths left cross${p.undecided === 1 ? 'es' : ''} a policy that decides by the service.` : '';
+  const open = p.unsure ? ` ${plural(p.unsure, 'more path')} ${p.unsure === 1 ? 'is' : 'are'} not counted: the model does not establish ${p.unsure === 1 ? 'its' : 'their'} way.` : '';
+  return `With ${what} off: ${bits.join('; ')}.${more}${open}`;
 }

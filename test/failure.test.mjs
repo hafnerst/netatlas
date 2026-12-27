@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { validate, load, example } from './helpers.mjs';
 
 const F = load('analysis/failure.js');
+const { Simulation } = load('analysis/sim/simulation.js');
 const T = load('analysis/trace.js');
 
 const model = (text) => {
@@ -181,9 +182,25 @@ test('device pairs that lose reachability, all of it or a part (equal-cost paths
   assert.equal(lost.checked, 7);
   const key = (p) => `${p.from}>${p.to}${p.partial ? ' (part)' : ''}`;
   const keys = lost.pairs.map(key);
-  assert.ok(keys.includes('hq-rtr>pc1 (part)'), keys.join(' '));
+  // the branch reaches HQ over ISP B only, but HQ answers over both (half of the flows into the dead way)
+  assert.ok(keys.includes('pc1>hq-rtr (part)'), keys.join(' '));
   assert.ok(keys.includes('isp-a-pe>pc1'));
-  assert.ok(!keys.some((k) => /^pc1>hq-rtr/.test(k)), 'the branch still reaches HQ over ISP B');
+  // HQ sends from its address at ISP A, which ISP B has no route to: no answer over either
+  assert.ok(keys.includes('hq-rtr>pc1'));
+  // the simulation's pings agree (each send is a flow of its own)
+  const s = new Simulation(m);
+  s.runTo(60000);
+  assert.ok(s.fail('link:br-isp-a'));
+  let t = 100000;
+  const answered = (from, to) => Array.from({ length: 6 }, () => {
+    const p = s.sendTest({ from, to, kind: 'icmp' });
+    s.runTo((t += 8000));
+    return p.ok;
+  }).filter(Boolean).length;
+  s.runTo(t);
+  assert.equal(answered('hq-rtr', '10.20.10.50'), 0);
+  const some = answered('pc1', '10.10.0.1');
+  assert.ok(some > 0 && some < 6, `${some} of 6`);
   // a failed device's own pairs are not counted
   const d = F.lostReachability(m, F.simulate(m, ['device:pc1']));
   assert.ok(!d.pairs.some((p) => p.from === 'pc1' || p.to === 'pc1'));

@@ -967,7 +967,7 @@ function demandsSection(model: Model): H.DocSection {
 // ------------------------------------------------------------------ 11 resilience
 
 function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOfFailure>): H.DocSection {
-  const rows = spofRows(model, spofs).map((r) => [r.element, r.type, r.cuts, r.relations]);
+  const rows = spofRows(model, spofs).map((r) => [r.element, r.type, r.cuts, r.relations, r.paths ? String(r.paths) : '']);
   const doms = byKey(model.failureDomains, (d) => d.id).map((d) => {
     const k = FAILURE_DOMAIN_KINDS.find((x) => x.id === d.kind);
     return [d.label && d.label !== d.id ? [d.label, ' ', H.span('muted', `(${d.id})`)] : d.id, k ? k.label : d.kind, d.members.slice().sort(cmp).join(', '), d.description || ''];
@@ -978,8 +978,8 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the weak spots of Analyze). The services and requirements each one breaks are not evaluated.'),
-      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down'], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
+      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services and requirements each one breaks are not evaluated.'),
+      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
       H.heading('Saved experiments'),

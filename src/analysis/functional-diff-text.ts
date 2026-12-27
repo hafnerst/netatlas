@@ -75,7 +75,7 @@ export function functionalRows(d: FunctionalDiff): FunctionalRow[] {
     } else if (c.before) row.text = `no longer a dependency (was ${c.before.word})`;
     out.push(row);
   }
-  for (const n of d.dependencies.undrawn) out.push({ part: 'services', kind: 'note', ref: 'iface:' + n.iface, in: 'both', subject: n.label, text: 'still counts as reachable, but its way is no longer drawn', details: [n.text], links: n.links });
+  for (const n of d.dependencies.undrawn) out.push({ part: 'services', kind: 'note', ref: 'iface:' + n.iface, in: 'both', subject: n.label, text: 'is not established any more: its way is no longer drawn', details: [n.text], links: n.links });
   const u = d.dependencies.unchanged;
   const same = [u.available ? `${u.available} available` : '', u.unavailable ? `${u.unavailable} unavailable` : '', u.undecided ? `${u.undecided} not determined on either side` : ''].filter((x) => x);
   if (same.length) out.push({ part: 'services', kind: 'unchanged', in: 'both', subject: 'Other dependencies', text: `unchanged: ${same.join(', ')}`, details: [] });

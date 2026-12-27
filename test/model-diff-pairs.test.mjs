@@ -86,14 +86,13 @@ test('row 3: the gateway loses its management interface and cable: AAA, syslog a
   assert.equal(c.counts.notComparable, 1);
 });
 
-test('row 4: only the cable removed: one model change, no dependency change, the "not drawn" note with the cable', () => {
+test('row 4: only the cable removed: one model change, the services over it not established any more, the "not drawn" note with the cable', () => {
   const c = window_('gateway', 'gateway-no-cable');
   assert.equal(c.counts.model, 1);
-  assert.equal(c.counts.functional, 0);
-  assert.deepEqual(c.functional.dependencies.changes, []);
+  assert.deepEqual(c.functional.dependencies.changes.map((d) => [d.label, d.before.word, d.after.word]).sort(), [['gw NTP source', 'valid chain', 'not determinable'], ['gw → msrv AAA', 'reachable', 'not determinable'], ['gw → msrv syslog', 'reachable', 'not determinable']]);
   const cable = c.model.objects.find((o) => o.kind === 'cable');
   const notes = C.cableNotes(cable, c.rows);
-  assert.deepEqual(notes.map((n) => n.replace(/ still counts.*$/, '')), ['gw → msrv AAA', 'gw → msrv syslog']);
+  assert.deepEqual(notes.map((n) => n.replace(/ is not established any more.*$/, '')), ['gw → msrv AAA', 'gw → msrv syslog']);
   for (const n of notes) assert.match(n, /no longer drawn/);
 });
 

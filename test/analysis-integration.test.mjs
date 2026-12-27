@@ -306,8 +306,11 @@ test('what if: blocked expectations are compared too; a failure that changes the
   const by = new Map(w.expectations.map((x) => [x.after.id, x]));
   assert.equal(by.get('no-ssh').before.verdict, 'satisfied', 'the firewall blocks SSH without the failure');
   assert.equal(by.get('no-ssh').change, 'isolation-violated', 'the floating route takes the way around the firewall');
-  assert.equal(by.get('https').change, 'alternative', 'HTTPS is kept, through r2');
-  assert.deepEqual(w.expectations.map((x) => x.change), ['isolation-violated', 'alternative'], 'what the failure breaks first');
+  assert.equal(by.get('https').change, 'availability-lost', 'HTTPS gets there through r2, but the server still answers to the firewall, which is off');
+  assert.match(by.get('https').after.reason, /but .*10\.9\.0\.2/);
+  // the server answers through r2: then the floating route keeps it
+  const both = W.whatIf(model(guard.replace('{prefix: 10.1.0.0/24, via: 10.9.0.2}', '{prefix: 10.1.0.0/24, via: 10.9.0.3}')), ['fw']);
+  assert.deepEqual(both.expectations.map((x) => x.change), ['isolation-violated', 'alternative'], 'what the failure breaks first');
   // a failure that leaves the control in place preserves the isolation
   const keep = W.whatIf(m, ['r2']);
   assert.equal(keep.expectations.find((x) => x.after.id === 'no-ssh').change, 'unchanged');
@@ -1231,7 +1234,7 @@ const FPR = load('model/fingerprint.js');
 
 // The way there moves to r2 when the firewall fails (r1's floating route), but the server still answers via the firewall:
 // its route's next hop is on a connected network, so without tracking the route stays and the answer is lost. The experiment
-// says so (the static check of the way there says available; the run finds the reply lost).
+// says so, and the check of the way, there and back, agrees.
 const withExperiment = guardOnly + `experiments:
   - id: fw-loss
     name: HTTPS after the firewall's loss
@@ -1246,7 +1249,7 @@ const withExperiment = guardOnly + `experiments:
       - {at: 25s, of: send, target: before, expect: delivered}
       - {at: 25s, of: send, target: ssh, expect: failed}
       - {at: 35s, of: device, target: fw, expect: off}
-      - {at: 45s, of: reach, target: pc, to: srv, service: tcp/443, expect: available}
+      - {at: 45s, of: reach, target: pc, to: srv, service: tcp/443, expect: unavailable}
       - {of: send, target: after, expect: failed}
 `;
 

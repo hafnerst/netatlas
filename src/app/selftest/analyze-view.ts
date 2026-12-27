@@ -144,7 +144,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     const rows = Array.from(doc.querySelectorAll('#ws-an-right [data-weak-row]')) as HTMLElement[];
     const first = rows[0];
     const btn = first ? (first.querySelector('[data-weak]') as HTMLElement | null) : null;
-    check('Weak spots lists the single points of failure, most impact first, each saying what it takes down, with a Turn off', rows.length > 0 && !!btn && /Turn off/.test(btn.textContent || '') && /cuts off|down/.test(first.textContent || '') && rows.length <= 40, `${rows.length} rows`);
+    check('Weak spots lists the single points of failure, most impact first, each saying what it takes down, with a Turn off', rows.length > 0 && !!btn && /Turn off/.test(btn.textContent || '') && /cuts off|down|lost/.test(first.textContent || '') && rows.length <= 40, `${rows.length} rows`);
     if (btn) {
       btn.click();
       await tick();
@@ -162,6 +162,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     await tick();
     app.openAnalyze();
     await tick();
+    for (let n = 0; n < 200 && q('#ws-an-right [data-weak-counting]'); n++) await tick();
     check('Weak spots: a ring has none, and the section says so with a mark (the empty state, not a blank)', !!q('#ws-an-right [data-onoff-none]') && /No single device or cable takes anything down on its own\./.test(q('#ws-an-right [data-onoff-none]')!.textContent || '') && !q('#ws-an-right [data-weak-row]'));
     // Trace path: a device's right-click menu and the key T; the one view is one click away
     app.loadExampleNamed('enterprise-wan.yaml');

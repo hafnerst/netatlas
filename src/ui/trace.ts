@@ -379,7 +379,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
   const back = el(doc, 'input', { type: 'checkbox', id: 'trace-back', 'data-t': 'trace', 'data-p': 'back', 'data-k': '' }) as HTMLInputElement;
   back.checked = form.back;
   back.addEventListener('change', () => act.input('back', back.checked));
-  adv.appendChild(el(doc, 'div', { class: 'tf-check' }, [back, el(doc, 'label', { for: 'trace-back' }, ['Return direction too (reverse routing and path symmetry)'])]));
+  adv.appendChild(el(doc, 'div', { class: 'tf-check' }, [back, el(doc, 'label', { for: 'trace-back' }, ['Show the return direction (its hops and path symmetry)'])]));
   f.appendChild(adv);
   const go = el(doc, 'button', { type: 'submit', class: 'primary', id: 'trace-go' }, ['Trace path']);
   const swap = el(doc, 'button', { type: 'button', class: 'mini tf-swap', id: 'trace-swap', title: 'Swap source and destination', 'aria-label': 'Swap source and destination' }, ['⇅ Swap']);
@@ -562,7 +562,7 @@ export function commResults(doc: Document, model: Model, run: TraceRun, view: Tr
     items.appendChild(el(doc, 'li', { class: 'v-' + bo.verdict }, [el(doc, 'span', { class: 'v-mark', 'aria-hidden': 'true' }, [verdictMark(bo.verdict) + ' ']), el(doc, 'strong', {}, ['Reverse routing: ']), b.error ? b.error : outcomeLines(bo).join('; ')]));
     const sym = rv ? rv.symmetry : 'not comparable';
     items.appendChild(el(doc, 'li', { class: sym === 'asymmetric' ? 'v-partial' : sym === 'symmetric' ? 'v-satisfied' : 'v-indeterminate' }, [el(doc, 'span', { class: 'v-mark', 'aria-hidden': 'true' }, [sym === 'asymmetric' ? '⇄ ' : sym === 'symmetric' ? '↩ ' : '? ']), el(doc, 'strong', {}, ['Path symmetry: ']), sym === 'asymmetric' ? 'Asymmetric: the way back crosses other routers' : sym === 'symmetric' ? 'The same routers in reverse' : 'Not compared (a direction does not reach)']));
-    items.appendChild(el(doc, 'li', { class: 'v-unsupported' }, [el(doc, 'span', { class: 'v-mark', 'aria-hidden': 'true' }, ['– ']), el(doc, 'strong', {}, ['Session: ']), 'not evaluated. The return trace carries no destination port: a TCP session and a stateful firewall’s return decision need the simulation.']));
+    items.appendChild(el(doc, 'li', { class: 'v-unsupported' }, [el(doc, 'span', { class: 'v-mark', 'aria-hidden': 'true' }, ['– ']), el(doc, 'strong', {}, ['Session: ']), 'not evaluated: the policies decide the answer as an answer (a stateful one passes it), but handshakes and timeouts need the simulation.']));
     sec.appendChild(items);
     if (!b.error && b.paths[0]) {
       sec.appendChild(hopTable(doc, b.paths[0], 'The return path, hop by hop', 'trace-back', sel));
