@@ -97,7 +97,8 @@ test('Communication: an application’s communication found and checked; an inde
     await page.eval(`localStorage.clear(), netatlas.loadExampleNamed('ot-network.yaml'), netatlas.runCommand('trace.open'), true`);
     await page.settle(200);
     assert.equal(await page.eval(`netatlas.analyzeTask()`), 'communication');
-    const opts = await page.eval(`Array.from(document.querySelectorAll('#trace-ends option')).filter((o) => /^hmi/.test(o.value)).map((o) => o.value + ' ' + o.textContent)`);
+    await page.click('#trace-from');
+    const opts = await page.eval(`Array.from(document.querySelectorAll('.trace-form [role="option"]')).filter((o) => /^hmi/.test(o.getAttribute('data-value'))).map((o) => o.textContent)`);
     assert.ok(opts.some((o) => /^hmi\/poll Application/.test(o)) && opts.some((o) => /^hmi:\S+ Interface/.test(o)), 'the ends are searchable by kind: ' + opts.join(' | '));
     await page.eval(`document.getElementById('trace-from').focus(), true`);
     await page.type('hmi/poll');

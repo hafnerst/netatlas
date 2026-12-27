@@ -557,6 +557,8 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     });
     const hidden = doc.defaultView!.getComputedStyle(q('#viewport .node.device .dev-sub') as Element).visibility;
     const size = Math.min(...names.map((t) => t.getBoundingClientRect().height));
+    const sizes = names.map((t) => Number(t.getAttribute('font-size')));
+    check('… and all names are about the same size', sizes.length > 0 && Math.max(...sizes) <= Math.min(...sizes) * 1.25, sizes.join(' '));
     const svg = app.exportSvg();
     check('zoomed out to 30 %: every device box shows its name larger, inside the box; what could not be read is hidden', count('.node.device .far-name') === app.session!.model.devices.length && inBox && hidden === 'hidden' && size > 7, `${names.length} ${inBox} ${hidden} ${size}`);
     check('… an export made then has every text and none of the enlarged names', svg.indexOf('far-') < 0 && !/visibility:\s*hidden/.test(svg) && /dev-sub/.test(svg));

@@ -61,7 +61,8 @@ test('A switch’s Layer 3 choice: the radios, no protocol list on a Layer 2 swi
     // a new relation between acc-sw and core1: no Layer 3 protocol proposed; one typed in is reported
     await page.eval(`netatlas.editor.openDraft('relation', [{ device: 'acc-sw' }, { device: 'core1' }]), netatlas.showTab('edit'), true`);
     await page.settle(150);
-    const d = await page.eval(`(() => { const i = document.getElementById('draft-protocol'); return Array.from(document.getElementById(i.getAttribute('list')).options).map((o) => o.value); })()`);
+    await page.click('#draft-protocol');
+    const d = await page.eval(`(() => { const i = document.getElementById('draft-protocol'); return Array.from(document.getElementById(i.getAttribute('aria-controls')).querySelectorAll('[role="option"]')).map((o) => o.getAttribute('data-value')); })()`);
     assert.ok(d.length && d.indexOf('ospf') < 0 && d.indexOf('bgp') < 0 && d.indexOf('vrrp') < 0 && d.indexOf('lldp') >= 0, d.join(', '));
     const prob = await page.eval(`(() => { netatlas.editor.draft.values.protocol = 'ospf'; return netatlas.editor.draftProblems().protocol; })()`);
     assert.equal(prob, 'ospf requires Layer 3: acc-sw is a Layer 2 switch (make it a Layer 3 switch in its Edit tab first).');
