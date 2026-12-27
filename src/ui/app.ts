@@ -127,6 +127,12 @@ const SEV_NAME: { [s in Severity]: string } = { error: 'Errors', warning: 'Warni
 
 type Tab = 'edit' | 'details' | 'legend' | 'relations' | 'problems' | 'yaml';
 
+/** What a file held, said on open: a file cut off between two entries still reads, only with less in it. */
+function openedText(name: string, doc: ModelDoc): string {
+  const n = (k: 'device' | 'link', word: string): string => `${doc.entities(k).length.toLocaleString('en-US')} ${word}${doc.entities(k).length === 1 ? '' : 's'}`;
+  return `Opened ${name}: ${n('device', 'device')}, ${n('link', 'cable')}.`;
+}
+
 /** Why the model can't be edited while a simulation is on (the lock's reason). */
 /** Where the simulation-wide parameters are remembered for the browser session. */
 const SIM_PARAMS_KEY = 'netatlas.sim.params';
@@ -360,8 +366,24 @@ export class App {
     const lines = text.split(/\r\n|\r|\n/);
     const { doc, errors } = ModelDoc.fromText(text, name, origin);
     if (!doc) return this.fail(name, errors, lines);
+    const prev = { doc: this.mdoc, lines: this.sourceLines, handle: this.handle, example: this.example, copyName: this.copyName, viewOnly: this.viewOnly };
     this.sourceLines = lines;
-    this.openDoc(doc, link);
+    try {
+      this.openDoc(doc, link);
+    } catch (e) {
+      // a model that can't be drawn: the one that was open stays, unchanged, and the file is reported
+      console.error(e);
+      this.sourceLines = prev.lines;
+      if (prev.doc) {
+        this.openDoc(prev.doc, { handle: prev.handle, example: prev.example === null ? undefined : prev.example });
+        this.copyName = prev.copyName;
+        if (prev.viewOnly) this.setViewOnly(true);
+        this.updateChrome();
+      } else this.closeModel();
+      const why = `NetAtlas could not open it: ${e instanceof Error ? e.message : String(e)}`;
+      return this.fail(name, [{ severity: 'error', line: 0, path: '', message: why }], lines, `“${name}” was not opened: NetAtlas could not draw it.`);
+    }
+    if (origin === 'file') this.toast(openedText(name, doc));
     return { ok: true, errors: doc.errors, warnings: doc.warnings };
   }
 
@@ -551,7 +573,7 @@ export class App {
     if (!this.mdoc) this.tab = 'problems';
     if (this.mdoc) {
       const body: Array<Node | string> = [
-        `“${name}” was not opened because it is not valid NetAtlas YAML. Your current model is unchanged.`,
+        `${lead || `“${name}” was not opened because it is not valid NetAtlas YAML.`} Your current model is unchanged.`,
         this.issueList(errors, lines),
       ];
       void this.dialog({ help: 'open', title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
@@ -4452,10 +4474,12 @@ export class App {
     }
   }
 
-  /** An edit that the lock refused (a safety net: the controls that edit are disabled during a simulation). */
+  /** An edit that was not made: the lock refused it (a safety net: the controls that edit are disabled during a simulation), or it failed and was taken back. */
   private refusedEdit(e: unknown): void {
-    if (!(e instanceof EditLocked)) throw e;
-    this.toast(e.message);
+    if (!(e instanceof EditLocked)) {
+      console.error(e);
+      this.toast(`That change failed and was not made: ${e instanceof Error ? e.message : String(e)}`);
+    } else this.toast(e.message);
     this.renderSide();
     this.renderOutline();
   }
@@ -6159,6 +6183,11 @@ export class App {
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Delete on the diagram (or with nothing focused): the selected object, asked first as its Delete button asks
+      if (e.key === 'Delete' && !e.defaultPrevented && this.ws === 'edit' && t && (t === this.doc.body || (t.closest && t.closest('#canvas-wrap') && !t.closest('button, a, summary')))) {
+        if (this.deleteSelected()) e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape') {
         if (this.conn) this.cancelConnection(true);
         else if (this.ws === 'analyze' && this.an.escape()) return;
@@ -6240,6 +6269,22 @@ export class App {
   }
 
   /** Start a connection at an endpoint of the diagram on screen. False (with a short message) when it can't take part in one. */
+  /** Ask to delete the object selected on the diagram; false when there is none that can be. */
+  private deleteSelected(): boolean {
+    const s = this.session;
+    const ref = s && s.state.selected;
+    if (!this.mdoc || !s || !ref || s.state.multi.length > 1) return false;
+    const c = ref.indexOf(':');
+    const ent = this.mdoc.findEntity(ref.slice(0, c) as EntityKind, ref.slice(c + 1));
+    if (!ent) return false;
+    if (this.editLock()) {
+      this.toast(this.editLock());
+      return true;
+    }
+    this.guarded(() => this.editor.deleteEntity(ent.kind, ent.index));
+    return true;
+  }
+
   startConnection(ref: string, focusBar = false): boolean {
     const s = this.session;
     if (!s || !this.mdoc) return false;

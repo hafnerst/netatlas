@@ -210,6 +210,8 @@ function opaqueInput(m: Model): LayoutInput['opaque'] {
   };
   for (const ic of byId(m.interconnects)) {
     const eps = ic.endpoints.slice().sort((p, q) => cmp(p.device + ':' + p.port, q.device + ':' + q.port));
+    // (nothing valid is attached: no node to lay out, and no tier or group to take from)
+    if (!eps.length) continue;
     // (a cable with a split is laid out like a bus: the fork is a small node, the trunk and every leg a connection to it)
     if (ic.topology === 'point_to_point' && !ic.split) {
       if (eps.length === 2) links.push({ id: ic.id, a: { device: eps[0].device, iface: eps[0].port }, b: { device: eps[1].device, iface: eps[1].port } });
