@@ -12,7 +12,7 @@ const STARRED = {
   controller: ['plc', 'motion', 'microcontroller', 'fpga', 'embedded', 'daq'],
   drive: ['stepper', 'servo', 'frequency_inverter'],
   actuator: ['motor', 'linear_stage', 'rotation_stage', 'valve'],
-  sensor: ['temperature', 'pressure', 'position', 'limit_switch'],
+  sensor: ['temperature', 'pressure', 'position', 'limit_switch', 'gnss_antenna'],
   detector: ['photodiode', 'camera', 'spectrometer', 'particle'],
   instrument: ['oscilloscope', 'multimeter', 'signal_generator', 'spectrum_analyzer'],
   source: ['laser', 'light'],
@@ -21,6 +21,7 @@ const STARRED = {
   adapter: ['usb_serial', 'usb_gpib', 'can', 'protocol_converter'],
   connection_box: ['breakout', 'junction'],
   component: [],
+  gnss_receiver: [],
 };
 
 test('every equipment type and starred kind has a glyph of its own', () => {
@@ -41,7 +42,7 @@ test('every equipment type and starred kind has a glyph of its own', () => {
     // the contract's starred kinds are exactly these
     assert.deepEqual(types.kindsOf(type).filter((k) => k.icon).map((k) => k.id), kinds);
   }
-  assert.equal(n, 40);
+  assert.equal(n, 41);
 });
 
 test('the glyphs are valid line art: known shapes, finite numbers, a drawn path; distinct within a type', () => {

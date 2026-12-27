@@ -190,13 +190,15 @@ const isConfigText = (key: string): boolean => key === 'passthrough' || key === 
 
 // ------------------------------------------------------------------ service dependencies
 
-const KIND_WORD: { [k in DepKind]: string } = { application: '', mqtt: '', dns: 'name resolution', dhcp: 'DHCP', timing: 'time source', syslog: 'syslog', aaa: 'AAA' };
+const KIND_WORD: { [k in DepKind]: string } = { application: '', mqtt: '', dns: 'name resolution', dhcp: 'DHCP', timing: 'time source', reference: 'clock reference', position: 'position', syslog: 'syslog', aaa: 'AAA' };
 
 function depLabel(d: ServiceDependency): string {
   if (d.kind === 'syslog' || d.kind === 'aaa') return `${d.consumer} → ${d.options[0].text} ${KIND_WORD[d.kind]}`;
   if (d.kind === 'dns') return `${d.consumer} ${KIND_WORD.dns}`;
   if (d.kind === 'dhcp') return `${d.consumerRef.slice('iface:'.length)} ${d.family === 6 ? 'DHCPv6' : 'DHCP'}`;
   if (d.kind === 'timing') return `${d.consumer} ${d.method === 'ptp' ? 'PTP' : 'NTP'} source`;
+  if (d.kind === 'reference') return `${d.consumer} ${d.method === 'ptp' ? 'PTP' : 'NTP'} reference`;
+  if (d.kind === 'position') return `${d.consumer} position`;
   return d.text;
 }
 
@@ -205,7 +207,7 @@ function verdictWord(kind: DepKind, v: Verdict): string {
   if (v === 'unsupported') return 'not evaluated';
   if (v === 'beyond') return 'outside the model';
   if (kind === 'timing') return v === 'satisfied' ? 'valid chain' : v === 'partial' ? 'partly valid chain' : 'no valid chain';
-  if (kind === 'dns' || kind === 'dhcp') return v === 'satisfied' ? 'available' : v === 'partial' ? 'partly available' : 'unavailable';
+  if (kind === 'dns' || kind === 'dhcp' || kind === 'reference' || kind === 'position') return v === 'satisfied' ? 'available' : v === 'partial' ? 'partly available' : 'unavailable';
   return v === 'satisfied' ? 'reachable' : v === 'partial' ? 'partly reachable' : 'unreachable';
 }
 
@@ -263,7 +265,7 @@ function diffDependencies(a: Model, b: Model): FunctionalDiff['dependencies'] {
       undrawn.push({ key, label: base.label, iface: n.iface, text: n.text, links: Array.from(new Set(links)).sort(byName) });
     }
   }
-  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'syslog', 'aaa'];
+  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'syslog', 'aaa'];
   changes.sort((p, q) => byName(p.ref, q.ref) || order.indexOf(p.kind) - order.indexOf(q.kind) || cmp(p.key, q.key));
   undrawn.sort((p, q) => byName(p.iface, q.iface) || cmp(p.key, q.key) || cmp(p.text, q.text));
   return { changes, undrawn, unchanged };
@@ -305,7 +307,7 @@ const ABSENT: ConfigSide = { state: 'absent' };
  * Lists whose order says nothing: those the export sorts itself, and `igmp_mld_snooping`, which follows the order of a
  * mapping's VLAN keys (key order never counts). Every other list is as the model wrote it.
  */
-const SORTED_LISTS = new Set(['interfaces', 'routes', 'users', 'roles', 'scopes', 'reservations', 'zones', 'igmp_mld_snooping', 'neighbors', 'vlan_names']);
+const SORTED_LISTS = new Set(['interfaces', 'routes', 'users', 'roles', 'scopes', 'reservations', 'zones', 'igmp_mld_snooping', 'neighbors', 'vlan_names', 'signal_ports']);
 
 /** What names an entry of a list of mappings: the first of these that every entry has, no two the same. */
 const NAME_KEYS: ReadonlyArray<readonly string[]> = [['id'], ['name'], ['mac'], ['address'], ['vrf', 'address'], ['host', 'protocol'], ['host', 'protocol', 'port'], ['public_key'], ['vlans'], ['network'], ['range'], ['prefix'], ['vrf', 'prefix'], ['vrf', 'prefix', 'via', 'interface'], ['host']];
@@ -445,6 +447,9 @@ interface ConfigNotes {
   notRepresented: Map<string, string>;
 }
 
+/** The services whose block has a `not_stated` of its own. */
+const OWN_NOTES: readonly string[] = ['vpn', 'gnss'];
+
 function notesOf(r: DeviceConfigResult): ConfigNotes {
   const out: ConfigNotes = { notStated: new Set(), notRepresented: new Map() };
   for (const f of r.notRepresented) out.notRepresented.set(f.what, out.notRepresented.has(f.what) ? `${out.notRepresented.get(f.what)}; ${f.why}` : f.why);
@@ -452,9 +457,11 @@ function notesOf(r: DeviceConfigResult): ConfigNotes {
   const ns = entry(cfg, 'not_stated');
   if (ns !== undefined && isObj(ns)) for (const [cat, list] of ns.entries) for (const k of isList(list) ? list : []) out.notStated.add(`settings.${cat}.${String(k)}`);
   const svc = entry(cfg, 'services');
-  const vpn = svc !== undefined && isObj(svc) ? entry(svc, 'vpn') : undefined;
-  const vs = vpn !== undefined && isObj(vpn) ? entry(vpn, 'not_stated') : undefined;
-  if (vs !== undefined && isList(vs)) for (const k of vs) out.notStated.add(`services.vpn.${String(k)}`);
+  for (const id of OWN_NOTES) {
+    const s = svc !== undefined && isObj(svc) ? entry(svc, id) : undefined;
+    const vs = s !== undefined && isObj(s) ? entry(s, 'not_stated') : undefined;
+    if (vs !== undefined && isList(vs)) for (const k of vs) out.notStated.add(`services.${id}.${String(k)}`);
+  }
   return out;
 }
 
@@ -481,7 +488,7 @@ function withoutNotes(o: DcObj): DcObj {
       .filter((e) => !NOTE_KEYS.has(e[0]))
       .map(([k, v]) => {
         if (k !== 'services' || !isObj(v)) return [k, v] as [string, DcValue];
-        return [k, { entries: v.entries.map(([s, x]) => [s, s === 'vpn' && isObj(x) ? { entries: x.entries.filter((e) => e[0] !== 'not_stated') } : x] as [string, DcValue]) }] as [string, DcValue];
+        return [k, { entries: v.entries.map(([s, x]) => [s, OWN_NOTES.indexOf(s) >= 0 && isObj(x) ? { entries: x.entries.filter((e) => e[0] !== 'not_stated') } : x] as [string, DcValue]) }] as [string, DcValue];
       }),
   };
 }

@@ -25,6 +25,7 @@ import { isHostName, settingsClass } from '../model/settings-catalog';
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, allowedNetworks, get, isNull, suggest } from './reader';
+import { readGnss } from './gnss';
 import { AppNodes, readApplications } from './applications';
 
 /** Where a device's services were written (for the checks with the whole model). */
@@ -64,6 +65,7 @@ export function readServiceBlock(r: Reader, c: Ctx, n: YNode | undefined, path: 
         continue;
       }
       if (def.id === 'wireless') readWireless(r, c, get(m, key) as YNode, `${path}.${key}`, dev, nodes);
+      else if (def.id === 'gnss') readGnss(r, c, get(m, key) as YNode, `${path}.${key}`, dev);
       else if (def.id === 'applications') nodes.apps = readApplications(r, c, get(m, key) as YNode, `${path}.${key}`, dev, nodes);
       else if (!def.custom) {
         // (a managed network device's servers can be in its settings, which are read later: settings.ts asks then)
@@ -96,6 +98,8 @@ function readGeneric(r: Reader, c: Ctx, def: SvcDef, n: YNode, path: string, nod
     const ln = m ? get(m, l.key) : undefined;
     const items = isNull(ln) ? [] : r.list(ln, `${path}.${l.key}`);
     if (!items.length && l.required) c.error(m || n, `${path}.${l.key}`, `${def.label} needs its ${l.label.toLowerCase()}: at least one ${l.item}`, { key: l.key });
+    // (an optional list that is not written stays absent)
+    if (!items.length && !l.required && isNull(ln)) continue;
     inst.lists[l.key] = [];
     items.forEach((it, k) => {
       const ip = `${path}.${l.key}[${k}]`;
@@ -197,6 +201,9 @@ function readValue(r: Reader, c: Ctx, p: SvcParam, n: YNode, path: string, nodes
       nodes.refs.push({ kind: p.type, values: out, node: n, path });
       return out;
     }
+    // (checked with the whole device: validation/gnss.ts)
+    case 'opaque_port':
+      return text();
     case 'interface': {
       const t = text();
       if (t !== undefined) nodes.refs.push({ kind: 'interface', values: [t], node: n, path });
@@ -227,7 +234,7 @@ function readValue(r: Reader, c: Ctx, p: SvcParam, n: YNode, path: string, nodes
     case 'duration': {
       const t = text();
       if (t === undefined) return undefined;
-      const pv = parseValue({ key: p.key, yaml: p.key, label: p.label, layer: 0, kind: 'duration', base: 's', dflt: 0, min: 100, max: 86400000, source: '', help: '' }, t);
+      const pv = parseValue({ key: p.key, yaml: p.key, label: p.label, layer: 0, kind: 'duration', base: 's', dflt: 0, min: 100, max: p.max !== undefined ? p.max : 86400000, source: '', help: '' }, t);
       if ('error' in pv) {
         c.error(n, path, `${p.label} ${pv.error}`);
         return undefined;

@@ -46,6 +46,7 @@ import { networkMembers, subinterfaceParent } from '../model/derive';
 import { clusterMembers, hostOf, isGuest, portGroupAttachments, portGroupOf, uplinkPorts, vethNetwork, vnicHost, vnicPortGroup, vswitchRef, isVm } from '../model/virtual';
 import { prefixText } from './ipmath';
 import { RoutingCtx, connectedOf, resolveEntry, routeRef, routeText, staticEntry } from './routing';
+import { referenceInterconnects } from './reference';
 import { StaticRouteVerdict, blackholedRoutes, selectedFor } from './static-route';
 import { pathRefs, portsOf, tracePath, tunnelRelation } from './trace';
 import { capabilities } from '../model/capabilities';
@@ -55,7 +56,7 @@ export type FailState = 'down' | 'degraded' | 'up';
 /** What a route does under the failure: fails, takes over (a floating route now used), or stays as it was. */
 export type RouteState = 'down' | 'takeover' | 'up';
 
-/** Objects that can be failed: a device, a cable, an interface (port), a relation. */
+/** Objects that can be failed: a device, a cable, an interface (port), a relation, an interconnect (an antenna's or a timing cable, a power line). */
 export function failableRef(model: Model, ref: string): boolean {
   const i = ref.indexOf(':');
   const kind = ref.slice(0, i);
@@ -64,6 +65,7 @@ export function failableRef(model: Model, ref: string): boolean {
   if (kind === 'link') return model.index.links.has(id);
   if (kind === 'relation') return model.index.relations.has(id);
   if (kind === 'iface') return model.index.interfaces.has(id);
+  if (kind === 'interconnect') return model.index.interconnects.has(id);
   return false;
 }
 
@@ -124,11 +126,13 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   const fIf = new Set<string>();
   const fLink = new Set<string>();
   const fRel = new Set<string>();
+  const fIc = new Set<string>();
   for (const r of failed) {
     const id = r.slice(r.indexOf(':') + 1);
     if (r.indexOf('device:') === 0) fDev.add(id);
     else if (r.indexOf('link:') === 0) fLink.add(id);
     else if (r.indexOf('relation:') === 0) fRel.add(id);
+    else if (r.indexOf('interconnect:') === 0) fIc.add(id);
     else fIf.add(id);
   }
   const why = new Map<string, string>();
@@ -298,6 +302,8 @@ export function simulate(model: Model, refs: string[]): FailureResult {
     up: (device, iface) => !fDev.has(device) && ifState(device, iface) !== 'down',
     relUp: (id) => relations.get(id) !== 'down',
     linkUp: (id) => links.get(id) !== 'down',
+    // (what a clock's reference and a position's source lose: analysis/reference.ts)
+    lost: { devices: fDev, interconnects: fIc },
   };
   if (guests.moved.size) ctx.hostOf = (g) => guests.moved.get(g);
   const routes = routeStates(model, ctx, why);
@@ -517,7 +523,7 @@ export function lostReachability(model: Model, res: FailureResult, scope: ReachS
 // ------------------------------------------------------------ single points of failure
 
 export interface Spof {
-  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough';
+  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough' | 'interconnect';
   /** the object (link, device or aggregate interface) */
   ref: string;
   /** what the simulation fails for it */
@@ -620,7 +626,8 @@ export interface SpofCandidate {
  * The candidates the single-point analysis evaluates: every cable, every
  * device, every LAG (its member cables at once), and for virtualization the
  * virtual switches whose uplinks are one port or all go to one device, and
- * the passthrough ports. Nothing else is a candidate (a relation, an
+ * the passthrough ports, and the interconnects a clock's stated reference or a
+ * position hangs on (an antenna's cable, its power line). Nothing else is a candidate (a relation, an
  * interface alone, a combination: those are what-if conditions).
  */
 export function spofCandidates(model: Model): SpofCandidate[] {
@@ -642,6 +649,7 @@ export function spofCandidates(model: Model): SpofCandidate[] {
     }
   }
   cands.push(...virtualCandidates(model));
+  for (const id of referenceInterconnects(model)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
   return cands;
 }
 
@@ -707,7 +715,7 @@ export function structuralWeight(s: Spof): number {
   return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length;
 }
 
-const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4 };
+const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4, interconnect: 5 };
 
 /** Most structural impact first, then devices before LAGs … cables, then by ref. */
 export function compareSpofs(a: Spof, b: Spof): number {
@@ -766,6 +774,7 @@ export function failureCondition(model: Model, entries: string[]): { refs: strin
     else if (model.index.links.has(e)) refs.add('link:' + e);
     else if (model.index.relations.has(e)) refs.add('relation:' + e);
     else if (model.index.interfaces.has(e)) refs.add('iface:' + e);
+    else if (model.index.interconnects.has(e)) refs.add('interconnect:' + e);
     else if (failableRef(model, e)) refs.add(e);
     else unknown.push(e);
   }
@@ -894,6 +903,7 @@ export function refLabel(model: Model, ref: string): string {
   const id = ref.slice(ref.indexOf(':') + 1);
   if (ref.indexOf('device:') === 0) return id;
   if (ref.indexOf('link:') === 0) return 'cable ' + id;
+  if (ref.indexOf('interconnect:') === 0) return 'interconnect ' + id;
   if (ref.indexOf('iface:') === 0) return id;
   if (ref.indexOf('relation:') === 0) {
     const r = model.index.relations.get(id);

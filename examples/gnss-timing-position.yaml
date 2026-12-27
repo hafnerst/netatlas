@@ -1,0 +1,419 @@
+# NetAtlas example: time AND position by satellite, civil GPS and MilGPS.
+#
+# A deployable command post: a shelter with the time servers, and a command
+# vehicle beside it, joined by one cable. The shelter needs exact time, the
+# vehicle needs to know where it is.
+#
+# Time. Two time servers, gm-a and gm-b, are the PTP grandmaster candidates
+# of domain 0 and serve NTP from the same clock. Each has a built-in civil
+# receiver (GPS and Galileo). They share one choke ring antenna: its cable
+# has an amplifier, then a splitter. Their second reference is the military
+# receiver rx-mil (M-code, an antenna of its own that resists jamming): its
+# IRIG-B outputs go to both. So neither antenna is a single point of
+# failure. A server that loses both references keeps its time for its stated
+# holdover (gm-a, rubidium: 24 h; gm-b, OCXO: 4 h), then it is degraded.
+#
+# Position. The vehicle's receiver rx-nav is mobile (mode: position). It
+# gives its position to the mission computer over a serial line and to the
+# camera by NMEA over IP (TCP 10110; the last endpoint of the relation is
+# the source). There is no holdover for a position: without its antenna
+# both have none.
+#
+# What is stated only: the resistance to jamming and spoofing, the military
+# signal and its key, the oscillators. NetAtlas computes no signal, no
+# cryptography and no accuracy. The key is a reference to a secret store,
+# never the key itself; its expiry is compared with the model's own date
+# (as_of), never with the clock of the machine.
+#
+# Try in Analyze: turn off ant-civ: both time servers stay locked, by
+# rx-mil. Turn off rx-mil as well: they are in holdover. Turn off ant-nav:
+# the mission computer and the camera lose their position, the time stays.
+netatlas: 1
+title: Time and position by satellite — civil GPS and MilGPS in a command post
+description: |
+  Two time servers on a shared civil antenna with a military receiver as the
+  second reference, and a vehicle whose receiver gives position data.
+as_of: 2026-12-01
+
+groups:
+  - id: post
+    label: Command post
+    kind: site
+  - id: shelter
+    label: Shelter (time)
+    kind: room
+    parent: post
+  - id: vehicle
+    label: Command vehicle (position)
+    kind: zone
+    parent: post
+
+networks:
+  - {id: mission, label: Mission LAN, cidr: 10.30.0.0/24, vlan: 30}
+
+devices:
+  - id: ant-civ
+    tier: 0
+    label: ant-civ (choke ring)
+    type: sensor
+    kind: gnss_antenna
+    group: shelter
+    antenna: {type: choke_ring, gain_db: 40, lna: true, powered_by: rf, bands: [L1, L5, E1, E5a]}
+    interfaces:
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+  - id: ant-mil
+    tier: 0
+    label: ant-mil (CRPA)
+    type: sensor
+    kind: gnss_antenna
+    group: shelter
+    antenna: {type: crpa, lna: true, powered_by: rf, bands: [L1, L2]}
+    interfaces:
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+  - id: rx-mil
+    tier: 1
+    label: rx-mil (M-code receiver)
+    type: gnss_receiver
+    kind: timing
+    group: shelter
+    services:
+      gnss:
+        constellations: [gps]
+        bands: [L1, L2]
+        mode: timing
+        survey_in: 30min
+        secure:
+          mode: m_code
+          signal: m
+          key: "vault:gnss/rx-mil"
+          key_expires: 2027-06-30
+          anti_jam: crpa
+          anti_spoof: true
+    interfaces:
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+      - {id: irig1, stack: opaque, signal_role: irig_b}
+      - {id: irig2, stack: opaque, signal_role: irig_b}
+      - {id: dc, stack: opaque}
+  - id: gm-a
+    tier: 2
+    label: gm-a (time server)
+    type: gnss_receiver
+    kind: timing
+    group: shelter
+    services:
+      gnss: {constellations: [gps, galileo], bands: [L1, L5, E1, E5a], mode: timing, survey_in: 1h}
+      ptp:
+        clock: ordinary
+        profile: default_e2e_udp4
+        domain: 0
+        interfaces: [eth0]
+        role: source_capable
+        priority1: 100
+        clock_class: 6
+        oscillator: rubidium
+        holdover: 24h
+        timestamping: hardware
+        reference: [{kind: gnss, via: rf}, {kind: irig_b, via: irig}]
+      ntp: {stratum: 1, oscillator: rubidium, holdover: 24h, reference: [{kind: ptp}]}  # the same clock
+    interfaces:
+      - {id: eth0, ip: 10.30.0.11/24}
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+      - {id: irig, stack: opaque, signal_role: irig_b}
+      - {id: dc, stack: opaque}
+  - id: gm-b
+    tier: 2
+    label: gm-b (time server)
+    type: gnss_receiver
+    kind: timing
+    group: shelter
+    services:
+      gnss: {constellations: [gps, galileo], bands: [L1, L5, E1, E5a], mode: timing, survey_in: 1h}
+      ptp:
+        clock: ordinary
+        profile: default_e2e_udp4
+        domain: 0
+        interfaces: [eth0]
+        role: source_capable
+        priority1: 110
+        clock_class: 6
+        oscillator: ocxo
+        holdover: 4h
+        timestamping: hardware
+        reference: [{kind: gnss, via: rf}, {kind: irig_b, via: irig}]
+      ntp: {stratum: 1, oscillator: ocxo, holdover: 4h, reference: [{kind: ptp}]}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.12/24}
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+      - {id: irig, stack: opaque, signal_role: irig_b}
+      - {id: dc, stack: opaque}
+  - id: ups-a
+    tier: 1
+    type: power
+    kind: ups
+    group: shelter
+    interfaces:
+      - {id: out1, stack: opaque}
+  - id: ups-b
+    tier: 1
+    type: power
+    kind: ups
+    group: shelter
+    interfaces:
+      - {id: out1, stack: opaque}
+      - {id: out2, stack: opaque}
+  - id: sw-s
+    tier: 3
+    label: sw-s (shelter switch)
+    type: switch
+    kind: industrial
+    group: shelter
+    igmp_mld_snooping: {30: disabled}
+    services:
+      ptp: {clock: transparent, profile: default_e2e_udp4, interfaces: [p1, p2, p3, p4, p5], timestamping: hardware}
+    interfaces:
+      - {id: p1, vlans: 30}
+      - {id: p2, vlans: 30}
+      - {id: p3, vlans: 30}
+      - {id: p4, vlans: 30}
+      - {id: p5, vlans: 30}
+  - id: radio
+    tier: 4
+    label: radio (time-slotted)
+    type: endpoint
+    kind: other
+    kind_label: Data radio
+    group: shelter
+    services:
+      ptp: {clock: ordinary, profile: default_e2e_udp4, domain: 0, interfaces: [eth0], role: receiver_only, timestamping: hardware}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.21/24}
+  - id: c2
+    tier: 4
+    label: c2 (command server)
+    type: server
+    group: shelter
+    services:
+      ntp: {upstreams: [10.30.0.11, 10.30.0.12]}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.22/24}
+  - id: ant-nav
+    tier: 0
+    label: ant-nav (patch)
+    type: sensor
+    kind: gnss_antenna
+    group: vehicle
+    antenna: {type: patch, lna: true, powered_by: rf, bands: [L1, E1]}
+    interfaces:
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+  - id: rx-nav
+    tier: 2
+    label: rx-nav (navigation receiver)
+    type: gnss_receiver
+    kind: navigation
+    group: vehicle
+    services:
+      gnss: {constellations: [gps, galileo, sbas], bands: [L1, E1], mode: position}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.31/24}
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+      - {id: nav, stack: opaque, signal_role: nav}
+  - id: sw-v
+    tier: 3
+    label: sw-v (vehicle switch)
+    type: switch
+    kind: industrial
+    group: vehicle
+    igmp_mld_snooping: {30: disabled}
+    services:
+      ptp: {clock: transparent, profile: default_e2e_udp4, interfaces: [p1, p2, p3, p4], timestamping: hardware}
+    interfaces:
+      - {id: p1, vlans: 30}
+      - {id: p2, vlans: 30}
+      - {id: p3, vlans: 30}
+      - {id: p4, vlans: 30}
+  - id: mc
+    tier: 4
+    label: mc (mission computer)
+    type: controller
+    kind: embedded
+    group: vehicle
+    services:
+      ptp: {clock: ordinary, profile: default_e2e_udp4, domain: 0, interfaces: [eth0], role: receiver_only, timestamping: hardware}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.32/24}
+      - {id: nav, stack: opaque, signal_role: nav}
+  - id: cam
+    tier: 4
+    label: cam (camera)
+    type: endpoint
+    kind: camera
+    group: vehicle
+    interfaces:
+      - {id: eth0, ip: 10.30.0.33/24}
+
+links:
+  - {id: l-gma, a: "gm-a:eth0", b: "sw-s:p1", speed: 1G}
+  - {id: l-gmb, a: "gm-b:eth0", b: "sw-s:p2", speed: 1G}
+  - {id: l-radio, a: "sw-s:p3", b: "radio:eth0", speed: 1G}
+  - {id: l-c2, a: "sw-s:p4", b: "c2:eth0", speed: 1G}
+  - {id: l-vehicle, a: "sw-s:p5", b: "sw-v:p1", speed: 1G, label: Vehicle connection}
+  - {id: l-rxnav, a: "rx-nav:eth0", b: "sw-v:p2", speed: 100M}
+  - {id: l-mc, a: "sw-v:p3", b: "mc:eth0", speed: 1G}
+  - {id: l-cam, a: "sw-v:p4", b: "cam:eth0", speed: 1G}
+
+interconnects:
+  - id: rf-civ
+    label: Civil antenna cable
+    class: signal
+    topology: point_to_point
+    technology: {name: Coax 50 Ω}
+    endpoints:
+      - {port: "ant-civ:rf", data: send}
+      - {port: "gm-a:rf", data: receive}
+      - {port: "gm-b:rf", data: receive}
+    parts:
+      - {adapter: Lightning arrester}
+      - {adapter: Amplifier 20 dB}
+      - {split: Splitter, legs: [{end: "gm-a:rf"}, {end: "gm-b:rf"}]}
+  - id: rf-mil
+    class: signal
+    topology: point_to_point
+    technology: {name: Coax 50 Ω}
+    endpoints:
+      - {port: "ant-mil:rf", data: send}
+      - {port: "rx-mil:rf", data: receive}
+  - id: irig-a
+    class: signal
+    topology: point_to_point
+    technology: {name: IRIG-B}
+    endpoints:
+      - {port: "rx-mil:irig1", data: send}
+      - {port: "gm-a:irig", data: receive}
+  - id: irig-b
+    class: signal
+    topology: point_to_point
+    technology: {name: IRIG-B}
+    endpoints:
+      - {port: "rx-mil:irig2", data: send}
+      - {port: "gm-b:irig", data: receive}
+  - id: rf-nav
+    class: signal
+    topology: point_to_point
+    technology: {name: Coax 50 Ω}
+    endpoints:
+      - {port: "ant-nav:rf", data: send}
+      - {port: "rx-nav:rf", data: receive}
+  - id: nav-serial
+    label: Position data
+    topology: point_to_point
+    technology: {name: RS-422}
+    protocol: {name: NMEA 0183}
+    endpoints:
+      - {port: "rx-nav:nav", data: send}
+      - {port: "mc:nav", data: receive}
+  - id: dc-gma
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints:
+      - {port: "ups-a:out1", role: supply}
+      - {port: "gm-a:dc", role: load}
+  - id: dc-gmb
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints:
+      - {port: "ups-b:out1", role: supply}
+      - {port: "gm-b:dc", role: load}
+  - id: dc-mil
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints:
+      - {port: "ups-b:out2", role: supply}
+      - {port: "rx-mil:dc", role: load}
+
+relations:
+  - {id: nmea-cam, protocol: nmea, label: Position data, endpoints: ["cam:eth0", "rx-nav:eth0"]}
+
+# Design checks: the vehicle and the command server keep a time source when
+# the civil antenna fails, and when one supply does.
+expectations:
+  - {id: mc-time, name: The mission computer has a PTP source path, expect: timing, from: mc, method: ptp}
+  - id: mc-time-antenna
+    name: The mission computer keeps it without the civil antenna
+    expect: timing
+    from: mc
+    method: ptp
+    failure: [ant-civ]
+  - id: radio-time-supply
+    name: The radio keeps a PTP source path without supply B
+    expect: timing
+    from: radio
+    method: ptp
+    failure: [ups-b]
+  - {id: c2-time-server, name: The command server keeps an NTP source without gm-a, expect: timing, from: c2, method: ntp, failure: [gm-a]}
+
+# Saved experiments (Simulate → Experiments…): one scenario each, on scenario
+# time. The holdovers (4 h and 24 h) are longer than a run, so the degraded
+# class after them is not reached here.
+experiments:
+  - id: civil-antenna
+    name: The civil antenna is lost
+    description: |
+      The antenna both time servers share gets no satellites: they stay locked,
+      by the military receiver. Then gm-a also loses its IRIG-B line: it holds
+      its time (clock class 7) and its NTP stratum, and stays grandmaster by its
+      priority1; gm-b stays locked.
+    duration: 6min
+    settle: 1min
+    actions:
+      - {id: antenna, at: 30s, do: gnss_loss, target: ant-civ}
+      - {id: line, at: 2min, do: fail, target: irig-a}
+    observe:
+      - {at: 1min, of: reference, target: gm-a, protocol: ptp, expect: locked}
+      - {at: 1min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+      - {at: 3min, of: reference, target: gm-a, protocol: ptp, expect: holdover}
+      - {at: 3min, of: reference, target: gm-a, protocol: ntp, expect: holdover}
+      - {at: 3min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+      - {of: timing, target: mc, protocol: ptp, expect: synchronized}
+      - {of: timing, target: c2, protocol: ntp, expect: synchronized}
+      - {of: position, target: mc, expect: available}
+  - id: jamming
+    name: Every antenna is jammed
+    description: |
+      The military receiver and its CRPA antenna resist jamming as the model
+      states; NetAtlas computes no signal and verifies nothing. The civil
+      receivers do not: the vehicle loses its position, and without its IRIG-B
+      line gm-a is in holdover.
+    duration: 6min
+    settle: 1min
+    actions:
+      - {at: 30s, do: jam, target: ant-civ}
+      - {at: 30s, do: jam, target: ant-mil}
+      - {at: 30s, do: jam, target: ant-nav}
+      - {id: line, at: 2min, do: fail, target: irig-a}
+    observe:
+      - {at: 1min, of: reference, target: gm-a, protocol: ptp, expect: locked}
+      - {at: 1min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+      - {at: 1min, of: position, target: mc, expect: unavailable}
+      - {at: 1min, of: position, target: cam, expect: unavailable}
+      - {at: 3min, of: reference, target: gm-a, protocol: ptp, expect: holdover}
+      - {at: 3min, of: reference, target: gm-b, protocol: ptp, expect: locked}
+  - id: vehicle-receiver
+    name: The vehicle's receiver is lost
+    description: |
+      The mission computer and the camera lose their position and get it back
+      when the receiver returns. The time of the shelter and the vehicle stays.
+    duration: 6min
+    settle: 1min
+    actions:
+      - {id: down, at: 30s, do: fail, target: rx-nav}
+      - {at: 3min, do: restore, target: rx-nav}
+    observe:
+      - {at: 1min, of: position, target: mc, expect: unavailable}
+      - {at: 1min, of: position, target: cam, expect: unavailable}
+      - {at: 1min, of: timing, target: mc, protocol: ptp, expect: synchronized}
+      - {at: 1min, of: reference, target: gm-a, protocol: ptp, expect: locked}
+      - {of: position, target: mc, expect: available}
+      - {of: position, target: cam, expect: available}

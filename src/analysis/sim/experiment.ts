@@ -144,6 +144,7 @@ function failRefs(model: Model, target: string): string[] {
   if (model.index.devices.has(target)) return ['device:' + target];
   if (model.index.links.has(target)) return ['link:' + target];
   if (model.index.relations.has(target)) return ['relation:' + target];
+  if (model.index.interconnects.has(target)) return ['interconnect:' + target];
   if (model.failureDomains.some((d) => d.id === target)) return failureCondition(model, [target]).refs;
   return [];
 }
@@ -615,7 +616,7 @@ export class ExperimentRunner {
       case 'restore': {
         const refs = failRefs(this.model, a.target);
         if (!refs.length) {
-          log(false, `${a.target} is no device, cable, relation or failure domain of the experiment's scope`);
+          log(false, `${a.target} is no device, cable, relation, interconnect or failure domain of the experiment's scope`);
           return;
         }
         const done: string[] = [];
@@ -681,6 +682,18 @@ export class ExperimentRunner {
         log(!rec.error, rec.error || `started ${a.target}`);
         return;
       }
+      case 'gnss_loss':
+      case 'jam':
+      case 'spoof': {
+        const why = s.gnssFault(a.target, a.do === 'gnss_loss' ? 'no-signal' : a.do === 'jam' ? 'jammed' : 'spoofed');
+        log(why === null, why || `${a.target}: ${a.do === 'gnss_loss' ? 'GNSS signal lost' : a.do === 'jam' ? 'jammed' : 'spoofed'}`);
+        return;
+      }
+      case 'gnss_restore': {
+        const ok = s.gnssRestore(a.target);
+        log(ok, ok ? `${a.target}: GNSS signal back` : `${a.target} has no GNSS fault to end`);
+        return;
+      }
       case 'stop_app': {
         const rec = this.apps.get(a.target) || Array.from(this.apps.values()).find((x) => x.target.indexOf(a.target) === 0);
         log(!!rec && s.actionControl(rec.id, 'stop'), rec ? `stopped ${a.target}` : `${a.target} was not started by this experiment`);
@@ -717,6 +730,12 @@ export class ExperimentRunner {
       case 'flap':
         ok = s.stopFlap(`iface:${dev}:${iface}`);
         text = `stopped flapping ${a.target} after ${durText(a.for as number)}`;
+        break;
+      case 'gnss_loss':
+      case 'jam':
+      case 'spoof':
+        ok = s.gnssRestore(a.target);
+        text = `GNSS signal of ${a.target} back after ${durText(a.for as number)}`;
         break;
       case 'start_stream':
         ok = s.stopStream(dev, iface, a.group || '');
@@ -838,6 +857,18 @@ export class ExperimentRunner {
         const up = list.find((x) => x.up);
         const x = up || list[0];
         return verdict(up ? 'established' : 'down', `${(o.protocol || '').toUpperCase()} ${up ? 'session established' : 'session not established'} · ${x.device}${x.peer ? ' ↔ ' + x.peer : ''} · ${x.state}`);
+      }
+      case 'reference': {
+        if (outside(o.target)) return out('indeterminate', `${o.target} is outside the experiment's scope`);
+        const st = s.referenceState(o.target, o.protocol as 'ptp' | 'ntp' | undefined);
+        if (!st || st.mode === 'given' || st.mode === 'free_running') return out('indeterminate', `${o.target} states no reference the simulation follows (or is off)`);
+        return verdict(st.mode, st.text);
+      }
+      case 'position': {
+        if (outside(o.target)) return out('indeterminate', `${o.target} is outside the experiment's scope`);
+        const st = s.positionState(o.target);
+        if (!st) return out('indeterminate', `${o.target} needs no position from elsewhere`);
+        return verdict(st.fix ? 'available' : 'unavailable', st.text);
       }
       case 'timing': {
         if (outside(o.target)) return out('indeterminate', `${o.target} is outside the experiment's scope`);

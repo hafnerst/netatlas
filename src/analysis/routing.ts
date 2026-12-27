@@ -71,6 +71,7 @@ import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, p
 import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
 import { l2Domain, netOf } from './net';
+import type { ReferenceLoss } from './reference';
 
 /** RIP's infinity: a metric of 16 is unreachable (RFC 2453 §3.6). */
 export const RIP_INFINITY = 16;
@@ -114,6 +115,8 @@ export interface RoutingCtx {
   adjUp?: (relation: string, from: string, to: string) => boolean;
   /** is a cable up */
   linkUp?: (id: string) => boolean;
+  /** what a clock's reference and a position's source have lost in this state (analysis/reference.ts); none: nothing */
+  lost?: ReferenceLoss;
   /** networks a device is connected to besides its configured addresses (the protocol simulation: a DHCP lease) */
   leases?: (device: string) => Connected[];
   /** routes besides the model's (the protocol simulation: a DHCP lease's default route) */

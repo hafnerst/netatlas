@@ -106,7 +106,9 @@ function closeOver(model: Model, seed: Set<string>, included: Array<{ device: st
   };
   for (const d of Array.from(seed).sort(cmp)) add(d, null);
   const rels = model.relations.slice().sort((a, b) => cmp(a.id, b.id));
-  const deps = serviceDependencies(model).filter((d) => d.kind === 'dhcp' || d.kind === 'dns');
+  const all = serviceDependencies(model);
+  const deps = all.filter((d) => d.kind === 'dhcp' || d.kind === 'dns');
+  const chains = all.filter((d) => d.kind === 'reference' || d.kind === 'position');
   const net = netOf(model);
   const domainDone = new Set<string>();
   const routingDomain = (p: string, from: string): void => {
@@ -180,6 +182,17 @@ function closeOver(model: Model, seed: Set<string>, included: Array<{ device: st
         for (const o of dep.options) if (o.provider) add(o.provider, `${d}’s ${dep.kind === 'dhcp' ? 'DHCP server' : 'DNS server'}`);
         const st = evaluateDependency(model, dep);
         for (const ref of Array.from(st.refs).sort(cmp)) if (ref.indexOf('device:') === 0) add(ref.slice(7), `on the way to ${d}’s ${dep.kind === 'dhcp' ? 'DHCP server' : 'resolver'}`);
+      }
+      // what a clock's reference and a position hang on: the receiver, the antenna, their power
+      for (const dep of chains) {
+        if (dep.consumer !== d) continue;
+        const what = `${d}’s ${dep.kind === 'reference' ? 'clock reference' : 'position'}`;
+        for (const ref of Array.from(evaluateDependency(model, dep).refs).sort(cmp)) {
+          if (ref.indexOf('device:') === 0) add(ref.slice(7), `${what} hangs on it`);
+          // (a point-to-point cable with a split is left out whole unless every end is in: its other legs' ends come along)
+          const ic = ref.indexOf('interconnect:') === 0 ? model.index.interconnects.get(ref.slice(13)) : undefined;
+          if (ic && ic.topology === 'point_to_point') for (const x of ic.endpoints.map((e) => e.device).sort(cmp)) add(x, `on ${ic.id}, which ${what} hangs on`);
+        }
       }
       // a virtual guest runs on its host (its virtual switch, its bridge)
       const h = hostOf(model, model.index.devices.get(d));

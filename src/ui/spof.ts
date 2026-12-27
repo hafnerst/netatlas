@@ -59,7 +59,7 @@ export interface SpofRow {
   rank: number;
 }
 
-const TYPE: { [k in Spof['kind']]: string } = { device: 'Device', cable: 'Cable', lag: 'LAG', vswitch: 'Virtual switch', passthrough: 'Passthrough port' };
+const TYPE: { [k in Spof['kind']]: string } = { device: 'Device', cable: 'Cable', lag: 'LAG', vswitch: 'Virtual switch', passthrough: 'Passthrough port', interconnect: 'Interconnect' };
 
 /** "esx-01 vSwitch0" for a virtual switch ref. */
 function vswitchName(ref: string): string {
@@ -70,7 +70,7 @@ function vswitchName(ref: string): string {
 function elementText(model: Model, s: { kind: Spof['kind']; ref: string; fail: string[]; note?: string }): string {
   return s.kind === 'lag'
     ? `${refLabel(model, s.ref)} (${s.fail.length} cables)`
-    : s.kind === 'cable'
+    : s.kind === 'cable' || s.kind === 'interconnect'
       ? s.ref.slice(s.ref.indexOf(':') + 1)
       : s.kind === 'vswitch'
         ? `${vswitchName(s.ref)}${s.note ? ' (' + s.note + ')' : ''}`

@@ -21,6 +21,7 @@
  */
 import { compareNames } from '../model/order';
 import { normalizeProtocol } from '../model/protocols';
+import { secureValueShown } from '../model/gnss';
 import { publicSshKeyProblem } from '../model/secret-ref';
 import { SECRET_FORMS, settingOf } from '../model/settings-catalog';
 import type { Model } from '../model/types';
@@ -337,6 +338,9 @@ function secretUnder(at: string, key: string, v: CNode, c: Cx): boolean {
   const id = /(?:^|\.)settings\.([^.]+\.[^.]+)$/.exec(at);
   // (what a password's reference holds, never the password; a text that is none of the forms may be one)
   if (key === 'secret_form' && /(^|\.)users\[\]\.secret_form$/.test(at)) return !(typeof v === 'string' && (SECRET_FORMS as readonly string[]).indexOf(v) >= 0);
+  // (the military signal of a GNSS receiver: a key gets pasted into the field beside its own)
+  const military = /(?:^|\.)services\.gnss\.secure(?:\.(.+))?$/.exec(at);
+  if (military) return military[1] === undefined ? !(v instanceof Map) : !(typeof v === 'string' && secureValueShown(military[1], v));
   // (a public key is shown; anything else written there may be a private key or a password)
   if (/(^|\.)users\[\]\.ssh_keys$/.test(at)) return typeof v === 'string' && publicSshKeyProblem(v) !== null;
   if (c.secretKeys.has(key) || (id && c.secretKeys.has(id[1]))) return true;

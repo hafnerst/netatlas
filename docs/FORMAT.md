@@ -38,6 +38,7 @@ title: My network      # optional
 description: |         # optional
   Free text.
 doc_base: file:///srv/netdocs/  # optional: where relative documentation links point
+as_of: 2026-12-01      # optional: the model's own date, the only one the checks compare a date with
 show_attrs: [serial]   # optional: attrs keys whose values are drawn on device boxes and cable labels
 protocols: [...]       # optional: define or restyle protocols
 groups: [...]
@@ -58,6 +59,28 @@ hosts: [...]           # optional: named addresses that the rules of every devic
 checks: {...}          # optional: switch consistency checks off or change their severity
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
+
+### Changes since 0.1.13
+
+Everything here is new and optional; no key was removed and none changed its
+meaning ([Satellite time and position](#satellite-time-and-position-gnss)).
+
+* `as_of` at the top level: the model's own date;
+* the device type `gnss_receiver` with `services.gnss`, and the sensor kind
+  `gnss_antenna` with `antenna`;
+* `signal_role` on an [opaque port](#opaque-ports-stack-opaque);
+* `reference`, `oscillator` and `holdover` in `services.ptp` and
+  `services.ntp`;
+* the protocol `nmea`. A `protocols` entry of your own with that id now
+  restyles the built-in one.
+
+A PTP clock of class 6 and an NTP server of stratum 1 that state no
+`reference` are still taken as given, but the new check
+`clock-reference-unstated` reports them. Ten
+[consistency checks](#consistency-checks) are new.
+
+0.1.13 reports every new key as unknown and every new value as invalid
+(errors).
 
 ### Changes since 0.1.12
 
@@ -601,6 +624,7 @@ links:
 | `management` | | The device's management interfaces (`management: [mgmt0]`): never forwarded, in no domain. Firewalls, IDS/IPS, Security gateways, passive monitors and switches (an out-of-band port). See [Management interfaces](#management-interfaces). |
 | `policy`, `communication_matrix`, `nat_rules` | | Its ACL / firewall policy, the policy's rules and its NAT rules, in order. See [Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules). |
 | `profiles`, `settings`, `users`, `x-<vendor>` | | Its configuration: the profiles it uses, its own settings, its local users, and vendor lines that are passed through. Managed network devices only. See [Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles). |
+| `antenna` | | GNSS antennas only (`type: sensor`, `kind: gnss_antenna`): its type, amplifier, power and bands. See [Satellite time and position](#satellite-time-and-position-gnss). |
 | `opaque_transit` | | Which of its opaque ports pass data, a signal or power on to each other. See [Transit through a device](#transit-through-a-device-opaque_transit). |
 | `routes` | | List of the device's **static routes**. See [Static routes](#static-routes). Only devices whose type has a routing table may have them. |
 
@@ -1233,7 +1257,7 @@ row.
 | Controller | `controller` | `plc`★, `motion`★, `microcontroller`★, `fpga`★, `embedded`★ (single-board computer), `daq`★, `safety`, `robot`, `other` | | [equipment](#equipment-types) |
 | Drive | `drive` | `stepper`★, `servo`★, `frequency_inverter`★ (VFD), `piezo`, `valve`, `other` | | equipment |
 | Actuator | `actuator` | `motor`★, `linear_stage`★, `rotation_stage`★, `goniometer`, `valve`★, `pump`, `shutter`, `gripper`, `heater`, `other` | | equipment |
-| Sensor | `sensor` | `temperature`★, `pressure`★, `position`★, `limit_switch`★, `flow`, `level`, `force`, `vibration`, `humidity`, `current`, `voltage`, `light`, `other` | | equipment |
+| Sensor | `sensor` | `temperature`★, `pressure`★, `position`★, `limit_switch`★, `gnss_antenna`★, `flow`, `level`, `force`, `vibration`, `humidity`, `current`, `voltage`, `light`, `other` | | equipment |
 | Detector | `detector` | `photodiode`★, `pmt`, `camera`★, `spectrometer`★, `particle`★, `other` | | equipment |
 | Instrument | `instrument` | `oscilloscope`★, `multimeter`★, `signal_generator`★, `spectrum_analyzer`★, `network_analyzer`, `logic_analyzer`, `lock_in`, `power_meter`, `counter`, `other` | | equipment |
 | Source | `source` | `laser`★, `light`★, `xray`, `rf`, `other` | | equipment |
@@ -1242,6 +1266,7 @@ row.
 | Adapter | `adapter` | `usb_serial`★, `usb_gpib`★, `can`★, `protocol_converter`★, `level_shifter`, `other` | | equipment |
 | Connection box | `connection_box` | `breakout`★, `junction`★, `terminal_block`, `feedthrough`, `patch`, `other` | | equipment |
 | Component | `component` | `other` (required, with `kind_label`) | | equipment: anything else, named by its kind |
+| GNSS receiver | `gnss_receiver` | `timing`, `navigation`, `other` | | equipment: receives satellites and gives time or position ([Satellite time and position](#satellite-time-and-position-gnss)); may run PTP and NTP itself |
 | *(no type)* | | | | unknown: drawn generic, routes nothing |
 
 ★ the kind has an icon of its own. Every type has its own icon; the display
@@ -1256,7 +1281,7 @@ lists all of them.
 
 #### Equipment types
 
-The twelve types from Controller to Component describe the electronic and
+The thirteen types from Controller to GNSS receiver describe the electronic and
 lab systems around a network: an experiment's motion controllers, drives,
 stages, sensors and detectors, a test bench's instruments, a cabinet's
 power supplies and I/O. They are connected by [signal and power
@@ -1266,7 +1291,8 @@ ports; a network port is optional.
 * **On the IP side** each is a host, like a server or a storage system: an
   address (or DHCP), ping, a default gateway, PTP and applications (an
   instrument's SCPI listener, a camera's stream); it forwards and routes
-  nothing. It runs no DHCP, DNS or other network services.
+  nothing. It runs no DHCP, DNS or other network services; only a GNSS
+  receiver may also serve NTP.
 * **Opaque ports only is normal.** A device wired only by signals, power or
   a bus has no address and no cable, and that is no problem: no check,
   single-point or outage analysis warns about it; Send test lists it as
@@ -1438,6 +1464,7 @@ interfaces, cables, VLANs, routes and policy.
 | Adapter | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Connection box | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Component | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| GNSS receiver | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 <!-- capability-matrix:end -->
 
 *host*: an end system with an IP stack that forwards nothing; *L2/L3
@@ -2458,7 +2485,7 @@ boundary.
 |---|---|---|---|---|---|
 | DHCP server | `dhcp` | DHCP |  | Router, Switch, Firewall, Server, Virtual machine, Container | a Layer 2 switch routes nothing: make it a Layer 3 switch first; a transparent firewall forwards no IP of its own: make it routed |
 | DNS server | `dns` | DNS |  | Router, Firewall, Server, Virtual machine, Container | a transparent firewall forwards no IP of its own: make it routed |
-| NTP | `ntp` | NTP |  | Router, Switch, Firewall, Server, Virtual machine, System | only a System whose purpose is Host runs services |
+| NTP | `ntp` | NTP |  | Router, Switch, Firewall, Server, Virtual machine, System, GNSS receiver | only a System whose purpose is Host runs services |
 | AAA | `aaa` | AAA |  | Server, Virtual machine, Container |  |
 | Syslog collector | `syslog` | LOG |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
 | Monitoring | `monitoring` | MON |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
@@ -2471,9 +2498,10 @@ boundary.
 | Hypervisor | `hypervisor` | HV |  | Server |  |
 | Container engine | `container_engine` | CTR |  | Server, Virtual machine |  |
 | Storage service | `storage` | STOR |  | Storage, Server, Virtual machine |  |
-| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System that is a host or a forwarder keeps a PTP clock |
+| GNSS reception | `gnss` | GNSS |  | GNSS receiver |  |
+| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver | only a System that is a host or a forwarder keeps a PTP clock |
 | MQTT broker | `mqtt_broker` | MQTT |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
-| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System whose purpose is Host runs services |
+| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver | only a System whose purpose is Host runs services |
 | Inspection | `inspection` | IPS | IDS/IPS |  |  |
 | Domain separation | `separation` | SEP | Security gateway (its configuration required) |  |  |
 <!-- service-matrix:end -->
@@ -2482,7 +2510,7 @@ The parameters of the services without a section of their own:
 
 | Service | Parameters (required in **bold**) | What the simulation does |
 |---|---|---|
-| `ntp` | **`stratum`** (1–15) or **`upstreams`** (addresses or names): one of them, unless the [settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) of a managed network device name its servers; `allowed_networks` (the networks that may ask it; one with host bits set, `10.0.0.5/24`, is a warning and counts and exports as its network) and `listen` (its own addresses it answers on), both not simulated; `nts` (`true`: it also offers NTS) | asks its upstreams (NTP client request / server response, every 64 s); listens on UDP 123. With a stratum it serves time as a reference (taken as given); with upstreams it is *unsynchronized* (stratum 16) until a usable upstream answered, then *synchronized* to it at one stratum more, and unsynchronized again after 8 unanswered polls. With `nts` it also listens on TCP 4460. No offset or accuracy is computed; NTP and PTP never discipline each other |
+| `ntp` | **`stratum`** (1–15) or **`upstreams`** (addresses or names): one of them, unless the [settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) of a managed network device name its servers; `allowed_networks` (the networks that may ask it; one with host bits set, `10.0.0.5/24`, is a warning and counts and exports as its network) and `listen` (its own addresses it answers on), both not simulated; `nts` (`true`: it also offers NTS); with a stratum: `reference`, `oscillator`, `holdover` ([what disciplines a clock](#what-disciplines-a-clock-reference-holdover)) | asks its upstreams (NTP client request / server response, every 64 s); listens on UDP 123. With a stratum it serves time as a reference (taken as given, unless it states its `reference`); with upstreams it is *unsynchronized* (stratum 16) until a usable upstream answered, then *synchronized* to it at one stratum more, and unsynchronized again after 8 unanswered polls. With `nts` it also listens on TCP 4460. No offset or accuracy is computed. An NTP server follows the PTP clock of its own device only when it says so (`reference: [{kind: ptp}]`); PTP never follows NTP |
 | `aaa` | **`protocol`** (`radius`, `tacacs`), **`secret`** (a placeholder), `clients` (devices) | each client's authentication request and the answer; listens on UDP 1812 (TACACS+: TCP 49) |
 | `syslog` | `port` (514, with TLS 6514), `transport` (`udp`, `tcp`, `tls`), `senders` (devices) | its senders' messages (one way), besides its syslog relations; TLS as its TCP connection, without certificates or encryption |
 | `monitoring` | **`targets`** (devices), `icmp_interval`, `snmp_interval` | polls each target by SNMP (and the ICMP probes of the monitoring attributes) |
@@ -2516,6 +2544,9 @@ matrix row carries them:
 |---|---|---|
 | `service-proto` | `TCP 6514`, `UDP 5246/5247` | the transport and ports its server listens on, when they are not the protocol's own; also gives a protocol of the model's own its port |
 | `upstream` | `192.0.2.1` | NTP: the exact address the client asks |
+
+An `nmea` relation reads `service-proto` too: `UDP 10110` makes the source send
+([Position data](#position-data)).
 
 **A client is written once, on either side.** A device is a client of an AAA,
 syslog or NTP server of the model when the server lists it (`clients`,
@@ -2686,6 +2717,7 @@ written where it runs.
 | **`domain`** | 0–127; only clocks of one domain take part in one election (not for a transparent clock, which corrects every domain) |
 | **`interfaces`** | its PTP ports: an ordinary clock's one IPv4 interface, a boundary clock's IPv4 interfaces on a device that routes (at least two), a transparent clock's switch ports (no addresses, at least two, on a device that bridges) |
 | **`role`** | an ordinary clock's: `source_capable` (it may become the grandmaster) or `receiver_only` (slave only: clock class 255) |
+| `reference`, `oscillator`, `holdover` | what disciplines it and how long it keeps time without it ([below](#what-disciplines-a-clock-reference-holdover)); not on a transparent clock, `reference` not on one that only receives |
 | advanced | `priority1`, `clock_class`, `clock_accuracy`, `variance`, `priority2` (its data set: 128, 248, 254, 65535, 128); `announce_interval` (1–16 s, 2 s), `sync_interval` (0.5–2 s, 1 s), `delay_req_interval` (1–32 s, 1 s), `announce_receipt_timeout` (3); `clock_offset` (`+250us`, `-3ms`) and `drift` (`20ppm`): its modelled local clock (empty: from the device); `timestamping`: `hardware` (8 ns, on the wire) or `software` (1 µs, before queueing; the default); `transport` (`udp4`, `udp6`, `ethernet`) and `delay_mechanism` (`e2e`, `p2p`), empty: the profile's; `clock_step` (`one-step`, `two-step`), not simulated |
 
 A clock with another profile, transport or delay mechanism is **configuration
@@ -2717,6 +2749,164 @@ states, its data sets, parent and grandmaster, its last offset and path
 delay, and a transparent clock's corrected residence times. Not modelled:
 one-step clocks, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN,
 management messages, clock accuracy against a reference.
+
+### Satellite time and position (GNSS)
+
+A GNSS receiver takes time and position from satellites: GPS, Galileo and the
+others, also the military GPS signals. The model says which receiver a clock or a
+device depends on, over which cable and which antenna, and what has power.
+Analyze and the simulation follow that way by one rule
+(`src/analysis/reference.ts`). **Stated, not simulated:** satellites,
+signal levels, coverage, accuracy, drift, the cryptography of a military signal,
+and any resistance to jamming or spoofing. The public example
+[`gnss-timing-position.yaml`](../examples/gnss-timing-position.yaml) shows
+all of it.
+
+```yaml
+as_of: 2026-12-01
+devices:
+  - id: ant
+    type: sensor
+    kind: gnss_antenna
+    antenna: {type: choke_ring, gain_db: 40, lna: true, powered_by: rf, bands: [L1, E1]}
+    interfaces: [{id: rf, stack: opaque, signal_role: gnss_rf}]
+  - id: gm
+    type: gnss_receiver
+    kind: timing
+    services:
+      gnss: {constellations: [gps, galileo], bands: [L1, E1], mode: timing, survey_in: 1h}
+      ptp:
+        clock: ordinary
+        profile: default_e2e_udp4
+        domain: 0
+        interfaces: [eth0]
+        role: source_capable
+        clock_class: 6
+        reference: [{kind: gnss, via: rf}, {kind: irig_b, via: irig}]
+        holdover: 24h
+      ntp: {stratum: 1, reference: [{kind: ptp}], holdover: 24h}
+    interfaces:
+      - {id: eth0, ip: 192.0.2.10/24}
+      - {id: rf, stack: opaque, signal_role: gnss_rf}
+      - {id: irig, stack: opaque, signal_role: irig_b}
+interconnects:
+  - id: ant-cable
+    class: signal
+    topology: point_to_point
+    technology: {name: Coax}
+    endpoints: [{port: "ant:rf", data: send}, {port: "gm:rf", data: receive}]
+```
+
+The device that feeds `irig` is left out here; the check `clock-reference-port`
+reports the open port.
+
+`as_of` is a date (`YYYY-MM-DD`). A key's expiry and a receiver's rollover are
+compared with it and with nothing else: without `as_of` no check says anything
+about a date, because the result would depend on the day the file is opened.
+
+#### The receiver (`services.gnss`)
+
+On a `gnss_receiver` only; every key is optional.
+
+| Key | Meaning |
+|---|---|
+| `constellations` | a list of `gps`, `galileo`, `glonass`, `beidou`, `qzss`, `navic`, `sbas` |
+| `bands` | a list of `L1`, `L2`, `L5`, `E1`, `E5a`, `E5b`, `E6`, `B1`, `B2`, `B3`, `G1`, `G2` |
+| `mode` | `timing`: at a fixed place, gives time; `position`: mobile, gives position, velocity and time |
+| `survey_in` | `mode: timing` only: how long it measures its own place (`1h`; at most 90 days) |
+| `position` | `mode: timing` only, instead of `survey_in`: its known place, `{lat, lon, height_m}` (degrees, metres; `height_m` may be left out) |
+| `rollover` | the date its week counter rolls over, from its maker |
+| `secure` | a military signal, below. A civil receiver has none |
+
+| Key of `secure` | Meaning |
+|---|---|
+| **`mode`** | `saasm` or `m_code` |
+| `signal` | `p_y` (with `saasm`) or `m` (with `m_code`) |
+| `key` | a **reference** to the key in a secret store (`"vault:gnss/rx1"`), never the key: anything else is an error, is not kept in the model, and is not quoted |
+| `key_expires` | the date the key expires |
+| `anti_jam` | `crpa` (with a `crpa` antenna: taken to resist jamming) or `none` |
+| `anti_spoof` | `true`: taken to reject spoofed signals |
+
+A device of another type with a port of `signal_role: gnss_rf` (a server with a
+GNSS card) is a receiver too, without `services.gnss`.
+
+#### The antenna (`antenna`)
+
+| Key | Meaning |
+|---|---|
+| `type` | `patch`, `choke_ring`, `crpa` (controlled reception pattern) or `helix` |
+| `gain_db` | its gain in dB, for the reader: no level is computed |
+| `lna` | `true`: it has an amplifier, which needs power |
+| `powered_by` | with `lna: true` only: `rf` (over its cable, from the receiver) or `external` (the default: a power line of its own, an interconnect of [class `power`](#signal-and-power-class)) |
+| `bands` | as the receiver's |
+
+Its cable is an interconnect of class `signal`. Lightning arresters and
+amplifiers are its [`parts`](#parts-on-a-cable-parts), and a splitter is a
+[split](#splits-a-cable-that-divides). A split without an amplifier (an
+`adapter`, or the split itself, whose text names one) is a warning.
+
+#### Timing and navigation ports (`signal_role`)
+
+What an opaque port carries. The direction is the interconnect's
+(`data: send` or `receive`).
+
+| `signal_role` | Carries | Can be a clock's reference |
+|---|---|---|
+| `gnss_rf` | the antenna's signal | `gnss` |
+| `pps` | one pulse per second | `pps` |
+| `tod` | the time of day, serial | `tod` |
+| `irig_b` | IRIG-B time code | `irig_b` |
+| `freq` | a frequency, such as 10 MHz | no: it holds no time |
+| `nav` | position and navigation data | no |
+
+#### What disciplines a clock (`reference`, `holdover`)
+
+`services.ptp` and `services.ntp` (a server with a `stratum`) take the same
+three keys:
+
+| Key | Meaning |
+|---|---|
+| `reference` | a list of `{kind, via}` in order of preference: the first usable one is taken |
+| `holdover` | how long the clock stays within its specification without a reference (`4h`, at most 90 days); needs a `reference` |
+| `oscillator` | `tcxo`, `ocxo`, `rubidium` or `cesium`: configuration only, no drift follows from it |
+
+| `kind` | The reference | `via` |
+|---|---|---|
+| `gnss` | the device's own receiver | optional: its `gnss_rf` port |
+| `pps`, `tod`, `irig_b` | a signal from another device | required: its own port with that role |
+| `ptp` | NTP only: the PTP clock of the same device | none |
+| `free_running` | none, said explicitly | none |
+
+A reference is usable while every device on its way to the antenna is on and
+has power, every cable is whole, and the receiver has a signal that is neither
+jammed nor spoofed. A device with no power line in the model is taken to have
+power. A receiver with no antenna in the model has its signal taken as given,
+and so has a source at a timing port that states no reference of its own.
+
+| State | PTP clock class | NTP stratum |
+|---|---|---|
+| a reference is usable | its `clock_class` (not written: 6) | its `stratum` |
+| all are lost, within `holdover` | 7 (from 13: 14) | its `stratum` |
+| after it, or without a `holdover` | 52 (from 13: 58) | 16, unsynchronized |
+| no `reference` stated | its `clock_class`, taken as given | its `stratum`, taken as given |
+
+The best master clock comparison takes the class of that state, after
+`priority1`: a degraded clock with the better `priority1` stays grandmaster.
+
+#### Position data
+
+No key marks a device that needs a position. It is one when it receives `nav` data at a port, or when
+it is a client in an `nmea` relation:
+
+```yaml
+relations:
+  - {id: nmea-cam, protocol: nmea, endpoints: ["cam:eth0", "rx-nav:eth0"]}
+```
+
+The **last** endpoint is the source. Each other endpoint connects to it on TCP
+10110; with `attrs: {service-proto: UDP 10110}` the source sends to them. A
+device has a position while one of its sources has one: there is no holdover for
+a position. A device that has a position may pass it on.
 
 ### Wireless access: Wi-Fi networks on VLANs
 
@@ -3732,7 +3922,8 @@ devices:
 ```
 
 * It takes only `id`, `label`, `stack`, `side` (its edge in the Physical
-  view, see [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side)), `description` and `attrs`. Any
+  view, see [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side)), `signal_role` (what a
+  timing or navigation port [carries](#timing-and-navigation-ports-signal_role)), `description` and `attrs`. Any
   key of a network port (addresses, VLANs, `mode`, `speed`, `mtu`,
   services …) is an error that says so.
 * It is never an IP interface: no address, no MAC, no VLAN, no ARP, no
@@ -4204,7 +4395,7 @@ Built-in protocol ids: `gre`, `ipsec`, `ipip`, `wireguard`, `openvpn`, `l2tp`,
 `dmvpn`, `gtp`, `rsvp-te`, `sr-te`, `pseudowire`, `ssl-vpn`, `vxlan`, `geneve`,
 `evpn`, `l3vpn`, `vpls`, `sd-wan`, `otv`, `bgp`, `ospf`, `isis`, `eigrp`, `rip`,
 `ldp`, `pim`, `bfd`, `lacp`, `mlag`, `vrrp`, `hsrp`, `glbp`, `carp`,
-`ha-sync`, `dns`, `ntp`, `nts-ke`, `syslog`, `snmp`, `radius`, `dhcp`, `https`,
+`ha-sync`, `dns`, `ntp`, `nts-ke`, `nmea`, `syslog`, `snmp`, `radius`, `dhcp`, `https`,
 `netflow`, `stp`, `lldp`, `cdp` and `igmp`. There are also aliases such as
 `ebgp`, `ibgp`, `mp-bgp`, `ospfv3`, `is-is`, `wg`, `ikev2`, `mpls-te`, `pw`,
 `lag`, `port-channel`, `vpc`, `tacacs+`, `ipfix`, `sflow`, `rstp`, `mstp` and
@@ -4463,13 +4654,14 @@ said).
 | `do` | Target | Required / optional |
 |---|---|---|
 | `send` | the source (device, device:interface, device/application, address) | `to` / `service` (`tcp/443`, `udp/53`, `icmp`), `count`, `interval`; prepared from the communication's identity, as Trace path's handoff |
-| `fail`, `restore` | a device (powered off, on), a cable, a relation, a failure domain (its members) | — / `for` (fail: restored after it) |
+| `fail`, `restore` | a device (powered off, on), a cable, a relation, a non-IP interconnect, a failure domain (its members) | — / `for` (fail: restored after it) |
 | `shut`, `no_shut` | device:interface | — / `for` (shut: brought up after it) |
 | `flap`, `stop_flap` | device:interface | — / `for` (flap: stopped after it) |
 | `power_off`, `power_on` | a device | — / `for` (power_off: powered on again after it, and booting) |
 | `join`, `leave` | a host's device:interface | `group` |
 | `start_stream`, `stop_stream` | a host's device:interface | `group` / `port` (5000), `interval` (1s), `size` (1000), `for`; on scenario time |
 | `start_app`, `stop_app` | device/application | — / `for` (start_app: stopped after it) |
+| `gnss_loss`, `jam`, `spoof`, `gnss_restore` | a GNSS receiver or antenna | — / `for` (the first three: the signal back after it) |
 
 `for` is how long an action lasts; an action that is instantaneous (a join,
 a send, a power-on) has none.
@@ -4490,6 +4682,8 @@ a send, a power-on) has none.
 | `session` | a device | `protocol` / `to` (the peer) | `established`, `down` | state | the protocol's session state |
 | `member` | a multicast router | `group` | `present`, `absent` | state | its IGMP / MLD membership table |
 | `timing` | a device | — / `protocol` (`ptp`, `ntp`) | `synchronized`, `unsynchronized` | state | its PTP clock state, or its NTP client's |
+| `reference` | a device | — / `protocol` (`ptp`, `ntp`) | `locked`, `holdover`, `lost` | state | the state of the clock's stated `reference` |
+| `position` | a device | | `available`, `unavailable` | state | the source, receiver, antenna and data path of its position |
 | `expectations` | `*` (all) or saved expectation ids | | `satisfied`, `violated` | state | the saved expectations evaluated on the run's state |
 
 **Evaluation.** `within` is an evaluation window: a *state* is satisfied as
@@ -4880,7 +5074,7 @@ which the RFC allows.
 | Endpoint (`endpoint`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `test_traffic`, `test_interval`, `test_type`, `app_timeout`, `boot_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `test_targets`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 | Cloud (`cloud`) | `latency`, `loss`, `los_detection`, `link_up_delay`, `boot_time`, `multicast` |
 | System (`system`) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `snmp_interval`, `snmp_timeout`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval`, `icmp_probe_interval` |
-| The twelve [equipment types](#equipment-types) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
+| The thirteen [equipment types](#equipment-types) | `los_detection`, `link_up_delay`, `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `lacp_rate`, `lacp_mode`, `response_time`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `dhcp_retries`, `dhcp_backoff`, `link_local_fallback`, `arp_probe`, `igmp_version`, `unsolicited_report_interval` |
 
 Validation reports, as errors: an unknown key in a `simulation:` block
 (with a suggestion), an attribute written at the wrong level (it names the
@@ -5595,6 +5789,16 @@ VLANs is routed, not "access in VLAN 1").
 | `relation-not-in-settings` | warning | a syslog, NTP, AAA, SNMP trap, DNS, DHCP relay or CAPWAP relation to a server that its client's settings don't name, though they name others; not when the server lists the client, or the settings say nothing | relations; `settings`: `logging`, `aaa.servers`, `snmp.trap_receivers`; `dns_servers`, `dhcp_relay`; `services`: `ntp`, `wireless` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
+| `clock-reference-unstated` | warning | a PTP clock of class 6 or an NTP server of stratum 1 that states no reference, or says that it runs free: what happens when its reference is lost can't be told | `services.ptp` (`clock_class`, `reference`), `services.ntp` (`stratum`, `reference`) |
+| `clock-reference-port` | warning | a reference whose `via` port is no input for it: another `signal_role`, a port that only sends, or a port connected to nothing | `services.ptp`, `services.ntp` (`reference`); interfaces: `signal_role`; interconnects: `endpoints` |
+| `grandmasters-one-antenna` | warning | two or more grandmasters of a PTP domain that all lose their reference when one antenna fails | `services.ptp` (`domain`, `reference`); the way of each reference to its antenna |
+| `antenna-split-unamplified` | warning | an interconnect that splits an antenna's signal with no amplifier (an `adapter`, or the split itself, whose text or label names one: `amplifier`, `LNA`, `preamp`) on the way to a receiver. No signal level is computed | interconnects: `parts` |
+| `antenna-unpowered` | warning | an antenna with `lna: true`, no `powered_by: rf`, and no power line that leads to a supply | sensors: `antenna`; interconnects of class `power` |
+| `gnss-mode-mismatch` | warning | a receiver in mode `position` that is a clock's reference, or one in mode `timing` that gives a position | `services.gnss` (`mode`); the clocks and position consumers behind it |
+| `gnss-key-missing` | warning | a receiver with a `secure` block that names no `key` | `services.gnss` (`secure`) |
+| `gnss-key-expired` | warning | a `key_expires` before the model's date `as_of`. Without `as_of` nothing is said: the machine's clock is never read | `services.gnss` (`secure`); `as_of` |
+| `gnss-rollover-passed` | warning | a receiver's week `rollover` on or before the model's date `as_of` (without it: nothing is said) | `services.gnss` (`rollover`); `as_of` |
+| `position-source-missing` | warning | a device that receives navigation data (a connected port with `signal_role: nav`, or an NMEA relation) and has no source with a position | interfaces: `signal_role`; relations of `nmea`; the way to the receiver and its antenna |
 | `ntp-key-weak` | warning | an NTP key with the algorithm `md5` (RFC 8573); it is still read and exported, but not offered for a new key. `sha-1` is not reported: many devices offer nothing stronger | `settings.logging.ntp_keys` |
 | `ntp-auth-incomplete` | warning | on a device with NTP keys and no `ntp_key`: an NTP server with neither `key` nor `nts` | `settings.logging` (`ntp_servers`, `ntp_keys`, `ntp_key`); `services.ntp`: `upstreams` |
 | `ntp-nts-with-key` | warning | an NTP server with both `nts: true` and `key` | `settings.logging.ntp_servers` |

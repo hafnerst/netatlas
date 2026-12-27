@@ -24,6 +24,7 @@ import { Capabilities, DeviceLike, capabilities } from './capabilities';
 import { DEVICE_TYPE_IDS, EQUIPMENT_TYPE_IDS, deviceTypeLabel } from './device-types';
 import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS } from './ptp';
 import type { Support } from './support';
+import { HOLDOVER_MAX, OSCILLATORS, REFERENCE_KINDS } from './gnss';
 
 /** What a parameter holds, as written. */
 export type SvcParamType =
@@ -42,6 +43,8 @@ export type SvcParamType =
   | 'devices'
   | 'interface'
   | 'interfaces'
+  /** one of the device's own opaque ports */
+  | 'opaque_port'
   | 'secret'
   | 'portlist'
   | 'duration'
@@ -125,6 +128,21 @@ const systemHost = (c: Capabilities, d: DeviceLike): string | null => (d.type ==
 /** an application runs on a device with an IP stack of its own that is an end system (a host): never on a passive or forwarding-only one */
 const hostOnly = (c: Capabilities, d: DeviceLike): string | null => (d.type === 'system' ? systemHost(c, d) : !c.host && !c.serviceHost ? 'it has no host IP stack of its own for applications' : null);
 
+/** What disciplines a clock and how long it keeps time without it: the same of a PTP clock and an NTP server (analysis/reference.ts reads them). */
+const clockParams = (when?: (v: SvcValues) => boolean): SvcParam[] => [
+  { key: 'oscillator', label: 'Oscillator', type: 'enum', unsimulated: true, advanced: true, ...(when ? { when } : {}), options: OSCILLATORS, help: 'What keeps its time without a reference (configuration: no drift follows from it).' },
+  { key: 'holdover', label: 'Holdover', type: 'duration', max: HOLDOVER_MAX, advanced: true, ...(when ? { when } : {}), help: 'How long it stays within its specification without its references, e.g. 4h.', placeholder: '4h' },
+];
+const REFERENCES: SvcList = {
+  key: 'reference',
+  label: 'References',
+  item: 'reference',
+  params: [
+    { key: 'kind', label: 'Kind', type: 'enum', required: true, options: REFERENCE_KINDS, help: 'What gives it its time; the first usable one in the list is taken.' },
+    { key: 'via', label: 'Port', type: 'opaque_port', help: 'Its own timing port the reference comes in at (none: its built-in receiver).' },
+  ],
+};
+
 export const SERVICES: ReadonlyArray<SvcDef> = [
   {
     id: 'dhcp',
@@ -154,15 +172,17 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     badge: 'NTP',
     help: 'Serves time: its own stratum, or what it takes from its upstreams.',
     support: { level: 'modeled', does: 'Serves time on UDP 123 (its stratum, or one more than its upstream’s) and asks its upstreams at the poll interval; whether it is synchronized follows from their answers.', not: 'clock filtering, selection and discipline: no offset or accuracy is computed.' },
-    types: ['router', 'switch', 'firewall', 'server', 'vm', 'system'],
+    types: ['router', 'switch', 'firewall', 'server', 'vm', 'system', 'gnss_receiver'],
     needs: systemHost,
     params: [
       { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, either: 'a stratum or an upstream server', help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },
       { key: 'upstreams', label: 'Upstream servers', type: 'hosts', required: (v) => v.stratum === undefined, saidAt: 'stratum', help: 'The NTP servers it asks (addresses or names).' },
+      ...clockParams(),
       { key: 'allowed_networks', label: 'Allowed clients', type: 'prefixes', unsimulated: true, placeholder: '10.0.0.0/8', help: 'The networks that may ask it for the time (not stated if empty).' },
       { key: 'listen', label: 'Listen addresses', type: 'addresses', unsimulated: true, advanced: true, help: 'Its own addresses it answers on (all of them if empty).' },
       { key: 'nts', label: 'Offers NTS', type: 'bool', advanced: true, help: 'Whether clients can authenticate it by NTS (a TLS key exchange on TCP 4460).' },
     ],
+    lists: [REFERENCES],
   },
   {
     id: 'aaa',
@@ -323,6 +343,16 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     ],
   },
   {
+    id: 'gnss',
+    label: 'GNSS reception',
+    badge: 'GNSS',
+    help: 'What it receives (satellite systems, bands), whether it gives time or position, its military signal.',
+    support: { level: 'configured', does: 'The receiver’s systems, bands, mode, fixed position and military signal, as stated. The static analysis follows a clock’s reference and a consumer’s position from the port over the receiver and the cable to the antenna and its power: which one is used, and what is left when a part of the way fails.', not: 'satellites, signals, coverage and accuracy; the cryptography of a military signal; resistance to jamming and spoofing is taken as stated, never verified.' },
+    types: ['gnss_receiver'],
+    params: [],
+    custom: true,
+  },
+  {
     id: 'ptp',
     label: 'PTP',
     badge: 'PTP',
@@ -341,6 +371,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
       { key: 'clock_accuracy', label: 'Clock accuracy', type: 'int', min: 0, max: 255, advanced: true, when: (v) => v.clock !== 'transparent', help: 'The accuracy class it announces (0x20: 25 ns … 0xFE: unknown, the default 254).', placeholder: '254' },
       { key: 'variance', label: 'Offset scaled log variance', type: 'int', min: 0, max: 65535, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its stability as announced (the default 65535: not computed).', placeholder: '65535' },
       { key: 'priority2', label: 'Priority 2', type: 'int', min: 0, max: 255, advanced: true, when: (v) => v.clock !== 'transparent', help: 'The tie-break before the clock identity (default 128).', placeholder: '128' },
+      ...clockParams((v) => v.clock !== 'transparent'),
       { key: 'announce_interval', label: 'Announce interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '1, 2, 4, 8 or 16 s (the profile’s default: 2 s).', placeholder: '2s' },
       { key: 'sync_interval', label: 'Sync interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '0.5, 1 or 2 s (default 1 s).', placeholder: '1s' },
       { key: 'delay_req_interval', label: 'Delay request interval', type: 'duration', advanced: true, when: (v) => v.clock !== 'transparent', help: '1, 2, 4 … 32 s (default 1 s, logMinDelayReqInterval 0).', placeholder: '1s' },
@@ -352,6 +383,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
       { key: 'drift', label: 'Clock drift', type: 'text', simulationOnly: true, advanced: true, when: (v) => v.clock !== 'transparent', help: 'Its oscillator’s frequency error, e.g. 20ppm, -5ppm (empty: a modelling default).', placeholder: 'from the device (±20 ppm)' },
       { key: 'timestamping', label: 'Timestamping', type: 'enum', simulationOnly: true, advanced: true, options: [{ id: 'hardware', label: 'Hardware (8 ns, on the wire)' }, { id: 'software', label: 'Software (1 µs, before queueing)' }], help: 'Where its timestamps are taken (a modelling assumption; empty: software).' },
     ],
+    lists: [REFERENCES],
   },
   {
     id: 'mqtt_broker',

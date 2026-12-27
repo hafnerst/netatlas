@@ -47,6 +47,9 @@ export function unsafeText(t: string): string {
   return literalSecretIn(t, 'prose').length ? 'it looks like it holds a secret written as text; it is never exported' : '';
 }
 
+/** A duration the model keeps in milliseconds, as text with its unit. */
+export const durationText = (ms: number): string => (ms % 1000 ? `${ms}ms` : `${ms / 1000}s`);
+
 /** A relation's parameter for one device as a tree value: whole numbers as numbers; undefined when it is not written or no valid value (a secret written as text is none). */
 export function endpointValue(r: Relation, p: ParamDef, dev: string): string | number | boolean | undefined {
   const v = relParam(r, p.key, dev);
@@ -246,7 +249,12 @@ export function modelGaps(model: Model, dev: Device): DcFinding[] {
     if (i.mac) out.push({ what: p + '.mac', why: 'a MAC address belongs to the hardware, not to the configuration' });
     if (i.multicast) out.push({ what: p + '.multicast', why: 'the groups joined and the streams sent are traffic of the model' });
   }
-  for (const o of dev.opaquePorts) out.push({ what: `interfaces.${o.id}`, why: 'a port without a network stack has no configuration here' });
+  // (a port with a signal role is in `signal_ports`: device-config-gnss.ts)
+  for (const o of dev.opaquePorts) {
+    if (o.signalRole === undefined) out.push({ what: `interfaces.${o.id}`, why: 'a port without a network stack has no configuration here' });
+    else attrs(`signal_ports.${o.id}.attrs`, o.attrs);
+  }
+  if (dev.antenna) out.push({ what: 'antenna', why: 'what an antenna is and how it is powered belongs to the hardware, not to the configuration' });
   for (const r of dev.routes) {
     attrs(`routes.${r.prefix}.attrs`, r.attrs);
     if (r.description) out.push({ what: `routes.${r.prefix}.description`, why: 'a route’s description is not exported (its name is)' });

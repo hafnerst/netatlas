@@ -48,7 +48,7 @@ const CHIPS: ReadonlyArray<{ id: OnOffChip; label: string }> = [
 /** At most this many weak spots are listed (the rest is counted). */
 const WEAK_SHOWN = 40;
 
-const KIND_TEXT: { [k in Spof['kind']]: string } = { device: 'device', cable: 'cable', lag: 'LAG', vswitch: 'virtual switch', passthrough: 'passthrough port' };
+const KIND_TEXT: { [k in Spof['kind']]: string } = { device: 'device', cable: 'cable', lag: 'LAG', vswitch: 'virtual switch', passthrough: 'passthrough port', interconnect: 'interconnect' };
 
 /** The failover bars' log scale: from this many ms (and below: at the start) … */
 const SCALE_MIN = 10;

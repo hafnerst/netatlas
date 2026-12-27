@@ -43,6 +43,8 @@ export type TargetKind =
   | 'link'
   /** a multicast router */
   | 'router'
+  /** a GNSS receiver or antenna */
+  | 'gnss'
   /** an earlier step of this experiment (a send's or an application's id) */
   | 'step'
   /** saved expectations: their ids, or * for all */
@@ -73,7 +75,7 @@ export const DURATION_FIELDS: readonly StepField[] = ['interval', 'for'];
 export const FIELD_CHOICES: { [k in StepField]?: string[] } = { family: ['ipv4', 'ipv6'], protocol: ['ospf', 'bgp', 'isis', 'eigrp', 'rip', 'ldp', 'bfd', 'vrrp', 'hsrp', 'lacp', 'stp', 'pim', 'ptp', 'ntp'] };
 
 /** What an action does, with the simulation's own operations (analysis/sim). */
-export type ExpActionKind = 'send' | 'fail' | 'restore' | 'shut' | 'no_shut' | 'power_off' | 'power_on' | 'flap' | 'stop_flap' | 'join' | 'leave' | 'start_stream' | 'stop_stream' | 'start_app' | 'stop_app';
+export type ExpActionKind = 'send' | 'fail' | 'restore' | 'shut' | 'no_shut' | 'power_off' | 'power_on' | 'flap' | 'stop_flap' | 'join' | 'leave' | 'start_stream' | 'stop_stream' | 'start_app' | 'stop_app' | 'gnss_loss' | 'jam' | 'spoof' | 'gnss_restore';
 
 export interface ActionDef {
   id: ExpActionKind;
@@ -89,7 +91,7 @@ export interface ActionDef {
 
 export const EXP_ACTIONS: ReadonlyArray<ActionDef> = [
   { id: 'send', label: 'Send network packets', verb: 'Send from', target: 'source', required: ['to'], optional: ['service', 'count', 'interval'], help: 'A ping, TCP or UDP exchange, prepared from the communication’s identity as Trace path’s handoff.' },
-  { id: 'fail', label: 'Fail', verb: 'Fail', target: 'failable', required: [], optional: ['for'], help: 'A device is powered off; a cable or relation goes down; a failure domain fails with its members. With For: restored after that long.' },
+  { id: 'fail', label: 'Fail', verb: 'Fail', target: 'failable', required: [], optional: ['for'], help: 'A device is powered off; a cable, relation or non-IP interconnect goes down; a failure domain fails with its members. With For: restored after that long.' },
   { id: 'restore', label: 'Restore', verb: 'Restore', target: 'failable', required: [], optional: [], help: 'What a Fail took down comes back (a device boots).' },
   { id: 'shut', label: 'Shut interface', verb: 'Shut', target: 'iface', required: [], optional: ['for'], help: 'The interface is administratively down until it is brought up (With For: after that long).' },
   { id: 'no_shut', label: 'Bring interface up', verb: 'Bring up', target: 'iface', required: [], optional: [], help: 'No shut: the interface comes up again (its link-up delay).' },
@@ -103,6 +105,10 @@ export const EXP_ACTIONS: ReadonlyArray<ActionDef> = [
   { id: 'stop_stream', label: 'Stop multicast stream', verb: 'Stop stream from', target: 'host-iface', required: ['group'], optional: [], help: 'The stream that this host’s interface sends to the group ends.' },
   { id: 'start_app', label: 'Start application', verb: 'Start', target: 'app', required: [], optional: ['for'], help: 'A client application’s messages to its configured peer or broker (its count and interval; With For: it stops after that long).' },
   { id: 'stop_app', label: 'Stop application', verb: 'Stop', target: 'app', required: [], optional: [], help: 'The application stops sending.' },
+  { id: 'gnss_loss', label: 'GNSS signal lost', verb: 'Cut the GNSS signal of', target: 'gnss', required: [], optional: ['for'], help: 'The receiver or antenna receives no satellites (With For: it receives them again after that long).' },
+  { id: 'jam', label: 'Jam GNSS', verb: 'Jam', target: 'gnss', required: [], optional: ['for'], help: 'The receiver or antenna is jammed; a CRPA antenna with anti_jam: crpa is taken to resist, as stated.' },
+  { id: 'spoof', label: 'Spoof GNSS', verb: 'Spoof', target: 'gnss', required: [], optional: ['for'], help: 'A false signal: time and position are wrong, unless the receiver states anti_spoof. No time step or offset is computed.' },
+  { id: 'gnss_restore', label: 'GNSS signal back', verb: 'Restore the GNSS signal of', target: 'gnss', required: [], optional: [], help: 'Every GNSS fault of the receiver or antenna ends.' },
 ];
 
 export interface ExpAction {
@@ -131,7 +137,7 @@ export interface ExpAction {
 }
 
 /** What an observation reads, and what it may expect. */
-export type ExpObserveKind = 'send' | 'app' | 'reach' | 'receive' | 'mqtt' | 'device' | 'interface' | 'link' | 'address' | 'neighbor' | 'route' | 'session' | 'member' | 'timing' | 'expectations';
+export type ExpObserveKind = 'reference' | 'position' | 'send' | 'app' | 'reach' | 'receive' | 'mqtt' | 'device' | 'interface' | 'link' | 'address' | 'neighbor' | 'route' | 'session' | 'member' | 'timing' | 'expectations';
 
 export interface ObserveDef {
   id: ExpObserveKind;
@@ -164,6 +170,8 @@ export const EXP_OBSERVE: ReadonlyArray<ObserveDef> = [
   { id: 'session', label: 'A protocol session is established', target: 'device', expect: ['established', 'down'], required: ['protocol'], optional: ['to'], window: 'state', evidence: 'the protocol’s session state in the simulation', help: 'The device’s adjacency or session of that protocol (with the peer in To, else any) is up.' },
   { id: 'member', label: 'A router’s multicast membership', target: 'router', expect: ['present', 'absent'], required: ['group'], optional: [], window: 'state', evidence: 'the router’s IGMP / MLD membership table', help: 'The group in the router’s IGMP / MLD membership table.' },
   { id: 'timing', label: 'A timing state is reached', target: 'device', expect: ['synchronized', 'unsynchronized'], required: [], optional: ['protocol'], window: 'state', evidence: 'the PTP clock’s state, or the NTP client’s', help: 'The device’s PTP clock is synchronized (or the grandmaster), or its NTP client is synchronized (Protocol: ptp or ntp; else either). A state, not an accuracy: no offset is promised.' },
+  { id: 'reference', label: 'A clock’s reference', target: 'device', expect: ['locked', 'holdover', 'lost'], required: [], optional: ['protocol'], window: 'state', evidence: 'the state of the clock’s stated reference', help: 'The clock has its reference, holds its time, or has lost it (Protocol: ptp or ntp; else the first). A device without a stated reference has no such state.' },
+  { id: 'position', label: 'A position is available', target: 'device', expect: ['available', 'unavailable'], required: [], optional: [], window: 'state', evidence: 'the source, receiver, antenna and data path of the position', help: 'The device receives navigation data from a receiver that has satellites.' },
   { id: 'expectations', label: 'Saved expectations hold', target: 'expectations', expect: ['satisfied', 'violated'], required: [], optional: [], window: 'state', evidence: 'the saved expectations evaluated on the simulation’s state', help: 'The model’s saved expectations (these ids, or * for all), evaluated on the simulation’s state at that time; the coverage says what could not be evaluated. No requirement is invented.' },
 ];
 

@@ -884,6 +884,7 @@ export class ModelDoc {
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'dns_names') return 'dnsName';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'routes') return 'route';
     if (path.length === 3 && path[0] === 'devices' && path[2] === 'policy') return 'netPolicy';
+    if (path.length === 3 && path[0] === 'devices' && path[2] === 'antenna') return 'antenna';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'actions') return 'expAction';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'observe') return 'expObserve';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'zones') return 'policyZone';
@@ -939,6 +940,11 @@ export class ModelDoc {
         'applications/#': 'application',
         mqtt_broker: 'mqtt_broker',
         ptp: 'ptp',
+        'ptp/reference/#': 'clockReference',
+        'ntp/reference/#': 'clockReference',
+        gnss: 'gnss',
+        'gnss/position': 'gnssPosition',
+        'gnss/secure': 'gnssSecure',
         inspection: 'inspection',
         'separation/domains/#': 'sepDomain',
         'separation/directions/#': 'sepDirection',
@@ -1370,6 +1376,7 @@ export class ModelDoc {
           if (!b || b.kind !== 'map' || b.entries.size) break;
           this.removeAt(p);
         }
+        this.pruneGnss(path);
       } else this.setAt(path, strNode(text), this.orderFor(path.slice(0, -1)));
     });
   }
@@ -1508,6 +1515,26 @@ export class ModelDoc {
     });
   }
 
+  /** A decimal number, written as one; what is no number is written as typed, for validation to refuse. */
+  setDecimal(path: Path, text: string): void {
+    this.change('Edit ' + this.label(path), () => {
+      const n = /^-?[0-9]{1,9}(\.[0-9]{1,12})?$/.test(text) ? Number(text) : NaN;
+      if (text === '') {
+        this.removeAt(path);
+        this.pruneGnss(path);
+      } else this.setAt(path, isNaN(n) || String(n).indexOf('e') >= 0 ? strNode(text) : numNode(n), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
+  /** A GNSS antenna's block, a receiver's fixed position or its military signal goes with its last value: an empty one is an error, or says nothing. */
+  private pruneGnss(path: Path): void {
+    const p = path.slice(0, -1);
+    const antenna = p.length === 3 && p[2] === 'antenna';
+    const block = p.length === 5 && p[2] === 'services' && p[3] === 'gnss' && (p[4] === 'position' || p[4] === 'secure');
+    const b = p[0] === 'devices' && (antenna || block) ? this.get(p) : undefined;
+    if (b && b.kind === 'map' && !b.entries.size) this.removeAt(p);
+  }
+
   /** Set a boolean flag; false removes it (the format's default). */
   setFlag(path: Path, on: boolean): void {
     this.change('Edit ' + this.label(path), () => {
@@ -1526,6 +1553,7 @@ export class ModelDoc {
     this.change(value ? 'Set ' + this.label(path) : 'Remove ' + this.label(path), () => {
       if (!value) {
         this.removeAt(path);
+        this.pruneGnss(path);
         return;
       }
       this.ensureMap(path.slice(0, -1), this.orderFor(path.slice(0, -2)));
@@ -1820,6 +1848,7 @@ export class ModelDoc {
     const v = (k: DeviceModelKey, path: Path): string | undefined => (change && change.key === k ? change.value || undefined : this.text(path) || undefined);
     return {
       type: v('type', dp.concat('type')) || '',
+      kind: this.text(dp.concat('kind')) || undefined,
       layer3: this.text(dp.concat('layer3')) === 'true' ? true : undefined,
       unmanaged: (change && change.key === 'unmanaged' ? change.value : this.text(dp.concat('unmanaged'))) === 'true' ? true : undefined,
       mode: v('mode', dp.concat('mode')),

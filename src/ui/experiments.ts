@@ -18,6 +18,7 @@
  * model, which keeps a step that is not fully configured. Nothing runs until
  * Run.
  */
+import { hasGnssReceiver, isGnssAntenna } from '../model/gnss';
 import { ExpRunResult, OUTCOME_TEXT, ObsResult, RunCompare } from '../analysis/sim/experiment';
 import { exportFooter, resultInfo } from '../analysis/result';
 import { DURATION_FIELDS, EXP_ACTIONS, EXP_MAX_DURATION, EXP_OBSERVE, ExpAction, ExpObservation, ExpScope, Experiment, FIELD_CHOICES, FIELD_LABEL, StepField, TargetKind, actionDef, actionText, durText, observationText, observeDef, scopeText, stepTimes, whenText } from '../model/experiments';
@@ -103,6 +104,7 @@ export function targetRefs(model: Model, kind: TargetKind, t: string, e?: Experi
   if (sl > 0 && model.index.devices.has(t.slice(0, sl))) return ['device:' + t.slice(0, sl)];
   if (model.index.links.has(t)) return ['link:' + t];
   if (model.index.relations.has(t)) return ['relation:' + t];
+  if (model.index.interconnects.has(t)) return ['interconnect:' + t];
   const d = model.failureDomains.find((x) => x.id === t);
   if (d) return d.members.map((m) => (model.index.devices.has(m) ? 'device:' + m : model.index.links.has(m) ? 'link:' + m : model.index.relations.has(m) ? 'relation:' + m : 'group:' + m));
   return [];
@@ -520,6 +522,11 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
     row('ex-target', 'Device', select('ex-target', devices, t, 'Target device', (val) => act.set(path, 'text', val)), msg);
     return;
   }
+  if (kind === 'gnss') {
+    const own = m.devices.filter((d) => isGnssAntenna(d) || hasGnssReceiver(d)).map((d) => [d.id, d.id] as [string, string]);
+    row('ex-target', 'Receiver or antenna', select('ex-target', own, t, 'GNSS receiver or antenna', (val) => act.set(path, 'text', val)), msg || (!own.length ? 'the model has no GNSS receiver or antenna' : undefined));
+    return;
+  }
   if (kind === 'link') {
     row('ex-target', 'Cable', select('ex-target', m.links.map((l) => [l.id, `${l.id} (${l.a.device} – ${l.b.device})`] as [string, string]), t, 'Target cable', (val) => act.set(path, 'text', val)), msg);
     return;
@@ -529,6 +536,7 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
       ['Devices', devices],
       ['Cables', m.links.map((l) => [l.id, `${l.id} (${l.a.device} – ${l.b.device})`] as [string, string])],
       ['Relations', m.relations.map((r) => [r.id, `${r.id} (${r.protocol})`] as [string, string])],
+      ['Interconnects', m.interconnects.map((x) => [x.id, x.id] as [string, string])],
       ['Failure domains', m.failureDomains.map((x) => [x.id, `${x.label} (${x.members.length} members)`] as [string, string])],
     ]);
     row('ex-target', 'Target', s, msg);

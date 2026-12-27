@@ -27,16 +27,25 @@
  *         accuracy is never evaluated. A reachable NTP server is not taken
  *         to be synchronized.
  *
+ * What disciplines a time source (`reference`, analysis/reference.ts) decides
+ * with it: a PTP path to a clock in holdover or degraded, and an NTP chain to
+ * a server in holdover, are partial; an NTP server at stratum 16 is no
+ * source. A clock without a stated reference is taken as given. Where a clock
+ * states one, the best master clock comparison (model/ptp.ts) says which of
+ * the reachable sources is elected: a degraded clock with the better
+ * priority1 stays the grandmaster.
+ *
  * The method is explicit (TimingMethod): PTP, NTP, or either when either is
  * accepted (both are evaluated and both reported). No clock-discipline
  * precedence and no NTP/PTP bridging is inferred.
  *
  * Pure and deterministic.
  */
-import { PTP_DEFAULTS, PtpMode, ptpMode, ptpModeText } from '../model/ptp';
-import { Model, TIMING_METHODS, TimingMethod } from '../model/types';
+import { GmAttrs, NEVER_SLAVE_CLASS, PTP_DEFAULTS, PtpMode, compareGm, ptpMode, ptpModeText } from '../model/ptp';
+import { Device, Model, ServiceInstance, TIMING_METHODS, TimingMethod } from '../model/types';
 import { checkCommunication } from './communication';
 import { addressHolders, addressOwner } from './names';
+import { ReferenceState, referenceState, referencesOf } from './reference';
 import { hostDevices, managementEnds, ntpUpstreams, offersNts, usesNts } from './service-clients';
 import { Verdict } from './result';
 import { RoutingCtx } from './routing';
@@ -50,14 +59,16 @@ export { TIMING_METHODS };
 export interface NtpAlternative {
   /** the upstream address as configured */
   upstream: string;
-  /** root: a modeled reference within reach of the stratum ceiling; stratum: a reference too far down for it; the others say why the chain is not valid */
-  state: 'root' | 'stratum' | 'cycle' | 'no-root' | 'external' | 'no-ntp' | 'unreachable' | 'unknown';
+  /** root: a modeled reference within reach of the stratum ceiling; stratum: a reference too far down for it; lost: a server whose own reference is lost and whose holdover is over; the others say why the chain is not valid */
+  state: 'root' | 'stratum' | 'lost' | 'cycle' | 'no-root' | 'external' | 'no-ntp' | 'unreachable' | 'unknown';
   /** the devices from the client to where it ends */
   chain: string[];
   /** the reference's stratum (root, stratum) */
   stratum?: number;
   /** the stratum the client would have through it: the reference's plus the hops (root, stratum) */
   client?: number;
+  /** the root has lost its reference and holds its time for its stated holdover */
+  holdover?: true;
   text: string;
 }
 
@@ -109,8 +120,40 @@ function clocksOf(model: Model): Clock[] {
   return out;
 }
 
+/** At most this many PTP clocks that take their time from each other's outputs are followed; beyond, the time is taken as given. */
+const PTP_NESTED = 2;
+
+/**
+ * A clock's reference in one state of the model, as this analysis reads it: a reference `ptp` is usable while the device's
+ * own PTP clock has a source (`busy`: the clocks being asked already).
+ */
+export function clockReference(model: Model, dev: string, service: 'ptp' | 'ntp', ctx: RoutingCtx = {}, busy: readonly string[] = []): ReferenceState | null {
+  const ptp = (d: string): boolean => {
+    if (busy.indexOf(d) >= 0) return false;
+    if (busy.length >= PTP_NESTED) return true;
+    const t = ptpSource(model, d, ctx, busy.concat(d));
+    return !!t && (t.verdict === 'satisfied' || t.verdict === 'unsupported');
+  };
+  return referenceState(model, dev, service, ctx.lost, { ptp });
+}
+
+/** A PTP time source found on the way: how it is reached, its stated reference, and what it announces. */
+interface Source {
+  dev: string;
+  chain: string[];
+  ref: ReferenceState | null;
+  gm: GmAttrs;
+}
+
+/** What a clock announces of itself, with its class by the state of its reference. */
+function announced(model: Model, dev: string, ref: ReferenceState | null): GmAttrs {
+  const v = ((model.index.devices.get(dev) as Device).appServices as Map<string, ServiceInstance>).get('ptp') as ServiceInstance;
+  const n = (k: string, dflt: number): number => (typeof v.values[k] === 'number' ? (v.values[k] as number) : dflt);
+  return { identity: '', priority1: n('priority1', PTP_DEFAULTS.priority1), clockClass: ref && ref.clockClass !== undefined ? ref.clockClass : n('clock_class', PTP_DEFAULTS.clockClass), clockAccuracy: n('clock_accuracy', PTP_DEFAULTS.clockAccuracy), variance: n('variance', PTP_DEFAULTS.variance), priority2: n('priority2', PTP_DEFAULTS.priority2) };
+}
+
 /** The PTP source path of a clock (see the module comment). */
-export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): TimingCheck | null {
+export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}, busy: readonly string[] = [dev]): TimingCheck | null {
   const clocks = clocksOf(model);
   const me = clocks.find((c) => c.dev === dev);
   if (!me) return null;
@@ -125,6 +168,19 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
   const prev = new Map<string, string>();
   let queue: string[] = [dev];
   const detail: string[] = [];
+  // (which source is elected matters once one of them states what disciplines it: then every source is looked at)
+  const stated = (d: string): boolean => referencesOf(model, d, 'ptp').length > 0;
+  const weigh = [me].concat(peers).some((p) => p.source && stated(p.dev));
+  const sources: Source[] = [];
+  const add = (d: string, chain: string[]): void => {
+    const ref = stated(d) ? clockReference(model, d, 'ptp', ctx, busy) : null;
+    sources.push({ dev: d, chain, ref, gm: announced(model, d, ref) });
+  };
+  if (weigh && me.source && stated(dev)) {
+    add(dev, [dev]);
+    // (a clock of such a class never takes its time from another: with its reference lost it is passive or the grandmaster)
+    if (sources[0].gm.clockClass <= NEVER_SLAVE_CLASS) return elected(dev, me.domain, sources, detail);
+  }
   while (queue.length) {
     const next: string[] = [];
     for (const cur of queue) {
@@ -141,7 +197,7 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
           seen.add(p.dev);
           prev.set(p.dev, cur);
           // a source-capable ordinary clock ends the search; a boundary clock is a source too, and carries time on
-          if (p.kind === 'ordinary' && p.source) {
+          if ((p.kind === 'ordinary' && p.source) || (p.kind === 'boundary' && stated(p.dev))) {
             const chain: string[] = [p.dev];
             let x = cur;
             while (x !== dev) {
@@ -149,6 +205,12 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
               x = prev.get(x) as string;
             }
             chain.unshift(dev);
+            if (weigh) {
+              add(p.dev, chain);
+              // (time passes a boundary clock only while it takes its own from another)
+              if (p.kind === 'boundary' && sources[sources.length - 1].gm.clockClass > NEVER_SLAVE_CLASS) next.push(p.dev);
+              continue;
+            }
             return {
               verdict: 'satisfied',
               protocol: 'PTP',
@@ -158,12 +220,13 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
               refs: chain.map((d) => 'device:' + d),
             };
           }
-          if (p.kind === 'boundary') next.push(p.dev);
+          else if (p.kind === 'boundary') next.push(p.dev);
         }
       }
     }
     queue = next;
   }
+  if (sources.length) return elected(dev, me.domain, sources, detail);
   // a boundary clock reached without a grandmaster beyond it: it may become the grandmaster itself
   const bcs = Array.from(seen).filter((d) => d !== dev);
   if (bcs.length) {
@@ -171,6 +234,24 @@ export function ptpSource(model: Model, dev: string, ctx: RoutingCtx = {}): Timi
   }
   if (other.length) detail.push(`Clocks of other domains or profiles: ${other.map((c) => `${c.dev} (domain ${c.domain})`).join(', ')}: they never synchronize ${dev}`);
   return { verdict: 'violated', protocol: 'PTP', text: `No PTP clock of domain ${me.domain} with a compatible profile is on ${dev}’s segments or behind a boundary clock there`, chain: [dev], detail, refs: ['device:' + dev] };
+}
+
+/** The check of a clock that reaches sources of which at least one states its reference: by the source the best master clock comparison elects. */
+function elected(dev: string, domain: number, sources: Source[], detail: string[]): TimingCheck {
+  const s = sources.reduce((a, b) => (compareGm(b.gm, a.gm) > 0 ? b : a));
+  const lost = !!s.ref && (s.ref.mode === 'holdover' || s.ref.mode === 'lost');
+  const way = s.dev === dev ? `${dev} is a time source of domain ${domain} itself` : `${s.chain.join(' ← ')} (domain ${domain})`;
+  const refs = s.chain.map((d) => 'device:' + d).concat(s.ref ? s.ref.refs : []);
+  const more = detail.concat(sources.length > 1 ? [`Of the sources ${sources.map((x) => `${x.dev} (priority1 ${x.gm.priority1}, class ${x.gm.clockClass})`).sort().join(', ')} the best master clock comparison elects ${s.dev}.`] : [], s.ref ? s.ref.stated.map((x) => `Taken as stated: ${x}.`) : []);
+  more.push('The path is configuration and structure; how accurately the clocks synchronize is runtime behaviour.');
+  return {
+    verdict: lost ? 'partial' : 'satisfied',
+    protocol: 'PTP',
+    text: lost ? `${way}, but ${(s.ref as ReferenceState).text}` : `A compatible PTP source path exists within the supported analysis: ${way}; ${s.ref ? `${s.ref.text}; ` : ''}synchronization and its accuracy are not established`,
+    chain: s.chain,
+    detail: more,
+    refs: Array.from(new Set(refs)),
+  };
 }
 
 /** The NTP configuration of a device: its own stratum (a reference) and its upstreams (its device settings' servers too, service-clients.ts); `serves`: it runs the NTP service. */
@@ -181,6 +262,9 @@ function ntpOf(model: Model, dev: string): { stratum?: number; upstreams: string
   if (!svc && !upstreams.length) return null;
   return { stratum: svc && typeof svc.values.stratum === 'number' ? (svc.values.stratum as number) : undefined, upstreams, serves: !!svc };
 }
+
+/** Roots: one that has its reference before one in holdover, then the lower stratum. */
+const byRoot = (a: NtpAlternative, b: NtpAlternative): number => (a.holdover ? 1 : 0) - (b.holdover ? 1 : 0) || (a.client as number) - (b.client as number);
 
 /** At most this many hops are followed up an NTP chain (NTP's stratum ceiling). */
 const NTP_MAX_DEPTH = 15;
@@ -245,8 +329,13 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
       // (each hop down adds one: the client of the chain's first device is at the reference's stratum plus the hops)
       const chain = path.concat([owner]);
       const client = oc.stratum + chain.length - 1;
+      const ref = referencesOf(model, owner, 'ntp').length ? clockReference(model, owner, 'ntp', ctx) : null;
+      if (ref && ref.mode === 'lost') {
+        out.push({ upstream: up, state: 'lost', chain, text: `${chain.join(' → ')}: ${ref.text}` });
+        continue;
+      }
       if (client > NTP_MAX_STRATUM) out.push({ upstream: up, state: 'stratum', chain, stratum: oc.stratum, client, text: `${chain.join(' → ')}: ${owner} is a reference of stratum ${oc.stratum}, ${chain.length - 1} hop${chain.length === 2 ? '' : 's'} up: ${chain[0]} would be at stratum ${client}, above ${NTP_MAX_STRATUM} — unsynchronized, the chain is not usable` });
-      else out.push({ upstream: up, state: 'root', chain, stratum: oc.stratum, client, text: `${chain.join(' → ')}: ${owner} is a configured reference (stratum ${oc.stratum}, its reference clock taken as given; ${chain[0]} at stratum ${client})` });
+      else out.push({ upstream: up, state: 'root', chain, stratum: oc.stratum, client, ...(ref && ref.mode === 'holdover' ? { holdover: true as const } : {}), text: `${chain.join(' → ')}: ${owner} is a configured reference (stratum ${oc.stratum}, ${ref ? ref.text : 'its reference clock taken as given'}; ${chain[0]} at stratum ${client})` });
       continue;
     }
     if (!oc.upstreams.length || path.length >= NTP_MAX_DEPTH) {
@@ -258,13 +347,13 @@ function ntpChains(model: Model, dev: string, ctx: RoutingCtx | undefined, path:
     const sub = memo.get(key) || ntpChains(model, owner, ctx, path.concat([owner]), memo);
     memo.set(key, sub);
     // (the feasible root with the lowest stratum for the client first; an infeasible one never hides a usable alternative)
-    const roots = sub.filter((x) => x.state === 'root').sort((a, b) => (a.client as number) - (b.client as number));
+    const roots = sub.filter((x) => x.state === 'root').sort(byRoot);
     const best = roots[0] || sub.find((x) => x.state === 'unknown') || sub.find((x) => x.state === 'external') || sub.find((x) => x.state === 'stratum') || sub[0];
     if (!best) {
       out.push({ upstream: up, state: 'no-root', chain: path.concat([owner]), text: `${owner}'s upstreams lead nowhere` });
       continue;
     }
-    out.push({ upstream: up, state: best.state, chain: best.chain, stratum: best.stratum, client: best.client, text: best.text });
+    out.push({ upstream: up, state: best.state, chain: best.chain, stratum: best.stratum, client: best.client, ...(best.holdover ? { holdover: true as const } : {}), text: best.text });
   }
   return out;
 }
@@ -277,10 +366,12 @@ export function ntpSource(model: Model, dev: string, ctx?: RoutingCtx, snap?: An
   // (a stratum of its own makes it a reference — upstreams written beside it are not asked for its time, as in the simulation)
   if (!cfg.upstreams.length || cfg.stratum !== undefined) {
     if (cfg.stratum === undefined) return null;
+    const own = referencesOf(model, dev, 'ntp').length ? clockReference(model, dev, 'ntp', ctx) : null;
+    if (own) return { verdict: own.mode === 'lost' ? 'violated' : own.mode === 'holdover' ? 'partial' : 'satisfied', protocol: 'NTP', text: `${dev} is a time source of its own: ${own.text}`, chain: [dev], detail: own.stated.map((x) => `Taken as stated: ${x}.`), refs: own.refs, observed };
     return { verdict: 'satisfied', protocol: 'NTP', text: `${dev} is a configured reference (stratum ${cfg.stratum}): it takes no time from upstreams${cfg.upstreams.length ? ' (its upstreams are not its source)' : ''}; its reference clock is taken as given`, chain: [dev], detail: ['A reference of its own is configuration: the reference clock itself is not modeled.'], refs: ['device:' + dev], ntp: [], levels: { upstream: 'satisfied', chain: 'satisfied' }, observed };
   }
   const alts = ntpChains(model, dev, ctx, [dev], new Map());
-  const roots = alts.filter((x) => x.state === 'root').sort((a, b) => (a.client as number) - (b.client as number));
+  const roots = alts.filter((x) => x.state === 'root').sort(byRoot);
   const first = alts.filter((x) => x.state !== 'external' && x.state !== 'no-ntp' && x.state !== 'unreachable' && x.state !== 'unknown');
   const upstream: Verdict = first.length ? 'satisfied' : alts.some((x) => x.state === 'unknown') ? 'indeterminate' : alts.every((x) => x.state === 'external') ? 'beyond' : 'violated';
   const detail = alts.map((x) => `${x.upstream}: ${x.text}`);
@@ -290,9 +381,10 @@ export function ntpSource(model: Model, dev: string, ctx?: RoutingCtx, snap?: An
   if (roots.length) {
     const r = roots[0];
     const more = roots.length > 1 ? `; ${roots.length - 1} alternative root${roots.length === 2 ? '' : 's'} (${roots.slice(1).map((x) => x.chain[x.chain.length - 1]).join(', ')})` : '';
+    if (r.holdover) return { ...base, verdict: 'partial', text: `The NTP source chain ${r.chain.join(' → ')} ends at a server without its reference: ${r.text}`, chain: r.chain, levels: { upstream, chain: 'partial' } };
     return { ...base, verdict: 'satisfied', text: `A structurally valid NTP source chain exists: ${r.chain.join(' → ')} (a configured reference, stratum ${r.stratum}; ${dev} at stratum ${r.client})${more}; ${observed ? 'the snapshot: ' + observed : 'runtime synchronization is not established'}; accuracy is not evaluated`, chain: r.chain, levels: { upstream, chain: 'satisfied' } };
   }
-  const why = alts.find((x) => x.state === 'stratum') || alts.find((x) => x.state === 'cycle') || alts.find((x) => x.state === 'no-root') || alts.find((x) => x.state === 'unreachable') || alts.find((x) => x.state === 'no-ntp');
+  const why = alts.find((x) => x.state === 'lost') || alts.find((x) => x.state === 'stratum') || alts.find((x) => x.state === 'cycle') || alts.find((x) => x.state === 'no-root') || alts.find((x) => x.state === 'unreachable') || alts.find((x) => x.state === 'no-ntp');
   if (alts.some((x) => x.state === 'unknown')) {
     const u = alts.find((x) => x.state === 'unknown') as NtpAlternative;
     return { ...base, verdict: 'indeterminate', text: `The NTP source chain can't be established: ${u.text}`, chain: u.chain, levels: { upstream, chain: 'indeterminate' } };

@@ -187,6 +187,40 @@
   ],
   "scene": "aa8d1bf230ee0d29"
  },
+ "gnss-timing-position.yaml physical": {
+  "positions": [
+   "ant-civ 617 139",
+   "ant-mil 209 139",
+   "ant-nav 1126 139",
+   "c2 280 947",
+   "cam 964 750",
+   "gm-a 240 515",
+   "gm-b 587 515",
+   "mc 1253 750",
+   "radio 552 947",
+   "rf-civ 412 139",
+   "rx-mil 414 308",
+   "rx-nav 1126 330",
+   "sw-s 414 734",
+   "sw-v 1126 537",
+   "ups-a 127 308",
+   "ups-b 700 308"
+  ],
+  "scene": "b8848108735e3f7b"
+ },
+ "gnss-timing-position.yaml logical": {
+  "positions": [
+   "c2 153 435",
+   "cam 1161 519",
+   "gm-a 479 441",
+   "gm-b 188 661",
+   "mc 1699 171",
+   "mission 843 398",
+   "radio 509 655",
+   "rx-nav 1297 164"
+  ],
+  "scene": "4b59a44acc46d85d"
+ },
  "hybrid-cloud.yaml physical": {
   "positions": [
    "app-1 192 621",
@@ -316,27 +350,27 @@
  },
  "timing-ptp.yaml physical": {
   "positions": [
-   "drv-b 140 1071",
-   "gm-a 115 115",
-   "gm-b 380 115",
-   "plc-b 383 1071",
-   "rt 253 632",
-   "sw-a 253 327",
-   "sw-b 253 863"
+   "drv-b 187 1084",
+   "gm-a 162 121",
+   "gm-b 474 121",
+   "plc-b 430 1084",
+   "rt 300 645",
+   "sw-a 300 340",
+   "sw-b 300 876"
   ],
-  "scene": "633dd1e228fd6738"
+  "scene": "1f1bc3fafa0e5e15"
  },
  "timing-ptp.yaml logical": {
   "positions": [
-   "a 384 482",
-   "b 388 1152",
-   "drv-b 118 1323",
-   "gm-a 231 115",
-   "gm-b 510 115",
-   "plc-b 671 1301",
-   "rt 376 833"
+   "a 398 598",
+   "b 388 1268",
+   "drv-b 118 1439",
+   "gm-a 422 121",
+   "gm-b 387 335",
+   "plc-b 671 1417",
+   "rt 376 949"
   ],
-  "scene": "abd3877e4c37dff7"
+  "scene": "855957208255fc18"
  },
  "virtualization.yaml physical": {
   "positions": [
@@ -555,6 +589,13 @@
    "dhcp1 1354 306",
    "edge-fw 2400 80",
    "fhrp1 835 221",
+   "gn-ant1 1437 2228",
+   "gn-ant2 1038 2228",
+   "gn-gm1 1234 2029",
+   "gn-gm2 1467 2029",
+   "gn-mc 1238 1829",
+   "gn-nav 1008 2029",
+   "gn-rf 1238 2228",
    "hv-a 1287 1565",
    "hv-b 2183 1020",
    "lf1 352 823",
@@ -579,40 +620,42 @@
    "um3 344 1052",
    "vpn-fw 468 575"
   ],
-  "scene": "0f9caeae1ab9c935"
+  "scene": "c120fd79f1fe4063"
  },
  "consistency-checks.yaml logical": {
   "positions": [
    "acc-sw 2338 1039",
    "core-12 445 144",
    "dhcp-lan 2888 353",
-   "dhcp-pc 1722 1588",
+   "dhcp-pc 2234 1588",
    "dhcp-r 2788 70",
    "dhcp1 3041 612",
-   "edge-fw 1997 1606",
+   "edge-fw 2509 1606",
    "fhrp1 1656 132",
+   "gn-gm1 1709 1644",
+   "gn-gm2 1939 1644",
    "guest 473 1252",
    "lf1 752 1184",
    "lf2 1187 1221",
-   "mc-r1 2232 1599",
-   "mc-r2 2486 1617",
+   "mc-r1 2744 1599",
+   "mc-r2 2998 1617",
    "mc-r3 70 1582",
    "mc-r4 370 1582",
-   "mc-rx 2740 1582",
-   "mc-src 2984 1599",
+   "mc-rx 3252 1582",
+   "mc-src 85 1897",
    "r1 756 653",
    "r2 105 318",
    "r3 1124 148",
    "sw1 1194 1655",
    "sw2 1426 1638",
    "tenant 911 1399",
-   "users 78 1855",
+   "users 572 1855",
    "vm-a1 934 1672",
-   "vm-a2 3231 1582",
+   "vm-a2 332 1880",
    "voice 657 1557",
    "vpn-fw 1886 156"
   ],
-  "scene": "75ae5e32e9b1b431"
+  "scene": "44b225db5a8aad8e"
  },
  "device-types.yaml physical": {
   "positions": [
