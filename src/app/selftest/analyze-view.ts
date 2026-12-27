@@ -169,6 +169,21 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     click('#analyze-btn');
     click('#btn-analyze');
     await tick();
+    // in Analyze nothing starts a cable: the model isn't edited there, and the form of a new link isn't on screen
+    const menuAt = (ref: string): string[] => {
+      const n = q(`#viewport [data-endpoint][data-ref="${ref}"]`) as unknown as Element;
+      const r = n.getBoundingClientRect();
+      n.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 2 }));
+      const got = Array.from(doc.querySelectorAll('#dev-menu [role^="menuitem"]')).map((x) => (x.textContent || '').trim());
+      const m = q('#dev-menu');
+      if (m) m.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return got;
+    };
+    const devItems = menuAt('device:muc-rtr');
+    const aPort = (q('#viewport rect.port[data-endpoint]') as unknown as Element).getAttribute('data-ref') as string;
+    const portItems = menuAt(aPort);
+    const byCall = app.startConnection('device:muc-rtr');
+    check('in Analyze a right-click starts no connection: a device’s menu holds Trace path to…, Device view… and Export device configuration… only, a port has none', devItems.join('|') === 'Trace path to…|Device view…|Export device configuration…' && !portItems.length && !byCall && !app.connecting && /exit Analyze first/.test(q('#toast')!.textContent || ''), `${devItems.join('|')} ${portItems.join('|')} ${q('#toast')!.textContent}`);
     await app.exitWorkspace();
     const node = q('#viewport g[data-ref="device:muc-rtr"]') as unknown as Element;
     const nr = node.getBoundingClientRect();

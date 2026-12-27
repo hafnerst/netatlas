@@ -1104,7 +1104,7 @@ export class Editor {
   openDraft(kind: 'link' | 'relation', ends: Endpoint[]): void {
     const taken = this.doc.allIds();
     const base = (kind === 'relation' ? 'rel-' : '') + ends.map((e) => e.device).join('-');
-    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1144,7 +1144,7 @@ export class Editor {
    */
   openPickDraft(kind: 'link' | 'relation'): void {
     const taken = this.doc.allIds();
-    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1275,6 +1275,7 @@ export class Editor {
         this.e('code', { class: 'ih-id' }, [endpointText(e)]),
       ]);
     const ends = dr.pick ? [pickRow(dr.ends[0], 0), pickRow(dr.ends[1], 1)] : [endRow(dr.ends[0], 'A'), endRow(dr.ends[1], 'B')];
+    if (link) ends.push(...this.draftPortsRow(dr));
     w.appendChild(this.group(link ? 'Ends' : 'Endpoints', [...ends, this.e('div', { class: 'field-err', id: 'draft-err-ends', role: 'status' })], 'ends'));
     if (dr.pick) w.appendChild(identity);
     if (link) {
@@ -1300,11 +1301,36 @@ export class Editor {
     this.updateDraftUi();
   }
 
+  /**
+   * "Create a port on each end" of a new cable (on unless switched off): its whole-device ends that can take a port,
+   * with the names the ports get. Nothing to show when both ends name a port or take none (a cloud).
+   */
+  private draftPortsRow(dr: ConnectionDraft): HTMLElement[] {
+    const named = dr.ends.map((e) => ({ e, p: this.doc.newPortAt(endpointText(e)) })).filter((x) => !!x.p);
+    if (!named.length) return [];
+    const box = this.e('input', { type: 'checkbox', id: 'draft-ports', 'data-t': 'draft', 'data-k': 'ports', 'aria-describedby': 'draft-ports-names' }) as HTMLInputElement;
+    box.checked = !!dr.values.ports;
+    const model = this.doc.result.model;
+    const sw = named.filter((x) => {
+      const d = model ? model.index.devices.get(x.e.device) : undefined;
+      return !!d && capabilities(d).switchFeatures;
+    });
+    const next = sw.length ? ` ${sw.map((x) => x.e.device).join(' and ')} ${sw.length === 1 ? 'is a switch: its port needs' : 'are switches: their ports need'} VLANs next.` : '';
+    const names = named.map((x) => `${x.e.device}:${(x.p as { id: string }).id}`).join(' and ');
+    return [
+      this.e('div', { class: 'field draft-ports' }, [
+        this.e('label', { class: 'check' }, [box, named.length === 2 ? ' Create a port on each end' : ` Create a port on ${named[0].e.device}`]),
+        this.e('p', { class: 'muted small', id: 'draft-ports-names' }, [`New: ${names}. Without a port the cable carries nothing.${next}`]),
+      ]),
+    ];
+  }
+
   /** A value of the draft was typed or chosen: keep it, and update its messages and the Create button. */
   draftInput(t: HTMLElement): void {
     const k = t.getAttribute('data-k');
     if (!this.draft || !k) return;
-    this.draft.values[k] = (t as HTMLInputElement).value;
+    const box = t as HTMLInputElement;
+    this.draft.values[k] = box.type === 'checkbox' ? (box.checked ? 'on' : '') : box.value;
     this.updateDraftUi();
   }
 
@@ -1342,7 +1368,7 @@ export class Editor {
       dr.kind === 'link'
         ? [['medium', v.medium], ['speed', v.speed], ['label', v.label]]
         : [['protocol', v.protocol], ['label', v.label], ['direction', v.direction === 'unidirectional' ? 'unidirectional' : '']];
-    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields);
+    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields, !!v.ports);
     this.draft = null;
     this.didCreate([dr.kind === 'link' ? 'links' : 'relations', index], `Added ${dr.kind === 'link' ? 'physical link' : 'relation'} “${id}”. Undo with Ctrl+Z.`, null, { sel: { kind: dr.kind, index } });
     return true;

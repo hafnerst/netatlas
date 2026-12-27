@@ -6216,14 +6216,15 @@ export class App {
   /**
    * Connecting two endpoints in the diagram. A right-click on a device or an
    * interface (a port or a chip) starts a connection there and draws a line
-   * from it to the pointer; a right-click on a second, compatible endpoint
+   * from it to the pointer; a click on a second, compatible endpoint
    * opens a new physical link (physical view) or logical relation (logical
    * view) with both endpoints in the Edit tab. Nothing is added to the model
    * until it is completed there and created. Compatible endpoints are marked
    * while a connection is drawn; an incompatible one is refused with a short
    * message and the first endpoint is kept. Esc, switching views or models
-   * cancels. Left clicks only ever select. The keyboard equivalent is C
-   * (connect the selected device or interface) and the connect bar.
+   * cancels. Only the Edit workspace connects: elsewhere the Edit tab the new
+   * link opens in is not on screen. The keyboard equivalent is C (connect the
+   * selected device or interface) and the connect bar.
    */
 
   /** Is a connection being drawn? */
@@ -6243,6 +6244,10 @@ export class App {
   startConnection(ref: string, focusBar = false): boolean {
     const s = this.session;
     if (!s || !this.mdoc) return false;
+    if (this.ws !== 'edit') {
+      this.toast(`No connection started: exit ${WORKSPACES[this.ws].name} first. The model is edited in the Edit workspace.`);
+      return false;
+    }
     const view = s.state.view;
     const model = s.viewModel();
     const e = endpointOfRef(ref);
@@ -6260,7 +6265,7 @@ export class App {
     this.conn = { view, first: e, ref, at: null };
     this.applyConnection();
     this.fillConnectBar(focusBar);
-    this.toast(`New ${connectionKind(view) === 'link' ? 'physical link' : 'logical relation'} from ${endpointName(model, e)}: right-click a highlighted endpoint. Esc cancels.`);
+    this.toast(`New ${connectionKind(view) === 'link' ? 'physical link' : 'logical relation'} from ${endpointName(model, e)}: ${focusBar ? 'choose the second endpoint in the list and press Enter' : 'click a highlighted endpoint'}. Esc cancels.`);
     return true;
   }
 
@@ -6287,6 +6292,8 @@ export class App {
     }
     const first = c.first;
     this.cancelConnection();
+    // (what the start or a refusal said to do next is done)
+    this.$('toast').hidden = true;
     this.editor.openDraft(connectionKind(c.view), [first, e]);
     this.tab = 'edit';
     if (this.regionTabs) this.regionTabs.reveal('inspector');
@@ -6341,7 +6348,7 @@ export class App {
     }
     if (!options.length) pick.appendChild(el(this.doc, 'option', { value: '', disabled: '' }, ['No compatible endpoint is shown']));
     (this.$('connect-go') as HTMLButtonElement).disabled = !options.length;
-    this.$('connect-text').textContent = `New ${c.view === 'physical' ? 'physical link' : 'logical relation'} from ${endpointName(model, c.first)}: right-click a highlighted endpoint, or pick one:`;
+    this.$('connect-text').textContent = `New ${c.view === 'physical' ? 'physical link' : 'logical relation'} from ${endpointName(model, c.first)}: click a highlighted endpoint, or pick one:`;
     bar.hidden = false;
     if (focus) pick.focus();
   }
@@ -6441,6 +6448,8 @@ export class App {
       // a cable (not a port or a device): its menu, Insert media converter…
       const cab = t ? null : (e.target as Element).closest('g.cable[data-ref^="link:"]');
       if (!t && !(cab && this.cableMenu && !this.conn)) return;
+      // (Analyze and Experiments don't edit: a device's menu offers what they can do; a cable and a port have nothing there)
+      if (this.ws !== 'edit' && (!t || (t.getAttribute('data-ref') as string).indexOf('device:') !== 0)) return;
       e.preventDefault();
       if (this.editLock()) {
         this.toast(this.editLock());
@@ -6463,7 +6472,7 @@ export class App {
     this.$('canvas-wrap').addEventListener('keydown', (e) => {
       if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
       const sel = this.session.state.selected;
-      if (sel && sel.indexOf('link:') === 0 && this.cableMenu && this.session.state.view === 'physical') {
+      if (sel && sel.indexOf('link:') === 0 && this.cableMenu && this.ws === 'edit' && this.session.state.view === 'physical') {
         e.preventDefault();
         if (this.editLock()) {
           this.toast(this.editLock());
@@ -6545,6 +6554,7 @@ export class App {
       return w && w.length ? SIDES.filter((x) => w.indexOf(x) >= 0) : SIDES.slice();
     };
     return new DeviceMenu(this.doc, {
+      edits: () => this.ws === 'edit',
       view: () => (this.session && this.session.state.view === 'logical' ? 'logical' : 'physical'),
       state: (id) => (dev(id) ? { edges: edges(id), own: (dev(id) as { logicalSide?: LogicalSide }).logicalSide || '' } : null),
       toggleEdge: (id, edge) => {
@@ -6833,6 +6843,8 @@ export class App {
       detail: SelDetail | null;
       flight?: number | null;
       doc?: Element | null;
+      /** the endpoint pressed while a connection is drawn: a click on it completes the connection */
+      conn?: string | null;
       /** Shift/Ctrl+click on a movable node: a press without moving adds it to the selection or takes it out */
       toggle?: boolean;
       /** what moves with the pointer (a set or a group's devices) and where each was at the press; the pointer's world position then */
@@ -6912,6 +6924,8 @@ export class App {
       }
       // a packet of the protocol simulation: the dot nearest the pointer within its hit area (read here: once the
       // pointer is captured, the release is reported on the canvas)
+      const endAt = this.conn ? (e.target as Element).closest('[data-endpoint]') : null;
+      drag.conn = endAt ? endAt.getAttribute('data-ref') : null;
       drag.flight = this.simCtl ? this.simCtl.flightAt(this.toWorld(e.clientX, e.clientY), this.zoom.k) : null;
       // a port (a cable's end or a row's): a click selects it as before; a drag past the threshold moves it to another edge
       if (drag.mode === 'pan' && !this.simulation && !this.viewOnly) drag.portEl = (e.target as Element).closest('rect.port, rect.lport');
@@ -6981,6 +6995,10 @@ export class App {
       this.drawSelRect(null);
       if (d.moved && d.mode === 'rect') {
         this.selectRefs(this.nodesIn(spanBox({ x: d.sx, y: d.sy }, { x: e.clientX, y: e.clientY })), !!d.add);
+        return;
+      }
+      if (!d.moved && d.conn && this.conn) {
+        this.completeConnection(d.conn);
         return;
       }
       if (!d.moved && d.toggle && d.ref) {
@@ -7191,7 +7209,7 @@ export class App {
       if (same) lines.push(same);
     }
     if (this.errorRefs.has(ref)) lines.push('⚠ has validation errors — see the Edit tab');
-    if (target.classList.contains('conn-ok')) lines.push('Right-click: connect here');
+    if (target.classList.contains('conn-ok')) lines.push('Click: connect here');
     else if (target.classList.contains('conn-no')) lines.push('Can’t be connected to the first endpoint');
     else if (target.classList.contains('conn-start')) lines.push(ref.indexOf('device:') === 0 ? 'Right-click: connect, ports on… (or select it and press C)' : 'Right-click: start a connection (or select it and press C)');
     if (!lines.length) {

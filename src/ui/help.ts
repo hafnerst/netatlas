@@ -823,10 +823,11 @@ const MANUAL: Section[] = [
     title: 'Create connections',
     steps: [
       '**Right-click** an interface in the diagram, or a device and choose **Connect from here** (from the keyboard: select the device, press `Shift+F10` or the Menu key). The endpoints it can be connected to are marked green; the others fade.',
-      '**Right-click** a second, marked endpoint. A new link (physical view) or relation (logical view) opens in the Edit tab with both ends filled in.',
+      '**Click** a second, marked endpoint. A new link (physical view) or relation (logical view) opens in the Edit tab with both ends filled in.',
+      'A cable to a whole device gets a new port there: **Create a port on each end** is ticked and names them. Clear it to leave the ends without ports; such a cable carries nothing. A cloud has no ports: the cable ends at the cloud itself.',
       'Fill in what is required, such as a relation\'s protocol, and press **Create physical link** / **Create relation**. **Cancel** or `Esc` discards it.',
     ],
-    notes: ['From the keyboard: select a device or an interface, press `C`, pick the second endpoint in the bar over the diagram and press `Enter`.'],
+    notes: ['From the keyboard: select a device or an interface, press `C`, pick the second endpoint in the bar over the diagram and press `Enter`.', 'Connecting works in the Edit workspace only.'],
     figures: [['connect', 'A connection being drawn in the physical view: compatible ports are marked green.']],
   },
   {

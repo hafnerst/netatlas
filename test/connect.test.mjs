@@ -1,6 +1,6 @@
 // Connecting endpoints in the diagram: which endpoints can take part, which
 // pairs are compatible, when a relation only repeats an existing one, and what
-// a completed connection writes. The right-click interaction itself (and its
+// a completed connection writes. The mouse interaction itself (and its
 // keyboard equivalent) is exercised in the browser self-test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -114,6 +114,44 @@ test('a completed connection is one undo step with stable references; links acce
   assert.deepEqual([l.a.device, l.a.iface, l.b.device, l.b.iface], ['r1', 'eth1', 'r2', undefined], 'the device end is the device, no port chosen for it');
   d.undo();
   assert.ok(!d.result.model.index.links.has('c2') && !d.dirty);
+});
+
+test('a new cable creates a port on each whole-device end, in the same undo step; a named port, a cloud and a guest get none', () => {
+  const text = `netatlas: 1
+devices:
+  - {id: r1, type: router}
+  - id: sw
+    type: switch
+    management: [mgmt0]
+    interfaces: [{id: Gi1/0/1, vlans: 10}, {id: Gi1/0/2, vlans: 10}, mgmt0]
+  - {id: net, type: cloud}
+  - {id: wan, type: system, purpose: external_network}
+  - {id: host, type: server, services: {hypervisor: {platform: kvm, vswitches: [{name: br0, type: linux_bridge, port_groups: [{name: v10, vlans: 10}]}]}}}
+  - {id: vm, type: vm, host: host}
+links: []
+`;
+  const d = ModelDoc.fromText(text, 'n.yaml', 'file').doc;
+  assert.ok(d.result.model, d.errors.map((e) => e.message).join('; '));
+  // the names: eth0 on a device without ports, the device's own pattern otherwise (a management port is no pattern)
+  assert.deepEqual(['r1', 'sw', 'net', 'wan', 'vm', 'r1:eth0', 'nobody', ''].map((e) => (d.newPortAt(e) || { id: null }).id), ['eth0', 'Gi1/0/3', null, null, null, null, null, null]);
+  const before = d.exportText();
+  d.addConnection('link', 'l1', ['r1', 'sw'], [], true);
+  // (a switch port says what it carries: its VLANs are never chosen for it, as with + Interface)
+  assert.deepEqual(d.errors.map((e) => e.path), ['devices.sw.interfaces[3].vlans']);
+  const l1 = d.result.model.index.links.get('l1');
+  assert.deepEqual([l1.a.iface, l1.b.iface], ['eth0', 'Gi1/0/3']);
+  assert.deepEqual(d.result.model.index.devices.get('sw').interfaces.map((i) => i.id), ['Gi1/0/1', 'Gi1/0/2', 'mgmt0', 'Gi1/0/3']);
+  // the next cable: the next port; the cloud keeps the whole-device end
+  d.addConnection('link', 'l2', ['r1', 'net'], [], true);
+  const l2 = d.result.model.index.links.get('l2');
+  assert.deepEqual([l2.a.iface, l2.b.iface], ['eth1', undefined]);
+  // a named port is used as it is, and nothing is created without being asked
+  d.addConnection('link', 'l3', ['sw:Gi1/0/1', 'host'], [], false);
+  const l3 = d.result.model.index.links.get('l3');
+  assert.deepEqual([l3.a.iface, l3.b.iface], ['Gi1/0/1', undefined]);
+  assert.equal(d.canUndo(), 'Add link l3');
+  for (let i = 0; i < 3; i++) d.undo();
+  assert.equal(d.exportText(), before, 'each cable and its ports: one undo step');
 });
 
 test('two distinct relations on the same logical interfaces: both created, drawn as separate lanes, selectable, editable, exported and reloaded', () => {

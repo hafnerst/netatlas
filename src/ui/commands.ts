@@ -700,6 +700,7 @@ export function buildCommands(): Command[] {
       state: (app) => {
         const s = app.session;
         if (!s) return off(NO_MODEL);
+        if (app.workspace() !== 'edit') return off('The model is edited in the Edit workspace: exit this one first');
         const sel = s.state.selected;
         if (several(app)) return several(app) as CommandState;
         return sel && /^(device|iface):/.test(sel) ? on('Start a new link or relation from the selected device or interface (C)') : off('Select a device or an interface first');
