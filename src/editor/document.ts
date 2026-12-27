@@ -20,11 +20,11 @@ import { LayoutInput, layoutInput, layoutSignature } from '../layout/input';
 
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { parseAddress } from '../model/ip';
-import { Model, VLAN_MAX, VLAN_MIN } from '../model/types';
+import { Model, VLAN_MAX, VLAN_MIN, ifaceKey } from '../model/types';
 import { vlanRangesText } from '../model/derive';
 import { PARAMS } from '../analysis/sim/params';
 import { APP_PARAMS } from '../model/applications';
-import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
+import { ID_RE, IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
 import { RULESET_KINDS, RulesetKind, RulesetRow, nextId, parseRowId, rowKeys } from '../model/ruleset';
@@ -34,6 +34,7 @@ import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, 
 import { stringifyYaml } from '../yaml/write';
 import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } from './layout-section';
 import { keepTrivia, sameSet, setKey } from './tree';
+import { findRefs } from './references';
 import * as SD from './settings-doc';
 import * as HD from './hosts-doc';
 import * as SW from './switch-doc';
@@ -335,13 +336,23 @@ export class ModelDoc {
     const snapshot = join ? null : cloneNode(this.root);
     const pre = this.result.model;
     this.renames = new Map();
-    const out = fn();
+    // (a joined step keeps the one on top, so the state to go back to after a throw is taken apart)
+    const before = snapshot || cloneNode(this.root);
+    let out: T;
+    try {
+      out = fn();
+      this.revalidate();
+      if (opts.layout !== false && pre) this.maintainLayout(pre, place);
+    } catch (e) {
+      // all or nothing: the model goes back to what it was, and no undo step is recorded
+      this.root = cloneNode(before);
+      this.revalidate();
+      throw e;
+    }
     if (snapshot) this.undoStack.push({ root: snapshot, label, serial: ++ModelDoc.serial, exempt: opts.exempt });
     else if (top) top.label = label;
     if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
     this.redoStack = [];
-    this.revalidate();
-    if (opts.layout !== false && pre) this.maintainLayout(pre, place);
     this.markChanged();
     return out;
   }
@@ -3378,6 +3389,69 @@ export class ModelDoc {
     });
   }
 
+  /** What the last duplicate of a device left out, because two devices can't both have it ("IP addresses" …). */
+  leftOut: string[] = [];
+
+  /** What two devices can't both have, and how to take each out of a copy (true when there was any). */
+  private uniqueParts(): Array<[string, (dev: YMap) => boolean]> {
+    const map = (n: YNode | undefined): YMap | null => (n && n.kind === 'map' ? n : null);
+    const sub = (m: YMap, k: string): YNode | undefined => m.entries.get(k)?.value;
+    const ifaces = (dev: YMap): YMap[] => ['interfaces', 'logical_interfaces'].flatMap((list) => {
+      const l = sub(dev, list);
+      return l && l.kind === 'seq' ? l.items.filter((n): n is YMap => n.kind === 'map') : [];
+    });
+    const fromPorts = (key: string, keep: (i: YMap) => boolean = () => false) => (dev: YMap): boolean => ifaces(dev).filter((i) => !keep(i) && i.entries.delete(key)).length > 0;
+    const loopback = (i: YMap): boolean => scalarText(sub(i, 'type') || nullNode()) === 'loopback';
+    const routerIds = (dev: YMap): boolean => {
+      const blocks = map(sub(dev, 'protocols'));
+      const at = [dev, ...(blocks ? Array.from(blocks.entries.values(), (e) => map(e.value)) : [])];
+      // (a loopback's name is the device's own; an address is the other device's too)
+      return at.filter((m) => m && parseAddress(scalarText(sub(m, ROUTER_ID_KEY) || nullNode()) || '') && m.entries.delete(ROUTER_ID_KEY)).length > 0;
+    };
+    const dhcp = (dev: YMap): boolean => {
+      const services = map(sub(dev, 'services'));
+      if (!services || !services.entries.delete('dhcp')) return false;
+      if (!services.entries.size) dev.entries.delete('services');
+      return true;
+    };
+    return [
+      ['DNS names', (dev) => dev.entries.delete('dns_names')],
+      ['router IDs', routerIds],
+      // (a loopback is nothing without its address)
+      ['IP addresses', fromPorts('ip', loopback)],
+      ['MAC addresses', fromPorts('mac')],
+      ['passthrough ports', fromPorts('passthrough')],
+      ['published ports', fromPorts('publish')],
+      ['DHCP scopes', dhcp],
+    ];
+  }
+
+  /**
+   * Take out of the copy at `index` what it can't share with its original. A part stays where the copy would be
+   * wrong without it (a protocol break's addresses, the router ID OSPF needs): the findings then name the clash.
+   * Returns what was left out.
+   */
+  private dropUnique(index: number): string[] {
+    const seq = this.section('device') as YSeq;
+    const out: string[] = [];
+    let errors = validate(this.root).errors.map((e) => e.message);
+    for (const [what, drop] of this.uniqueParts()) {
+      const kept = seq.items[index];
+      const trial = cloneNode(kept) as YMap;
+      if (!drop(trial)) continue;
+      seq.items.splice(index, 1, trial);
+      const after = validate(this.root).errors.map((e) => e.message);
+      // (without it: no error that was not there, or at least fewer of them; a passthrough port goes in any
+      // case, and the form then asks for the port group)
+      if (what !== 'passthrough ports' && after.length >= errors.length && after.some((m) => errors.indexOf(m) < 0)) seq.items.splice(index, 1, kept);
+      else {
+        errors = after;
+        out.push(what);
+      }
+    }
+    return out;
+  }
+
   duplicateEntity(kind: EntityKind, index: number): number {
     const src = this.section(kind)?.items[index];
     if (!src) return -1;
@@ -3389,494 +3463,148 @@ export class ModelDoc {
         const old = scalarText((copy.entries.get('id') as { value: YNode }).value) || kind;
         setKey(copy, 'id', strNode(this.uniqueId(old)));
       }
-      if (kind === 'device') this.reIdRows(copy);
+      this.leftOut = [];
       const seq = this.section(kind) as YSeq;
       seq.items.splice(index + 1, 0, copy);
+      if (kind === 'device' && copy.kind === 'map') {
+        this.reIdRows(copy);
+        this.leftOut = this.dropUnique(index + 1);
+      }
       return index + 1;
     });
   }
 
-  deleteEntity(kind: EntityKind, index: number): void {
-    this.change(`Delete ${kind}`, () => this.removeAt([SECTION[kind], index]));
+  /**
+   * Delete an entity, one undo step. `together`: with a device's cables (every link with an end at it, and the
+   * point-to-point interconnects that end at it), or a group's members moved to its parent.
+   */
+  deleteEntity(kind: EntityKind, index: number, together = false): void {
+    this.change(`Delete ${kind}`, () => this.removeEntity(kind, index, together));
+  }
+
+  /** The cables that end at a device: indexes of links, and of point-to-point interconnects. */
+  cablesAt(id: string): { links: number[]; interconnects: number[] } {
+    const links = new Set<number>();
+    const interconnects = new Set<number>();
+    for (const p of this.references('device', id)) {
+      if (p[0] === 'links') links.add(p[1] as number);
+      else if (p[0] === 'interconnects' && p[2] === 'endpoints') {
+        const ic = this.result.model?.interconnects.find((x) => x.id === this.text(['interconnects', p[1] as number, 'id']));
+        if (ic && ic.topology === 'point_to_point' && !ic.split) interconnects.add(p[1] as number);
+      }
+    }
+    const sorted = (s: Set<number>): number[] => Array.from(s).sort((a, b) => a - b);
+    return { links: sorted(links), interconnects: sorted(interconnects) };
+  }
+
+  /** The errors that deleting would add to the ones the model has now (nothing is changed). */
+  errorsAfterDelete(kind: EntityKind, index: number, together = false): Issue[] {
+    const root = this.root;
+    this.root = cloneNode(root) as YMap;
+    let after: Issue[];
+    try {
+      this.removeEntity(kind, index, together);
+      after = validate(this.root).errors;
+    } finally {
+      this.root = root;
+    }
+    const had = new Map<string, number>();
+    for (const e of this.errors) had.set(e.message, (had.get(e.message) || 0) + 1);
+    return after.filter((e) => {
+      const n = had.get(e.message);
+      if (n) had.set(e.message, n - 1);
+      return !n;
+    });
+  }
+
+  /** The writing of `deleteEntity` (call inside change()). */
+  private removeEntity(kind: EntityKind, index: number, together: boolean): void {
+    const id = this.entities(kind)[index]?.id;
+    if (together && id && kind === 'device') {
+      const { links, interconnects } = this.cablesAt(id);
+      // from the end: removing an entry never shifts another one's index
+      for (const i of links.reverse()) this.removeAt(['links', i]);
+      for (const i of interconnects.reverse()) this.removeAt(['interconnects', i]);
+    } else if (together && id && kind === 'group') {
+      const parent = this.text(['groups', index, 'parent']);
+      for (const r of findRefs(this.root, { kind: 'group', id })) {
+        const p = r.path;
+        if (parent && (p[0] === 'devices' || p[0] === 'groups')) r.write(parent);
+        else if ((p[0] === 'devices' || p[0] === 'groups') && p.length === 3) this.removeAt(p);
+      }
+    }
+    this.removeAt([SECTION[kind], index]);
   }
 
   // ------------------------------------------------------ reference tracking
 
   /**
-   * Every place that refers to an entity id (or to an interface when `iface`
-   * is given): returns [path, kind of reference]. Used for rename and for the
-   * delete confirmation.
+   * The paths of every place that names an entity id (or an interface of a device, when `iface` is given):
+   * the table of references.ts. Used for the delete confirmation and the form.
    */
   references(kind: EntityKind, id: string, iface?: string, includeLayout = false): Path[] {
-    const out: Path[] = [];
-    if (includeLayout && iface === undefined && (kind === 'device' || kind === 'network' || kind === 'relation')) {
-      const lay = this.root.entries.get('layout');
-      if (lay && lay.value.kind === 'map') {
-        for (const view of LAYOUT_VIEWS) {
-          const vm = lay.value.entries.get(view);
-          if (vm && vm.value.kind === 'map' && vm.value.entries.has(id)) out.push(['layout', view, id]);
-        }
-      }
-    }
-    const epRefs = (sectionKey: string, listKey: string): void => {
-      const s = this.root.entries.get(sectionKey);
-      if (!s || s.value.kind !== 'seq') return;
-      s.value.items.forEach((ent, i) => {
-        if (ent.kind !== 'map') return;
-        const visit = (n: YNode | undefined, p: Path): void => {
-          if (!n) return;
-          if (n.kind === 'scalar') {
-            const t = scalarText(n);
-            if (t === undefined) return;
-            const c = t.indexOf(':');
-            const dev = c < 0 ? t : t.slice(0, c);
-            const inf = c < 0 ? undefined : t.slice(c + 1);
-            if (dev === id && (iface === undefined || inf === iface)) out.push(p);
-          } else if (n.kind === 'map') {
-            const d = n.entries.get('device');
-            const f = n.entries.get('interface');
-            if (d && scalarText(d.value) === id && (iface === undefined || (f && scalarText(f.value) === iface))) out.push(p);
-          }
-        };
-        if (listKey === 'a/b') {
-          visit(ent.entries.get('a')?.value, [sectionKey, i, 'a']);
-          visit(ent.entries.get('b')?.value, [sectionKey, i, 'b']);
-        } else {
-          const l = ent.entries.get(listKey);
-          if (l && l.value.kind === 'seq') l.value.items.forEach((it, k) => visit(it, [sectionKey, i, listKey, k]));
-        }
-      });
-    };
-    const scalarRefs = (sectionKey: string, key: string, match: (t: string) => boolean): void => {
-      const s = this.root.entries.get(sectionKey);
-      if (!s || s.value.kind !== 'seq') return;
-      s.value.items.forEach((ent, i) => {
-        if (ent.kind !== 'map') return;
-        const v = ent.entries.get(key);
-        if (!v) return;
-        if (v.value.kind === 'seq') {
-          v.value.items.forEach((it, k) => {
-            const t = scalarText(it);
-            if (t !== undefined && match(t)) out.push([sectionKey, i, key, k]);
-          });
-        } else {
-          const t = scalarText(v.value);
-          if (t !== undefined && match(t)) out.push([sectionKey, i, key]);
-        }
-      });
-    };
-    if (kind === 'device') {
-      // DNS names of the same device that are associated with the interface
-      if (iface !== undefined) {
-        const dev = this.findEntity('device', id);
-        if (dev) out.push(...this.dnsRefs(dev.index, iface));
-      }
-      epRefs('links', 'a/b');
-      epRefs('relations', 'endpoints');
-      // an interconnect's endpoints ({port: "device:port"})
-      const ics = this.root.entries.get('interconnects');
-      if (ics && ics.value.kind === 'seq')
-        ics.value.items.forEach((ent, i) => {
-          const eps = ent.kind === 'map' ? ent.entries.get('endpoints') : undefined;
-          if (!eps || eps.value.kind !== 'seq') return;
-          eps.value.items.forEach((ep, k) => {
-            const pn = ep.kind === 'map' ? ep.entries.get('port') : undefined;
-            const t = pn ? scalarText(pn.value) : undefined;
-            if (t === undefined) return;
-            const c = t.indexOf(':');
-            const dev = c < 0 ? t : t.slice(0, c);
-            const inf = c < 0 ? undefined : t.slice(c + 1);
-            if (dev === id && (iface === undefined || inf === iface)) out.push(['interconnects', i, 'endpoints', k, 'port']);
-          });
-          // a split's legs name the endpoint they end at
-          const pl = ent.kind === 'map' ? ent.entries.get('parts') : undefined;
-          const sp = pl && pl.value.kind === 'seq' ? pl.value.items[pl.value.items.length - 1] : undefined;
-          const legs = sp && sp.kind === 'map' ? sp.entries.get('legs') : undefined;
-          if (legs && legs.value.kind === 'seq')
-            legs.value.items.forEach((g, j) => {
-              const en = g.kind === 'map' ? g.entries.get('end') : undefined;
-              const t = en ? scalarText(en.value) : undefined;
-              if (t === undefined) return;
-              const c = t.indexOf(':');
-              if ((c < 0 ? t : t.slice(0, c)) === id && (iface === undefined || (c >= 0 && t.slice(c + 1) === iface))) out.push(['interconnects', i, 'parts', (pl as { value: YSeq }).value.items.length - 1, 'legs', j, 'end']);
-            });
-          // its traffic: the initiator, the data source, each recipient ("device:port"; a recipient may be on another interconnect)
-          const tr = ent.kind === 'map' ? ent.entries.get('traffic') : undefined;
-          if (!tr || tr.value.kind !== 'seq') return;
-          tr.value.items.forEach((x, k) => {
-            if (x.kind !== 'map') return;
-            const names = (t: string | undefined): boolean => {
-              if (t === undefined) return false;
-              const c = t.indexOf(':');
-              return (c < 0 ? t : t.slice(0, c)) === id && (iface === undefined || (c >= 0 && t.slice(c + 1) === iface));
-            };
-            for (const key of ['initiator', 'from']) {
-              const e = x.entries.get(key);
-              if (e && names(scalarText(e.value))) out.push(['interconnects', i, 'traffic', k, key]);
-            }
-            const to = x.entries.get('to');
-            if (!to) return;
-            if (to.value.kind === 'seq') to.value.items.forEach((r, j) => names(scalarText(r)) && out.push(['interconnects', i, 'traffic', k, 'to', j]));
-            else if (names(scalarText(to.value))) out.push(['interconnects', i, 'traffic', k, 'to']);
-          });
-        });
-      // a System's opaque transit groups name its own ports
-      if (iface !== undefined) {
-        const dev = this.findEntity('device', id);
-        const tg = dev ? this.get(['devices', dev.index, 'opaque_transit']) : undefined;
-        if (dev && tg && tg.kind === 'seq')
-          tg.items.forEach((g, k) => {
-            const ps = g.kind === 'map' ? g.entries.get('ports') : undefined;
-            if (ps && ps.value.kind === 'seq') ps.value.items.forEach((pn, j) => scalarText(pn) === iface && out.push(['devices', dev.index, 'opaque_transit', k, 'ports', j]));
-          });
-      }
-      // static routes of the same device that leave through the interface
-      if (iface !== undefined) {
-        const dev = this.findEntity('device', id);
-        const rl = dev ? this.get(['devices', dev.index, 'routes']) : undefined;
-        if (dev && rl && rl.kind === 'seq') {
-          rl.items.forEach((it, k) => {
-            const f = it.kind === 'map' ? it.entries.get('interface') : undefined;
-            if (f && scalarText(f.value) === iface) out.push(['devices', dev.index, 'routes', k, 'interface']);
-          });
-        }
-      }
-      // associations of logical interfaces: member ports and tunnel sources (same device), tunnel destinations (any device)
-      this.entities('device').forEach((dev) => {
-        const lp: Path = ['devices', dev.index, 'logical_interfaces'];
-        const list = this.get(lp);
-        if (!list || list.kind !== 'seq') return;
-        list.items.forEach((it, k) => {
-          if (it.kind !== 'map') return;
-          if (iface !== undefined && dev.id === id) {
-            const mem = it.entries.get('members');
-            if (mem && mem.value.kind === 'seq') mem.value.items.forEach((mn, j) => scalarText(mn) === iface && out.push(lp.concat(k, 'members', j)));
-            else if (mem && scalarText(mem.value) === iface) out.push(lp.concat(k, 'members'));
-            const src = it.entries.get('source');
-            if (src && scalarText(src.value) === iface) out.push(lp.concat(k, 'source'));
-          }
-          const dst = it.entries.get('destination');
-          const t = dst ? scalarText(dst.value) : undefined;
-          if (t === undefined || parseAddress(t)) return;
-          const c = t.indexOf(':');
-          const d = c < 0 ? t : t.slice(0, c);
-          const inf = c < 0 ? undefined : t.slice(c + 1);
-          if (d === id && (iface === undefined || inf === iface)) out.push(lp.concat(k, 'destination'));
-        });
-      });
-      // applications: a peer that names the device (or one of its applications), an MQTT client's broker; a listener's bind interface
-      this.entities('device').forEach((dev) => {
-        const lp = this.appsPath(dev.index);
-        const n = this.get(lp);
-        if (!n || n.kind !== 'seq') return;
-        n.items.forEach((_x, j) => {
-          if (iface === undefined) {
-            const peer = this.text(lp.concat(j, 'peer'));
-            if (peer !== undefined && (peer === id || peer.indexOf(id + '/') === 0)) out.push(lp.concat(j, 'peer'));
-            if (this.text(lp.concat(j, 'broker')) === id) out.push(lp.concat(j, 'broker'));
-          } else if (dev.id === id && this.text(lp.concat(j, 'bind')) === iface) out.push(lp.concat(j, 'bind'));
-        });
-      });
-      if (iface === undefined) {
-        // a guest's host
-        scalarRefs('devices', 'host', (t) => t === id);
-        // an overlay network's other hosts
-        this.entities('device').forEach((dev) => {
-          const np: Path = ['devices', dev.index, 'services', 'container_engine', 'networks'];
-          const nl = this.get(np);
-          if (!nl || nl.kind !== 'seq') return;
-          nl.items.forEach((it, k) => {
-            const hl = it.kind === 'map' ? it.entries.get('hosts') : undefined;
-            if (hl && hl.value.kind === 'seq') hl.value.items.forEach((h, j) => scalarText(h) === id && out.push(np.concat(k, 'hosts', j)));
-          });
-        });
-      } else {
-        const dev = this.findEntity('device', id);
-        if (dev) {
-          // a virtual switch's uplinks, a macvlan / ipvlan network's parent (on the same device)
-          const vl = this.get(['devices', dev.index, 'services', 'hypervisor', 'vswitches']);
-          if (vl && vl.kind === 'seq') {
-            vl.items.forEach((vs, k) => {
-              const ul = vs.kind === 'map' ? vs.entries.get('uplinks') : undefined;
-              if (ul && ul.value.kind === 'seq') ul.value.items.forEach((u, j) => scalarText(u) === iface && out.push(['devices', dev.index, 'services', 'hypervisor', 'vswitches', k, 'uplinks', j]));
-              else if (ul && scalarText(ul.value) === iface) out.push(['devices', dev.index, 'services', 'hypervisor', 'vswitches', k, 'uplinks']);
-            });
-          }
-          const nl = this.get(['devices', dev.index, 'services', 'container_engine', 'networks']);
-          if (nl && nl.kind === 'seq') {
-            nl.items.forEach((n, k) => {
-              const pn = n.kind === 'map' ? n.entries.get('parent') : undefined;
-              if (pn && scalarText(pn.value) === iface) out.push(['devices', dev.index, 'services', 'container_engine', 'networks', k, 'parent']);
-            });
-          }
-          // a guest's vnic bound to the port by passthrough
-          for (const g of this.guestsOfHost(id)) {
-            const gl = this.get(['devices', g.index, 'logical_interfaces']);
-            if (!gl || gl.kind !== 'seq') continue;
-            gl.items.forEach((it, k) => {
-              const pt = it.kind === 'map' ? it.entries.get('passthrough') : undefined;
-              if (pt && scalarText(pt.value) === iface) out.push(['devices', g.index, 'logical_interfaces', k, 'passthrough']);
-            });
-          }
-        }
-      }
-    } else if (kind === 'group') {
-      scalarRefs('groups', 'parent', (t) => t === id);
-      scalarRefs('devices', 'group', (t) => t === id);
-    } else if (kind === 'link' || kind === 'relation' || kind === 'network') {
-      scalarRefs('relations', 'over', (t) => t === id);
-    } else if (kind === 'protocol') {
-      scalarRefs('relations', 'protocol', (t) => t.toLowerCase() === id.toLowerCase());
-    }
-    // the analysis sections: a failure domain's members (devices, cables, relations, groups); an expectation's ends and failure condition
-    const ends = (t: string): boolean => {
-      const head = t.split(/[:/]/)[0];
-      if (kind !== 'device') return false;
-      if (iface === undefined) return head === id;
-      return t === `${id}:${iface}`;
-    };
-    if ((kind === 'device' || kind === 'link' || kind === 'relation' || kind === 'group') && iface === undefined) scalarRefs('failure_domains', 'members', (t) => t === id);
-    // a ruleset row's relation (the relation it serves)
-    if (kind === 'relation') {
-      const devs = this.root.entries.get('devices');
-      if (devs && devs.value.kind === 'seq')
-        devs.value.items.forEach((dn, di) => {
-          for (const rs of ['communication_matrix', 'nat_rules']) {
-            const rl = dn.kind === 'map' ? dn.entries.get(rs) : undefined;
-            if (rl && rl.value.kind === 'seq') rl.value.items.forEach((rn, k) => {
-              const v = rn.kind === 'map' ? rn.entries.get('relation') : undefined;
-              if (v && scalarText(v.value) === id) out.push(['devices', di, rs, k, 'relation']);
-            });
-          }
-        });
-    }
-    // a network policy: a rule's source and destination (a device, device:interface, a network), its in and out, a zone's interfaces (its own device's)
-    if (kind === 'device' || kind === 'network') {
-      const devs = this.root.entries.get('devices');
-      if (devs && devs.value.kind === 'seq') {
-        devs.value.items.forEach((dn, di) => {
-          const own = dn.kind === 'map' && scalarText((dn.entries.get('id') || { value: nullNode() }).value) === id;
-          const scan = (n: YNode | undefined, p: Path, match: (t: string) => boolean): void => {
-            if (!n) return;
-            if (n.kind === 'scalar') {
-              const t = scalarText(n);
-              if (t !== undefined && match(t)) out.push(p);
-            } else if (n.kind === 'seq') n.items.forEach((x, k) => scan(x, p.concat(k), match));
-          };
-          const obj = (t: string): boolean => (kind === 'network' ? t === id : iface === undefined ? t === id || t.split(':')[0] === id : t === `${id}:${iface}`);
-          // the rulesets' rows: s-host and d-host name an object (kept as a link); ingress, egress, network-interface an interface of their own device
-          for (const rs of ['communication_matrix', 'nat_rules']) {
-            const rl = dn.kind === 'map' ? dn.entries.get(rs) : undefined;
-            if (!rl || rl.value.kind !== 'seq') continue;
-            rl.value.items.forEach((rn, k) => {
-              if (rn.kind !== 'map') return;
-              for (const key of ['s-host', 'd-host']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, rs, k, key], obj);
-              if (kind === 'device' && own && iface !== undefined) for (const key of ['ingress', 'egress', 'network-interface']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, rs, k, key], (t) => t === iface);
-            });
-          }
-          const pol = dn.kind === 'map' ? dn.entries.get('policy') : undefined;
-          if (!pol || pol.value.kind !== 'map') return;
-          // a filter group's bindings: an interface of its own device
-          const fg = pol.value.entries.get('filter_groups');
-          if (kind === 'device' && own && iface !== undefined && fg && fg.value.kind === 'seq')
-            fg.value.items.forEach((gn, k) => {
-              const bl = gn.kind === 'map' ? gn.entries.get('bind') : undefined;
-              if (bl && bl.value.kind === 'seq') bl.value.items.forEach((bn, j) => bn.kind === 'map' && scan((bn.entries.get('at') || { value: undefined }).value, ['devices', di, 'policy', 'filter_groups', k, 'bind', j, 'at'], (t) => t === iface));
-            });
-          const rules = pol.value.entries.get('rules');
-          if (rules && rules.value.kind === 'seq') {
-            rules.value.items.forEach((rn, k) => {
-              if (rn.kind !== 'map') return;
-              for (const key of ['source', 'destination']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, 'policy', 'rules', k, key], obj);
-              if (kind === 'device' && own && iface !== undefined) for (const key of ['in', 'out']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, 'policy', 'rules', k, key], (t) => t === iface);
-            });
-          }
-          const zones = pol.value.entries.get('zones');
-          if (kind === 'device' && own && iface !== undefined && zones && zones.value.kind === 'seq') {
-            zones.value.items.forEach((zn, k) => {
-              if (zn.kind === 'map') scan((zn.entries.get('interfaces') || { value: undefined }).value, ['devices', di, 'policy', 'zones', k, 'interfaces'], (t) => t === iface);
-            });
-          }
-        });
-      }
-    }
-    if (kind === 'device' && iface === undefined) {
-      // a routing policy's filter rule that names the device as its peer
-      const devs = this.root.entries.get('devices');
-      if (devs && devs.value.kind === 'seq') {
-        devs.value.items.forEach((dn, di) => {
-          const pr = dn.kind === 'map' ? dn.entries.get('protocols') : undefined;
-          if (!pr || pr.value.kind !== 'map') return;
-          pr.value.entries.forEach((sv, sid) => {
-            if (sv.value.kind !== 'map') return;
-            for (const dir of ['import', 'export']) {
-              const l = sv.value.entries.get(dir);
-              if (!l || l.value.kind !== 'seq') continue;
-              l.value.items.forEach((rn, k) => {
-                const pe = rn.kind === 'map' ? rn.entries.get('peer') : undefined;
-                if (pe && scalarText(pe.value) === id) out.push(['devices', di, 'protocols', sid, dir, k, 'peer']);
-              });
-            }
-          });
-        });
-      }
-    }
-    if (kind === 'device') {
-      scalarRefs('expectations', 'from', ends);
-      scalarRefs('expectations', 'to', ends);
-      if (iface === undefined) scalarRefs('expectations', 'boundary', (t) => t === id);
-    }
-    if (kind === 'device' || kind === 'link' || kind === 'relation') scalarRefs('expectations', 'failure', (t) => (kind === 'device' ? ends(t) : t === id));
-    // an experiment's actions and observations: their target and destination (an end, a cable, a relation, a failure domain)
-    if (kind === 'device' || kind === 'link' || kind === 'relation') {
-      const ex = this.root.entries.get('experiments');
-      if (ex && ex.value.kind === 'seq') {
-        ex.value.items.forEach((en, i) => {
-          if (en.kind !== 'map') return;
-          for (const list of ['actions', 'observe']) {
-            const l = en.entries.get(list);
-            if (!l || l.value.kind !== 'seq') continue;
-            l.value.items.forEach((st, k) => {
-              if (st.kind !== 'map') return;
-              for (const key of ['target', 'to']) {
-                const v = st.entries.get(key);
-                const t = v ? scalarText(v.value) : undefined;
-                if (t !== undefined && (kind === 'device' ? ends(t) : t === id)) out.push(['experiments', i, list, k, key]);
-              }
-            });
-          }
-        });
-      }
-    }
-    // a saved view: its devices and its focus target
-    const vs = this.root.entries.get('views');
-    if (vs && vs.value.kind === 'seq') {
-      vs.value.items.forEach((en, i) => {
-        if (en.kind !== 'map') return;
-        const dv = en.entries.get('devices');
-        if (kind === 'device' && iface === undefined && dv && dv.value.kind === 'seq') dv.value.items.forEach((x, k) => {
-          if (scalarText(x) === id) out.push(['views', i, 'devices', k]);
-        });
-        const fo = en.entries.get('focus');
-        const tg = fo && fo.value.kind === 'map' ? fo.value.entries.get('target') : undefined;
-        const t = tg ? scalarText(tg.value) : undefined;
-        if (t !== undefined && (kind === 'device' ? ends(t) || t === 'device:' + id : t === id || t === kind + ':' + id)) out.push(['views', i, 'focus', 'target']);
-      });
-    }
-    return out;
+    return findRefs(this.root, { kind, id, iface, layout: includeLayout }).map((r) => r.path);
   }
 
-  /** Rewrite one reference found by references() to point at the new id / interface. */
-  private rewriteRef(p: Path, oldId: string, newId: string, oldIf?: string, newIf?: string): void {
-    if (p[0] === 'layout' && p.length === 3) {
-      this.renameKey(['layout', p[1]], oldId, newId);
-      return;
-    }
-    const n = this.get(p);
-    if (!n) return;
-    if (n.kind === 'scalar') {
-      const t = scalarText(n) as string;
-      let nt = t;
-      const last = p[p.length - 1];
-      const inExpectation = (p[0] === 'expectations' && (last === 'from' || last === 'to' || last === 'boundary' || p[p.length - 2] === 'failure' || last === 'failure')) || (p[0] === 'experiments' && (last === 'target' || last === 'to'));
-      // a network policy: an object (device, device:interface, network) in source or destination; an interface of its own device in in, out or a zone
-      const inPolicy = p[0] === 'devices' && (p[2] === 'policy' || p[2] === 'communication_matrix' || p[2] === 'nat_rules');
-      const polKey = inPolicy ? String(typeof last === 'number' ? p[p.length - 2] : last) : '';
-      if (inPolicy && polKey === 'relation') nt = newId;
-      else if (inPolicy && (polKey === 'source' || polKey === 'destination' || polKey === 's-host' || polKey === 'd-host')) {
-        const c = t.indexOf(':');
-        if (c < 0) nt = t === oldId ? newId : t;
-        else nt = (t.slice(0, c) === oldId ? newId : t.slice(0, c)) + ':' + (oldIf !== undefined && t.slice(c + 1) === oldIf ? (newIf as string) : t.slice(c + 1));
-      } else if (inPolicy) {
-        nt = newIf !== undefined ? newIf : t;
-      } else if (p[0] === 'views') {
-        // a view's device, or its focus target (device, device:interface, kind:id)
-        const k = t.indexOf(':');
-        const kinds = ['device', 'network', 'group', 'link', 'relation'];
-        if (k > 0 && kinds.indexOf(t.slice(0, k)) >= 0) nt = t.slice(0, k) + ':' + newId;
-        else if (k > 0) nt = (t.slice(0, k) === oldId ? newId : t.slice(0, k)) + ':' + (oldIf !== undefined && t.slice(k + 1) === oldIf ? (newIf as string) : t.slice(k + 1));
-        else nt = t === oldId ? newId : t;
-      } else if (p[0] === 'failure_domains') {
-        // a member: an id of a device, cable, relation or group
-        nt = newId;
-      } else if (inExpectation) {
-        // an end or a failure entry: "device", "device:interface", "device/application", or a cable's, relation's or domain's id
-        const m = /^([^:/]+)([:/])(.*)$/.exec(t);
-        if (!m) nt = t === oldId ? newId : t;
-        else if (m[2] === ':') nt = (m[1] === oldId ? newId : m[1]) + ':' + (oldIf !== undefined && m[3] === oldIf ? (newIf as string) : m[3]);
-        else nt = (m[1] === oldId ? newId : m[1]) + '/' + m[3];
-      } else if (last === 'source' || last === 'members' || p[p.length - 2] === 'members' || p[2] === 'dns_names' || (p[2] === 'routes' && last === 'interface') || last === 'passthrough' || (last === 'parent' && p[0] === 'devices') || p[p.length - 2] === 'uplinks' || last === 'uplinks' || last === 'bind') {
-        // an interface of the same device, written as its bare id
-        nt = newIf !== undefined ? newIf : t;
-      } else if (last === 'peer') {
-        // an application's peer: the device, or "device/application"
-        const s = t.indexOf('/');
-        nt = s > 0 ? newId + t.slice(s) : newId;
-      } else if (p[0] === 'devices' && p[2] === 'opaque_transit') {
-        // a transit group's port: a bare id of the same device
-        nt = newIf !== undefined ? newIf : t;
-      } else if (/^(a|b|destination|port)$/.test(String(last)) || p[p.length - 2] === 'endpoints' || (p[0] === 'interconnects' && (p[2] === 'traffic' || last === 'end'))) {
-        const c = t.indexOf(':');
-        const dev = c < 0 ? t : t.slice(0, c);
-        const inf = c < 0 ? undefined : t.slice(c + 1);
-        nt = (dev === oldId ? newId : dev) + (inf !== undefined ? ':' + (oldIf !== undefined && inf === oldIf ? newIf : inf) : '');
-      } else nt = newId;
-      const repl = strNode(nt);
-      if (n.style === 'double' || n.style === 'single') {
-        repl.quoted = true;
-        repl.style = n.style;
-      }
-      this.setAt(p, repl);
-    } else if (n.kind === 'map') {
-      if (oldIf !== undefined && newIf !== undefined) setKey(n, 'interface', strNode(newIf));
-      else setKey(n, 'device', strNode(newId));
-    }
+  /** Why the entity can't be given `newId` (another object holds it, or it is no id), or null. */
+  idProblem(kind: EntityKind, index: number, newId: string): string | null {
+    const cur = this.entities(kind)[index]?.id;
+    if (newId === cur) return null;
+    if (!ID_RE.test(newId)) return 'An ID uses letters, digits and _ . - (up to 64 characters), and starts with a letter, a digit or _.';
+    return this.allIds().has(newId) ? `“${newId}” is already used by another object.` : null;
+  }
+
+  /** Why the interface at `ipath` can't be given `newIf`, or null. */
+  ifaceIdProblem(ipath: Path, newIf: string): string | null {
+    if (newIf === this.ifaceIdAt(ipath)) return null;
+    if (!IFACE_RE.test(newIf)) return 'An interface ID uses letters, digits and _ . - / (up to 64 characters), and starts with a letter, a digit or _.';
+    const dev = ipath[1] as number;
+    return this.interfaceEntries(dev).some((e) => e.id === newIf && e.path.join('.') !== ipath.join('.')) ? `${this.text(['devices', dev, 'id']) || 'This device'} already has an interface “${newIf}”.` : null;
   }
 
   /**
    * Change an entity's id and update every reference to it.
-   * Returns the number of references updated.
+   * Returns the number of references updated; an id that `idProblem` refuses changes nothing.
    */
   renameEntity(kind: EntityKind, index: number, newId: string): number {
     const ent = this.entities(kind)[index];
-    if (!ent || ent.node.kind !== 'map') return 0;
+    if (!ent || ent.node.kind !== 'map' || this.idProblem(kind, index, newId)) return 0;
     const oldId = ent.id;
     return this.change(`Rename ${kind}`, () => {
-      const refs = oldId ? this.references(kind, oldId, undefined, true) : [];
+      const refs = oldId ? findRefs(this.root, { kind, id: oldId, layout: true }) : [];
       setKey(ent.node as YMap, 'id', strNode(newId), KEY_ORDER[kind]);
-      for (const p of refs) this.rewriteRef(p, oldId as string, newId);
+      for (const r of refs) r.write(newId);
       if (oldId) this.renames.set(oldId, newId);
-      return refs.filter((p) => p[0] !== 'layout').length;
+      return refs.filter((r) => r.path[0] !== 'layout').length;
     });
   }
 
   /**
-   * Rename a physical or logical interface (by its path) and update every reference to it: link ends and relation
-   * endpoints ("dev:if", {interface}), member lists and tunnel sources on its device, tunnel destinations anywhere.
+   * Rename a physical or logical interface (by its path) and update every reference to it (references.ts).
+   * An id that `ifaceIdProblem` refuses changes nothing.
    */
   renameInterface(ipath: Path, newIf: string): number {
     const kind = ifaceSchemaKind(ipath);
     const dev = this.entities('device')[ipath[1] as number];
-    if (!kind || !dev || !dev.id) return 0;
-    const cur = this.get(ipath);
-    const oldIf = cur ? (cur.kind === 'map' ? this.text(ipath.concat('id')) : scalarText(cur)) : undefined;
+    if (!kind || !dev || !dev.id || this.ifaceIdProblem(ipath, newIf)) return 0;
+    const oldIf = this.ifaceIdAt(ipath);
+    // the subinterfaces of a port ("<port>.<n>", model/derive.ts) keep belonging to it under its new name
+    const port = this.result.model?.index.interfaces.get(ifaceKey(dev.id, oldIf || ''));
+    const subs = oldIf && port && (port.type === 'physical' || port.type === 'vnic' || (port.type === 'virtual' && port.members.length > 0))
+      ? this.interfaceEntries(dev.index).filter((e) => e.kind === 'logical' && e.type === 'virtual' && !!e.id && e.id.startsWith(oldIf + '.') && e.id.indexOf('.', oldIf.length + 1) < 0 && !this.get(e.path.concat('members')))
+      : [];
     return this.change('Rename interface', () => {
-      const refs = oldIf ? this.references('device', dev.id as string, oldIf) : [];
-      const m = this.ensureMap(ipath, KEY_ORDER[kind]);
-      setKey(m, 'id', strNode(newIf), KEY_ORDER[kind]);
-      for (const p of refs) this.rewriteRef(p, dev.id as string, dev.id as string, oldIf, newIf);
-      // a router ID that names the loopback (the device's, or a protocol's own)
-      let rids = 0;
-      const dp = ipath.slice(0, 2);
-      const ridPaths: Path[] = [dp.concat('router_id')];
-      const block = this.get(dp.concat('protocols'));
-      if (block && block.kind === 'map') block.entries.forEach((_e, k) => ridPaths.push(dp.concat('protocols', k, ROUTER_ID_KEY)));
-      for (const rp of ridPaths) {
-        if (oldIf === undefined || this.text(rp) !== oldIf) continue;
-        this.setAt(rp, strNode(newIf));
-        rids++;
-      }
-      return refs.length + rids;
+      let updated = 0;
+      const rename = (at: Path, from: string | undefined, to: string): void => {
+        const refs = from ? findRefs(this.root, { kind: 'device', id: dev.id as string, iface: from }) : [];
+        const m = this.ensureMap(at, KEY_ORDER[ifaceSchemaKind(at) as 'interface' | 'logical']);
+        setKey(m, 'id', strNode(to), KEY_ORDER[ifaceSchemaKind(at) as 'interface' | 'logical']);
+        for (const r of refs) r.write(dev.id as string, to);
+        updated += refs.length;
+      };
+      rename(ipath, oldIf, newIf);
+      for (const e of subs) rename(e.path, e.id, newIf + (e.id as string).slice((oldIf as string).length));
+      return updated;
     });
   }
 
@@ -4181,17 +3909,6 @@ export class ModelDoc {
       const interfaces = !ifs ? [] : ifs.kind === 'seq' ? ifs.items.map((i) => scalarText(i) || '') : scalarText(ifs) !== undefined ? [scalarText(ifs) as string] : [];
       return { path, name: it.kind === 'map' ? this.text(path.concat('name')) : undefined, interfaces };
     });
-  }
-
-  /** Paths of the DNS-name associations of a device that name `iface` (list items, or the single value). */
-  private dnsRefs(devIndex: number, iface: string): Path[] {
-    const out: Path[] = [];
-    for (const e of this.dnsEntries(devIndex)) {
-      const ifs = this.get(e.path.concat('interfaces'));
-      if (ifs && ifs.kind === 'seq') ifs.items.forEach((it, j) => scalarText(it) === iface && out.push(e.path.concat('interfaces', j)));
-      else if (ifs && scalarText(ifs) === iface) out.push(e.path.concat('interfaces'));
-    }
-    return out;
   }
 
   /** DNS names associated with `iface`; `removed` when it is their only interface. */

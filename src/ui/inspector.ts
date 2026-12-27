@@ -1475,8 +1475,10 @@ export class Editor {
         icon(this.d, name) as unknown as Node,
         this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, [label]),
       ]);
+    // (a copy of a cable would join ports that are already cabled: there is nothing to copy it onto)
+    const copyable = kind !== 'link' && kind !== 'interconnect';
     return this.e('div', { class: cls, role: 'group', 'aria-label': `Actions for ${kind} ${id}` }, [
-      btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy with a new id`, ''),
+      ...(copyable ? [btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy with a new id`, '')] : []),
       btn('del-entity', 'delete', 'Delete', `Delete this ${kind} (asks first; can be undone)`, ' danger'),
     ]);
   }
@@ -7419,6 +7421,68 @@ export class Editor {
 
   // ------------------------------------------------------------- events
 
+  /** Delete an entity after asking: the Edit tab's and the Objects list's Delete, and the Delete key on the diagram. */
+  async deleteEntity(kind: EntityKind, index: number): Promise<void> {
+    const doc = this.doc;
+    const ent = doc.entities(kind)[index];
+    if (!ent) return;
+    const id = ent.id;
+    const refs = id ? doc.references(kind, id) : [];
+    // a host: the guests that run on it are named
+    const guests = kind === 'device' && id ? doc.guestsOfHost(id) : [];
+    // the saved expectations and failure domains that name it are listed before anything is deleted
+    const users = doc.analysisUsers(refs);
+    // a device goes with its cables, a group's members to its parent, unless the object alone is asked for
+    const cables = kind === 'device' && id ? doc.cablesAt(id) : { links: [], interconnects: [] };
+    const n = cables.links.length + cables.interconnects.length;
+    const members = kind === 'group' && id ? refs.filter((p) => p[0] === 'devices' || p[0] === 'groups').length : 0;
+    const together = n ? `Delete with its ${n} cable${n > 1 ? 's' : ''}` : members ? 'Move members to the parent' : '';
+    const left = (all: boolean): string => {
+      const e = doc.errorsAfterDelete(kind, index, all).length;
+      return e ? `${e} error${e > 1 ? 's' : ''}` : 'no errors';
+    };
+    const invalid = `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid`;
+    const answer = await this.host.dialog({
+      help: 'edit', title: `Delete ${kind} “${id || '(no id)'}”?`,
+      body: [
+        together
+          ? `${together}: leaves ${left(true)}. Delete alone: ${invalid}, leaving ${left(false)} to fix or remove.`
+          : refs.length
+            ? `${invalid}; deleting leaves ${left(false)} to fix or remove.`
+            : 'Nothing refers to it.',
+        ...(users.length
+          ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
+          : []),
+        ...(guests.length
+          ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]
+          : []),
+        ' You can undo this with Ctrl+Z.',
+      ],
+      buttons: together
+        ? [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete', value: 'delete', kind: 'danger' },
+            { label: together, value: 'delete-together', kind: 'primary' },
+          ]
+        : [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete', value: 'delete', kind: 'danger' },
+          ],
+    });
+    if (answer !== 'delete' && answer !== 'delete-together') return;
+    doc.deleteEntity(kind, index, answer === 'delete-together');
+    this.sel = null;
+    this.host.selected(null);
+    this.host.changed('Deleted.');
+  }
+
+  /** A typed value that can't be taken: it stays in the field, marked, and the toast says why. Nothing is written. */
+  private refuseInField(field: HTMLElement, why: string): boolean {
+    field.setAttribute('aria-invalid', 'true');
+    this.host.toast(why);
+    return true;
+  }
+
   /** Delegated "change" handling for inspector and outline inputs. Returns true if handled. */
   onChange(target: HTMLElement): boolean {
     const t = target.getAttribute('data-t');
@@ -7562,6 +7626,9 @@ export class Editor {
           this.host.toast('The ID cannot be empty.');
           break;
         }
+        // (refused before anything is rewritten: another object's id would take this one's references)
+        const why = doc.idProblem(kind, p[1] as number, trimmed);
+        if (why) return this.refuseInField(target, why);
         const n = doc.renameEntity(kind, p[1] as number, trimmed);
         note = n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined;
         break;
@@ -7600,6 +7667,8 @@ export class Editor {
           this.host.toast('The interface ID cannot be empty.');
           break;
         }
+        const why = doc.ifaceIdProblem(p.slice(0, -1), trimmed);
+        if (why) return this.refuseInField(target, why);
         const n = doc.renameInterface(p.slice(0, -1), trimmed);
         note = n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined;
         break;
@@ -8131,40 +8200,12 @@ export class Editor {
         }
         this.leaveDraft(kind);
         // (a copy: its proposed id is what to change first)
-        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.`, btn, { sel: { kind, index: i }, first: 'id' });
+        const left = doc.leftOut.length ? ` Left out, as the copy can’t share them: ${doc.leftOut.join(', ')}.` : '';
+        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.${left}`, btn, { sel: { kind, index: i }, first: 'id' });
         return true;
       }
       case 'del-entity': {
-        const ent = doc.entities(kind)[index];
-        const refs = ent && ent.id ? doc.references(kind, ent.id) : [];
-        // a host: the guests that run on it are named
-        const guests = kind === 'device' && ent && ent.id ? doc.guestsOfHost(ent.id) : [];
-        // the saved expectations and failure domains that name it are listed before anything is deleted
-        const users = doc.analysisUsers(refs);
-        const answer = await this.host.dialog({
-          help: 'edit', title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
-          body: [
-            refs.length
-              ? `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid and will be listed as errors so you can fix or remove them.`
-              : 'Nothing refers to it.',
-            ...(users.length
-              ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
-              : []),
-            ...(guests.length
-              ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]
-              : []),
-            ' You can undo this with Ctrl+Z.',
-          ],
-          buttons: [
-            { label: 'Cancel', value: 'cancel' },
-            { label: 'Delete', value: 'delete', kind: 'danger' },
-          ],
-        });
-        if (answer !== 'delete') return true;
-        doc.deleteEntity(kind, index);
-        this.sel = null;
-        this.host.selected(null);
-        this.host.changed('Deleted.');
+        await this.deleteEntity(kind, index);
         return true;
       }
       case 'add-opaque':
@@ -8294,6 +8335,11 @@ export class Editor {
         const k = btn.getAttribute('data-kind');
         if (k === 'int') doc.setInteger(p, v);
         else if (k === 'ifid') {
+          const why = doc.ifaceIdProblem(p.slice(0, -1), v);
+          if (why) {
+            this.host.toast(why);
+            return true;
+          }
           const n = doc.renameInterface(p.slice(0, -1), v);
           this.host.changed(n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined);
           return true;

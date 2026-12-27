@@ -611,7 +611,8 @@ export function experimentsDock(doc: Document, v: ExpWsView, act: ExpWsActions):
     sp.value = String(v.running.speed);
     sp.addEventListener('change', () => act.speed(Number(sp.value)));
     bar.appendChild(sp);
-    b('ex-skip', 'Skip to result', '', () => act.skip());
+    // (a run plays in scenario time: minutes of it take minutes, so the way past it is as plain as Run)
+    b('ex-skip', 'Skip to result', '', () => act.skip(), true);
   }
   b('ex-stop', 'Stop', running ? '' : 'Nothing is running', () => act.stop());
   b('ex-reset', 'Reset results', runs.length && !running ? '' : 'No results to reset', () => act.reset());
