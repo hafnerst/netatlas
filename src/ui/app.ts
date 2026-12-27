@@ -60,7 +60,7 @@ import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
-import { exampleInfo, findExample } from './examples';
+import { FIRST_EXAMPLE, exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
@@ -560,10 +560,11 @@ export class App {
       this.showLoadErrors();
     }
     this.updateChrome();
+    if (!this.mdoc) this.keepFocus(['errors-title']);
     return { ok: false, errors, warnings: [] };
   }
 
-  private openDoc(doc: ModelDoc, link: { handle?: WritableFile | null; example?: number } = {}): void {
+  private openDoc(doc: ModelDoc, link: { handle?: WritableFile | null; example?: number; focus?: string[] } = {}): void {
     this.dropModelFragment();
     // another model ends view-only mode (the link's own load sets it again afterwards)
     this.viewOnly = false;
@@ -604,11 +605,29 @@ export class App {
     // changed meanwhile (a ResizeObserver may never see it, when the size is back to what it last reported by the next frame)
     const f = this.fitted;
     if (this.session && f && (this.svg.clientWidth !== f.w || this.svg.clientHeight !== f.h)) this.fit();
+    this.keepFocus(link.focus || ['canvas', 'tab-edit']);
   }
 
   newModel(): void {
-    this.openDoc(ModelDoc.create());
+    this.openDoc(ModelDoc.create(), { focus: [] });
     this.editModel();
+    this.keepFocus(['ec-add', 'canvas']);
+  }
+
+  /**
+   * What had the keyboard is gone (a hidden start screen, a closed menu): the first of these elements that can take it
+   * gets it, so the next Tab goes on from there and not from the top of the page. A control still in use keeps it.
+   */
+  private keepFocus(ids: string[]): void {
+    const has = this.doc.activeElement as HTMLElement | null;
+    // (without a model the diagram lies under the start screen or the "could not open" page)
+    if (has && has !== this.doc.body && has.getClientRects().length && (this.mdoc || has.id !== 'canvas')) return;
+    for (const id of ids) {
+      const e = this.doc.getElementById(id);
+      if (!e) continue;
+      e.focus();
+      if (this.doc.activeElement === e) return;
+    }
   }
 
   /** Open the edit view of the whole model (title, description, format version). */
@@ -1316,6 +1335,7 @@ export class App {
     this.applyZoom();
     this.renderOutline();
     this.updateChrome();
+    this.keepFocus(['new-empty']);
   }
 
   // ------------------------------------------------------------ rendering
@@ -2220,7 +2240,7 @@ export class App {
     const box = this.$('errors');
     while (box.firstChild) box.removeChild(box.firstChild);
     const n = this.loadErrors.length;
-    box.appendChild(el(this.doc, 'h2', {}, [`Could not open ${this.loadErrorName || 'the file'}`]));
+    box.appendChild(el(this.doc, 'h2', { id: 'errors-title', tabindex: '-1' }, [`Could not open ${this.loadErrorName || 'the file'}`]));
     const lead = this.loadErrorLead;
     box.appendChild(
       el(this.doc, 'p', { class: 'muted' }, [
@@ -2244,6 +2264,7 @@ export class App {
     this.loadErrorName = '';
     this.loadErrorLead = '';
     this.updateChrome();
+    this.keepFocus(['new-empty']);
   }
 
   /**
@@ -2397,24 +2418,44 @@ export class App {
   }
 
   /** what announceStatus last said: the model it was about, and its error count */
-  private announced: { doc: ModelDoc | null; errors: number } | null = null;
+  private announced: { doc: ModelDoc | null; errors: number; said: Set<string> } | null = null;
 
   /**
    * The status line is not a live region: it is rebuilt on every change (in a simulation, every few seconds), and a
    * screen reader would read the whole line again each time (A11Y-11). What really changes is said once, in
-   * #status-live: a model opened or closed, and a new error count. Saving, linking and edits have their own toast.
+   * #status-live: a model opened or closed, a new error count, and the message of a problem that an edit has just made
+   * (the field shows it, but nothing reads it out while the focus stays there). Saving, linking and edits have their own toast.
    */
   private announceStatus(): void {
     const live = this.doc.getElementById('status-live');
     const d = this.mdoc;
     const errors = d ? d.errors.length : 0;
     const was = this.announced;
-    this.announced = { doc: d, errors };
+    const texts = d ? d.errors.concat(d.warnings).map((i) => i.message) : [];
+    this.announced = { doc: d, errors, said: new Set(texts) };
+    this.nameModel();
     if (!live || !was) return;
     let say = '';
     if (was.doc !== d) say = d ? `Opened ${d.fileName}: ${this.fileState().text}${errors ? `, ${errors} error${errors > 1 ? 's' : ''}` : ''}.` : 'No model open.';
-    else if (d && was.errors !== errors) say = errors ? `${errors} error${errors > 1 ? 's' : ''} in the model.` : 'No errors in the model.';
+    else if (d) {
+      const fresh = texts.filter((t) => !was.said.has(t));
+      if (was.errors !== errors) say = errors ? `${errors} error${errors > 1 ? 's' : ''} in the model.` : 'No errors in the model.';
+      if (fresh.length) say = `${say ? say + ' ' : ''}${fresh.length > 1 ? `${fresh.length} new problems, the first: ` : 'New problem: '}${fresh[0]}`;
+    }
     if (say && live.textContent !== say) live.textContent = say;
+  }
+
+  /** The page's heading (for a screen reader; the start screen has its own) and the diagram's name: what is open, and where it can be read. */
+  private nameModel(): void {
+    const s = this.session;
+    const h = this.$('model-heading');
+    const title = this.mdoc ? (s && s.model.title) || this.mdoc.fileName : '';
+    if (h.textContent !== title) h.textContent = title;
+    h.hidden = !title;
+    if (this.simulation && s) return;
+    const m = s ? s.model : null;
+    const name = s && m ? `Network diagram, ${s.state.view} view: ${plural(m.devices.length, 'device')}, ${s.state.view === 'physical' ? plural(m.links.length, 'cable') : plural(m.relations.length, 'relation')}. The Objects list holds the same objects.` : 'Network diagram';
+    if (this.svg.getAttribute('aria-label') !== name) this.svg.setAttribute('aria-label', name);
   }
 
   /** The Auto-arrange buttons and the layout status of the shown view (ArrangeController.updateStatus). */
@@ -3093,7 +3134,7 @@ export class App {
       EXAMPLES.forEach((ex, i) => {
         const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
         const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
+        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [(title || ex.name) + (ex.name === FIRST_EXAMPLE ? ' (start here)' : '')]));
       });
     }
   }
@@ -3633,7 +3674,8 @@ export class App {
     this.$('sim-badge').hidden = !v && !w;
     this.setMark(this.$('sim-badge-mark'), w ? w.icon : 'simulation');
     this.$('sim-badge-text').textContent = w ? w.name : 'Simulation running';
-    this.svg.setAttribute('aria-label', v && s ? `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}` : 'Network diagram');
+    if (v && s) this.svg.setAttribute('aria-label', `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}`);
+    else this.nameModel();
     if (!s || (!f && !t && !v && !w)) return;
     if (v) {
       const ended = this.doc.getElementById('sim-ended-live');
@@ -4360,10 +4402,26 @@ export class App {
     this.syncDocGhost();
   }
 
+  /** the last thing done was a first Esc: the next one ends the simulation */
+  private escAsked = false;
+
+  /** Esc in a simulation: its clock, tables and log can't be brought back, so the first Esc only pauses it and says so. */
+  private escapeSimulation(): void {
+    if (this.escAsked) {
+      this.exitSimulation();
+      return;
+    }
+    this.escAsked = true;
+    const running = !!this.simCtl && this.simCtl.playing;
+    if (this.simCtl && running) this.simCtl.setPlaying(false);
+    this.toast(`${running ? 'Paused. ' : ''}Press Esc again to exit the simulation: its clock, tables and log are discarded.`);
+  }
+
   /** End simulation mode: the model's own state, and editing again. */
   exitSimulation(): boolean {
     const sim = this.simulation;
     if (!sim) return false;
+    this.escAsked = false;
     this.simulation = null;
     // editing again first: stopping brings the Objects list and the Inspector back, drawn as they are now
     // (with the lock still set they came back read-only, with the notice and a disabled Exit simulation)
@@ -6136,7 +6194,10 @@ export class App {
       all[i].focus();
     });
 
+    // anything else done in between: the next Esc is a first one again
+    doc.addEventListener('pointerdown', () => (this.escAsked = false), true);
     doc.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') this.escAsked = false;
       const t = e.target as HTMLElement;
       // a modal dialog has the keyboard to itself: no shortcut acts on the page behind it
       if (t && t.closest && t.closest('dialog[open]')) return;
@@ -6167,7 +6228,7 @@ export class App {
         else if (this.ws === 'analyze' && this.session && this.session.state.focus && !inWorkspacePanel(e.target)) this.exitFocus();
         else if ((this.ws === 'experiments' || this.ws === 'analyze') && !inWorkspacePanel(e.target)) void this.exitWorkspace();
         else if (this.ws === 'experiments' || this.ws === 'analyze') return;
-        else if (this.simulation) this.exitSimulation();
+        else if (this.simulation) this.escapeSimulation();
         else if (this.session && this.session.state.focus) this.exitFocus();
         else this.select(null);
       }
@@ -6256,6 +6317,7 @@ export class App {
       return false;
     }
     this.cancelConnection();
+    this.connFrom = focusBar ? (this.doc.activeElement as HTMLElement | null) : null;
     if (this.regionTabs) this.regionTabs.reveal('diagram');
     this.conn = { view, first: e, ref, at: null };
     this.applyConnection();
@@ -6297,13 +6359,22 @@ export class App {
     return true;
   }
 
+  /** what had the keyboard when C started the connection: it gets it back when the connection is cancelled */
+  private connFrom: HTMLElement | null = null;
+
   /** Stop drawing a connection (nothing was added). */
   cancelConnection(say = false): void {
     if (!this.conn) return;
     this.conn = null;
     const bar = this.doc.getElementById('connect-bar');
+    const held = !!bar && bar.contains(this.doc.activeElement);
     if (bar) bar.hidden = true;
     this.applyConnection();
+    if (say && held) {
+      if (this.connFrom && this.connFrom.isConnected) this.connFrom.focus();
+      this.keepFocus(['canvas']);
+    }
+    this.connFrom = null;
     if (say) this.toast('Connection cancelled; nothing was added.');
   }
 

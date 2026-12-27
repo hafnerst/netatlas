@@ -24,7 +24,7 @@ import { Model, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { vlanRangesText } from '../model/derive';
 import { PARAMS } from '../analysis/sim/params';
 import { APP_PARAMS } from '../model/applications';
-import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
+import { IFACE_RE, Issue, LoadResult, loadModel, notAModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
 import { RULESET_KINDS, RulesetKind, RulesetRow, nextId, parseRowId, rowKeys } from '../model/ruleset';
@@ -231,6 +231,8 @@ export class ModelDoc {
     if (res.root.kind !== 'map') {
       return { errors: [{ severity: 'error', line: res.root.line || 1, path: '', message: 'the document must be a mapping starting with "netatlas: 1"' }] };
     }
+    const foreign = notAModel(res.root);
+    if (foreign) return { errors: [{ severity: 'error', line: res.root.line || 1, path: '', message: foreign }] };
     return { doc: new ModelDoc(res.root, fileName, origin), errors: [] };
   }
 

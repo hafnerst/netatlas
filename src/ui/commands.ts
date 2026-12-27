@@ -645,7 +645,7 @@ export function buildCommands(): Command[] {
       run: (app) => app.applyInterfaceHelper('mtu'),
     },
     // ---------------------------------------------------------------- Help
-    { id: 'help.start', label: 'Getting started', group: 'Help', keywords: 'first steps begin introduction tutorial', state: () => on('The first chapters of the manual: open or create a model, save, views, themes'), run: (app) => void app.openHelp('manual', 'open') },
+    { id: 'help.start', label: 'Getting started', group: 'Help', keywords: 'first steps begin introduction tutorial', state: () => on('The first chapter of the manual: your first network, step by step'), run: (app) => void app.openHelp('manual', 'first-network') },
     { id: 'help.keys', label: 'Keyboard shortcuts', group: 'Help', keywords: 'keys hotkeys mouse pointer cheat sheet', state: () => on('Every key and mouse action, in the manual'), run: (app) => void app.openHelp('manual', 'keys') },
     {
       id: 'help.workspace',

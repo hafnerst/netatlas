@@ -24,7 +24,7 @@ import { Device, Interface, Model, ServiceInstance, WIFI_SECURITY, WirelessNetwo
 import { isHostName, settingsClass } from '../model/settings-catalog';
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
-import { Ctx, Reader, allowedNetworks, get, isNull, suggest } from './reader';
+import { Ctx, Reader, allowedNetworks, get, isNull, noDevice, suggest } from './reader';
 import { readGnss } from './gnss';
 import { AppNodes, readApplications } from './applications';
 
@@ -339,7 +339,7 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
     const ifIds = deviceInterfaces(d).map((i) => i.id);
     for (const ref of sn.refs) {
       for (const v of ref.values) {
-        if (ref.kind === 'devices' && !devs.has(v)) c.error(ref.node, ref.path, `"${v}" is not a device of the model${suggest(v, Array.from(devs.keys()))}`);
+        if (ref.kind === 'devices' && !devs.has(v)) c.error(ref.node, ref.path, noDevice(v, devs, 'this entry'));
         if (ref.kind !== 'devices' && ifIds.indexOf(v) < 0) c.error(ref.node, ref.path, `"${d.id}" has no interface "${v}"${suggest(v, ifIds)}`);
       }
     }

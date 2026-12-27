@@ -58,7 +58,7 @@ export async function importExport(ctx: SelfTestContext): Promise<void> {
   check('delete asks for confirmation and counts references', /references? to it will become invalid/.test(q('#modal')!.textContent || ''));
   await answerDialog('delete');
   const dC = app.mdoc as ModelDoc;
-  check('broken references are reported (not silently removed)', !dC.valid && dC.errors.some((e) => /unknown device "muc-rtr"/.test(e.message)) && /muc-rtr/.test(dC.exportText()));
+  check('broken references are reported (not silently removed)', !dC.valid && dC.errors.some((e) => /there is no device "muc-rtr"/.test(e.message)) && /muc-rtr/.test(dC.exportText()));
   check('entities with errors are flagged in the outline', doc.querySelectorAll('#outline .ol-badge.err').length > 0);
   click('#btn-save-as');
   await tick(10);

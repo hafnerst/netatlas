@@ -143,7 +143,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         'start screen: three ways to begin — New model, Open model… (also the drop target), Load example from a picker',
         /^New model/.test((newBtn.textContent || '').trim()) && /^Open model…/.test((openBtn.textContent || '').trim()) && /Choose a YAML file, or drop one here/.test(openBtn.textContent || '') && /drop one here/.test(openBtn.textContent || '') && openBtn.classList.contains('start-drop') &&
           doc.defaultView!.getComputedStyle(openBtn).borderTopStyle === 'dashed' && (q('#empty label[for="start-example"]') as HTMLElement).textContent === 'Load example' && options[0] === 'Choose an example…' && options.length === 1 + EXAMPLES.length &&
-          options.indexOf('Private house — three floors, Wi-Fi on VLANs') === 5 && loadBtn.disabled && doc.querySelectorAll('#empty .start-card').length === 3 && [newBtn, openBtn, pick].every(shownNow),
+          options.indexOf('Private house — three floors, Wi-Fi on VLANs (start here)') === 5 && options.filter((o) => /start here/.test(o)).length === 1 && loadBtn.disabled && doc.querySelectorAll('#empty .start-card').length === 3 && [newBtn, openBtn, pick].every(shownNow),
         options.join(' | '),
       );
       check(
@@ -159,7 +159,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       pick.focus();
       check(
         'start screen: all actions are keyboard-accessible (buttons and a select, in reading order, with visible names)',
-        order.map((e) => e.id).join() === 'new-empty,open-empty,start-example,start-load' && focusable && doc.activeElement === pick && newBtn.tagName === 'BUTTON' && openBtn.tagName === 'BUTTON' && pick.tagName === 'SELECT' &&
+        order.map((e) => e.id).join() === 'new-empty,open-empty,start-example,start-load,start-help' && focusable && doc.activeElement === pick && newBtn.tagName === 'BUTTON' && openBtn.tagName === 'BUTTON' && pick.tagName === 'SELECT' &&
           !!pick.labels && pick.labels.length === 1 && loadBtn.textContent === 'Load',
         order.map((e) => e.id).join(),
       );

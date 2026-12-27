@@ -19,6 +19,7 @@ groups:
   - {id: access, label: Access switches, kind: site}
   - {id: unmanaged, label: Unmanaged switches, kind: site}
   - {id: satellite, label: Time and position, kind: site}
+  - {id: sketch, label: A first sketch, kind: site}
 
 devices:
   - id: r1
@@ -613,8 +614,12 @@ devices:
     services: {gnss: {constellations: [gps], mode: position}}
     interfaces: [{id: rf, stack: opaque, signal_role: gnss_rf}, {id: ser, stack: opaque, signal_role: nav}]
   - {id: gn-mc, type: controller, group: satellite, interfaces: [{id: ser, stack: opaque, signal_role: nav}]}
+  # a first sketch (all info): device-no-type (sk-box), address-no-prefix (sk-pc:e0), cable-no-port (l-sk at sk-pc)
+  - {id: sk-box, group: sketch, interfaces: [e0]}
+  - {id: sk-pc, type: endpoint, group: sketch, interfaces: [{id: e0, ip: 10.98.0.1}]}
 
 links:
+  - {id: l-sk, a: sk-pc, b: "sk-box:e0"}
   - {id: l-gn, a: "gn-gm1:eth0", b: "gn-gm2:eth0"}
   - {id: l-um3-1, a: "um-sw:p1", b: "um3:p1"}
   - {id: l-um3-2, a: "um3:p2", b: "um-pc:eth0"}
