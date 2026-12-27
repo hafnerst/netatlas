@@ -103,16 +103,17 @@ links:
   assert.deepEqual(r.findings.map((f) => f.check), ['snooping-not-configured'], 'only the warning the chapter names');
   assert.equal(r.findings[0].severity, 'warning');
   for (const [from, to] of [['pc1', 'pc2'], ['pc2', 'pc1']]) assert.equal(tracePath(r.model, { from, to }).paths[0].end.kind, 'reached');
-  const ping = (m) => {
+  const ping = (m, at) => {
     const sim = new Simulation(m);
-    sim.runTo(60000);
+    sim.runTo(at);
     const t = sim.sendTest({ from: 'pc1', to: 'pc2', kind: 'icmp' });
     assert.equal(typeof t, 'object', String(t));
-    sim.runTo(75000);
+    sim.runTo(at + 15000);
     return sim.tests().find((x) => x.id === t.id);
   };
-  assert.match(JSON.stringify(ping(r.model)), /answered/);
+  assert.match(JSON.stringify(ping(r.model, 5000)), /answered/, 'from 5 s on, as the chapter says');
+  assert.doesNotMatch(JSON.stringify(ping(r.model, 0)), /answered/, 'before the ports are up');
   const broken = validate.loadModel(text(false)).model;
   assert.notEqual(tracePath(broken, { from: 'pc2', to: 'pc1' }).paths[0]?.end.kind, 'reached');
-  assert.doesNotMatch(JSON.stringify(ping(broken)), /answered/);
+  assert.doesNotMatch(JSON.stringify(ping(broken, 5000)), /answered/);
 });
