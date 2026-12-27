@@ -27,9 +27,9 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (28 types, from routers and switches to PLCs and VMs, and thirteen for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters, GNSS receivers …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; give routers, switches, firewalls, VPN gateways, load balancers, security appliances and access points their configuration (management, users and roles with secret references only, logging, SNMP, security, Layer 2 and Layer 3 settings, rulesets and routing-protocol authentication), shared through device and port profiles; edit ACL, firewall and NAT rules in a table editor with a host list and spreadsheet exchange; and export one device's configuration as YAML; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Model** | Build devices ([28 types](#what-each-device-type-can-do) in five categories: Network, Security, Compute, Equipment and General) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; give routers, switches, firewalls, VPN gateways, load balancers, security appliances and access points their configuration (management, users and roles with secret references only, logging, SNMP, security, Layer 2 and Layer 3 settings, rulesets and routing-protocol authentication), shared through device and port profiles; edit ACL, firewall and NAT rules in a table editor with a host list and spreadsheet exchange; and export one device's configuration as YAML; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, open the **Device view** of one device with everything it connects to, see the connections that settings and services imply (syslog, NTP, AAA, DNS, DHCP relay …) drawn automatically, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
-| **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. **Compare with model…** lists what differs from another model file and what that changes. |
+| **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots (with the paths each one carries alone), and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate, there and back, shows the evidence of each hop and says what to do where the path stops; the consistency checks are in the Problems tab. **Compare with model…** lists what differs from another model file and what that changes. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
 | **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with the parts on each cable, a bill of materials, and cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
 
@@ -39,7 +39,7 @@ It is meant for anyone who designs, documents, reviews or teaches networks:
 |---|---|
 | Home and small office | Wi-Fi with VLANs, a router with DHCP, DNS and NAT, a NAS and IoT devices |
 | Campus, WAN and data center | Tiered switching, OSPF and BGP, VPN tunnels, spine/leaf fabrics with EVPN/VXLAN, virtualization |
-| Embedded, IoT and industrial | Cells and zones, PLCs and HMIs, MQTT, time synchronization with NTP and PTP; racks whose boards share a backplane, with field buses and serial lines drawn next to the Ethernet side |
+| Embedded, IoT and industrial | Cells and zones, PLCs and HMIs, MQTT, time synchronization with NTP and PTP, time and position by satellite; racks whose boards share a backplane, with field buses and serial lines drawn next to the Ethernet side |
 
 ![The logical view of a campus: the core switch with its VLAN interfaces, the Staff, Guest, Servers and Management networks with each member's address, the server room and building as groups, and the automatic connections (syslog, NTP, RADIUS, SNMP, CAPWAP, DHCP relay) as dashed lines](docs/img/readme-logical.png)
 
@@ -96,11 +96,11 @@ VLAN or IP address and never takes a cable. Non-IP ports are joined by
 - **Access and roles** per attachment: peers, or controller and target
   (also *controller and target*, and *monitor*, which only receives).
 - **Direction** per attachment: sends, receives, or both.
-- **Transit** only where it is written: a System may pass data between
-  explicitly grouped non-IP ports of one technology (`opaque_transit`, a
-  fabric switch card); an Adapter or an I/O module may also join different
-  technologies (a USB–GPIB adapter). No other device joins two
-  interconnects.
+- **Transit** only where it is written (`opaque_transit`): a System or an
+  equipment device may pass data, a signal or power on between explicitly
+  grouped non-IP ports (a fabric switch card, a breakout box, a PDU). Data
+  stays within one technology, except on an Adapter or an I/O module (a
+  USB–GPIB adapter). No other type joins two interconnects.
 - A **class**: *data* (the default), *signal* (a trigger, an encoder,
   step/direction, motor phases: outputs, inputs, probes) or *power* (a supply
   line: supplies and loads, and what powers a device through a PDU or a
@@ -119,8 +119,9 @@ What this does **not** establish: enumeration, addressing, arbitration,
 collisions, framing, timing, bandwidth, acknowledgements or replies of the
 technology or its protocol, what an adapter does when it converts between technologies, or any
 electrical behaviour. The data has no content, and its size is only a
-label. Analyze (what breaks, weak spots, failover time), the path trace and
-the experiments cover the IP side only. Details are in
+label. Analyze (what breaks, weak spots, failover time) and the path trace
+cover the IP side only, with one exception: [time and position by
+satellite](#time-and-position-by-satellite). Details are in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md#non-ip-interconnects) and
 [docs/FORMAT.md](docs/FORMAT.md).
 
@@ -130,8 +131,9 @@ NetAtlas can also document the electronics of an experiment or a machine.
 Thirteen equipment types cover it (no user-defined types): **Controller**,
 **Drive**, **Actuator**, **Sensor**, **Detector**, **Instrument**,
 **Source**, **Power**, **I/O module**, **Adapter**, **Connection box**,
-**GNSS receiver** and the generic **Component**, each with kinds (a stepper drive, a linear stage, a
-limit switch, a photodiode, an oscilloscope, a laser, a USB–GPIB adapter …).
+**GNSS receiver** and the generic **Component**, each with kinds (a stepper
+drive, a linear stage, a limit switch, a photodiode, an oscilloscope, a laser,
+a USB–GPIB adapter …; [all of them](#equipment)).
 Their ports are usually non-IP; the interconnects between them are data
 (GPIB, USB, CAN), signal (a TTL trigger, step/direction, motor phases) or
 power (24 V DC). In [`lab-setup.yaml`](examples/lab-setup.yaml) a motion
@@ -140,7 +142,8 @@ drives move an XY stage and a rotation stage, an oscilloscope probes the laser
 trigger, and a 24 V supply reaches the drives through a breakout box: open a
 drive and its details say it is *powered by* that supply. The model is
 documentation with structural checks: signals are not simulated, nothing
-electrical is checked, and a power failure is not analyzed
+electrical is checked, and a power failure is analyzed only for the time and
+position a GNSS receiver gives
 ([limitations](docs/LIMITATIONS.md#equipment-signals-and-power)).
 
 A cable, IP or not, can list its **passive parts**: connectors, cable
@@ -151,6 +154,19 @@ through an RS-232 / USB adapter. The parts are drawn on the cable, named in
 the Device view and listed in the cable and port plan with a bill of
 materials. For the network only a converter's speed and a segment's length
 count ([limitations](docs/LIMITATIONS.md#cable-parts)).
+
+### Time and position by satellite
+
+A **GNSS receiver** and its antenna (a Sensor of kind `gnss_antenna`) can be
+modeled with what connects them: RF cables with splitters, 1PPS, 10 MHz,
+IRIG-B, serial position data, and NMEA over IP. A PTP or NTP clock names the
+receiver as its reference and says how long it keeps time without it
+(holdover). Analyze and the simulation follow each clock, and each device
+that takes its position from a receiver, to the antenna and its power. The
+simulation shows the holdover and its end, and an experiment can remove, jam
+or spoof the signal. [`gnss-timing-position.yaml`](examples/gnss-timing-position.yaml)
+shows it. Satellites, signal levels and accuracy are not modeled
+([limitations](docs/LIMITATIONS.md#time-and-position-by-satellite)).
 
 ### Devices with both
 
@@ -165,38 +181,100 @@ a MIL-STD-1553 port.
 Having both kinds of port on one device does **not** make it a protocol
 converter, a gateway or an application relay. Nothing passes between its
 IP side and its non-IP side, and a non-IP failure does not affect its IP
-communication (only powering the device off stops both). Drawing a
+communication (only powering the device off stops both); it can only take
+away a clock's stated reference or a position. Drawing a
 connection documents it. Only what the model and the simulation define
 moves over it.
 
 ## What each device type can do
 
+There are 28 device types, in the five categories in which the editor offers
+them:
+
+| Category | Device types |
+|---|---|
+| [Network](#network) | Router, Switch, Access point, Load balancer, Cloud |
+| [Security](#security) | Firewall, IDS/IPS, VPN gateway, Security gateway |
+| [Compute](#compute) | Server, Virtual machine, Container, Storage, Endpoint |
+| [Equipment](#equipment) | Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver |
+| [General](#general) | System |
+
 The capabilities come from one resolver (`src/model/capabilities.ts`). The
 [capability matrix in docs/FORMAT.md](docs/FORMAT.md#capabilities) is
 generated from it and has every mode and combination. A capability is what
 a device can do; what actually passes still depends on its interfaces,
-cables, VLANs, routes and policy.
+cables, VLANs, routes and policy. A type's **kind** (a CPE router, an IP
+camera, a servo drive …) names it more closely and may change its icon, but
+never what it does on the network;
+[docs/FORMAT.md](docs/FORMAT.md#device-types) lists every kind.
+
+### Network
 
 | Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
 |---|---|---|---|
-| Router (`router`) | Routing between networks, WAN and internet edge | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels | Routing databases abstracted (no LSA fields, no BGP MED or communities); bridges nothing |
+| Router (`router`) | Routing between networks, WAN and internet edge, a home router with Wi-Fi | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels; its own Wi-Fi networks | Routing databases abstracted (no LSA fields, no BGP MED or communities); bridges only its Wi-Fi networks |
 | Switch (`switch`) | Access, distribution, core, leaf | Bridges by VLAN with spanning tree, MAC learning, LACP/MLAG and IGMP/MLD snooping; as **Layer 3** also routes (VLAN interfaces, DHCP); ACL rows on both; **Unmanaged**: forwards every frame, no VLANs or configuration | A Layer 2 switch routes nothing; static path tracing does not apply spanning-tree blocking |
-| Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | Without a written policy its traffic is not evaluated; no application identification, TLS inspection, user identities or vendor rule syntax |
 | Access point (`ap`) | Wi-Fi access | Bridges its Wi-Fi networks (on VLANs) to its wired side; standalone or controller-managed | No radio model (channels, coverage, roaming); WPA is a label; traffic tunneled to a controller is not simulated |
-| Load balancer (`load_balancer`) | Service front end | Routes; ends client connections and passes them to its pool members; TCP health checks | Relays TCP only; one connection each way |
-| IDS/IPS (`ids_ips`) | Inspection | **Inline**: passes traffic between paired ports and may block it; **Passive**: receives copies from a TAP and alerts | Matches protocols and ports only; no signatures or payload inspection |
-| VPN gateway (`vpn_gateway`) | VPN termination | Terminates its VPN tunnels; forwards only to and from them | No plain transit |
-| Security gateway (`security_gateway`) | Cross-domain boundary | Transfers between exactly two domains what its policy permits, as a filtering bridge, a filtering router or a protocol break | A model of a boundary, not of a product; a protocol break models HTTPS requests, DNS queries and syslog only |
-| Server (`server`), Virtual machine (`vm`), Container (`container`) | Hosts, services, virtualization | End systems with applications and network services (DHCP, DNS, …); a server hosts VMs and containers; a VM may host containers, and as a virtual router or firewall routes | VMs and containers have no ports of their own; no CPU or memory model (an inventory is only compared) |
-| Storage (`storage`) | NAS, SAN, backup | An end system with applications; its storage protocols' ports are open | NFS, SMB and iSCSI themselves are not simulated |
-| Endpoint (`endpoint`) | PCs, phones, printers, cameras, IoT, PLCs, HMIs | An end system with applications; sends test traffic | A kind (PLC, HMI, camera …) is an icon only, never a different behaviour |
+| Load balancer (`load_balancer`) | Service front end | Routes; ends client connections and passes them to its pool members; TCP health checks | Relays TCP only; one connection each way; no layer 7 rules or TLS offload |
 | Cloud (`cloud`) | Internet, carrier, MPLS service, mobile network | An external network crossed as one Layer 3 hop with its latency and loss | Its inside is not modeled |
-| System (`system`) | Whatever its required **purpose** says | **Host** (an end system), **Layer 2 forwarder**, **Layer 3 forwarder**, **Inline**, **Passive monitor**, **Pass-through** (a TAP or patch panel without an IP stack) or **External network**; the only type that may pass non-IP data between its own ports (`opaque_transit`) | Behaves only as its purpose says; its name, kind or icon never adds behaviour |
+
+### Security
+
+| Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
+|---|---|---|---|
+| Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | Without a written policy its traffic is not evaluated; no application identification, TLS inspection, user identities or vendor rule syntax |
+| IDS/IPS (`ids_ips`) | Inspection | **Inline**: passes traffic between paired ports and may block it; **Passive**: receives copies from a TAP and alerts | Matches protocols and ports only; no signatures or payload inspection |
+| VPN gateway (`vpn_gateway`) | VPN termination | Terminates its VPN tunnels; forwards only to and from them | No plain transit; remote-access client logins are not simulated |
+| Security gateway (`security_gateway`) | Cross-domain boundary | Transfers between exactly two domains what its policy permits, as a filtering bridge, a filtering router or a protocol break | A model of a boundary, not of a product; transfers nothing until its implementation is chosen; a protocol break models HTTPS requests, DNS queries and syslog only |
+
+### Compute
+
+| Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
+|---|---|---|---|
+| Server (`server`) | Hosts, services, virtualization | An end system with applications and network services (DHCP, DNS, …); hosts VMs and containers | Forwards nothing for others; no CPU or memory model (an inventory is only compared) |
+| Virtual machine (`vm`) | A guest of a server | As a server, on its host's virtual switches; may host containers; with **Supports Layer 3** it routes, as a virtual router or firewall | No ports of its own; hosts no VMs |
+| Container (`container`) | A guest of a server or a VM | An end system with applications and network services | No ports of its own; hosts nothing |
+| Storage (`storage`) | NAS, SAN, backup | An end system with applications; its storage protocols' ports are open | NFS, SMB and iSCSI themselves are not simulated |
+| Endpoint (`endpoint`) | PCs, phones, printers, cameras, IoT, PLCs, HMIs | An end system with applications; may send test traffic on its own | A kind (PLC, HMI, camera …) is an icon only, never a different behaviour |
+
+### Equipment
+
+All thirteen behave the same way on the network: with a network port each is
+an end system (an address or DHCP, ping, a default gateway, PTP and
+applications) that forwards nothing and runs no DHCP or DNS service. What
+sets them apart is their role in a setup and their kinds. They are mostly
+joined by [signal, power and data interconnects](#non-ip-components-and-interconnects)
+between non-IP ports, and each may pass a signal, power or data on between
+ports that you group (`opaque_transit`). Signals are not simulated and
+nothing electrical is checked.
+
+| Device type (`type`) | What it stands for (kinds) | Specific to it |
+|---|---|---|
+| Controller (`controller`) | PLC, motion controller, microcontroller, FPGA board, single-board computer, DAQ, safety or robot controller | The machine side of automation; a PLC seen from the IT side can be an Endpoint instead |
+| Drive (`drive`) | Stepper or servo drive, frequency inverter, piezo or valve driver | |
+| Actuator (`actuator`) | Motor, linear or rotation stage, goniometer, valve, pump, shutter, gripper, heater | |
+| Sensor (`sensor`) | Temperature, pressure, position, limit switch, flow, level, force, vibration, humidity, current, voltage, light, GNSS antenna | A GNSS antenna states its bands and how it is powered; a receiver's time and position depend on it |
+| Detector (`detector`) | Photodiode, photomultiplier, camera, spectrometer, particle detector | |
+| Instrument (`instrument`) | Oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in amplifier, power meter, counter | |
+| Source (`source`) | Laser, light, X-ray or RF source | |
+| Power (`power`) | Power supply, UPS, PDU, battery, converter | What it supplies is shown (*Supplies*, *Powered by*); losing a supply is analyzed only for GNSS receivers and antennas |
+| I/O module (`io_module`) | Digital or analog I/O, fieldbus coupler, remote I/O, ADC / DAC board | May join data interconnects of different technologies |
+| Adapter (`adapter`) | USB–serial, USB–GPIB or CAN adapter, protocol converter, level shifter | May join data interconnects of different technologies |
+| Connection box (`connection_box`) | Breakout or junction box, terminal block, feedthrough, patch box | |
+| Component (`component`) | Anything else | Named by its kind, which is required (`kind: other` with a `kind_label`) |
+| GNSS receiver (`gnss_receiver`) | Timing receiver or time server, navigation receiver | Gives clocks their reference and devices their position; may serve NTP and PTP. No satellites, signal levels or accuracy; resistance to jamming is taken as stated |
+
+### General
+
+| Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
+|---|---|---|---|
+| System (`system`) | Whatever its required **purpose** says | **Host** (an end system), **Layer 2 forwarder**, **Layer 3 forwarder**, **Inline**, **Passive monitor**, **Pass-through** (a TAP or patch panel without an IP stack) or **External network**; like equipment, it may pass non-IP data, signals or power between its own ports (`opaque_transit`) | Behaves only as its purpose says; its name, kind or icon never adds behaviour |
 
 **Non-IP participation**: every type except VM and container can have
-non-IP ports and take part in interconnects. On each interconnect an
+non-IP ports and take part in interconnects. On a data interconnect an
 attachment is a controller, a target, both, a peer or a receive-only
-monitor, and sends, receives or both. With illustrative data only, no
+monitor, and sends, receives or both; on a signal it is an output, an input
+or a probe, on power a supply or a load. Data is illustrative only, no
 technology protocol is emulated (see [above](#non-ip-components-and-interconnects)).
 
 ## Model, analyze, simulate: what each establishes
@@ -216,8 +294,8 @@ performance, availability or compliance.
 
 **Analysis** looks at the architecture as it is written down, or at a
 snapshot of a running simulation: whether a source can use an application
-or service (addresses, name resolution, path, policy and listener, each said
-apart), how each network's addresses are allocated, which cable, device or
+or service and gets its answer back (addresses, name resolution, path, policy
+and listener, each said apart), how each network's addresses are allocated, which cable, device or
 LAG cuts something off or takes a service away, what changes when the
 devices and cables you turn off are unavailable, the path MTU, and which
 settings contradict each other. Each of
@@ -229,7 +307,7 @@ sends anything.
 
 ![The one Analyze view in the dark theme: the switches of every device and cable on the left with one cable off, the diagram with what is lost marked, and on the right what breaks and how long until the network notices, with two static routes that never notice](docs/img/readme-analyze.png)
 
-*Analyze on `enterprise-campus.yaml` with the cable between core and distribution turned off: four devices lost; the ports notice at once, and the access points' static default routes behind the switch never notice (the traffic is lost until someone fixes it). The weak spots and the addressing follow below.*
+*Analyze on `enterprise-campus.yaml` with the cable between core and distribution turned off: four devices lost; the ports notice at once, and the access points' static default routes behind the switch never notice (the traffic is lost until someone fixes it). The weak spots follow below; Addressing is folded to one line at the bottom.*
 
 ![Trace path in the dark theme: the question on the left, the answer and what is established at the bottom, the evidence of a hop on the right, and the path marked in the physical view of a hybrid cloud](docs/img/readme-analysis.png)
 
@@ -245,11 +323,11 @@ learned tables (ARP, MAC, DHCP leases, routes) as they form. Under
 | **Send network packets** | Whether a ping, TCP or UDP exchange gets through, and where and why it doesn't |
 | **Join / Leave multicast group**, **Start multicast stream** | How IGMP / MLD, snooping and PIM deliver a stream, and to whom |
 | **Start application** | How an application's requests, periodic messages or MQTT publications travel |
-| **Send illustrative data** | Where data may go over the non-IP interconnects under their roles, directions and transit, and where it stops |
+| **Send illustrative data**, **Non-IP failures** | Where data may go over the non-IP interconnects under their roles, directions and transit, and where it stops |
 | **Interface actions**, a device's **Power off** | How the network reacts to a failure, a shut port or a flapping link, and how it recovers |
 
 Saved **experiments** repeat a sequence of such events from a clean start
-and compare runs; an **execution scope** runs one part of a larger model.
+and compare runs, and can also take away, jam or spoof a satellite signal; an **execution scope** runs one part of a larger model.
 Each message can be opened in the **packet inspector**, layer by layer.
 Simulated packets exist only inside NetAtlas: nothing is sent to your real
 network.
@@ -272,7 +350,7 @@ models and what it leaves out (its ⓘ note in the editor and in
 | Routing and redundancy | Static routes, OSPF, IS-IS, BGP, EIGRP, RIP and RIPng, BFD, VRRP, HSRP, GLBP, CARP | Sessions, timers and routes with standard default metrics, a bounded routing policy, BGP's one best path and route reflection; databases abstracted (no LSA fields, no BGP MED or communities) |
 | Multicast | IGMP/MLD, PIM sparse, SSM and dense mode | Membership, queriers, joins and forwarding |
 | Tunnels and overlays | IPsec, GRE, WireGuard, VXLAN, EVPN, MPLS L3VPN, SD-WAN | From full exchanges (IPsec) to session or encapsulation only |
-| Applications, messaging and timing | TCP/UDP application profiles, MQTT 5.0, NTP, PTP (IEEE 1588 default profile) | Messages and state; no measured clock accuracy |
+| Applications, messaging and timing | TCP/UDP application profiles, MQTT 5.0, NTP, PTP (IEEE 1588 default profile), satellite time and position (GNSS references with holdover, NMEA 0183) | Messages and state; no measured clock accuracy |
 | Non-IP interconnects | USB, serial lines, buses, backplanes, fabrics (technology as text) | Connectivity validated and drawn; illustrative data only, no technology protocol |
 
 Some services are checked for consistency without being simulated, and a
@@ -296,7 +374,10 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the fourteen built-in examples.
+   **Load example** for one of the fourteen built-in examples. New to
+   NetAtlas? **New here? First steps** on the start screen opens a manual
+   chapter that builds a small network step by step; *Private house* is a
+   good example to begin with.
 4. **Explore, analyze or simulate**: switch between **Physical** and
    **Logical** in the toolbar, select objects to edit them, press `V` for
    a device's **Device view**, and use the **Analyze** and **Simulate**
@@ -441,12 +522,12 @@ for example `python3 -m http.server 8000`, and open
 
 The ruleset editor's **Export…** writes a device's communication matrix or
 NAT rules as a file to edit in a spreadsheet, and **Import…** reads it back:
-you see what changes before anything is written, and the import is one step
-in **Edit → Undo**.
+you see what changes before anything is written, and the import is one undo
+step (`Ctrl+Z`).
 
 | Format | What it holds |
 |---|---|
-| `.xlsx` (recommended) | The rows as an Excel table with the exact column names in groups (row 1: Source, Destination, Protocol, Decision, Extras; row 2: the column names; optional columns have a lighter header), dropdowns from a `Defines` sheet, warnings by formulas (an empty field to fill in, a value not in the list, a field that does not apply, a malformed IPv4 range, port or ICMP value), and a `Legend` sheet explaining every column with an example. No macros; NetAtlas checks every cell again on import. |
+| `.xlsx` (recommended) | The rows as an Excel table with the exact column names in groups (row 1: the groups, for a communication matrix Source, Destination, Protocol, Decision and Extras; row 2: the column names; optional columns have a lighter header), dropdowns from a `Defines` sheet, warnings by formulas (an empty field to fill in, a value not in the list, a field that does not apply, a malformed IPv4 range, port or ICMP value), and a `Legend` sheet explaining every column with an example. No macros; NetAtlas checks every cell again on import. |
 | `.csv` | Only the values: one row per rule, the columns in order, UTF-8, comma-separated. Opening a CSV in Excel or LibreOffice can turn `80,443` or `1-12` into a number or a date (in LibreOffice choose *Text* for the columns when it asks); the `.xlsx` keeps them as typed. |
 
 The last column, `netatlas-id`, is filled by NetAtlas: **you never need to

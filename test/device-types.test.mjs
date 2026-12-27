@@ -1,7 +1,9 @@
 // Device types: the format allows exactly the 28 types below (or no type): 15 of networks, 13 of equipment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, validate, model, example, exampleNames, panels, scene } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { load, validate, model, example, exampleNames, panels, root, scene } from './helpers.mjs';
 
 const types = load('model/device-types.js');
 const icons = load('diagram/icons.js');
@@ -146,4 +148,25 @@ test('the examples use only the allowed types', () => {
   for (const f of exampleNames) {
     for (const d of model(example(f)).devices) assert.ok(d.type === 'generic' || types.isDeviceType(d.type), `${f}: ${d.id} has type ${d.type}`);
   }
+});
+
+test('the README lists every type once, in its category of the type picker', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const start = readme.indexOf('\n## What each device type can do\n');
+  assert.ok(start > 0);
+  const chapter = readme.slice(start + 1, readme.indexOf('\n## ', start + 1));
+  const overview = chapter.split('\n### ')[0];
+  const parts = chapter.split('\n### ').slice(1);
+  assert.deepEqual(parts.map((p) => p.split('\n')[0]), types.TYPE_GROUPS.map((g) => g.label));
+  types.TYPE_GROUPS.forEach((g, i) => {
+    const want = types.DEVICE_TYPES.filter((t) => t.group === g.id);
+    // the detailed table: "| Label (`id`) | …"
+    const rows = parts[i].split('\n').filter((l) => /^\| [^|]*\(`[a-z_]+`\) \|/.test(l) && !l.startsWith('| Device type (`type`) |')).map((l) => l.split('|')[1].trim());
+    assert.deepEqual(rows.slice().sort(), want.map((t) => `${t.label} (\`${t.id}\`)`).sort(), g.label);
+    // the overview's row
+    const row = overview.split('\n').find((l) => l.startsWith(`| [${g.label}](`));
+    assert.ok(row, `${g.label} in the overview`);
+    assert.deepEqual(row.split('|')[2].split(',').map((x) => x.trim()).sort(), want.map((t) => t.label).sort(), `${g.label} in the overview`);
+  });
+  assert.ok(chapter.includes(`There are ${types.DEVICE_TYPES.length} device types`));
 });
