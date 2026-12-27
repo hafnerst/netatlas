@@ -62121,12 +62121,12 @@ for (const c of this.cands)
 this.put(c, structuralImpact(model, c));
 this.sort();
 }
-step(budget = 30, clock = () => Date.now()) {
+step(budget = 30, clock = () => Date.now(), most = 4) {
 const end = clock() + budget;
-while (this.next < this.cands.length) {
+for (let n = 0; this.next < this.cands.length;) {
 const c = this.cands[this.next++];
 this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true));
-if (clock() >= end)
+if (++n >= most || clock() >= end)
 break;
 }
 this.fraction = this.cands.length ? this.next / this.cands.length : 1;

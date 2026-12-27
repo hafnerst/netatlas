@@ -783,13 +783,16 @@ export class WeakSpotsJob {
     this.sort();
   }
 
-  /** Count for about `budget` ms of the page's time, one candidate at least; true when all are counted. */
-  step(budget = 30, clock: () => number = () => Date.now()): boolean {
+  /**
+   * Count for about `budget` ms of the page's time and at most `most` candidates, one at least; true when all are counted.
+   * (The count bounds a slice where the clock stands still inside a task, as under a browser's virtual time.)
+   */
+  step(budget = 30, clock: () => number = () => Date.now(), most = 4): boolean {
     const end = clock() + budget;
-    while (this.next < this.cands.length) {
+    for (let n = 0; this.next < this.cands.length; ) {
       const c = this.cands[this.next++];
       this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true));
-      if (clock() >= end) break;
+      if (++n >= most || clock() >= end) break;
     }
     this.fraction = this.cands.length ? this.next / this.cands.length : 1;
     this.done = this.next >= this.cands.length;
