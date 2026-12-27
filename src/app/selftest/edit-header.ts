@@ -225,6 +225,27 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
       shownAt > 0 && visible && ta().scrollTop === 0 && bandOk(),
       `${shownAt} ${visible} ${ta().scrollTop}`,
     );
+    // what the shown view never draws: said under the name, with the way to the view that draws it
+    click('[data-tab="edit"]');
+    app.setView('physical');
+    app.select('device:hq-log');
+    await tick();
+    const none = !q('#side-body .ih-elsewhere');
+    app.setView('logical');
+    app.select('link:l-hq-isp2');
+    await tick();
+    const note = q('#side-body .ih-elsewhere') ? q('#side-body .ih-elsewhere')!.textContent || '' : '';
+    click('#side-body [data-act="show-in"]');
+    await tick();
+    check('a cable selected in the Logical view: its header says it is not drawn there; Show in Physical switches, keeps it selected, and the note is gone', none && note === 'Not drawn in the Logical view. Show in Physical' && app.session!.state.view === 'physical' && app.session!.state.selected === 'link:l-hq-isp2' && !q('#side-body .ih-elsewhere'), note);
+    // cables to a whole device are attachments too
+    app.select('device:inet');
+    await tick();
+    const sum = Array.from(doc.querySelectorAll('#side-body .fold-sum')).map((e) => e.textContent || '').join(' | ');
+    check('a cloud whose cables name no port says how many end at it (never just “0 ports”)', /\d+ cables, no named ports/.test(sum) && !/\b0 ports/.test(sum), sum);
+    // the headings of the Objects list: the count in its own element, never cut off
+    const heads = Array.from(doc.querySelectorAll('#outline .ol-toggle')) as HTMLElement[];
+    check('Objects list: every heading shows its whole count at any width', heads.length > 3 && heads.every((h) => /^ \(\d+\)$/.test(h.querySelector('.ol-count')!.textContent || '') && h.querySelector('.ol-count')!.scrollWidth <= h.querySelector('.ol-count')!.clientWidth + 1), heads.map((h) => h.textContent).join(' | '));
     app.select(null);
     click('[data-tab="legend"]');
   }

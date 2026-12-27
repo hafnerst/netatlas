@@ -33,6 +33,31 @@ export async function pathTracer(ctx: SelfTestContext): Promise<void> {
     (q('#trace-go') as HTMLElement).click();
     await tick();
     check('an unknown destination is refused with the reason, at the field', /Destination: “nowhere” is no device/.test(q('#trace-error') ? q('#trace-error')!.textContent || '' : '') && (q('#trace-to') as HTMLElement).getAttribute('aria-invalid') === 'true' && (q('#mb-trace') as HTMLElement).hidden);
+    // a device's label is as good as its id, when one device has it; the refusal stands at the field
+    const hint = q('#trace-to-bind') as HTMLElement;
+    const atField = !!q('#trace-error')!.closest('.tf-row')!.querySelector('#trace-to') && hint.hidden;
+    app.setTraceForm({ from: 'internet', to: 'hq-log' });
+    (q('#trace-go') as HTMLElement).click();
+    await tick();
+    check('the reason stands in place of the hint, beside its field; a label typed as an end is taken for its device and written as its id', atField && (q('#trace-from') as HTMLInputElement).value === 'inet' && !q('#trace-error'), (q('#trace-from') as HTMLInputElement).value);
+    const f0 = q('#trace-from') as HTMLInputElement;
+    f0.blur();
+    f0.focus();
+    check('focusing From selects what it holds', f0.selectionStart === 0 && f0.selectionEnd === f0.value.length && f0.value.length > 0);
+    // what to do about a stop: a sentence and the way to the field (the analysis names it; here one is put in)
+    app.setTraceForm({ from: 'muc-rtr', to: 'hq-log' });
+    (q('#trace-go') as HTMLElement).click();
+    await tick();
+    Object.assign(app.currentTrace()!.check, { remedies: [{ way: 'there', text: 'hq-log has no default gateway: set one', at: { ref: 'device:hq-log', field: 'routes' } }] });
+    app.openTrace();
+    await tick();
+    const todo = q('#trace-remedies') ? q('#trace-remedies')!.textContent || '' : '';
+    if (q('#trace-remedies [data-remedy]')) (q('#trace-remedies [data-remedy]') as HTMLElement).click();
+    await tick(60);
+    const landed = doc.activeElement ? doc.activeElement.closest('[data-cat]') : null;
+    check('a stopped trace says what to do; its button leaves Analyze, selects the device and puts the focus in the part of its form', /hq-log has no default gateway: set one\./.test(todo) && app.workspace() === 'edit' && app.session!.state.selected === 'device:hq-log' && !!landed && landed.getAttribute('data-cat') === 'routing', `${todo} | ${app.workspace()} | ${landed ? landed.getAttribute('data-cat') : doc.activeElement && doc.activeElement.outerHTML.slice(0, 120)}`);
+    app.openTrace();
+    await tick();
     // a real trace, with the return path
     app.setTraceForm({ from: 'muc-rtr:lan0', to: 'hq-log', back: true });
     (q('#trace-go') as HTMLElement).click();

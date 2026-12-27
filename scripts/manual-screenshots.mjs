@@ -35,6 +35,10 @@ const around = (rs, m = 12) => {
   return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) + m - x, h: Math.max(...rs.map((r) => r.y + r.h)) + m - y };
 };
 
+/** What the pictures' WebP quality is multiplied with, and the least one used. */
+const QUALITY = 0.62;
+const LEAST_QUALITY = 22;
+
 async function main() {
   if (!existsSync(html)) {
     console.error('build/netatlas-test.html not found: run "npm run build" first');
@@ -46,7 +50,8 @@ async function main() {
   const only = process.env.SHOTS ? process.env.SHOTS.split(',').map((x) => x.trim()) : null;
   const save = async (name, clip, opts) => {
     if (only && only.indexOf(name) < 0) return;
-    const data = await page.shot(clip, opts);
+    // every picture is embedded in the page: a WebP quality at which 11 px text is still read easily, no more
+    const data = await page.shot(clip, { ...opts, quality: Math.max(LEAST_QUALITY, Math.round(((opts && opts.quality) || 82) * QUALITY)) });
     writeFileSync(join(outDir, name + '.webp'), data);
     saved.push(`${name}.webp ${(data.length / 1024).toFixed(1)} KiB`);
   };
@@ -524,7 +529,7 @@ relations:
       await page.settle(200);
       await save('sim-start', around([await page.rect('#modal')], 4), { scale: 0.75, quality: 40 });
       // Senders in the dialog: the routers chosen with By type ▾
-      await page.eval(`(() => { document.getElementById('sim-pd-senders-bytype').click(); Array.from(document.querySelectorAll('#sim-pd-senders .snd-menuitem')).find((b) => /^Routers/.test(b.textContent)).click(); document.getElementById('sim-pd-senders').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      await page.eval(`(() => { document.getElementById('sim-pd-senders-toggle').click(); document.getElementById('sim-pd-senders-bytype').click(); Array.from(document.querySelectorAll('#sim-pd-senders .snd-menuitem')).find((b) => /^Routers/.test(b.textContent)).click(); document.getElementById('sim-pd-senders').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(200);
       await save('senders', around([await page.rect('#sim-pd-senders')], 6), { quality: 50 });
       await page.eval(`document.querySelector('#modal [data-value="cancel"]').click(), sessionStorage.clear(), true`);

@@ -74,10 +74,10 @@ export async function dhcpDns(ctx: SelfTestContext): Promise<void> {
     check(`${theme}: Show DHCP leases (srv), Show DNS zone (srv) and Show DNS cache (pc1) show their tables in the panel’s status side`, tables.every((x) => x), tables.join());
     const wrap = q('#canvas-wrap') as HTMLElement;
     const after = doc.defaultView!.getComputedStyle(wrap, '::after');
-    const badge = q('.sim-badge') as HTMLElement;
+    const said = q('#mb-sim') as HTMLElement;
     check(
-      `${theme}: the indicator: a solid 2 px inset border that catches no click, and the “Simulation running” label`,
-      /inset/.test(after.boxShadow) && /2px/.test(after.boxShadow) && after.pointerEvents === 'none' && !!badge && /Simulation running/.test(badge.textContent || '') && doc.defaultView!.getComputedStyle(badge).borderTopStyle === 'solid',
+      `${theme}: the indicator: a solid 2 px inset border that catches no click, and the banner that names the simulation (once: no second label in the corner)`,
+      /inset/.test(after.boxShadow) && /2px/.test(after.boxShadow) && after.pointerEvents === 'none' && !said.hidden && /Simulation/.test(said.textContent || '') && !q('.sim-badge'),
       after.boxShadow,
     );
     const liveOf = (e: Element | null): Element | null => (e ? e.closest('[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]') : null);

@@ -13,6 +13,8 @@ import { ParamDef, ParamValue, LAYER_TITLES, fieldText, fieldUnit, formatValue, 
 import { el } from './dom';
 
 export interface ParamEditorOpts {
+  /** one line that opens the layers, closed at first (the Start simulation dialog) */
+  folds?: boolean;
   /** a prefix for the element ids (the dialog's and the window's forms are on the page together) */
   id: string;
   /** the simulation-wide values that differ from their defaults */
@@ -40,11 +42,15 @@ export function paramEditor(doc: Document, opts: ParamEditorOpts): ParamEditor {
   const root = el(doc, 'div', { class: 'psecs', id: opts.id });
   const resetAll = el(doc, 'button', { type: 'button', class: 'mini', id: opts.id + '-reset-all' }, ['Reset all']) as HTMLButtonElement;
   const titleId = opts.id + '-title';
+  const note = el(doc, 'p', { class: 'muted small psecs-note' }, ['Values set on a cable, relation or device take precedence.']);
+  // (folded: one line that says whether any value differs from its default, or is wrong)
+  const sum = el(doc, 'span', { class: 'psecs-sum' });
+  const toggle = el(doc, 'button', { type: 'button', class: 'sp-toggle snd-toggle', id: opts.id + '-toggle', 'aria-expanded': 'false' }, [el(doc, 'span', { class: 'psec-caret', 'aria-hidden': 'true' }, ['▸']), 'Layer 1–4 parameters ', sum]);
   root.appendChild(
     el(doc, 'div', { class: 'psec-tools' }, [
-      el(doc, opts.heading || 'h3', { class: 'psecs-title', id: titleId }, ['Layer 1–4 parameters']),
+      el(doc, opts.heading || 'h3', { class: 'psecs-title', id: titleId }, opts.folds ? [toggle] : ['Layer 1–4 parameters']),
       resetAll,
-      el(doc, 'p', { class: 'muted small psecs-note' }, ['Values set on a cable, relation or device take precedence.']),
+      note,
     ]),
   );
   root.setAttribute('aria-labelledby', titleId);
@@ -71,6 +77,7 @@ export function paramEditor(doc: Document, opts: ParamEditorOpts): ParamEditor {
       s.count.textContent = n ? ` · ${n} modified` : '';
     }
     resetAll.disabled = state.size === 0;
+    sum.textContent = bad.size ? `(${bad.size} not valid)` : state.size ? `(${state.size} modified)` : '(defaults)';
     if (opts.onValidity) opts.onValidity(bad.size === 0);
   };
 
@@ -170,6 +177,15 @@ export function paramEditor(doc: Document, opts: ParamEditorOpts): ParamEditor {
     });
     root.appendChild(el(doc, 'section', { class: 'psec', 'data-layer': String(layer) }, [el(doc, opts.heading === 'h2' ? 'h3' : 'h4', { class: 'psec-head' }, [btn]), body]));
     sections.push({ layer, keys, reset, count });
+  }
+  if (opts.folds) {
+    const show = (open: boolean): void => {
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      resetAll.hidden = note.hidden = !open;
+      for (const x of Array.from(root.querySelectorAll('.psec'))) (x as HTMLElement).hidden = !open;
+    };
+    toggle.addEventListener('click', () => show(toggle.getAttribute('aria-expanded') !== 'true'));
+    show(false);
   }
   resetAll.addEventListener('click', () => {
     for (const s of sections) s.reset.click();

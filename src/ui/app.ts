@@ -39,6 +39,7 @@ import { ThemeController, applyTheme, themeButtonText } from './theme';
 import { ReportDiagram, designReportHtml, designReportPdf, reportViews, viewCaption } from './design-report';
 import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
 import { svgToVectors } from './vector-walk';
+import { applyFar, clearFar, farStep } from './far-view';
 import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { exportDevice } from '../analysis/device-config';
@@ -162,6 +163,11 @@ export interface LoadOutcome {
   ok: boolean;
   errors: Issue[];
   warnings: Issue[];
+}
+
+/** The one view that draws a kind of object (null: both do, or neither). */
+function homeView(kind: string): View | null {
+  return kind === 'link' || kind === 'interconnect' ? 'physical' : kind === 'relation' || kind === 'network' ? 'logical' : null;
 }
 
 export class App {
@@ -293,6 +299,11 @@ export class App {
       openRulesets: (kind, device) => void this.openRulesetEditor(kind, device),
       openDoc: (href) => this.openDocLink(href),
       deviceView: (id) => this.openDeviceView(id),
+      drawnElsewhere: (ref) => {
+        const home = homeView(splitRef(ref)[0]);
+        return home && this.session && this.session.state.view !== home ? home : null;
+      },
+      showInView: (ref) => this.showObject(ref),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
       portsChosen: (device, ports) => {
         this.pickedPorts = { device, ports };
@@ -647,6 +658,7 @@ export class App {
     ['analyze-btn', 'analyze-menu'],
     ['simulate-btn', 'simulate-menu'],
     ['help-btn', 'help-menu'],
+    ['edit-btn', 'edit-menu'],
   ];
 
   /**
@@ -1556,6 +1568,24 @@ export class App {
     if (c) c.focus();
   }
 
+  /** Leave the workspace and open an object's form at a field, with the focus in it (what to do about a stopped trace). */
+  async openInEdit(ref: string, field?: string): Promise<void> {
+    if (this.ws !== 'edit' && !((await this.exitWorkspace()) && this.workspace() === 'edit')) return;
+    if (field) this.openField(ref, field);
+    else {
+      this.tab = 'edit';
+      this.select(ref, true);
+      if (this.regionTabs) this.regionTabs.reveal('inspector');
+    }
+    const side = this.$('side-body');
+    if (!field || side.contains(this.doc.activeElement)) return;
+    // no field of that name: the part of the form that holds it, at its first control (a list without an entry: the button that adds one)
+    const part = side.querySelector(`[data-cat="${field === 'routes' || field === 'via' ? 'routing' : field === 'ip' ? 'interfaces' : cssEscape(field)}"]`);
+    const within = part ? (Array.prototype.slice.call(part.querySelectorAll('details input:not([disabled]), details select:not([disabled]), details button:not([disabled])')) as HTMLElement[]) : [];
+    const c = within.find((e) => !e.closest('[hidden]')) || (part && (part.querySelector('button:not([disabled]):not(.cat-info)') as HTMLElement | null));
+    if (c) this.focusInForm(c);
+  }
+
   /** Shift/Ctrl+click on a movable object in the diagram: it joins the selection, or leaves it. */
   toggleSelect(ref: string): void {
     if (!this.session) return;
@@ -1620,11 +1650,26 @@ export class App {
     this.applyZoom();
   }
 
+  /** how far out the drawn scene is shown (ui/far-view.ts) */
+  private far: { step: number; scene: Element | null } = { step: 0, scene: null };
+
   private applyZoom(): void {
     const z = this.zoom;
     this.viewport.setAttribute('transform', `translate(${round(z.tx)} ${round(z.ty)}) scale(${Math.round(z.k * 10000) / 10000})`);
     const pct = this.doc.getElementById('zoom-level');
     if (pct) pct.textContent = Math.round(z.k * 100) + '%';
+    this.syncFar();
+  }
+
+  /** From far away each box shows its name and icon only, as large as it can (ui/far-view.ts); while connecting the ports stay in sight. */
+  private syncFar(): void {
+    const z = this.zoom;
+    const far = this.conn || !this.session ? 0 : farStep(z.k);
+    const scene = this.viewport.firstElementChild;
+    if (this.session && (far !== this.far.step || scene !== this.far.scene)) {
+      this.far = { step: far, scene };
+      applyFar(this.svg, this.session.model, far ? z.k : 1);
+    }
   }
 
   fit(): void {
@@ -3604,7 +3649,13 @@ export class App {
     }
   }
 
-  /** The banner over the diagram while an analysis mode is on: a row for focus mode, a row for the path trace. */
+  /** What a model with errors means for a result of Analyze ('' without errors). */
+  private errorsNote(): string {
+    const n = this.mdoc ? this.mdoc.errors.length : 0;
+    return n ? `The model has ${plural(n, 'error')}: results may be incomplete` : '';
+  }
+
+  /** The banner over the diagram while an analysis mode is on: a row for focus mode, a row for the workspace with its path trace. */
   private updateModeBanner(): void {
     const s = this.session;
     const f = s ? s.state.focus : null;
@@ -3615,7 +3666,7 @@ export class App {
     banner.hidden = !f && !t && !v && !w;
     // a short window: the workspace's name and Exit sit in the header as a pill, and its banner row only speaks
     const pill = !!(v || w) && this.shortWindow();
-    this.updateWorkspacePill(pill, w ? w.name : 'Simulation', w ? w.icon : 'simulation', v ? 'sim.exit' : 'ws.exit', v ? `${this.simNote()}. The model is unchanged; editing is paused.` : w ? (this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine()) : '');
+    this.updateWorkspacePill(pill, w ? w.name : 'Simulation', w ? w.icon : 'simulation', v ? 'sim.exit' : 'ws.exit', v ? `${this.simNote()}. The model is unchanged; editing is paused.` : w ? (this.ws === 'experiments' ? this.ex.noteLine() : `${this.an.noteLine()} ${this.errorsNote()}`.trim()) : '');
     banner.classList.toggle('mb-quiet', pill && !f && !t);
     this.doc.body.toggleAttribute('data-pill', pill);
     this.$('mb-ws').hidden = !w;
@@ -3624,15 +3675,18 @@ export class App {
       this.$('ws-text').textContent = this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
+      // (a path trace speaks in the same row, in place of the workspace's note)
+      this.$('mb-ws').classList.toggle('has-trace', !!t);
+      const wrong = this.$('ws-errors');
+      const note = this.ws === 'analyze' ? this.errorsNote() : '';
+      if (wrong.textContent !== note) wrong.textContent = note;
+      wrong.title = 'Leave Analyze and list them in Problems';
+      wrong.hidden = !note;
     }
     this.$('mb-focus').hidden = !f;
     this.$('mb-trace').hidden = !t;
     this.$('mb-sim').hidden = !v;
     this.doc.body.setAttribute('data-mode', [v ? 'simulation' : '', w ? 'workspace' : '', f ? 'focus' : '', t ? 'trace' : ''].filter((x) => x).join(' ') || 'none');
-    // the diagram says whose state it shows: the model's, a simulated one, or a workspace's marks
-    this.$('sim-badge').hidden = !v && !w;
-    this.setMark(this.$('sim-badge-mark'), w ? w.icon : 'simulation');
-    this.$('sim-badge-text').textContent = w ? w.name : 'Simulation running';
     this.svg.setAttribute('aria-label', v && s ? `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}` : 'Network diagram');
     if (!s || (!f && !t && !v && !w)) return;
     if (v) {
@@ -3722,7 +3776,7 @@ export class App {
   /**
    * Simulation mode: a hypothetical state on screen (Simulate → Protocol
    * simulation). While it is on the whole window says so (the banner, the
-   * thin border round the diagram with its "Simulation running" label, the status-bar marker) and
+   * thin border round the diagram, the status-bar marker) and
    * the model is locked for editing; Exit simulation (or Esc) ends it. null:
    * off.
    */
@@ -3877,11 +3931,10 @@ export class App {
 
   /**
    * Simulate → Start simulation…: the dialog that sets up the simulation
-   * before it starts. At the top, always open, the protocols the model uses
-   * (grouped, with their counts, Select all and Clear; the keyboard focus
-   * starts on the first one); below, the Layer 1–4 parameters, one
-   * collapsed section per layer that says how many of its values are
-   * modified. Start (Enter) and Cancel (Esc). Both choices are remembered
+   * before it starts: the execution scope, then the protocols the model
+   * uses, the senders and the Layer 1–4 parameters, one line each that
+   * says what is set ("17 of 17") and opens its list. The keyboard focus
+   * starts on Start. Start (Enter) and Cancel (Esc). Both choices are remembered
    * for the next start in this browser session and carry over into the
    * Simulation setup panel. Resolves true when it started.
    */
@@ -3893,14 +3946,15 @@ export class App {
     let startBtn: HTMLButtonElement | null = null;
     const editor = paramEditor(this.doc, {
       id: 'sim-pd',
+      folds: true,
       values: this.storedSimParams(),
       onValidity: (ok) => {
         if (startBtn) startBtn.disabled = !ok;
       },
     });
     const color = (p: string): string => lookupProtocol(model.protocols, p.indexOf('custom:') === 0 ? p.slice(7) : p).color;
-    const picker = protocolPicker(this.doc, { id: 'sim-pd-protos', entries, shown: new Set(entries.filter((e) => !hidden.has(e.id)).map((e) => e.id)), color });
-    const senders = sendersPicker(this.doc, { id: 'sim-pd-senders', model, selected: new Set(this.startSenders()), open: true, diagram: () => this.diagramDevices() });
+    const picker = protocolPicker(this.doc, { id: 'sim-pd-protos', folds: true, entries, shown: new Set(entries.filter((e) => !hidden.has(e.id)).map((e) => e.id)), color });
+    const senders = sendersPicker(this.doc, { id: 'sim-pd-senders', model, selected: new Set(this.startSenders()), open: false, diagram: () => this.diagramDevices() });
     const scopes = this.scopeChoices();
     const scopeBox = scopeChooser(this.doc, scopes);
     const v = await this.dialog({
@@ -3927,7 +3981,8 @@ export class App {
           if (startBtn && !startBtn.disabled) startBtn.click();
         });
       },
-      focus: '#sim-pd-protos-list input[data-sim-proto]',
+      // (its lists are one line each until opened: Enter starts with what they say)
+      focus: '.modal-btns [data-value="start"]',
     });
     // the dialog is gone, whatever was chosen: its senders list lets go of the document
     senders.dispose();
@@ -4829,7 +4884,7 @@ export class App {
   /** The ports chosen in Edit several ports, marked on their device in the diagram. */
   private pickedPorts: { device: string; ports: string[] } = { device: '', ports: [] };
 
-  /** Find → Configuration profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
+  /** Edit → Profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
   openProfiles(sheet: SheetId = 'profiles'): boolean {
     const d = this.mdoc;
     if (!this.session || !d) return false;
@@ -4953,7 +5008,7 @@ export class App {
     if (this.regionTabs) this.regionTabs.reveal('diagram');
     const kind = splitRef(ref)[0];
     const drawn = (): boolean => Array.prototype.some.call(this.viewport.querySelectorAll('[data-ref]'), (e: Element) => e.getAttribute('data-ref') === ref || (kind === 'relation' && e.getAttribute('data-ref') === 'hub:' + splitRef(ref)[1]));
-    const home = kind === 'link' || kind === 'interconnect' ? 'physical' : kind === 'relation' || kind === 'network' ? 'logical' : null;
+    const home = homeView(kind);
     if (!drawn() && home && s.state.view !== home) this.setView(home);
     this.select(ref, true);
     this.clearOfWindow(ref);
@@ -5221,6 +5276,7 @@ export class App {
       barState: (id, context, model, noSnapshot) => self.barState(id, context, model, noSnapshot),
       setSource: (src) => self.setAnalysisSource(src),
       outdatedSince: (m) => self.outdatedSince(m),
+      openInEdit: (ref, field) => void self.openInEdit(ref, field),
       appVersion: () => self.appVersion(),
       select: (ref, reveal) => self.select(ref, reveal),
       toast: (t) => self.toast(t),
@@ -5308,6 +5364,7 @@ export class App {
   /** Analyze → Addressing (I): the one view, at its networks. */
   openAddressing(): void {
     this.showAnalyze('analyze');
+    this.onoff.addressing.fold(false);
     const h = this.doc.getElementById('an-addr-h');
     if (h) {
       if (this.an.narrow()) this.simPanelTab('results', false);
@@ -6359,6 +6416,7 @@ export class App {
    * first endpoint and which endpoints are compatible; then the line.
    */
   private applyConnection(): void {
+    this.syncFar();
     const c = this.conn;
     const s = this.session;
     if (c && (!s || s.state.view !== c.view || !this.viewport.querySelector(`[data-endpoint][data-ref="${cssEscape(c.ref)}"]`))) {
@@ -6418,6 +6476,7 @@ export class App {
 
   private wireConnect(): void {
     const bar = this.$('connect-bar');
+    this.$('ws-errors').addEventListener('click', () => void this.exitWorkspace().then((left) => left && this.ws === 'edit' && this.showTab('problems')));
     this.deviceMenu = this.makeDeviceMenu();
     this.cableMenu = this.makeCableMenu();
     const pick = this.$<HTMLSelectElement>('connect-pick');
@@ -7293,6 +7352,8 @@ export class App {
     let b = this.bounds;
     const vp = clone.querySelector('#viewport');
     if (vp) vp.removeAttribute('transform');
+    // the names seen from far away are the screen's: the picture has every label
+    clearFar(clone);
     // a connection being drawn is screen state, not part of the picture
     const line = clone.querySelector('#conn-line');
     if (line) line.remove();

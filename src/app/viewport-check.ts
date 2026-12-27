@@ -518,7 +518,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         const why: string[] = [];
         void app.openStartDialog();
         await tick();
-        for (const b of Array.from(doc.querySelectorAll('#modal .psec-toggle')) as HTMLElement[]) b.click();
+        for (const b of Array.from(doc.querySelectorAll('#modal .snd-toggle, #modal .psec-toggle')) as HTMLElement[]) b.click();
         await tick();
         const dlg = q('#modal') as HTMLElement;
         const dr = dlg.getBoundingClientRect();
@@ -706,7 +706,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         // the menus that moved are all in the overflow menu, each one opens inside the window
         click('#overflow-btn');
         await tick();
-        for (const id of lv >= 6 ? ['#menu-btn', '#export-btn', '#find-btn', '#analyze-btn', '#simulate-btn', '#help-btn'] : ['#export-btn', '#find-btn', '#help-btn']) {
+        for (const id of lv >= 6 ? ['#menu-btn', '#export-btn', '#find-btn', '#analyze-btn', '#simulate-btn', '#help-btn', '#edit-btn'] : ['#export-btn', '#find-btn', '#help-btn', '#edit-btn']) {
           const mb = q(id) as HTMLElement;
           if (!mb || !(q('#overflow-menu') as HTMLElement).contains(mb) || mb.getBoundingClientRect().width < 10) why.push(`${id} is not reachable in the overflow menu`);
         }

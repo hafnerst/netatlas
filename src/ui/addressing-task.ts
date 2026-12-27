@@ -14,6 +14,7 @@ import { AddrSort, AddrViewState, addressingCsv, addressingRequest, addressingRe
 import type { TaskHost } from './analyze-task';
 import { el } from './dom';
 import { downloadText, pictureBaseName } from './files';
+import { plural } from './plural';
 
 /** the overview on screen, and the model and snapshot it was computed on (computed again when either changed) */
 export interface AddrRun {
@@ -52,9 +53,15 @@ export class AddressingPart {
     const run = this.current();
     const ov = run.ov;
     const st = this.state;
+    const nets = ov.vrfs.reduce((n, g) => n + g.networks.length, 0);
+    const issues = [[ov.duplicates.length, 'conflict'], [ov.overlaps.length, 'overlap'], [ov.orphans.length, 'address'] ].filter(([n]) => (n as number) > 0) as Array<[number, string]>;
+    const fold = el(doc, 'button', { type: 'button', class: 'mini addr-fold', id: 'an-addr-fold', 'aria-expanded': st.folded ? 'false' : 'true', 'aria-controls': 'an-addressing', 'aria-labelledby': 'an-addr-h', title: st.folded ? 'Show the networks' : 'Fold Addressing' }, [st.folded ? '▸' : '▾']);
+    fold.addEventListener('click', () => this.fold(!st.folded));
     const head = el(doc, 'div', { class: 'addr-head' }, [
+      fold,
       el(doc, 'h3', { class: 'an-dock-title', id: 'an-addr-h' }, ['Addressing']),
       el(doc, 'span', { class: 'muted small' }, [run.context.kind === 'snapshot' ? 'Reads a snapshot of the simulation.' : 'Reads the configured model.']),
+      el(doc, 'span', { class: 'small addr-counts', id: 'an-addr-counts' }, [`${plural(nets, 'network')} · ${issues.length ? issues.map(([n, w]) => (w === 'address' ? `${n} outside declared networks` : plural(n, w))).join(' · ') : 'no issues'}`]),
     ]);
     const req = addressingRequest(doc, ov, st, {
       issue: (k) => {
@@ -71,9 +78,19 @@ export class AddressingPart {
       this.redrawTables();
     });
     const results = addressingResults(doc, ov, st);
-    const wrap = el(doc, 'div', { class: 'addr-window', id: 'an-addressing' }, [head, req, results]);
+    const wrap = el(doc, 'div', { class: 'addr-window' + (st.folded ? ' is-folded' : ''), id: 'an-addressing' }, [head, req, results]);
     this.wire(results, ov);
     return wrap;
+  }
+
+  /** Fold it to its title and counts, or open it (the keyboard stays on the button). */
+  fold(folded: boolean): void {
+    if (this.state.folded === folded) return;
+    this.state.folded = folded;
+    const had = this.host.doc.activeElement === this.host.doc.getElementById('an-addr-fold');
+    this.redraw();
+    const b = this.host.doc.getElementById('an-addr-fold');
+    if (had && b) b.focus();
   }
 
   private redraw(): void {

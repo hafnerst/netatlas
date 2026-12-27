@@ -71,7 +71,7 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
   {
     app.openAnalyze();
     await tick(40);
-    const mark = q('#ws-icon svg.icon-svg') && q('#sim-badge-mark svg.icon-svg');
+    const mark = q('#ws-icon svg.icon-svg') && !q('#sim-badge');
     await app.exitWorkspace();
     check('the Analyze banner and badge draw their mark as inline icons', !!mark);
     const note = app.mdoc ? doc.querySelector('.support-note .sup-i svg') : null;

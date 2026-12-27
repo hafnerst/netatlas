@@ -17,6 +17,7 @@ import { namedServices } from '../analysis/listeners';
 import { deviceVrfs } from '../analysis/routing';
 import { Verdict, exportFooter, exportHeader, verdictMark, verdictText } from '../analysis/result';
 import { appProfile } from '../model/applications';
+import { devicesNamed } from '../model/names';
 import { Model, deviceInterfaces } from '../model/types';
 import { ChainLink, Diagnosis, DiagnosisState, LinkKind, diagnosisText } from '../analysis/diagnosis';
 import { el } from './dom';
@@ -98,6 +99,8 @@ export interface TracePanelActions extends ContextBarActions {
   pick(field: 'from' | 'to', value: string): void;
   /** go to a piece of evidence (an object, a rule, a layer, a message, an event): it selects or opens it, nothing else */
   goto(ref: string): void;
+  /** leave Analyze and open the field that decides it in the object's form */
+  remedy(at: { ref: string; field?: string }): void;
   /** take one of the choice's communications (Diagnose selected communication with several client applications) */
   choose(from: string, to: string): void;
   /** select an item of the results: its evidence on the right */
@@ -257,11 +260,31 @@ export interface DiagRuleView {
 }
 
 /**
+ * An end as typed, with a device's label turned into its id (the diagram shows labels, the check reads ids). What
+ * names something already stays as it is; a label several devices have is refused in words (`many`).
+ */
+export function resolveName(model: Model, text: string): { text: string; many?: string } {
+  const t = text.trim();
+  if (!t || typeof parseCommEnd(model, t) !== 'string') {
+    // (a label with a dot reads like a host name: the device wins unless a host name of the model says otherwise)
+    const end = t ? parseCommEnd(model, t) : null;
+    if (!end || typeof end === 'string' || end.kind !== 'name' || model.devices.some((d) => d.dnsNames.some((n) => n.name.replace(/\.$/, '').toLowerCase() === t.toLowerCase()))) return { text: t };
+  }
+  const hits = devicesNamed(model, t);
+  if (hits.length === 1) return { text: hits[0].id };
+  if (!hits.length) return { text: t };
+  const ids = hits.map((d) => d.id).sort();
+  return { text: t, many: `“${t}” is the label of ${hits.length} devices (${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ', …' : ''}): give the id` };
+}
+
+/**
  * How an end binds, in words: what the check (and a prepared test) takes it
  * as. `from`: the source as typed, for an empty destination.
  */
 export function bindingText(model: Model, field: 'from' | 'to', text: string, from = ''): string {
-  const t = text.trim();
+  const named = resolveName(model, text);
+  if (named.many) return named.many;
+  const t = named.text;
   if (!t) {
     if (field === 'to' && from.trim().indexOf('/') > 0) return 'Binding: the application’s configured peer (or broker)';
     return field === 'from' ? 'A device, interface, address or application: type to search' : 'A device, interface, address, application, service or host name: type to search';
@@ -294,6 +317,28 @@ function endsList(doc: Document, model: Model): HTMLElement {
     for (const n of d.dnsNames) list.appendChild(el(doc, 'option', { value: n.name.replace(/\.$/, '') }, [`Host name · ${d.id}`]));
   }
   return list;
+}
+
+/** Why the question can't be asked, announced at once. */
+function errorLine(doc: Document, text: string): HTMLElement {
+  return el(doc, 'p', { class: 'trace-error', id: 'trace-error', role: 'alert' }, [text]);
+}
+
+/** Select a field's content when it gets the focus, by the mouse too (the release of that first press would drop it). */
+function selectOnFocus(input: HTMLInputElement): void {
+  let fresh = false;
+  input.addEventListener('focus', () => {
+    input.select();
+    fresh = true;
+  });
+  input.addEventListener('mouseup', (e) => {
+    if (fresh && input.selectionStart === input.selectionEnd && input.value) input.select();
+    if (fresh) e.preventDefault();
+    fresh = false;
+  });
+  input.addEventListener('input', () => {
+    fresh = false;
+  });
 }
 
 /** The question (the left panel): the context, a choice to make first, the form. */
@@ -331,19 +376,25 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
       'data-k': '',
     }) as HTMLInputElement;
     input.value = form[id];
+    // (a prefilled field is replaced by typing, not added to: a click selects what it holds, a second one places the caret)
+    selectOnFocus(input);
     if (formError && formError.indexOf(id === 'from' ? 'Source' : 'Destination') === 0) {
       input.setAttribute('aria-invalid', 'true');
       input.setAttribute('aria-describedby', 'trace-error trace-' + id + '-bind');
     }
     const bind = el(doc, 'p', { class: 'help tf-help an-bind', id: 'trace-' + id + '-bind' }, [bindingText(model, id, form[id], form.from)]);
     binds[id] = bind;
+    // (refused: the reason stands in the hint's place, at the field, until the field is changed)
+    const wrong = formError.indexOf(id === 'from' ? 'Source' : 'Destination') === 0 ? errorLine(doc, formError) : null;
+    if (wrong) bind.hidden = true;
     input.addEventListener('input', () => {
       act.input(id, input.value);
+      bind.hidden = false;
       // (how the ends bind, as typed: the panel is not drawn again while typing)
       bind.textContent = bindingText(model, id, input.value, id === 'from' ? input.value : form.from);
       if (id === 'from' && binds.to) binds.to.textContent = bindingText(model, 'to', form.to, input.value);
     });
-    return el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-' + id }, [label]), el(doc, 'div', { class: 'tf-col' }, [input, bind])]);
+    return el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-' + id }, [label]), el(doc, 'div', { class: 'tf-col' }, [input, wrong, bind])]);
   };
   const grid = el(doc, 'div', { class: 'tf-grid' });
   grid.appendChild(field('from', 'From'));
@@ -355,8 +406,9 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
     svc.setAttribute('aria-invalid', 'true');
     svc.setAttribute('aria-describedby', 'trace-error trace-service-help');
   }
+  const serviceError = formError.indexOf('Service') === 0 ? errorLine(doc, formError) : null;
   svc.addEventListener('input', () => act.input('service', svc.value));
-  grid.appendChild(el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-service' }, ['Service']), el(doc, 'div', { class: 'tf-col' }, [svc, el(doc, 'p', { class: 'help tf-help', id: 'trace-service-help' }, ['An application or service end gives its own; policies decide by it, and the destination’s listener is checked.'])])]));
+  grid.appendChild(el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-service' }, ['Service']), el(doc, 'div', { class: 'tf-col' }, [svc, serviceError, el(doc, 'p', { class: 'help tf-help', id: 'trace-service-help' }, ['An application or service end gives its own; policies decide by it, and the destination’s listener is checked.'])])]));
   f.appendChild(grid);
   // ---- advanced options: the routing context, the family, the return direction
   const adv = el(doc, 'details', { class: 'dc-adv', id: 'trace-adv' }, [el(doc, 'summary', {}, ['Advanced options: VRF, family, return direction'])]);
@@ -396,7 +448,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
     act.submit();
   });
   box.appendChild(f);
-  if (formError) box.appendChild(el(doc, 'p', { class: 'trace-error', id: 'trace-error', role: 'alert' }, [formError]));
+  if (formError && !/^(Source|Destination|Service)/.test(formError)) box.appendChild(errorLine(doc, formError));
   return box;
 }
 
@@ -419,6 +471,18 @@ const section = (doc: Document, id: string, title: string): HTMLElement => {
   sec.appendChild(el(doc, 'h3', { id: id + '-h' }, [title]));
   return sec;
 };
+
+/** What to do about a stop: a sentence, and the object and field that set it (analysis/remedy.ts). */
+interface RemedyRow {
+  way: 'there' | 'back';
+  text: string;
+  at: { ref: string; field?: string };
+}
+
+/** The remedies of a check, as the analysis gives them (none: nothing is drawn). */
+function remediesOf(c: CommCheck): RemedyRow[] {
+  return (c as CommCheck & { remedies?: RemedyRow[] }).remedies || [];
+}
 
 /** The answer and its results (the bottom panel; see the module comment). */
 export function commResults(doc: Document, model: Model, run: TraceRun, view: TraceViewState, act: TracePanelActions): HTMLElement {
@@ -459,6 +523,14 @@ export function commResults(doc: Document, model: Model, run: TraceRun, view: Tr
     row('Runtime', d.question.run || 'none attached (Compare matching observation attaches the newest recorded run of exactly this communication)');
     ans.appendChild(q);
     if (d.question.unresolved.length) ans.appendChild(el(doc, 'p', { class: 'small muted', id: 'diag-open' }, ['Open: ' + d.question.unresolved.join('; ')]));
+  }
+  // what to do about each stop (the analysis names the field; nothing is changed here)
+  const remedies = remediesOf(c);
+  if (remedies.length) {
+    const ul2 = el(doc, 'ul', { class: 'trace-remedies', id: 'trace-remedies', 'aria-label': 'What to do' });
+    remedies.forEach((r, k) => ul2.appendChild(el(doc, 'li', {}, [el(doc, 'span', {}, [(r.way === 'back' ? 'On the way back: ' : '') + r.text + '.']), ' ', el(doc, 'button', { type: 'button', class: 'mini', 'data-remedy': String(k), title: 'Leaves Analyze and opens it in the Edit form; nothing is changed' }, ['Open in Edit'])])));
+    ans.appendChild(el(doc, 'h4', { class: 'trace-remedy-h' }, ['What to do']));
+    ans.appendChild(ul2);
   }
   // the next steps: they prefill or open; nothing is sent, nothing is changed
   const next = commNext(run, view);
@@ -619,6 +691,8 @@ export function commResults(doc: Document, model: Model, run: TraceRun, view: Tr
   }
   res.addEventListener('click', (e) => {
     const tg = e.target as Element;
+    const fix = tg.closest('[data-remedy]');
+    if (fix) return act.remedy(remedies[Number(fix.getAttribute('data-remedy'))].at);
     const b = tg.closest('[data-diag-act], [data-diag-ref], [data-an-item]') as HTMLButtonElement | null;
     if (!b || (b as HTMLButtonElement).disabled) return;
     const id = b.getAttribute('data-diag-act');

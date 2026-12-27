@@ -81,7 +81,7 @@ test('the log groups the events of one moment and says what waits for what; the 
         waits: rows.filter((r) => r.getAttribute('data-kind') === 'wait').map((r) => r.cells[6].textContent) };
     })()`);
     assert.ok(L.first > 0 && L.same > 0, JSON.stringify(L).slice(0, 300));
-    assert.equal(L.ditto, 'true|〃', 'a ditto mark, hidden from assistive technology');
+    assert.equal(L.ditto, 'true|"', 'a ditto mark, hidden from assistive technology');
     assert.match(L.sr, /^\d+\.\d{6} \(the same moment\)$/, 'the time for a screen reader');
     // the log's own filter finds the waits and their reasons
     await page.eval(`(() => { const f = document.getElementById('sim-log-filter'); f.value = 'waiting'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);

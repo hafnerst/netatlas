@@ -28,6 +28,8 @@ export interface LegendItem {
   /** SVG content in a SWATCH_W × swatchH box */
   swatch: VNode[];
   swatchH?: number;
+  /** the sample is a short code (a service's badge): the codes share one column as wide as the longest */
+  code?: string;
   label: string;
   /** set for protocol entries of the logical view: protocol id, number of relations, defined in the file */
   protocol?: string;
@@ -459,7 +461,7 @@ function netServiceItems(model: Model): LegendItem[] {
   const used = SERVICES.filter((s) => model.devices.some((d) => deviceServices(d).indexOf(s) >= 0));
   if (!used.length) return [];
   const out: LegendItem[] = [{ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, 'A · B +n')], swatchH: 22, label: `A device's services under its type (at most ${MAX_BADGES}, then how many more; all in its tooltip)` }];
-  for (const s of used) out.push({ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, s.badge)], swatchH: 22, label: s.label });
+  for (const s of used) out.push({ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, s.badge)], swatchH: 22, code: s.badge, label: s.label });
   return out;
 }
 

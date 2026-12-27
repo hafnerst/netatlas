@@ -802,6 +802,7 @@ export function relationSwatch(def: ProtocolDef): VNode {
  * column, so such a row puts it above its sentence.
  */
 function row(item: LegendItem): VNode {
+  if (item.code) return h('li', { class: 'legend-row legend-row-code' }, [h('span', { class: 'legend-code' }, item.code), h('span', {}, item.label)]);
   const word = item.swatch.some((n) => n.tag === 'text' && (n.text || '').length > 3) && !item.swatch.some((n) => n.tag === 'g');
   const label = item.label;
   return h('li', { class: word ? 'legend-row legend-row-word' : 'legend-row' }, [swatchSvg(item.swatch, item.swatchH), h('span', {}, label)]);

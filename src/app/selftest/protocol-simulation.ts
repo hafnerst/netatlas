@@ -29,16 +29,19 @@ export async function protocolSimulation(ctx: SelfTestContext): Promise<void> {
     click('#simulate-btn');
     startBtn.click();
     await tick();
-    // the start dialog: the protocols first and open, the layers' sections collapsed below; Start and Cancel
+    // the start dialog: protocols, senders and parameters, one line each that says what is set; Start and Cancel
     const groups = Array.from(doc.querySelectorAll('#modal .pp-group .pp-gname')).map((g) => g.textContent || '');
     const heads = Array.from(doc.querySelectorAll('#modal .psec-toggle')).map((b) => `${(b.textContent || '').replace('▸', '')}|${b.getAttribute('aria-expanded')}`);
+    const lines = ['protos-toggle', 'senders-toggle', 'toggle'].map((id) => q('#sim-pd-' + id)!).map((b) => `${(b.textContent || '').replace('▸', '')}|${b.getAttribute('aria-expanded')}`);
+    const onStart = !!doc.activeElement && doc.activeElement.getAttribute('data-value') === 'start' && (q('#sim-pd-protos-list') as HTMLElement).getClientRects().length === 0;
+    for (const id of ['protos-toggle', 'toggle']) click('#sim-pd-' + id);
     const bodyKids = Array.from((q('#modal .modal-body') as HTMLElement).children).map((c) => c.className.split(' ')[0]);
     check(
-      `${theme}: Start simulation… opens its dialog: the protocols first, open, grouped by layer with their counts, every one checked, the keyboard on the first; below, Layer 1 – Physical (8) … Layer 4 – Transport (8), collapsed; Cancel and Start`,
+      `${theme}: Start simulation… opens its dialog: protocols, senders and parameters folded to one line each with what is set, the keyboard on Start; opened, the protocols grouped by layer with their counts, every one checked; below, Layer 1 – Physical (8) … Layer 4 – Transport (8), collapsed; Cancel and Start`,
       bodyKids.indexOf('pp') >= 0 && bodyKids.indexOf('pp') < bodyKids.indexOf('psecs') && groups[0] === 'Layer 2 (4 of 4)' && groups.indexOf('Multicast (3 of 3)') > 0 && Array.from(doc.querySelectorAll('#modal input[data-sim-proto]')).every((b) => (b as HTMLInputElement).checked) &&
-        doc.activeElement === q('#sim-pd-protos-p-arp') && /^ARP\d+ devices$/.test(((q('#sim-pd-protos-p-arp') as HTMLElement).closest('label') as HTMLElement).textContent || '') &&
+        lines.join(' ; ') === 'Protocol traffic shown (18 of 18)|false ; Senders (1 of 22): core2|false ; Layer 1–4 parameters (defaults)|false' && onStart && /^ARP\d+ devices$/.test(((q('#sim-pd-protos-p-arp') as HTMLElement).closest('label') as HTMLElement).textContent || '') &&
         heads.join(' ') === 'Layer 1 – Physical (8)|false Layer 2 – Data link (7)|false Layer 3 – Network (8)|false Layer 4 – Transport (8)|false' && (q('#sim-pd-l1') as HTMLElement).hidden && !!q('#modal [data-value="start"].primary') && !!q('#modal [data-value="cancel"]'),
-      `${groups.join(',')} | ${heads.join(' ')} | ${bodyKids.join(',')}`,
+      `${lines.join(' ; ')} ${onStart} | ${groups.join(',')} | ${heads.join(' ')} | ${bodyKids.join(',')}`,
     );
     check(`${theme}: the dialog has the theme’s colours and fits the window; with the parameters collapsed nothing in it scrolls but the protocol list`, (() => {
       const body = q('#modal .modal-body') as HTMLElement;
@@ -55,8 +58,8 @@ export async function protocolSimulation(ctx: SelfTestContext): Promise<void> {
       const kids = Array.from((q('#modal .modal-body') as HTMLElement).children).map((c) => c.className.split(' ')[0]);
       const tg = q('#sim-pd-senders-toggle') as HTMLElement;
       check(
-        `${theme}: Senders between the protocols and the parameters, open, its summary as its name; core2, selected in the diagram, preselected; grouped by type with counts, icons and L2 / L3 badges`,
-        kids.indexOf('pp') < kids.indexOf('snd') && kids.indexOf('snd') < kids.indexOf('psecs') && tg.getAttribute('aria-expanded') === 'true' && (tg.textContent || '').replace('▸', '') === 'Senders (1 of 22): core2' &&
+        `${theme}: Senders between the protocols and the parameters, its summary as its name; core2, selected in the diagram, preselected; grouped by type with counts, icons and L2 / L3 badges`,
+        kids.indexOf('pp') < kids.indexOf('snd') && kids.indexOf('snd') < kids.indexOf('psecs') && tg.getAttribute('aria-expanded') === 'false' && (tg.click(), tg.getAttribute('aria-expanded') === 'true') && (tg.textContent || '').replace('▸', '') === 'Senders (1 of 22): core2' &&
           Array.from(doc.querySelectorAll('#sim-pd-senders .snd-fold')).some((b) => /^▸Switches \(1 of \d+\)$/.test(b.textContent || '')) && !!q('#sim-pd-senders .snd-item svg.snd-icon') && !!q('#sim-pd-senders .snd-badge'),
         (tg.textContent || '') + ' ' + kids.join(','),
       );

@@ -483,7 +483,7 @@ export function buildCommands(): Command[] {
     {
       id: 'edit.bulk-ports',
       label: 'Edit several ports…',
-      group: 'Find',
+      group: 'Edit',
       keywords: 'bulk edit ports interfaces vlan many several access trunk native add remove batch enable disable shutdown profile',
       state: (app) => {
         if (!app.session) return off('Open or create a model first');
@@ -496,7 +496,7 @@ export function buildCommands(): Command[] {
       id: 'edit.profiles',
       label: 'Configuration profiles…',
       menuLabel: 'Profiles…',
-      group: 'Find',
+      group: 'Edit',
       keywords: 'configuration profiles device port profile settings hardening starter template apply duplicate used by',
       state: (app) => {
         if (!app.session) return off('Open or create a model first');
@@ -508,7 +508,7 @@ export function buildCommands(): Command[] {
       id: 'edit.coverage',
       label: 'Configuration coverage…',
       menuLabel: 'Coverage…',
-      group: 'Find',
+      group: 'Edit',
       keywords: 'configuration coverage not stated gaps devices categories settings missing filter groups nothing',
       state: (app) => (app.session ? on('Devices × categories: how much of each device’s configuration the model states') : off('Open or create a model first')),
       run: (app) => void app.openProfiles('coverage'),
@@ -517,7 +517,7 @@ export function buildCommands(): Command[] {
       id: 'edit.compare',
       label: 'Compare device configurations…',
       menuLabel: 'Compare devices…',
-      group: 'Find',
+      group: 'Edit',
       keywords: 'compare configuration two devices differences settings side by side diff',
       state: (app) => (app.session ? on('Two devices’ effective settings side by side, with where each value comes from') : off('Open or create a model first')),
       run: (app) => void app.openProfiles('compare'),
@@ -526,7 +526,7 @@ export function buildCommands(): Command[] {
       id: 'edit.roles',
       label: 'Roles and users…',
       menuLabel: 'Roles and users…',
-      group: 'Find',
+      group: 'Edit',
       keywords: 'roles users permissions local users admin operator auditor read-only secret reference password matrix custom role',
       state: (app) => (app.session ? on('The role permission matrix, custom roles and each device’s local users (secrets only as references)') : off('Open or create a model first')),
       run: (app) => void app.openProfiles('roles'),
