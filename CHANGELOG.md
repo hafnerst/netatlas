@@ -59,10 +59,90 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   experiments: a lost civil antenna, jammed antennas and a lost vehicle
   receiver. The manual has a topic *Time and position by satellite*.
 
+- **A first-network chapter** in the manual, *Your first network, step by
+  step* (two PCs, a switch, a router, addresses, Trace path and a ping), opened
+  by **Getting started** and by *New here? First steps* on the start screen;
+  *Private house* is marked as the example to start with.
+- **Six consistency checks and messages for silent mistakes**:
+  `cable-no-port` (Info: a cable end without a port at a device that takes
+  ports), `address-no-prefix` and `device-no-type` (Info), `lag-one-end`
+  (error: an aggregate at one end only), `adjacency-refused` (warning: a
+  routing session that Trace path knows can't form, where no other check names
+  the reason) and `segment-prefix-mismatch` (warning: two prefix lengths in
+  one segment). A `mac` that is no MAC address is a warning.
+- **Trace path says what to do** when a path stops (*pc1 has no default
+  gateway: set one; r1 has 10.0.1.1 on its network*), and **Open in Edit**
+  opens that field.
+
 ### Changed
 
+- **A path works only when the answer comes back.** Trace path always traces
+  the way back and says in its headline when it fails (*Reaches hmi, but hmi
+  has no route back*); one-way traffic (syslog, SNMP traps, flow export,
+  DHCP relay) needs none. What breaks, Weak spots and Failover time use one
+  definition of a working path, between the addresses a sender really uses.
+- **What breaks counts a path as rerouted only when its way changed**; before,
+  any degraded network on the way counted (74 % of those paths in the examples
+  had kept their way). Paths a policy decides by service are named.
+- **Weak spots count the paths each device and cable carries alone**, so a
+  router that is the only one between two VLANs is listed (CSV column
+  `paths_lost`, report column *Paths lost*). With nothing connected, the
+  section says there is nothing to lose instead of a green check.
+- **Deleting a device or a group** offers *Delete with its N cables* or *Move
+  members to the parent* as the default, in one undo step, and the dialog
+  counts the problems each choice leaves. `Delete` works on the diagram too.
+- **Connecting**: a left click on a highlighted endpoint completes the
+  connection, the new-link form creates a port on each end (*Create a port on
+  each end*, ticked), and only the Edit workspace starts one.
+- **An Edit menu** holds Profiles, Coverage, Compare devices, Roles and users
+  and Keep all automatic connections, which were under Find.
+- **Analyze**: devices are named by label and id and found by either; a cable
+  in Weak spots shows its ends; the banner says when the model has errors;
+  Addressing starts folded to one line; the result of a switch-off is in the
+  banner of a narrow window; one banner instead of a badge in the diagram.
+- **Zoomed out** below 60 %, a device box shows only its name and icon,
+  larger (screen only; exports unchanged).
+- **Start simulation** shows protocols, senders and parameters as one line
+  each; the first `Esc` in a running simulation pauses it and the second exits.
+- A copied device leaves out values only one device may have and says which;
+  cables have no Duplicate; opening a file says how many devices and cables it
+  has; a YAML file that is no NetAtlas model is refused with that message.
+- Focus, names and sizes for keyboard and screen-reader use: the focus stays
+  on a meaningful control after New, Open, Close, a failed open and `Esc` in
+  the connect bar; an address's message is tied to its field and announced;
+  the diagram is named by its view and counts; repeated buttons have distinct
+  names; the page has an `h1`; pointer targets are at least 24 × 24 px.
+- The manual pictures are smaller (821 630 to about 660 000 bytes).
 - The example `timing-ptp`: gm-a is a GNSS receiver that states its reference
   (it claimed a GPS clock class with nothing behind it).
+
+### Fixed
+
+- The simulation took down the virtual machines of one host when another
+  host was turned off (their parked standby cable), decided an `input` filter
+  by the destination address instead of the arrival port, dropped the answers
+  to a stateful firewall's own traffic when it had only an `input` group, and
+  said *Port Unreachable* to a working DNS server.
+- Trace path called a routed port's untagged address unreachable when the
+  port also had tagged subinterfaces, an end without a cable reachable,
+  container addresses reachable on unpublished ports, and decided a network
+  by its stated VLAN instead of its ports'. A tunnel end without a known
+  address is no longer established. The OSPF MTU rule and a LAG at one end are
+  decided by static analysis as by the simulation.
+- `enterprise-wan`: the Hamburg tunnel had no MTU and never came up in the
+  simulation, and its LTE backup had no address server.
+- The editor crashed on a split cable without valid ends (after two deletes in
+  *Lab setup*); a failed edit or open now leaves the model as it was and says
+  so.
+- Renaming now updates every reference (DHCP scopes, syslog and AAA lists,
+  wireless, PTP inputs and references, VPN tunnels, port pairs, saved views,
+  experiments, MLAG roles), and an id that is taken or invalid is refused.
+- Smaller wording and layout faults: `inet:undefined` in On / off, *4 of 12
+  checked*, a cloud with *0 ports*, cut-off Objects list headings, the Trace
+  path button hidden behind the bottom panel, a trace field that appended to
+  its text, the firewall mode *Routed (not written: the first)*, a duplicated
+  error for `devices` written as a mapping, the manual's wrong places for
+  messages and Undo, and characters drawn as empty boxes in the event log.
 
 ## [0.1.13] - 2026-12-26
 

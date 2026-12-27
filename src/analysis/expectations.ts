@@ -309,7 +309,7 @@ function blockedBase(out: ExpectationResult, c: CommCheck): ExpectationResult {
     return out;
   }
   out.verdict = 'indeterminate';
-  out.reason = `The path leaves the modeled architecture: ${c.headline}`;
+  out.reason = o.groups.some((g) => g.kind === 'unsure') ? c.headline : `The path leaves the modeled architecture: ${c.headline}`;
   return out;
 }
 

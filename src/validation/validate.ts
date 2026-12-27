@@ -25,7 +25,7 @@ import { readVlanRanges, vlanTextOf } from './vlans';
 import { UNMANAGED_PORT_KEYS } from '../model/unmanaged';
 import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
-import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, endpointHint, get, isNull, kindOf, scalarText, suggest } from './reader';
+import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, get, isNull, kindOf, noDevice, scalarText, suggest } from './reader';
 import { isVm } from '../model/virtual';
 import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
@@ -105,6 +105,15 @@ export function loadModel(
   return validate(root, modelLimits);
 }
 
+/**
+ * YAML that is no NetAtlas model at all (a Kubernetes manifest, a playbook): neither the format's version nor any of its
+ * sections. '' for anything that may be a model with mistakes.
+ */
+export function notAModel(root: YMap): string {
+  if (!root.entries.size || root.entries.has('netatlas') || TOP_KEYS.some((k) => root.entries.has(k))) return '';
+  return `this is YAML, but not a NetAtlas model: it has no "netatlas: ${FORMAT_VERSION}" line and none of a model's sections (devices, links, networks …)`;
+}
+
 export function validate(root: YNode | null, modelLimits: Partial<ModelLimits> = {}): LoadResult {
   const c = new Ctx({ ...DEFAULT_MODEL_LIMITS, ...modelLimits });
   let model: Model | null = null;
@@ -128,7 +137,6 @@ function build(root: YNode | null, c: Ctx): Model | null {
   }
   const top = r.map(root, '(document)');
   if (!top) return null;
-  r.keys(top, TOP_KEYS, '', '', {}, 'top');
 
   const verNode = get(top, 'netatlas');
   if (isNull(verNode)) {
@@ -136,6 +144,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
   } else if (!(verNode!.kind === 'scalar' && verNode!.value === FORMAT_VERSION)) {
     c.error(verNode!, 'netatlas', `unsupported format version — the only supported model format is "netatlas: ${FORMAT_VERSION}"`);
   }
+  // (after the version: a file that lacks it is better told so first)
+  r.keys(top, TOP_KEYS, '', '', {}, 'top');
   const title = r.field(top, 'title', '', L.maxLabel) || 'Untitled network';
   const description = r.field(top, 'description', '', L.maxDescription);
   const docBaseNode = get(top, 'doc_base');
@@ -619,7 +629,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         dhcp,
         addresses: addrs,
         vrf: r.field(im, 'vrf', ipath, 100),
-        mac: r.field(im, 'mac', ipath, 40),
+        mac: readMac(r, c, im, ipath),
         mtu: r.int(get(im, 'mtu'), ipath + '.mtu', 68, 65535, 'MTU'),
         adminState: readAdminState(r, c, im, ipath),
         vlans: [],
@@ -871,7 +881,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const dev = deviceMap.get(device);
     const devNode = n.kind === 'map' ? (get(n, 'device') as YNode) : n;
     if (!dev) {
-      c.error(devNode, path, `unknown device "${device}"${endpointHint(device, deviceMap) || suggest(device, deviceMap.keys())}`);
+      c.error(devNode, path, noDevice(device, deviceMap, extended ? 'this relation' : 'this cable'));
       return null;
     }
     if (iface !== undefined && opaquePorts.has(ifaceKey(device, iface))) {
@@ -1800,6 +1810,15 @@ function directionField(r: Reader, c: Ctx, m: YMap, path: string, way: string): 
   return 'bidirectional';
 }
 
+/** An interface's MAC address, kept as written; text that is none is a warning (six pairs, or Cisco's three groups of four digits). */
+function readMac(r: Reader, c: Ctx, im: YMap, ipath: string): string | undefined {
+  const mac = r.field(im, 'mac', ipath, 40);
+  if (mac !== undefined && !/^([0-9a-f]{2}(:[0-9a-f]{2}){5}|[0-9a-f]{2}(-[0-9a-f]{2}){5}|[0-9a-f]{4}(\.[0-9a-f]{4}){2})$/i.test(mac.trim())) {
+    c.warn(get(im, 'mac') as YNode, ipath + '.mac', `"${mac}" is not a MAC address: write six pairs of hex digits, such as 02:00:00:00:00:01; it is shown as written`);
+  }
+  return mac;
+}
+
 /** "a loopback", "a tunnel interface of eth0" … for messages. */
 function describeIface(i: Interface): string {
   if (i.type === 'loopback') return 'a loopback';
@@ -2267,7 +2286,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       const port = colon < 0 ? '' : ref.slice(colon + 1);
       const dev = deviceMap.get(device);
       if (!dev) {
-        c.error(pn, epath + '.port', `unknown device "${device}"${endpointHint(device, deviceMap) || suggest(device, deviceMap.keys())}`);
+        c.error(pn, epath + '.port', noDevice(device, deviceMap, 'this endpoint'));
         return;
       }
       if (!port) {

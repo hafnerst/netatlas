@@ -68,8 +68,8 @@ test('invalid ids, duplicate ids across sections', () => {
 
 test('unknown device / interface references are reported with suggestions', () => {
   expectError(base + 'links:\n  - {id: l1, a: "r1:eth9", b: "r2:eth0"}\n', /device "r1" has no interface "eth9" — did you mean "eth0"\?/, 12);
-  expectError(base + 'links:\n  - {id: l1, a: "r3:eth0", b: "r2:eth0"}\n', /unknown device "r3" — did you mean "r1"\?/);
-  expectError(base + 'relations:\n  - {id: x, protocol: bgp, endpoints: [r1, rX]}\n', /unknown device "rX"/);
+  expectError(base + 'links:\n  - {id: l1, a: "r3:eth0", b: "r2:eth0"}\n', /there is no device "r3" — did you mean "r1"\?/);
+  expectError(base + 'relations:\n  - {id: x, protocol: bgp, endpoints: [r1, rX]}\n', /there is no device "rX"/);
   expectError(base + 'links:\n  - {id: l1, a: "r1:eth0"}\n', /missing required key "b"/);
 });
 

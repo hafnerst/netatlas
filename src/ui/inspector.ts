@@ -141,6 +141,10 @@ export interface EditorHost {
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
   /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
   deviceView?(device: string): void;
+  /** the view that draws an object the shown view never draws (null: this one can draw it) */
+  drawnElsewhere?(ref: string): 'physical' | 'logical' | null;
+  /** switch to the view that draws an object, keep it selected and bring it into sight */
+  showInView?(ref: string): void;
   /** the ports chosen in Edit several ports changed (none: it is closed): their marks in the diagram */
   portsChosen?(device: string, ports: string[]): void;
   /** run an edit made outside `onClick` / `onChange`; one the lock refuses only says why */
@@ -200,10 +204,10 @@ const KIND_TITLE: { [k in EntityKind]: string } = {
   device: 'Devices',
   link: 'Links (cables)',
   network: 'Networks',
-  relation: 'Relations (logical)',
-  group: 'Groups / locations',
+  relation: 'Relations',
+  group: 'Groups',
   protocol: 'Protocols',
-  interconnect: 'Interconnects (non-IP)',
+  interconnect: 'Interconnects',
 };
 
 /** A feature's state for its main toggle: not written, on, off, or written without saying on or off. */
@@ -662,11 +666,13 @@ export class Editor {
         this.e('div', { class: 'ol-head' }, [
           this.e('button', { type: 'button', class: 'ol-toggle', 'data-act': 'fold', 'data-kind': kind, 'aria-expanded': folded ? 'false' : 'true', 'aria-controls': listId, title: (folded ? 'Show' : 'Hide') + ' the entries of this section' }, [
             this.e('span', { class: 'ol-caret', 'aria-hidden': 'true' }, ['▾']),
-            this.e('span', { class: 'ol-title' }, [`${KIND_TITLE[kind]} (${ents.length})`]),
+            this.e('span', { class: 'ol-title' }, [KIND_TITLE[kind]]),
+            // (its own element, never cut off: a narrow list shortens the name, not the number)
+            this.e('span', { class: 'ol-count' }, [` (${ents.length})`]),
             folded && related ? this.e('span', { class: 'ol-related', title: `${related} related to the selection` }, [`• ${related}`]) : null,
             folded ? this.badge(errs, warns) : null,
           ]),
-          this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-entity', 'data-kind': kind, title: 'Add ' + kind }, ['+ Add']),
+          this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-entity', 'data-kind': kind, title: 'Add ' + kind, 'aria-label': 'Add ' + kind }, ['+ Add']),
         ]),
       );
       const list = this.e('div', { class: 'ol-list', id: listId });
@@ -1104,7 +1110,7 @@ export class Editor {
   openDraft(kind: 'link' | 'relation', ends: Endpoint[]): void {
     const taken = this.doc.allIds();
     const base = (kind === 'relation' ? 'rel-' : '') + ends.map((e) => e.device).join('-');
-    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1144,7 +1150,7 @@ export class Editor {
    */
   openPickDraft(kind: 'link' | 'relation'): void {
     const taken = this.doc.allIds();
-    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1275,6 +1281,7 @@ export class Editor {
         this.e('code', { class: 'ih-id' }, [endpointText(e)]),
       ]);
     const ends = dr.pick ? [pickRow(dr.ends[0], 0), pickRow(dr.ends[1], 1)] : [endRow(dr.ends[0], 'A'), endRow(dr.ends[1], 'B')];
+    if (link) ends.push(...this.draftPortsRow(dr));
     w.appendChild(this.group(link ? 'Ends' : 'Endpoints', [...ends, this.e('div', { class: 'field-err', id: 'draft-err-ends', role: 'status' })], 'ends'));
     if (dr.pick) w.appendChild(identity);
     if (link) {
@@ -1300,11 +1307,36 @@ export class Editor {
     this.updateDraftUi();
   }
 
+  /**
+   * "Create a port on each end" of a new cable (on unless switched off): its whole-device ends that can take a port,
+   * with the names the ports get. Nothing to show when both ends name a port or take none (a cloud).
+   */
+  private draftPortsRow(dr: ConnectionDraft): HTMLElement[] {
+    const named = dr.ends.map((e) => ({ e, p: this.doc.newPortAt(endpointText(e)) })).filter((x) => !!x.p);
+    if (!named.length) return [];
+    const box = this.e('input', { type: 'checkbox', id: 'draft-ports', 'data-t': 'draft', 'data-k': 'ports', 'aria-describedby': 'draft-ports-names' }) as HTMLInputElement;
+    box.checked = !!dr.values.ports;
+    const model = this.doc.result.model;
+    const sw = named.filter((x) => {
+      const d = model ? model.index.devices.get(x.e.device) : undefined;
+      return !!d && capabilities(d).switchFeatures;
+    });
+    const next = sw.length ? ` ${sw.map((x) => x.e.device).join(' and ')} ${sw.length === 1 ? 'is a switch: its port needs' : 'are switches: their ports need'} VLANs next.` : '';
+    const names = named.map((x) => `${x.e.device}:${(x.p as { id: string }).id}`).join(' and ');
+    return [
+      this.e('div', { class: 'field draft-ports' }, [
+        this.e('label', { class: 'check' }, [box, named.length === 2 ? ' Create a port on each end' : ` Create a port on ${named[0].e.device}`]),
+        this.e('p', { class: 'muted small', id: 'draft-ports-names' }, [`New: ${names}. A router, server or endpoint uses a cable only at a port.${next}`]),
+      ]),
+    ];
+  }
+
   /** A value of the draft was typed or chosen: keep it, and update its messages and the Create button. */
   draftInput(t: HTMLElement): void {
     const k = t.getAttribute('data-k');
     if (!this.draft || !k) return;
-    this.draft.values[k] = (t as HTMLInputElement).value;
+    const box = t as HTMLInputElement;
+    this.draft.values[k] = box.type === 'checkbox' ? (box.checked ? 'on' : '') : box.value;
     this.updateDraftUi();
   }
 
@@ -1342,7 +1374,7 @@ export class Editor {
       dr.kind === 'link'
         ? [['medium', v.medium], ['speed', v.speed], ['label', v.label]]
         : [['protocol', v.protocol], ['label', v.label], ['direction', v.direction === 'unidirectional' ? 'unidirectional' : '']];
-    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields);
+    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields, !!v.ports);
     this.draft = null;
     this.didCreate([dr.kind === 'link' ? 'links' : 'relations', index], `Added ${dr.kind === 'link' ? 'physical link' : 'relation'} “${id}”. Undo with Ctrl+Z.`, null, { sel: { kind: dr.kind, index } });
     return true;
@@ -1451,6 +1483,12 @@ export class Editor {
     // the same header as in Details (panels.ts), with the actions added to its first row
     const head = materialize(objectHead(kind, title, id, { errors, warnings: issues.length - errors }), this.d) as HTMLElement;
     if (actions) (head.querySelector('.ih-row') as HTMLElement).appendChild(actions);
+    const ref = this.sel && this.sel.kind !== 'document' && id !== undefined ? entityRef(this.sel.kind, id) : '';
+    const other = ref && this.host.drawnElsewhere ? this.host.drawnElsewhere(ref) : null;
+    if (other) {
+      const name = (v: string): string => (v === 'logical' ? 'Logical' : 'Physical');
+      head.appendChild(this.e('p', { class: 'ih-elsewhere' }, [`Not drawn in the ${name(other === 'logical' ? 'physical' : 'logical')} view. `, this.e('button', { type: 'button', class: 'mini', 'data-act': 'show-in', 'data-ref': ref, 'data-view': other }, [`Show in ${name(other)}`])]));
+    }
     return head;
   }
 
@@ -1475,8 +1513,10 @@ export class Editor {
         icon(this.d, name) as unknown as Node,
         this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, [label]),
       ]);
+    // (a copy of a cable would join ports that are already cabled: there is nothing to copy it onto)
+    const copyable = kind !== 'link' && kind !== 'interconnect';
     return this.e('div', { class: cls, role: 'group', 'aria-label': `Actions for ${kind} ${id}` }, [
-      btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy with a new id`, ''),
+      ...(copyable ? [btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy with a new id`, '')] : []),
       btn('del-entity', 'delete', 'Delete', `Delete this ${kind} (asks first; can be undone)`, ' danger'),
     ]);
   }
@@ -2174,6 +2214,9 @@ export class Editor {
     const logical = entries.length - phys - nics;
     const out = [caps.canBeGuest ? plural(nics, caps.canBeGuest === 'vm' ? 'virtual NIC' : 'attachment') : plural(phys, 'port')];
     if (caps.canBeGuest && phys) out.push(plural(phys, 'port'));
+    // cables that end at the device as a whole (a cloud's, or one drawn before its ports are named) are attachments too
+    const whole = this.doc.result.model && d ? this.doc.result.model.links.filter((l) => [l.a, l.b].some((x) => x.device === d.id && !x.iface)).length : 0;
+    if (whole) out.splice(0, phys || nics ? 0 : 1, `${plural(whole, 'cable')}, no named port${whole === 1 ? '' : 's'}`);
     if (!caps.l2Forward && !caps.l3Forward) {
       const addrs = entries.reduce((all, e) => all.concat(this.listTexts(e.path.concat('ip')).filter((x) => x !== 'dhcp')), [] as string[]);
       if (addrs.length) out.push(addrs[0] + (addrs.length > 1 ? ` +${addrs.length - 1}` : ''));
@@ -3951,7 +3994,7 @@ export class Editor {
         this.e('span', { class: 'card-title' }, [summary]),
         o === 'interface' || doc.get(p.concat('members')) ? this.modeBadge(this.cardL2(devIndex, p)) : null,
         iss.length ? this.badge(errs, iss.length - errs) : null,
-        this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-iface', 'data-p': J(p), title: 'Delete this interface' }, ['×']),
+        this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-iface', 'data-p': J(p), title: 'Delete this interface', 'aria-label': `Delete interface ${id || '(no id)'}` }, ['×']),
       ]),
     );
     card.appendChild(this.ifIdField(p, loop ? 'lo0' : kind === 'tunnel' ? 'tun0' : kind === 'virtual' ? 'Vlan10, bond0' : 'ge-0/0/1'));
@@ -4376,7 +4419,30 @@ export class Editor {
       f.appendChild(m);
     }
     nameField(lab, control, described, invalid);
+    this.tieToRows(f, control, path, iss);
     return f;
+  }
+
+  /**
+   * A field of several rows (addresses, DNS servers): a message about one row describes that row's input too, and only
+   * the inputs with an error of their own are marked wrong (the group is not read again while the focus stays in it).
+   */
+  private tieToRows(f: HTMLElement, control: HTMLElement, path: Path, iss: Issue[]): void {
+    const ctls = controlsIn(control);
+    if (ctls.length < 2) return;
+    const wrong = new Set<HTMLElement>();
+    let all = true;
+    for (const is of iss) {
+      const at = this.doc.issuePath(is);
+      const c = at && at.length > path.length ? ctls.filter((x) => x.getAttribute('data-p') === J(at))[0] : undefined;
+      const n = this.shownIssues.get(is);
+      const m = c && n ? (f.querySelector(`:scope > [data-shown-issue="${n}"]`) as HTMLElement | null) : null;
+      if (c && m) describe(c, [m.id]);
+      if (is.severity !== 'error') continue;
+      if (c) wrong.add(c);
+      else all = false;
+    }
+    if (all) for (const c of ctls) if (!wrong.has(c)) c.removeAttribute('aria-invalid');
   }
 
   private input(p: Path, t: string, value: string, extra: { [k: string]: string } = {}): HTMLInputElement {
@@ -6192,7 +6258,7 @@ export class Editor {
       if (og.childNodes.length) s.appendChild(og);
     }
     s.value = current;
-    return this.field('Type', s, p, 'Chooses the icon and the default row in the physical view.');
+    return this.field('Type', s, p, 'Decides what the device can do: route, switch, filter, run services. Also its icon.');
   }
 
   /**
@@ -6227,7 +6293,7 @@ export class Editor {
     if (modes.length > 1 || (modes.length && doc.get(mp))) {
       const cur = doc.text(mp) || '';
       const sel = this.e('select', { 'data-p': J(mp), 'data-t': 'dev-model', 'data-key': 'mode', 'data-index': String(devIndex), 'data-o': o }) as HTMLSelectElement;
-      sel.appendChild(this.e('option', { value: '' }, [modes.length ? `${modes[0].label} (not written: the first)` : '(none)']));
+      sel.appendChild(this.e('option', { value: '' }, [modes.length ? `${modes[0].label} (default)` : '(none)']));
       if (cur && !modes.some((m) => m.id === cur)) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a mode of this type)']));
       for (const m of modes) sel.appendChild(this.e('option', { value: m.id }, [m.label]));
       sel.value = cur;
@@ -7419,6 +7485,68 @@ export class Editor {
 
   // ------------------------------------------------------------- events
 
+  /** Delete an entity after asking: the Edit tab's and the Objects list's Delete, and the Delete key on the diagram. */
+  async deleteEntity(kind: EntityKind, index: number): Promise<void> {
+    const doc = this.doc;
+    const ent = doc.entities(kind)[index];
+    if (!ent) return;
+    const id = ent.id;
+    const refs = id ? doc.references(kind, id) : [];
+    // a host: the guests that run on it are named
+    const guests = kind === 'device' && id ? doc.guestsOfHost(id) : [];
+    // the saved expectations and failure domains that name it are listed before anything is deleted
+    const users = doc.analysisUsers(refs);
+    // a device goes with its cables, a group's members to its parent, unless the object alone is asked for
+    const cables = kind === 'device' && id ? doc.cablesAt(id) : { links: [], interconnects: [] };
+    const n = cables.links.length + cables.interconnects.length;
+    const members = kind === 'group' && id ? refs.filter((p) => p[0] === 'devices' || p[0] === 'groups').length : 0;
+    const together = n ? `Delete with its ${n} cable${n > 1 ? 's' : ''}` : members ? 'Move members to the parent' : '';
+    const left = (all: boolean): string => {
+      const e = doc.errorsAfterDelete(kind, index, all).length;
+      return e ? `${e} error${e > 1 ? 's' : ''}` : 'no errors';
+    };
+    const invalid = `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid`;
+    const answer = await this.host.dialog({
+      help: 'edit', title: `Delete ${kind} “${id || '(no id)'}”?`,
+      body: [
+        together
+          ? `${together}: leaves ${left(true)}. Delete alone: ${invalid}, leaving ${left(false)} to fix or remove.`
+          : refs.length
+            ? `${invalid}; deleting leaves ${left(false)} to fix or remove.`
+            : 'Nothing refers to it.',
+        ...(users.length
+          ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
+          : []),
+        ...(guests.length
+          ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]
+          : []),
+        ' You can undo this with Ctrl+Z.',
+      ],
+      buttons: together
+        ? [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete', value: 'delete', kind: 'danger' },
+            { label: together, value: 'delete-together', kind: 'primary' },
+          ]
+        : [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete', value: 'delete', kind: 'danger' },
+          ],
+    });
+    if (answer !== 'delete' && answer !== 'delete-together') return;
+    doc.deleteEntity(kind, index, answer === 'delete-together');
+    this.sel = null;
+    this.host.selected(null);
+    this.host.changed('Deleted.');
+  }
+
+  /** A typed value that can't be taken: it stays in the field, marked, and the toast says why. Nothing is written. */
+  private refuseInField(field: HTMLElement, why: string): boolean {
+    field.setAttribute('aria-invalid', 'true');
+    this.host.toast(why);
+    return true;
+  }
+
   /** Delegated "change" handling for inspector and outline inputs. Returns true if handled. */
   onChange(target: HTMLElement): boolean {
     const t = target.getAttribute('data-t');
@@ -7562,6 +7690,9 @@ export class Editor {
           this.host.toast('The ID cannot be empty.');
           break;
         }
+        // (refused before anything is rewritten: another object's id would take this one's references)
+        const why = doc.idProblem(kind, p[1] as number, trimmed);
+        if (why) return this.refuseInField(target, why);
         const n = doc.renameEntity(kind, p[1] as number, trimmed);
         note = n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined;
         break;
@@ -7600,6 +7731,8 @@ export class Editor {
           this.host.toast('The interface ID cannot be empty.');
           break;
         }
+        const why = doc.ifaceIdProblem(p.slice(0, -1), trimmed);
+        if (why) return this.refuseInField(target, why);
         const n = doc.renameInterface(p.slice(0, -1), trimmed);
         note = n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined;
         break;
@@ -8092,6 +8225,9 @@ export class Editor {
         this.collapsed = new Set(kind === ('close' as string) ? ENTITY_KINDS : []);
         this.refocusOutline('[data-act="fold-all"]', () => this.host.changed('filter'));
         return true;
+      case 'show-in':
+        if (this.host.showInView) this.host.showInView(btn.getAttribute('data-ref') || '');
+        return true;
       case 'add-entity': {
         this.collapsed.delete(kind);
         // a link or a relation is complete only with its ends: the draft form, as Connect has; nothing is written yet
@@ -8131,40 +8267,12 @@ export class Editor {
         }
         this.leaveDraft(kind);
         // (a copy: its proposed id is what to change first)
-        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.`, btn, { sel: { kind, index: i }, first: 'id' });
+        const left = doc.leftOut.length ? ` Left out, as the copy can’t share them: ${doc.leftOut.join(', ')}.` : '';
+        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.${left}`, btn, { sel: { kind, index: i }, first: 'id' });
         return true;
       }
       case 'del-entity': {
-        const ent = doc.entities(kind)[index];
-        const refs = ent && ent.id ? doc.references(kind, ent.id) : [];
-        // a host: the guests that run on it are named
-        const guests = kind === 'device' && ent && ent.id ? doc.guestsOfHost(ent.id) : [];
-        // the saved expectations and failure domains that name it are listed before anything is deleted
-        const users = doc.analysisUsers(refs);
-        const answer = await this.host.dialog({
-          help: 'edit', title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
-          body: [
-            refs.length
-              ? `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid and will be listed as errors so you can fix or remove them.`
-              : 'Nothing refers to it.',
-            ...(users.length
-              ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
-              : []),
-            ...(guests.length
-              ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]
-              : []),
-            ' You can undo this with Ctrl+Z.',
-          ],
-          buttons: [
-            { label: 'Cancel', value: 'cancel' },
-            { label: 'Delete', value: 'delete', kind: 'danger' },
-          ],
-        });
-        if (answer !== 'delete') return true;
-        doc.deleteEntity(kind, index);
-        this.sel = null;
-        this.host.selected(null);
-        this.host.changed('Deleted.');
+        await this.deleteEntity(kind, index);
         return true;
       }
       case 'add-opaque':
@@ -8294,6 +8402,11 @@ export class Editor {
         const k = btn.getAttribute('data-kind');
         if (k === 'int') doc.setInteger(p, v);
         else if (k === 'ifid') {
+          const why = doc.ifaceIdProblem(p.slice(0, -1), v);
+          if (why) {
+            this.host.toast(why);
+            return true;
+          }
           const n = doc.renameInterface(p.slice(0, -1), v);
           this.host.changed(n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined);
           return true;
@@ -8653,6 +8766,19 @@ export function nameControls(root: HTMLElement): void {
     const what = (c.getAttribute('placeholder') || c.getAttribute('title') || '').trim();
     const name = own && what && what !== own ? `${own}: ${what}` : own || what;
     if (name) c.setAttribute('aria-label', name);
+  }
+  // the "×" of a row or a card: what it removes, not only "Remove"
+  const xs = root.querySelectorAll('button:not([aria-label])');
+  for (let i = 0; i < xs.length; i++) {
+    const b = xs[i] as HTMLElement;
+    if ((b.textContent || '').trim() !== '×') continue;
+    const row = b.closest('.list-row');
+    const own = row ? (row.querySelector('input, select') as HTMLInputElement | null) : null;
+    const head = b.closest('summary');
+    const title = head ? head.querySelector('.card-title') : null;
+    const what = (own ? own.value : title ? title.textContent || '' : '').trim();
+    const verb = b.title || 'Remove';
+    b.setAttribute('aria-label', what && verb.indexOf(what) < 0 ? `${verb}: ${what}` : verb);
   }
 }
 

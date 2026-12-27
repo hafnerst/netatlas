@@ -106,7 +106,7 @@ export async function helpManual(ctx: SelfTestContext): Promise<void> {
     );
     click('#modal [data-value="close"]');
     await tick();
-    for (const [btn, section, what] of [['#btn-help-start', 'man-h-open', 'Getting started'], ['#btn-help-keys', 'man-h-keys', 'Keyboard shortcuts']] as Array<[string, string, string]>) {
+    for (const [btn, section, what] of [['#btn-help-start', 'man-h-first-network', 'Getting started'], ['#btn-help-keys', 'man-h-keys', 'Keyboard shortcuts']] as Array<[string, string, string]>) {
       click('#help-btn');
       click(btn);
       await tick(20);

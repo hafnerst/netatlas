@@ -1,0 +1,333 @@
+/**
+ * Rules that the static analysis once decided otherwise than the simulation: each case asks both, the communication
+ * check (there and back) and a ping, and expects the same answer, with the words that explain it.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { example, load, model, publicExampleNames, rowPolicy } from './helpers.mjs';
+
+const { checkCommunication } = load('analysis/communication.js');
+const { runChecks } = load('analysis/checks.js');
+const { onOffImpact, impactSentence } = load('analysis/onoff.js');
+const { singlePointsOfFailure, structuralWeight, simulate, WeakSpotsJob } = load('analysis/failure.js');
+const { configuredWay, pairWay, sameWay } = load('analysis/pair-way.js');
+const { routingAdjacencies } = load('analysis/routing.js');
+const { Simulation } = load('analysis/sim/simulation.js');
+
+const found = (m, id) => runChecks(m).filter((f) => f.check === id);
+/** the static verdict and the ping's result */
+const both = (text, from, to, service = 'icmp') => {
+  const m = model(text);
+  const c = checkCommunication(m, { from, to, service });
+  const s = new Simulation(m);
+  s.runTo(120000);
+  const [proto, port] = service.split('/');
+  const r = s.sendTest({ from, to: c.to && c.to.address ? c.to.address : to, kind: proto, ...(port ? { port: Number(port) } : {}) });
+  s.runTo(130000);
+  return { m, c, ping: typeof r !== 'string' && r.ok, sim: typeof r === 'string' ? r : r.result };
+};
+
+const HOSTS = (bRoute) => `netatlas: 1
+title: t
+devices:
+  - {id: a, type: server, interfaces: [{id: e0, ip: 10.0.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
+  - {id: b, type: server, interfaces: [{id: e0, ip: 10.0.2.10/24}]${bRoute}}
+  - {id: r, type: router, interfaces: [{id: p1, ip: 10.0.1.1/24}, {id: p2, ip: 10.0.2.1/24}]}
+links: [{id: la, a: "a:e0", b: "r:p1"}, {id: lb, a: "b:e0", b: "r:p2"}]
+`;
+
+test('A4, D1: a destination without a way back is no working path: the headline says it, the two directions stay apart, and the remedy names the gateway', () => {
+  const x = both(HOSTS(''), 'a', 'b');
+  assert.equal(x.ping, false, x.sim);
+  assert.equal(x.c.verdict, 'violated');
+  assert.equal(x.c.headline, 'Reaches b, but b has no route back to 10.0.1.10');
+  assert.equal(x.c.layers.find((l) => l.id === 'path').verdict, 'satisfied');
+  assert.equal(x.c.layers.find((l) => l.id === 'return').verdict, 'violated');
+  assert.deepEqual(x.c.remedies, [{ way: 'back', text: 'b has no default gateway: set one (r has 10.0.2.1 on its network)', at: { ref: 'device:b', field: 'routes' } }]);
+  const ok = both(HOSTS(', routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}]'), 'a', 'b');
+  assert.equal(ok.ping, true, ok.sim);
+  assert.deepEqual([ok.c.verdict, ok.c.remedies], ['satisfied', []]);
+  // syslog, traps and flow exports need no answer
+  assert.equal(checkCommunication(x.m, { from: 'a', to: 'b', service: 'udp/514' }).layers.find((l) => l.id === 'return').verdict, 'satisfied');
+});
+
+const STICK = `netatlas: 1
+title: t
+devices:
+  - {id: r, type: router, interfaces: [{id: p1, ip: 10.0.99.1/24}], logical_interfaces: [{id: p1.10, type: virtual, vlan: 10, ip: 10.0.10.1/24}, {id: p1.20, type: virtual, vlan: 20, ip: 10.0.20.1/24}]}
+  - {id: sw, type: switch, interfaces: [{id: g1, vlans: [10, 20, 99], native: 99}, {id: g2, vlans: 10}, {id: g3, vlans: 20}], logical_interfaces: [{id: vlan99, type: virtual, vlan: 99, ip: 10.0.99.2/24}]}
+  - {id: a, type: server, interfaces: [{id: e0, ip: 10.0.10.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.10.1}]}
+  - {id: b, type: server, interfaces: [{id: e0, ip: 10.0.20.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.20.1}]}
+links: [{id: up, a: "r:p1", b: "sw:g1"}, {id: la, a: "a:e0", b: "sw:g2"}, {id: lb, a: "b:e0", b: "sw:g3"}]
+networks: [{id: mgmt, cidr: 10.0.99.0/24, vlan: 99}, {id: na, cidr: 10.0.10.0/24, vlan: 10}, {id: nb, cidr: 10.0.20.0/24, vlan: 20}]
+`;
+
+test('A8: a routed port with tagged subinterfaces carries its own untagged address', () => {
+  const x = both(STICK, 'r', 'sw');
+  assert.equal(x.ping, true, x.sim);
+  assert.equal(x.c.verdict, 'satisfied', x.c.headline);
+});
+
+test('A7: the only router between two VLANs is a weak spot, by the paths it carries; the count in slices ends at the same list', () => {
+  const m = model(STICK);
+  const spots = singlePointsOfFailure(m);
+  const r = spots.find((s) => s.ref === 'device:r');
+  assert.ok(r, 'the router is listed');
+  assert.deepEqual([structuralWeight(r), r.paths], [0, 2]);
+  const job = new WeakSpotsJob(m);
+  assert.ok(!job.done && !job.spots.some((s) => s.ref === 'device:r'), 'the structural ones come first');
+  let steps = 0;
+  while (!job.step(0, () => 0)) steps++;
+  assert.ok(steps > 1);
+  assert.deepEqual(job.spots, spots);
+});
+
+const LAG = (far, extra = '') => `netatlas: 1
+title: t
+devices:
+  - {id: r1, type: router, interfaces: [p1, p2], logical_interfaces: [{id: ae0, type: virtual, members: [p1, p2], ip: 10.0.0.1/24${extra}}]}
+  - {id: r2, type: router, ${far}}
+links: [{id: l1, a: "r1:p1", b: "r2:p1"}, {id: l2, a: "r1:p2", b: "r2:p2"}]
+`;
+
+test('A13: an aggregate at one end only never forms: Trace path, the failure analysis, the check and the simulation agree; a static one needs no partner', () => {
+  const one = both(LAG('interfaces: [{id: p1, ip: 10.0.0.2/24}, {id: p2, ip: 10.0.1.2/24}]'), 'r1', 'r2');
+  assert.equal(one.ping, false, one.sim);
+  assert.equal(one.c.verdict, 'violated', one.c.headline);
+  assert.equal(simulate(one.m, []).ifaces.get('r1:ae0'), 'down');
+  assert.match(found(one.m, 'lag-one-end')[0].message, /aggregate r1:ae0: LACP finds no partner on p1 \(r2:p1 is in no aggregate\), p2 \(r2:p2 is in no aggregate\): the aggregate never forms/);
+  const two = both(LAG('interfaces: [p1, p2], logical_interfaces: [{id: ae0, type: virtual, members: [p1, p2], ip: 10.0.0.2/24}]'), 'r1', 'r2');
+  assert.deepEqual([two.ping, two.c.verdict, found(two.m, 'lag-one-end').length], [true, 'satisfied', 0], two.sim);
+  const fixed = both(LAG('interfaces: [{id: p1, ip: 10.0.0.2/24}, {id: p2}]', ', lacp: static'), 'r1', 'r2');
+  assert.equal(found(fixed.m, 'lag-one-end').length, 0);
+  assert.equal(fixed.c.verdict, 'satisfied', fixed.c.headline);
+});
+
+const OSPF = (a, b) => `netatlas: 1
+title: t
+devices:
+  - {id: r1, type: router, router_id: 1.1.1.1, protocols: {ospf: {}}, interfaces: [{id: p1, ip: 10.0.0.1/30${a}}, {id: p2, ip: 10.1.0.1/24}]}
+  - {id: r2, type: router, router_id: 2.2.2.2, protocols: {ospf: {}}, interfaces: [{id: p1, ip: 10.0.0.2/30${b}}, {id: p2, ip: 10.2.0.1/24}]}
+  - {id: h1, type: server, interfaces: [{id: e0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: h2, type: server, interfaces: [{id: e0, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l, a: "r1:p1", b: "r2:p1"}, {id: l1, a: "r1:p2", b: "h1:e0"}, {id: l2, a: "r2:p2", b: "h2:e0"}]
+relations: [{id: o, protocol: ospf, endpoints: ["r1:p1", "r2:p1"]}]
+`;
+
+test('A6, A14: different OSPF MTUs refuse the adjacency on both sides, an unwritten one counts as the default and is said to; a check reports it', () => {
+  const x = both(OSPF(', mtu: 1400', ''), 'h1', 'h2');
+  assert.equal(x.ping, false, x.sim);
+  assert.equal(x.c.verdict, 'violated', x.c.headline);
+  const miss = routingAdjacencies(x.m).missing;
+  assert.equal(miss.length, 2);
+  assert.match(miss[0].detail, /OSPF MTU 1400 on r1:p1, 1500 on r2:p1 \(not written: the default is assumed\): r1 rejects the other’s database description, and the adjacency stays in ExStart/);
+  assert.equal(found(x.m, 'adjacency-refused').length, 1, 'once per pair');
+  for (const [a, b] of [['', ''], [', mtu: 9000', ', mtu: 9000'], [', mtu: 1500', '']]) {
+    const y = both(OSPF(a, b), 'h1', 'h2');
+    assert.deepEqual([y.ping, y.c.verdict, found(y.m, 'adjacency-refused').length], [true, 'satisfied', 0], `${a} | ${b}: ${y.sim}; ${y.c.headline}`);
+  }
+});
+
+const SEG = (a, b, vlan = 20) => `netatlas: 1
+title: t
+devices:
+  - {id: sw, type: switch, interfaces: [{id: g1, vlans: 20}, {id: g2, vlans: 20}]}
+  - {id: a, type: server, interfaces: [{id: e0, ip: ${a}}]}
+  - {id: b, type: server, interfaces: [{id: e0, ip: ${b}}]}
+links: [{id: la, a: "a:e0", b: "sw:g1"}, {id: lb, a: "b:e0", b: "sw:g2"}]
+networks: [{id: n, cidr: 10.0.0.0/24, vlan: ${vlan}}]
+`;
+
+test('A15: two prefix lengths on one segment behind a switch are a finding, once, at the longer prefix', () => {
+  const f = found(model(SEG('10.0.0.1/24', '10.0.0.200/25')), 'segment-prefix-mismatch');
+  assert.equal(f.length, 1);
+  assert.match(f[0].message, /a:e0 10\.0\.0\.1\/24, b:e0 10\.0\.0\.200\/25/);
+  assert.deepEqual(f[0].at, { ref: 'iface:b:e0', field: 'ip' });
+  assert.equal(found(model(SEG('10.0.0.1/24', '10.0.0.200/24')), 'segment-prefix-mismatch').length, 0);
+});
+
+test('A21: where a network names another VLAN than its ports, the ports decide on both sides, and the hop says so', () => {
+  const x = both(SEG('10.0.0.1/24', '10.0.0.2/24', 30), 'a', 'b');
+  assert.equal(x.ping, true, x.sim);
+  assert.equal(x.c.verdict, 'satisfied', x.c.headline);
+  assert.match(x.c.trace.paths[0].hops[0].notes.join('\n'), /network n is VLAN 30, but the ports between a:e0 and b:e0 put it in VLAN 20/);
+});
+
+test('A12: a way over a cable that is not drawn is not established, never reachable', () => {
+  const m = model('netatlas: 1\ntitle: t\ndevices:\n  - {id: a, type: server, interfaces: [{id: e0, ip: 10.0.0.1/24}]}\n  - {id: b, type: server, interfaces: [{id: e0, ip: 10.0.0.2/24}]}\n');
+  const c = checkCommunication(m, { from: 'a', to: 'b', service: 'icmp' });
+  assert.equal(c.verdict, 'indeterminate', c.headline);
+  assert.match(c.layers.find((l) => l.id === 'path').text + c.headline, /has no cable in the model/);
+  assert.equal(c.remedies[0].at.ref.startsWith('iface:'), true);
+});
+
+test('A17: a container answers from outside only on what it publishes; without a service that is left open', () => {
+  const text = example('virtualization.yaml');
+  const x = both(text, 'app1', 'api');
+  assert.equal(x.ping, false, x.sim);
+  assert.equal(x.c.verdict, 'violated', x.c.headline);
+  assert.match(x.c.headline + x.c.layers.map((l) => l.detail.join(' ')).join(' '), /forwards only the ports api publishes \(8443→443\/tcp\): ICMP is not one of them/);
+  assert.equal(checkCommunication(x.m, { from: 'app1', to: 'api', service: 'tcp/443' }).layers.find((l) => l.id === 'path').verdict, 'satisfied');
+  assert.notEqual(checkCommunication(x.m, { from: 'app1', to: 'api', service: 'tcp/22' }).verdict, 'satisfied');
+  assert.equal(checkCommunication(x.m, { from: 'app1', to: 'api' }).verdict, 'indeterminate');
+});
+
+test('A16: a tunnel whose source gets its address at runtime is not claimed to work under a failure', () => {
+  const m = model(example('enterprise-wan.yaml'));
+  const res = simulate(m, ['link:l-ham-inet']);
+  const w = pairWay(m, 'ham-rtr', 'hq-log', res.ctx, configuredWay(m, 'ham-rtr', 'hq-log'));
+  assert.equal(w.state, 'unsure', w.detail);
+  assert.match(w.detail, /takes its address at runtime: whether the tunnel comes up is not known/);
+});
+
+test('A5, A16: every session of the public examples comes up, but for the named ones; Hamburg survives the loss of its internet link over LTE', () => {
+  // (test traffic, and what has no other end in the model)
+  const KNOWN = { 'edge-router.yaml': ['NTP edge1'] };
+  let n = 0;
+  for (const name of publicExampleNames) {
+    const s = new Simulation(model(example(name)));
+    s.runTo(180000);
+    const down = s.status().filter((x) => !x.up && !/^(Sending|Failed|Denied)$/.test(x.state) && !/test traffic/.test(x.detail || ''));
+    n += s.status().length;
+    assert.deepEqual(down.map((x) => x.name), KNOWN[name] || [], name);
+  }
+  assert.ok(n > 100, `${n} sessions`);
+  const s = new Simulation(model(example('enterprise-wan.yaml')));
+  s.runTo(120000);
+  assert.ok(s.fail('link:l-ham-inet'));
+  s.runTo(300000);
+  // the primary's session is down with its cable, the backup's is up
+  assert.deepEqual(s.status().filter((x) => /ham/.test(x.name) && /^(ospf|wg)/.test(x.name)).map((x) => `${x.name.split(':')[0]} ${x.up}`).sort(), ['ospf-ham false', 'ospf-ham false', 'ospf-ham-backup true', 'ospf-ham-backup true', 'wg-ham-backup true', 'wg-ham-backup true']);
+  const r = s.sendTest({ from: 'ham-rtr', to: 'hq-log', kind: 'icmp' });
+  s.runTo(310000);
+  assert.ok(typeof r !== 'string' && r.ok, typeof r === 'string' ? r : r.result);
+});
+
+test('A1, A10, A11, A18: a path is rerouted only when its way changed, over every cable of the public examples; undecided ones are counted and said', () => {
+  let kept = 0;
+  let undecided = 0;
+  for (const name of publicExampleNames) {
+    const m = model(example(name));
+    for (const l of m.links.slice(0, 4)) {
+      const imp = onOffImpact(m, ['link:' + l.id]);
+      const p = imp.pairs;
+      assert.equal(p.lost + p.rerouted + p.kept, p.total, name + ' ' + l.id);
+      kept += p.kept;
+      undecided += p.undecided;
+      if (p.undecided) assert.match(impactSentence(imp), new RegExp(`${p.undecided} of the paths left cross`));
+      for (const [a, b] of imp.affected.slice(0, p.rerouted)) {
+        const was = configuredWay(m, a, b);
+        assert.ok(!sameWay(was, pairWay(m, a, b, imp.result.ctx, was)), `${name} ${l.id}: ${a} → ${b} is said to be rerouted, on the way it had`);
+      }
+    }
+  }
+  assert.ok(kept > 100 && undecided > 0, `${kept} ${undecided}`);
+  // the finding's case: a clock's cable off reroutes nothing on the shared network
+  const g = model(example('gnss-timing-position.yaml'));
+  assert.equal(onOffImpact(g, ['link:l-gma']).pairs.rerouted, 0);
+  // a pair counts only when the answer comes back, and to the address that answers in the simulation
+  assert.equal(configuredWay(model(HOSTS('')), 'a', 'b').state, 'lost');
+  const e = model(example('edge-router.yaml'));
+  assert.equal(configuredWay(e, 'pc1', 'edge1').address, checkCommunication(e, { from: 'pc1', to: 'edge1', service: 'icmp' }).to.address);
+});
+
+test('A22: the VNI check names the networks in one order, whatever the file’s', () => {
+  const m = model(example('consistency-checks.yaml'));
+  const text = () => found(m, 'vni-shared').map((f) => f.message);
+  const was = text();
+  assert.ok(was.length > 0);
+  m.networks.reverse();
+  assert.deepEqual(text(), was);
+});
+
+test('U10: every stop of a trace names what to do, at an object that exists; the texts name the address and the next step', () => {
+  const { remediesOf } = load('analysis/remedy.js');
+  const { tracePath } = load('analysis/trace.js');
+  const seen = new Set();
+  let asked = 0;
+  const know = (m, ref) => {
+    const i = ref.indexOf(':');
+    const [k, id] = [ref.slice(0, i), ref.slice(i + 1)];
+    if (k === 'device') return m.index.devices.has(id);
+    if (k === 'iface') return m.index.interfaces.has(id.replace(':', '\0')) || m.index.interfaces.has(id) || m.devices.some((d) => id.startsWith(d.id + ':'));
+    if (k === 'relation') return m.relations.some((r) => r.id === id);
+    return k === 'route';
+  };
+  const ask = (m, name, from, to, service) => {
+    const t = tracePath(m, { from, to, ...(service ? { service } : {}) });
+    const stops = t.paths.filter((p) => p.end.kind === 'stopped');
+    if (!stops.length) return;
+    const r = remediesOf(m, t, 'there');
+    assert.ok(r.length > 0, `${name}: ${from} → ${to}: ${stops.map((p) => p.end.reason + ' ' + p.end.detail).join('; ')}`);
+    for (const x of r) assert.ok(x.text && know(m, x.at.ref), `${name}: ${from} → ${to}: ${x.at.ref}`);
+    stops.forEach((p) => seen.add(p.end.reason));
+    asked++;
+  };
+  for (const name of publicExampleNames) {
+    const m = model(example(name));
+    const ds = m.devices.slice(0, 16);
+    for (const a of ds) for (const b of ds) if (a !== b) ask(m, name, a.id, b.id, 'tcp/22');
+  }
+  const two = (a, b) => model(`netatlas: 1\ntitle: t\ndevices:\n  - {id: r1, type: router, interfaces: [{id: p, ip: 10.0.0.1/30}], routes: [${a}]}\n  - {id: r2, type: router, interfaces: [{id: p, ip: 10.0.0.2/30}], routes: [${b}]}\nlinks: [{id: l, a: "r1:p", b: "r2:p"}]\n`);
+  ask(two('{prefix: 0.0.0.0/0, via: 10.0.0.2}', '{prefix: 0.0.0.0/0, via: 10.0.0.1}'), 'loop', 'r1', '192.0.2.9');
+  ask(two('{prefix: 0.0.0.0/0, via: 10.0.0.2}', ''), 'no route', 'r1', '192.0.2.9');
+  assert.ok(asked > 200, `${asked} stopped traces`);
+  for (const x of ['loop', 'no-route', 'denied']) assert.ok(seen.has(x), `${x} in ${Array.from(seen).join(', ')}`);
+});
+
+test('a source is never a link-local address where the destination is not on its link: both sides leave it out', () => {
+  // r1's port towards r2 has a link-local address only (written): what r1 sends to srv leaves from its loopback
+  const t = (lo) => `netatlas: 1
+title: t
+devices:
+  - {id: r1, type: router, interfaces: [{id: p, ip: "fe80::1/64"}]${lo}, routes: [{prefix: "2001:db8:2::/64", interface: p, via: "fe80::2"}]}
+  - {id: r2, type: router, interfaces: [{id: p, ip: "fe80::2/64"}, {id: s, ip: "2001:db8:2::1/64"}], routes: [{prefix: "2001:db8:1::1/128", interface: p, via: "fe80::1"}]}
+  - {id: srv, type: server, interfaces: [{id: e, ip: "2001:db8:2::9/64"}], routes: [{prefix: "::/0", via: "2001:db8:2::1"}]}
+links: [{id: a, a: "r1:p", b: "r2:p"}, {id: b, a: "srv:e", b: "r2:s"}]
+`;
+  const x = both(t(', logical_interfaces: [{id: lo0, type: loopback, ip: "2001:db8:1::1/128"}]'), 'r1', 'srv');
+  assert.equal(x.ping, true, x.sim);
+  assert.equal(x.c.verdict, 'satisfied', x.c.headline);
+  assert.match(x.c.from.text, /2001:db8:1::1/);
+});
+
+test('A6, A14: a BGP session from a loopback to a router that names no address is made to its first one, on both sides, and is no finding', () => {
+  const m = model(`netatlas: 1
+title: t
+devices:
+  - {id: r1, type: router, router_id: 1.1.1.1, protocols: {bgp: {asn: 65001}, ospf: {}}, interfaces: [{id: e0, ip: 10.0.12.1/30}], logical_interfaces: [{id: lo0, type: loopback, ip: 1.1.1.1/32}]}
+  - {id: r2, type: router, router_id: 2.2.2.2, protocols: {bgp: {asn: 65001}, ospf: {}}, interfaces: [{id: e0, ip: 10.0.12.2/30}, {id: e1, ip: 10.2.0.1/24}]}
+links: [{id: l, a: "r1:e0", b: "r2:e0"}]
+relations:
+  - {id: o, protocol: ospf, endpoints: ["r1:e0", "r2:e0"]}
+  - {id: b, protocol: ibgp, endpoints: ["r1:lo0", r2]}
+`);
+  const s = new Simulation(m);
+  s.runTo(120000);
+  const up = s.status().filter((x) => /^b:/.test(x.name));
+  assert.deepEqual(up.map((x) => x.up), [true, true]);
+  assert.deepEqual(routingAdjacencies(m).missing, []);
+  const r = routingAdjacencies(m);
+  assert.deepEqual(r.adjacencies.filter((a) => a.relation === 'b').map((a) => a.from + '>' + a.to).sort(), ['r1>r2', 'r2>r1']);
+  assert.equal(found(m, 'adjacency-refused').length, 0);
+});
+
+test('the answer through a tunnel: a stateful policy passes its outer packet as the answer to the request’s, a stateless one decides it by its rows', () => {
+  const t = (stateful) => `netatlas: 1
+title: t
+devices:
+  - {id: h1, type: server, interfaces: [{id: e, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: r1, type: router, interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: wan, ip: 198.51.100.1/30}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.1/30, source: wan, destination: 203.0.113.1}], routes: [{prefix: 203.0.113.0/30, via: 198.51.100.2}, {prefix: 10.2.0.0/24, via: 172.16.0.2}]}
+  - id: fw
+    type: firewall
+    interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
+${rowPolicy('deny', [{ 's-ip': '198.51.100.1/32', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }], stateful)}  - {id: r2, type: router, interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 10.2.0.1/24}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.2/30, source: wan, destination: 198.51.100.1}], routes: [{prefix: 198.51.100.0/30, via: 203.0.113.2}, {prefix: 10.1.0.0/24, via: 172.16.0.1}]}
+  - {id: h2, type: server, interfaces: [{id: e, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: a, a: "h1:e", b: "r1:lan"}, {id: b, a: "r1:wan", b: "fw:a"}, {id: c, a: "fw:b", b: "r2:wan"}, {id: d, a: "r2:lan", b: "h2:e"}]
+relations: [{id: g, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"]}]
+`;
+  const on = both(t(''), 'h1', 'h2');
+  assert.deepEqual([on.ping, on.c.verdict], [true, 'satisfied'], `${on.sim}; ${on.c.headline}`);
+  const off = both(t(', stateful: false'), 'h1', 'h2');
+  assert.deepEqual([off.ping, off.c.verdict], [false, 'violated'], `${off.sim}; ${off.c.headline}`);
+});

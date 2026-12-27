@@ -375,7 +375,7 @@ export class Engine {
   /** the subnets' broadcast addresses in the model (IPv4, prefix ≤ 30) */
   private bcasts = new Set<string>();
   /** fragments waiting for the rest of their packet ("dev|src|dst|id") */
-  private frags = new Map<string, { got: Map<number, number>; first: number; pkt: Pkt; l3: L3Iface; dev: string }>();
+  private frags = new Map<string, { got: Map<number, number>; first: number; pkt: Pkt; l3: L3Iface; arrived: L3Iface; dev: string }>();
   /** VLANs with a broadcast storm going on (a Layer 2 loop without spanning tree): since when, over which cables */
   readonly storms = new Map<number, { since: number; links: string[]; frames: number }>();
   private stormNoted = new Map<string, number>();
@@ -3095,7 +3095,7 @@ export class Engine {
       }
       // delivered in the VRF of the interface it arrived for (its answer is routed there), not its sender's
       const at = own || l3;
-      this.deliverLocal(dev, at, pkt.vrf === at.vrf ? pkt : { ...pkt, vrf: at.vrf });
+      this.deliverLocal(dev, at, pkt.vrf === at.vrf ? pkt : { ...pkt, vrf: at.vrf }, l3);
       // a broadcast stays in its subnet: no router forwards it
       if (bcast && sd.routes && isLimitedBroadcast(pkt.dst) && pkt.msg.protocol !== 'dhcp') this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `${dev} takes the limited broadcast ${formatAddr(pkt.dst)} itself and routes it nowhere: it never leaves its subnet (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-forwarded' }, pkt) });
       return;
@@ -3140,23 +3140,23 @@ export class Engine {
     return !!p && p.filterGroups.some((g) => g.kind === 'input' || g.kind === 'control-plane' || g.kind === 'output');
   }
 
-  /** Traffic to the device itself passes its input and control-plane groups (decision 17) before it is delivered. */
+  /** Traffic to the device itself passes its input and control-plane groups (decision 17) before it is delivered: those of the interface it arrived on (`l3`), whichever of the device's addresses it is for — as the path trace decides it. */
   private inputPasses(dev: string, l3: L3Iface, pkt: Pkt): boolean {
     const sd = this.net.devices.get(dev);
     if (!sd || !this.ownFiltered(sd) || !this.protocols || !this.protocols.filter) return true;
     return this.protocols.filter(dev, pkt, l3, l3, null, { traffic: 'input' });
   }
 
-  private deliverLocal(dev: string, l3: L3Iface, pkt: Pkt): void {
+  private deliverLocal(dev: string, l3: L3Iface, pkt: Pkt, arrived: L3Iface = l3): void {
     if (!pkt.frag) {
-      if (!this.inputPasses(dev, l3, pkt)) return;
+      if (!this.inputPasses(dev, arrived, pkt)) return;
       if (this.protocols) this.protocols.ip(dev, l3, pkt);
       return;
     }
     const key = `${dev}|${formatAddr(pkt.src)}|${formatAddr(pkt.dst)}|${pkt.id}`;
     let b = this.frags.get(key);
     if (!b) {
-      b = { got: new Map(), first: this.now, pkt, l3, dev };
+      b = { got: new Map(), first: this.now, pkt, l3, arrived, dev };
       this.frags.set(key, b);
       const buf = b;
       this.after(REASSEMBLY_MS, () => {
@@ -3177,7 +3177,7 @@ export class Engine {
     this.frags.delete(key);
     const whole: Pkt = { ...pkt, frag: undefined, len: pkt.frag.whole };
     this.note('table', pkt.msg.protocol, dev, '', 'reassembled', '', `${dev} reassembled ${pkt.msg.label} from its ${b.got.size} fragments (${pkt.frag.whole} bytes)`);
-    if (!this.inputPasses(dev, b.l3, whole)) return;
+    if (!this.inputPasses(dev, b.arrived, whole)) return;
     if (whole.encap && whole.inner) this.decapsulate(dev, b.l3, whole);
     else if (this.protocols) this.protocols.ip(dev, b.l3, whole);
   }
@@ -3197,7 +3197,7 @@ export class Engine {
     if (isMulticastIp(inner.dst) && !inner.encap && sd.routes && this.protocols && this.protocols.mroute && this.protocols.mroute(dev, via, inner)) return;
     if (this.ownsAddress(dev, inner.dst) || isMulticastIp(inner.dst)) {
       if (inner.encap && inner.inner) this.decapsulate(dev, via, inner);
-      else this.deliverLocal(dev, this.ownsAddress(dev, inner.dst) || via, inner);
+      else this.deliverLocal(dev, this.ownsAddress(dev, inner.dst) || via, inner, via);
       return;
     }
     if (!sd.routes) return;
@@ -4278,7 +4278,14 @@ export class Engine {
   private updateCable(id: string): void {
     const l = this.net.links.get(id) as Link;
     const was = this.cable.get(id) || 'up';
-    const ends = [l.a, l.b].map((e) => ({ dev: e.device, port: linkPort(this.model, l, e), key: portKey(e.device, linkPort(this.model, l, e)) }));
+    // (a guest's port whose cable is another one now — an HA standby's parked link, the one it left when it moved: its
+    // carrier is the current cable's, never this one's)
+    const ends = [l.a, l.b]
+      .map((e) => ({ dev: e.device, port: linkPort(this.model, l, e), key: portKey(e.device, linkPort(this.model, l, e)) }))
+      .filter((x) => {
+        const cur = this.net.ends.get(x.key);
+        return !cur || cur.link === id;
+      });
     if (!this.physUp(id)) {
       if (was !== 'down') {
         this.cable.set(id, 'down');

@@ -3,8 +3,8 @@
  * part). The same analyses run on both sides and their results are compared; nothing is evaluated that NetAtlas does
  * not evaluate for one model:
  *
- *   dependencies    serviceDependencies + evaluateDependency, matched by the dependency's key. A dependency that stays
- *                   available although a cable on its way is gone keeps the trace's note ("the way … is not drawn"),
+ *   dependencies    serviceDependencies + evaluateDependency, matched by the dependency's key. A dependency that
+ *                   lost a cable on its way is no longer established, with the trace's note ("the way … is not drawn"),
  *                   listed with the removed cable (`undrawn`);
  *   configurations  each device's export tree (buildDeviceConfig), never its YAML text: where a value comes from (a
  *                   profile, the device) does not count, rows count in their order. Absent, not stated, not represented

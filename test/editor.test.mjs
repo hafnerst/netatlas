@@ -268,7 +268,7 @@ test('deleting an entity reports (never silently removes) broken references; und
   const d = ModelDoc.fromText(readFileSync(join(root, 'test', 'examples', 'minimal.yaml'), 'utf8'), 'm.yaml', 'file').doc;
   d.deleteEntity('device', 1);
   assert.ok(!d.valid);
-  assert.ok(d.errors.some((e) => /unknown device "r2"/.test(e.message)));
+  assert.ok(d.errors.some((e) => /there is no device "r2"/.test(e.message)));
   assert.match(d.exportText(), /r2:eth0/);
   // localisation: the error points at the link endpoint node
   const e = d.errors.find((x) => x.path === 'links.cable-1.b');

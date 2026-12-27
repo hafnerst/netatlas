@@ -100,7 +100,8 @@ interface Section {
 
 /**
  * The sections, in the order of a full run. Each one starts from a reset
- * (resetFor) and sets up the state its checks need itself: its model, its view,
+ * (resetFor: model closed, Dark theme, Addressing folded) and sets up the state
+ * its checks need itself: its model, its view,
  * its theme, its Objects list. So a section run alone ("#selftest=<name>")
  * behaves as it does in a full run.
  */
@@ -209,6 +210,7 @@ async function resetFor(app: App, doc: Document, s: Section): Promise<void> {
     // no session storage (some file:// setups): nothing is remembered either
   }
   app.fileAccess = { saveFile: null, openFile: null };
+  app.foldAddressing();
   if (s.model) app.loadExampleNamed(s.model);
   await tick();
 }

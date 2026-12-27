@@ -18,6 +18,12 @@
  *   listener    something listens on the destination port, on the address
  *               the traffic arrives at (an application bound to another
  *               interface does not take it);
+ *   return      the answer comes back: the way from the destination to the
+ *              source's address, with the policies and translations as an
+ *              answer meets them (trace.ts returnRequest). A communication
+ *              works only when it does; syslog, traps and flow exports need
+ *              no answer (needsAnswer), and nor does what a caller says is
+ *              one way;
  *   runtime     what no static analysis establishes: that the application
  *               accepts it, authentication, protocol behaviour, health and
  *               completion. Always said, never claimed.
@@ -27,9 +33,8 @@
  * configured peer or broker it checks, or a device's service ("core/dns",
  * "ntp1/ntp"). An MQTT client's leg ends at the broker; what the broker
  * passes on to subscribers is a separate leg each (over the subscriber's own
- * connection), reported apart. The return direction is reverse routing only:
- * a TCP session or a stateful return decision is not evaluated (said so, and
- * the simulation is offered for it, never started). Pure and deterministic.
+ * connection), reported apart. A TCP session itself (handshake, timeouts) is
+ * the simulation's: offered, never started. Pure and deterministic.
  */
 import { filtersBridged, policyKind } from './policy';
 import { modelKind, ordered, reachRank, sourceRank } from './endpoint-order';
@@ -42,12 +47,13 @@ import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
 import { NamedService, appListeners, boundInterfaces, deviceListening, namedServices, serviceListeners, writtenListening } from './listeners';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
-import { RoutingCtx, connectedIn, lookup } from './routing';
+import { RoutingCtx, connectedIn, isUp, lookup } from './routing';
 import { AnalysisSnapshot, ADDR_METHOD_TEXT, methodOf } from './snapshot';
 import { Trace, TraceEnd, TraceOutcome, TraceService, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
 import { portsMatch } from './ports';
 import { inspectionList } from './inspection';
-import { compareAddr, formatAddr } from './ipmath';
+import { compareAddr, formatAddr, linkLocal } from './ipmath';
+import { Remedy, remediesOf } from './remedy';
 
 // ------------------------------------------------------------ ends
 
@@ -100,7 +106,7 @@ function endDevice(model: Model, e: CommEnd, ctx: RoutingCtx): string | undefine
 
 // ------------------------------------------------------------ results
 
-export type LayerId = 'address' | 'name' | 'path' | 'policy' | 'listener' | 'runtime';
+export type LayerId = 'address' | 'name' | 'path' | 'policy' | 'listener' | 'return' | 'runtime';
 
 export const LAYER_LABEL: { [k in LayerId]: string } = {
   address: 'Addresses',
@@ -108,6 +114,7 @@ export const LAYER_LABEL: { [k in LayerId]: string } = {
   path: 'Network path',
   policy: 'Policy',
   listener: 'Destination listener',
+  return: 'Way back',
   runtime: 'Runtime behaviour',
 };
 
@@ -131,8 +138,10 @@ export interface CommRequest {
   vrf?: string;
   /** the address family asked for (none: the ends', or the client application's) */
   family?: 4 | 6;
-  /** also the reverse direction (reverse routing and symmetry) */
+  /** show the reverse direction too (the way back is always traced and part of the verdict) */
   back?: boolean;
+  /** nothing answers (a relayed request whose answer is checked on its own, a one-way feed): the way back is no condition */
+  oneWay?: boolean;
 }
 
 export interface CommCheck {
@@ -155,13 +164,23 @@ export interface CommCheck {
   reverse?: { trace: Trace; outcome: TraceOutcome; symmetry: 'symmetric' | 'asymmetric' | 'not comparable'; lines: string[] };
   /** separate legs: a broker's subscribers (each over its own connection), a host name's DNS query */
   legs: Array<{ label: string; check: CommCheck }>;
+  /** what to do about each stop, on the way there and back (remedy.ts): the field that sets it, for the Edit form */
+  remedies: Remedy[];
   info: ResultInfo;
+}
+
+/** UDP services whose receiver never answers: syslog, SNMP traps, NetFlow, IPFIX and sFlow exports. */
+const ONE_WAY_UDP = [514, 162, 2055, 4739, 6343];
+
+/** Does a communication need an answer to work? */
+export function needsAnswer(svc: TraceService | null | undefined): boolean {
+  return !(svc && svc.proto === 'udp' && ONE_WAY_UDP.indexOf(svc.port as number) >= 0);
 }
 
 const svcText = (s: TraceService): string => (s.proto === 'icmp' ? 'ICMP' : `${s.proto.toUpperCase()} ${s.port}`);
 
 function failed(req: CommRequest, error: string, context: AnalysisContext): CommCheck {
-  return { error, request: req, verdict: 'indeterminate', headline: error, layers: [], legs: [], info: resultInfo(context) };
+  return { error, request: req, verdict: 'indeterminate', headline: error, layers: [], legs: [], remedies: [], info: resultInfo(context) };
 }
 
 /**
@@ -172,7 +191,7 @@ function failed(req: CommRequest, error: string, context: AnalysisContext): Comm
 export function appAddress(model: Model, dev: string, v: 4 | 6, bind: string | undefined, ctx: RoutingCtx): { iface: string; address: string } | null {
   const d = model.index.devices.get(dev);
   if (!d) return null;
-  const conn = connectedIn(model, dev, ctx).filter((c) => c.addr.version === v && (!ctx.up || ctx.up(dev, c.iface)));
+  const conn = connectedIn(model, dev, ctx).filter((c) => c.addr.version === v && isUp(model, ctx, dev, c.iface));
   if (bind !== undefined) {
     const c = conn.find((x) => x.iface === bind);
     return c ? { iface: c.iface, address: formatAddr(c.addr) } : null;
@@ -192,7 +211,7 @@ export function appAddress(model: Model, dev: string, v: 4 | 6, bind: string | u
 export function egressSource(model: Model, dev: string, dest: string, ctx: RoutingCtx): { iface: string; address: string } | null {
   const a = parseAddress(dest);
   if (!a) return null;
-  const conn = connectedIn(model, dev, ctx).filter((c) => c.addr.version === a.version && !(a.version === 6 && c.addr.bytes[0] === 0xfe && (c.addr.bytes[1] & 0xc0) === 0x80) && (!ctx.up || ctx.up(dev, c.iface)));
+  const conn = connectedIn(model, dev, ctx).filter((c) => c.addr.version === a.version && (linkLocal(a) || !linkLocal(c.addr) || model.index.interfaces.get(ifaceKey(dev, c.iface))?.type === 'loopback') && isUp(model, ctx, dev, c.iface));
   const vrfs = Array.from(new Set(connectedIn(model, dev, ctx).map((c) => c.vrf))).sort();
   const routed = (v: string): string | null => {
     const d = lookup(model, dev, v, a, ctx);
@@ -298,7 +317,7 @@ export function checkCommunication(model: Model, req: CommRequest, snap: Analysi
   const fam = famOf();
   const layers: CommLayer[] = [];
   const legs: CommCheck['legs'] = [];
-  const out: CommCheck = { request: req, verdict: 'indeterminate', headline: '', layers, legs, info: resultInfo(context) };
+  const out: CommCheck = { request: req, verdict: 'indeterminate', headline: '', layers, legs, remedies: [], info: resultInfo(context) };
   if (svc) {
     out.service = svc;
     out.serviceSource = serviceSource;
@@ -372,7 +391,7 @@ export function checkCommunication(model: Model, req: CommRequest, snap: Analysi
     id: 'runtime',
     verdict: 'unsupported',
     text: 'Not established by static analysis: that the application accepts the connection, authentication, protocol behaviour, service health and completion',
-    detail: [svc && svc.proto === 'tcp' ? 'A TCP session (handshake, the answer, a stateful firewall’s return decision) is not evaluated.' : 'No packet is exchanged: a static analysis sends nothing.', 'A simulation can exchange it: the action is prefilled, not started.'],
+    detail: [svc && svc.proto === 'tcp' ? 'A TCP session (handshake, retransmissions, timeouts) is not evaluated.' : 'No packet is exchanged: a static analysis sends nothing.', 'A simulation can exchange it: the action is prefilled, not started.'],
     refs: [],
   });
   const nameFailed = layers.some((l) => l.id === 'name' && l.verdict !== 'satisfied');
@@ -413,7 +432,7 @@ export function checkCommunication(model: Model, req: CommRequest, snap: Analysi
     out.trace = trace;
     if (trace.error) {
       if (/^Destination: .* has no (IPv[46] )?address/.test(trace.error) && toDev === undefined && to.kind === 'end' && to.end.kind !== 'address') noAddress(to.end.device, 'destination');
-      layers.push({ id: 'path', verdict: addr.verdict === 'violated' ? 'violated' : 'indeterminate', text: trace.error, detail: [], refs: [] });
+      layers.push({ id: 'path', verdict: addr.verdict === 'violated' || trace.refused ? 'violated' : 'indeterminate', text: trace.error, detail: [], refs: [] });
     } else {
       const o = traceOutcome(trace);
       out.outcome = o;
@@ -437,7 +456,10 @@ export function checkCommunication(model: Model, req: CommRequest, snap: Analysi
       layers.push(policyLayer(model, trace, o, svc));
       // ---- the listener where it arrives
       if (svc && svc.proto !== 'icmp') layers.push(listenerLayer(model, trace, o, svc));
-      if (req.back) out.reverse = reverseOf(model, trace, ctx);
+      out.reverse = reverseOf(model, trace, ctx);
+      const ret = returnLayer(model, trace, o, out.reverse, !req.oneWay && needsAnswer(svc));
+      if (ret) layers.push(ret);
+      out.remedies = remediesOf(model, trace, 'there', ctx).concat(ret && ret.verdict !== 'satisfied' && out.reverse ? remediesOf(model, out.reverse.trace, 'back', ctx) : []);
     }
   }
   if (!addr.text) addr.text = addr.verdict === 'satisfied' ? 'The ends have addresses' : (addr.detail[0] || 'An end has no address').replace(/\. Analyze a simulation snapshot.*$/, '');
@@ -467,7 +489,7 @@ export function checkCommunication(model: Model, req: CommRequest, snap: Analysi
   out.info = resultInfo(
     context,
     ['Routing, layer 2 and the modeled policies decide as the path tracer does (a model-based approximation).'].concat(svc ? [`The service is ${svcText(svc)} (${serviceSource}).`] : []),
-    ['A policy decides by its rules for this direction; a stateful return decision is the simulation’s.', 'Runtime behaviour: authentication, protocol acceptance, service health and completion.'].concat(out.outcome && out.outcome.truncated ? ['Equal-cost paths beyond the evaluated ones.'] : []),
+    ['The answer is checked as the policies see it (a stateful one passes the answer to what it passed); session timers are the simulation’s.', 'Runtime behaviour: authentication, protocol acceptance, service health and completion.'].concat(out.outcome && out.outcome.truncated ? ['Equal-cost paths beyond the evaluated ones.'] : []),
   );
   // (the simulation handoff is made from the check's identity: analysis/comm-identity.ts)
   return out;
@@ -484,16 +506,17 @@ function pathLayer(t: Trace, o: TraceOutcome): CommLayer {
   if (!total) verdict = 'indeterminate';
   else if (n('reached') === total) verdict = 'satisfied';
   else if (n('stopped') === total) verdict = 'violated';
+  else if (n('reached') === 0 && n('unsure')) verdict = 'indeterminate';
   else if (n('reached') === 0 && n('stopped') === 0) verdict = 'beyond';
   else verdict = 'partial';
   for (const g of o.groups) if (g.kind === 'stopped') refs.push('device:' + g.device);
+  for (const p of t.paths) if (p.end.kind === 'reached' && p.end.unsure && refs.indexOf(p.end.unsure.ref) < 0) refs.push(p.end.unsure.ref);
   const lines = outcomeLines(o);
   let text = lines.join('; ');
   if (!total && denied.length) text = `Routing reaches ${denied.map((g) => g.device).join(', ')}, where a policy stops it: the rest of the path is not evaluated`;
   else if (denied.length) text += '; the denied paths are the policy’s';
   if (o.truncated && verdict === 'satisfied') text += ' (not every equal-cost path was evaluated)';
   const detail = o.groups.filter((g) => g.detail).map((g) => `${g.device}: ${g.detail}`);
-  void t;
   return { id: 'path', verdict, text, detail, refs };
 }
 
@@ -613,6 +636,47 @@ function nameLayer(model: Model, dev: string, name: string, qtype: 'A' | 'AAAA',
   return { layer: { id: 'name', verdict: 'indeterminate', text: `No resolver of ${dev} in the model answers ${name}`, detail, refs: [] }, legs };
 }
 
+/** Why the answer does not come back, in words that follow "Reaches x, but …"; the devices it is about. */
+export function returnFailure(rev: { trace: Trace; outcome: TraceOutcome }): { text: string; refs: string[] } {
+  const g = rev.outcome.groups.find((x) => x.kind === 'stopped');
+  if (!g) return { text: rev.trace.error || 'the way back is not established', refs: [] };
+  const from = rev.trace.source ? rev.trace.source.device : '';
+  const to = rev.trace.dest ? rev.trace.dest.address : 'the source';
+  const refs = ['device:' + g.device];
+  if (g.reason === 'denied') return { text: `the answer is denied at ${g.device}: ${g.detail}`, refs };
+  if (g.reason === 'no-route' && g.device === from) return { text: `${from} has no route back to ${to}`, refs };
+  if (g.reason === 'no-route') return { text: `the answer stops at ${g.device}, which has no route back to ${to}`, refs };
+  return { text: `the answer stops at ${g.device}: ${g.detail}`, refs };
+}
+
+/** The policies on a trace's way that could not decide it (a service, a port, a row not evaluated): their texts. */
+export function undecidedOn(t: Trace): string[] {
+  const out: string[] = [];
+  for (const p of t.paths) for (const h of p.hops) for (const u of (h.why && h.why.policyUndecided) || []) if (out.indexOf(u.text) < 0) out.push(u.text);
+  return out;
+}
+
+/** The way back: does the answer reach the source? None when nothing arrived to answer, or nothing answers. */
+function returnLayer(model: Model, t: Trace, o: TraceOutcome, rev: CommCheck['reverse'], needed: boolean): CommLayer | null {
+  void model;
+  if (!rev || !t.dest || !t.dest.device || !o.groups.some((g) => g.kind === 'reached')) return null;
+  const to = t.source ? t.source.device : 'the source';
+  const from = t.dest.device;
+  if (!needed) return { id: 'return', verdict: 'satisfied', text: 'No answer is needed: the traffic goes one way', detail: rev.lines.slice(), refs: [] };
+  const b = rev.outcome;
+  const detail = rev.lines.concat(b.groups.filter((g) => g.detail).map((g) => `${g.device}: ${g.detail}`));
+  if (rev.trace.error) return { id: 'return', verdict: 'indeterminate', text: `The way back is not traced: ${rev.trace.error}`, detail, refs: [] };
+  if (b.verdict === 'violated') {
+    const f = returnFailure(rev);
+    return { id: 'return', verdict: 'violated', text: f.text.charAt(0) === 't' && f.text.indexOf('the answer') === 0 ? 'T' + f.text.slice(1) : f.text, detail, refs: f.refs };
+  }
+  const und = undecidedOn(rev.trace);
+  if (b.verdict === 'satisfied' && !und.length) return { id: 'return', verdict: 'satisfied', text: `The answer of ${from} comes back to ${to}`, detail, refs: [] };
+  if (b.verdict === 'partial') return { id: 'return', verdict: 'partial', text: `Only some paths back to ${to} arrive: ${returnFailure(rev).text}`, detail, refs: returnFailure(rev).refs };
+  const unsure = b.groups.find((g) => g.kind === 'unsure');
+  return { id: 'return', verdict: 'indeterminate', text: `Whether the answer of ${from} comes back is not decided: ${unsure ? unsure.detail : und[0] || outcomeLines(b).join('; ')}`, detail, refs: [] };
+}
+
 /** The reverse direction: reverse routing back to the source address, and whether it takes the same routers. */
 function reverseOf(model: Model, t: Trace, ctx: RoutingCtx): CommCheck['reverse'] {
   const rq = returnRequest(t);
@@ -626,7 +690,7 @@ function reverseOf(model: Model, t: Trace, ctx: RoutingCtx): CommCheck['reverse'
   const sym = !back.error && o.verdict === 'satisfied' && traceOutcome(t).verdict === 'satisfied' ? (isAsymmetric(t, back) ? 'asymmetric' : 'symmetric') : 'not comparable';
   lines.push(...outcomeLines(o));
   lines.push(sym === 'asymmetric' ? 'Asymmetric: the way back crosses other routers (a stateful device on one way sees only half of the exchange).' : sym === 'symmetric' ? 'Symmetric: the same routers in reverse.' : 'Symmetry is not compared: a direction does not reach.');
-  lines.push('Reverse routing only, without a destination port: a TCP session and a stateful firewall’s return decision are not evaluated.');
+  lines.push('The policies on the way back decide it as an answer: a stateful one passes the answer to a request it passed, a stateless one needs a row for it. Session timers are not evaluated.');
   return { trace: back, outcome: o, symmetry: sym, lines };
 }
 
@@ -636,6 +700,7 @@ function headlineOf(c: CommCheck, layers: CommLayer[]): string {
     if (bad.id === 'policy') return `Blocked by policy: ${bad.text.replace(/^Denied( on some paths)? at /, 'at ')}`;
     if (bad.id === 'listener') return `Reachable, but ${bad.text.charAt(0).toLowerCase()}${bad.text.slice(1)}`;
     if (bad.id === 'path') return `Unreachable: ${bad.text}`;
+    if (bad.id === 'return') return `Reaches ${c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
     if (bad.id === 'name') return `Name resolution fails: ${bad.text}`;
     return bad.text;
   }
@@ -663,9 +728,10 @@ export function commText(c: CommCheck): string[] {
     lines.push(`  ${LAYER_LABEL[l.id]}: ${l.verdict} — ${l.text}`);
     for (const d of l.detail) lines.push(`      ${d}`);
   }
+  for (const r of c.remedies) lines.push(`  What to do: ${r.text}`);
   for (const g of c.legs) {
     lines.push(`  ${g.label}: ${g.check.headline}`);
   }
-  if (c.reverse) for (const x of c.reverse.lines) lines.push(`  Reverse: ${x}`);
+  if (c.reverse && c.request.back) for (const x of c.reverse.lines) lines.push(`  Reverse: ${x}`);
   return lines;
 }

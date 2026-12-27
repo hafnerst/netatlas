@@ -9,7 +9,7 @@
  *      App.layoutFilters)
  *   3  the Auto-arrange buttons move into an "Arrange: <strategy> ▾" popover
  *   4  the Filters group moves into one "Filters ▾" popover
- *   5  Export, Find and Help move into the "⋯" menu
+ *   5  Export, Find, Help and Edit move into the "⋯" menu
  *   6  File, Analyze and Simulate move into it too: one "☰ Menu" button
  *   7  below 600 px: Undo/Redo and Auto-arrange move into it as well, so the
  *      theme switch (always visible, at the right end) still fits at 390 px
@@ -118,6 +118,7 @@ export class ToolbarFit {
   readonly filtersPop: Popover;
   private readonly need = new Map<number, number>();
   private running = false;
+  private band = -1;
   /** A level held by a test (the Filters row can only be tried at level 0); null: chosen by the width. */
   private pinned: number | null = null;
 
@@ -238,7 +239,7 @@ export class ToolbarFit {
     this.filtersSlot.hidden = level >= 4;
     // menus: which of them live in the overflow menu
     const inOverflow = new Set<HTMLElement>();
-    if (level >= 5) for (const w of this.menuWraps) if (level >= 6 || w.querySelector('#export-btn, #find-btn, #help-btn')) inOverflow.add(w);
+    if (level >= 5) for (const w of this.menuWraps) if (level >= 6 || w.querySelector('#export-btn, #find-btn, #help-btn, #edit-btn')) inOverflow.add(w);
     this.overflowWrap.hidden = level < 5;
     this.moveInOrder(
       this.menuWraps,
@@ -258,7 +259,7 @@ export class ToolbarFit {
       if (this.arrangeGroup.parentElement !== this.header) this.header.insertBefore(this.arrangeGroup, this.filtersSlot);
     }
     this.overflowBtn.setAttribute('aria-label', level >= 6 ? 'Menu' : 'More tools');
-    this.overflowBtn.title = level >= 6 ? 'Menu: File, Export, Find, Analyze, Simulate and Help' : 'More tools: Export, Find and Help';
+    this.overflowBtn.title = level >= 6 ? 'Menu: File, Export, Find, Analyze, Simulate, Help and Edit' : 'More tools: Export, Find, Help and Edit';
     if (prev !== level) {
       this.host.closeMenus();
       this.arrangePop.set(false);
@@ -299,6 +300,10 @@ export class ToolbarFit {
         return;
       }
       const cw = (): number => this.header.clientWidth + 0.5;
+      // (styles.css changes the parts' own widths at these header widths: what was measured on the other side does not hold)
+      const band = [700, 1500, 1700].filter((x) => this.header.clientWidth > x).length;
+      if (band !== this.band) this.need.clear();
+      this.band = band;
       let at = LEVELS.indexOf(this.level);
       if (at < 0) at = 0;
       this.apply(LEVELS[at]);

@@ -42,7 +42,7 @@ test('repeated Start dialogs, simulation starts and exits, and a model replaced 
       await page.settle(250);
       assert.ok(await page.eval(`(() => { const m = document.getElementById('modal'); return !!m && m.open && m.classList.contains('sim-start-dialog'); })()`), 'the dialog opened');
       // its senders' By type ▾ menu opened and closed again (what listens to the document while it is open)
-      await page.eval(`(() => { const b = Array.from(document.querySelectorAll('.sim-start-dialog button')).find((x) => /By type/.test(x.textContent)); if (b) b.click(); return true; })()`);
+      await page.eval(`(() => { document.getElementById('sim-pd-senders-toggle').click(); const b = Array.from(document.querySelectorAll('.sim-start-dialog button')).find((x) => /By type/.test(x.textContent)); if (b) b.click(); return true; })()`);
       await page.settle(60);
       await page.key('Escape', 'Escape', 27);
       await page.settle(60);

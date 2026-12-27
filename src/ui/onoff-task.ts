@@ -17,16 +17,29 @@
  * everything on. The diagram marks it (an-off, an-lost, an-new).
  */
 import { OnOffImpact, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
-import { Spof, singlePointsOfFailure } from '../analysis/failure';
+import { anyPathWorks } from '../analysis/any-path';
+import { Spof, WeakSpotsJob } from '../analysis/failure';
 import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText } from '../analysis/sim/failover-time';
 import type { Session } from '../diagram/session';
-import type { Model } from '../model/types';
+import { deviceTypeLine } from '../model/device-types';
+import { nameWithId } from '../model/names';
+import { type Model, endpointText } from '../model/types';
 import { AddressingPart } from './addressing-task';
 import type { AnalyzeParts } from './analyze-controller';
 import type { AnalyzeTaskModule, TaskHost } from './analyze-task';
 import { el, icon } from './dom';
 import { findFocusKey, focusKey } from './focus-key';
 import { plural } from './plural';
+
+/** One line of the On / off list: `name` as shown, `find` what the search looks through (ids, labels, types, both ends). */
+interface ListItem {
+  ref: string;
+  name: string;
+  sub: string;
+  type: string;
+  find: string;
+  cable: boolean;
+}
 
 export type OnOffChip = 'all' | 'devices' | 'cables' | 'off';
 
@@ -90,7 +103,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     let text = '';
     if (this.off.size && this.host.session()) {
       const names = Array.from(this.off).sort().map(labelOf);
-      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current())}`;
+      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current(), (this.host.session() as Session).model)}`;
     } else if (this.said) text = 'Everything is on.';
     if (text === this.said) return;
     this.said = text;
@@ -108,7 +121,8 @@ export class OneViewTask implements AnalyzeTaskModule {
   private impact: { model: Model; key: string; value: OnOffImpact } | null = null;
   /** the failover measurement of the current off set (a job in slices; replaced, it is cancelled) */
   private ft: { model: Model; key: string; job: FailoverJob } | null = null;
-  private weakCache: { model: Model; spofs: Spof[] } | null = null;
+  /** the weak spots, counted in slices (a job per model) */
+  private weakJob: { model: Model; job: WeakSpotsJob } | null = null;
 
   // ---- the state
 
@@ -125,11 +139,48 @@ export class OneViewTask implements AnalyzeTaskModule {
     return this.impact.value;
   }
 
-  /** The weak spots of the model, most impact first (computed when first asked, once per model). */
-  weak(): Spof[] {
+  /** The weak spots of the model, most impact first (once per model): the structural ones at once, the paths each loses counted in slices. */
+  weak(): WeakSpotsJob {
     const s = this.host.session() as Session;
-    if (!this.weakCache || this.weakCache.model !== s.model) this.weakCache = { model: s.model, spofs: singlePointsOfFailure(s.model) };
-    return this.weakCache.spofs;
+    if (this.weakJob && this.weakJob.model === s.model) {
+      if (!this.weakJob.job.done && !this.weakTicking) this.countWeak(this.weakJob.job);
+      return this.weakJob.job;
+    }
+    const job = new WeakSpotsJob(s.model);
+    this.weakJob = { model: s.model, job };
+    this.countWeak(job);
+    return job;
+  }
+
+  private weakTicking: WeakSpotsJob | null = null;
+  private countWeak(job: WeakSpotsJob): void {
+    const win = this.host.doc.defaultView;
+    if (!win) {
+      while (!job.step());
+      return;
+    }
+    this.weakTicking = job;
+    const tick = (): void => {
+      if (this.weakTicking !== job) return;
+      const old = this.host.doc.getElementById('onoff-weak');
+      // (the view is gone, or another model came: it stops here, and showing it again goes on)
+      if (!old || !this.weakJob || this.weakJob.job !== job) {
+        this.weakTicking = null;
+        return;
+      }
+      if (!job.step()) {
+        win.setTimeout(tick, 0);
+        return;
+      }
+      this.weakTicking = null;
+      const a = this.host.doc.activeElement as HTMLElement | null;
+      const key = a && old.contains(a) ? a.getAttribute('data-weak') : null;
+      const now = this.weakSpots();
+      old.replaceWith(now);
+      const t = key ? findFocusKey(now, { attr: 'data-weak', value: key }) : null;
+      if (t) t.focus({ preventScroll: true });
+    };
+    win.setTimeout(tick, 0);
   }
 
   private step(label: string, change: () => void): void {
@@ -223,7 +274,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.past = [];
     this.future = [];
     this.impact = null;
-    this.weakCache = null;
+    this.weakJob = null;
     this.stopFailover();
     this.cursor = '';
     this.said = '';
@@ -249,21 +300,28 @@ export class OneViewTask implements AnalyzeTaskModule {
   }
 
   /** The things that can be switched, in the order of the list: devices, then cables, each by id. */
-  private items(): Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> {
+  private items(): ListItem[] {
     const m = (this.host.session() as Session).model;
-    const out: Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> = [];
-    for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'device:' + d.id, name: d.id, sub: d.type + (d.host ? ' on ' + d.host : ''), type: d.type, cable: false });
-    for (const l of m.links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'link:' + l.id, name: l.id, sub: `${l.a.device}:${l.a.iface} ↔ ${l.b.device}:${l.b.iface}`, type: 'cable', cable: true });
+    const out: ListItem[] = [];
+    for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const line = deviceTypeLine(d) || d.type || 'no type';
+      out.push({ ref: 'device:' + d.id, name: nameWithId(d), sub: line + (d.host ? ' on ' + d.host : ''), type: line, find: `${nameWithId(d)} ${line} ${d.type} ${d.host || ''}`, cable: false });
+    }
+    const label = (id: string): string => (m.index.devices.get(id) || { label: '' }).label || '';
+    for (const l of m.links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const ends = cableEnds(l);
+      out.push({ ref: 'link:' + l.id, name: l.id, sub: ends, type: 'cable', find: `${l.id} ${l.label || ''} ${ends} ${label(l.a.device)} ${label(l.b.device)}`, cable: true });
+    }
     return out;
   }
 
-  private shown(): Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> {
+  private shown(): ListItem[] {
     const q = this.filter.trim().toLowerCase();
     return this.items().filter((i) => {
       if (this.chip === 'devices' && i.cable) return false;
       if (this.chip === 'cables' && !i.cable) return false;
       if (this.chip === 'off' && !this.off.has(i.ref)) return false;
-      return !q || (i.name + ' ' + i.sub).toLowerCase().indexOf(q) >= 0;
+      return !q || i.find.toLowerCase().indexOf(q) >= 0;
     });
   }
 
@@ -318,7 +376,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       const f = this.host.doc.getElementById('onoff-search');
       if (f) f.focus();
     });
-    wrap.appendChild(el(doc, 'div', { class: 'onoff-banner' }, [el(doc, 'strong', {}, [`${plural(this.off.size, 'thing')} off: `]), what + '. ', el(doc, 'span', { class: 'muted' }, ['What-if only: the model is not changed. ']), reset]));
+    wrap.appendChild(el(doc, 'div', { class: 'onoff-banner' }, [el(doc, 'strong', {}, [`${plural(this.off.size, 'thing')} off: `]), what + '. ', el(doc, 'span', { class: 'muted' }, ['What-if only: the model is not changed. ']), el(doc, 'span', { class: 'onoff-banner-sum' }, [impactSentence(this.current(), (this.host.session() as Session).model) + ' ']), reset]));
     return wrap;
   }
 
@@ -416,8 +474,8 @@ export class OneViewTask implements AnalyzeTaskModule {
       ['kept', p.kept, 'Kept'],
     ] as Array<[string, number, string]>) chips.appendChild(el(doc, 'span', { class: `onoff-count onoff-${id}`, 'data-onoff-count': id }, [el(doc, 'strong', {}, [String(n)]), ' ' + text]));
     sec.appendChild(chips);
-    sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp)]));
-    const note = [`A path is an ordered pair of addressed devices (${p.total} of ${p.eligible} checked${p.omitted ? `; ${plural(p.omitted, 'device')} beyond the limit are not` : ''}).`, 'Counted without time: how long it takes is measured below.'].join(' ');
+    sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp, (this.host.session() as Session).model)]));
+    const note = [`${p.total} of ${plural(p.eligible, 'pair')} of devices have a path when everything is on; these are counted${p.omitted ? ` (${plural(p.omitted, 'device')} beyond the limit left out)` : ''}.`, 'Counted without time: how long it takes is measured below.'].join(' ');
     sec.appendChild(el(doc, 'p', { class: 'muted small' }, [note]));
     return sec;
   }
@@ -606,13 +664,21 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** Weak spots: the single points of failure, most impact first, each with its switch. */
   private weakSpots(): HTMLElement {
     const doc = this.host.doc;
-    const spofs = this.weak();
-    const sec = el(doc, 'section', { class: 'onoff-weak', 'aria-labelledby': 'onoff-weak-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-weak-h' }, ['Weak spots'])]);
+    const job = this.weak();
+    const spofs = job.spots;
+    const sec = el(doc, 'section', { class: 'onoff-weak', id: 'onoff-weak', 'aria-labelledby': 'onoff-weak-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-weak-h' }, ['Weak spots'])]);
+    if (!job.done) sec.appendChild(el(doc, 'p', { class: 'muted small', 'data-weak-counting': '' }, ['Counting the paths that each device and cable carries alone …']));
+    if (!spofs.length && !job.done) return sec;
+    const nothing = spofs.length ? '' : nothingToLose((this.host.session() as Session).model);
+    if (nothing) {
+      sec.appendChild(el(doc, 'p', { class: 'muted', 'data-onoff-nothing': '' }, [nothing]));
+      return sec;
+    }
     if (!spofs.length) {
       sec.appendChild(el(doc, 'p', { class: 'onoff-green', 'data-onoff-none': '' }, [icon(doc, 'ok'), ' No single device or cable takes anything down on its own.']));
       return sec;
     }
-    sec.appendChild(el(doc, 'p', { class: 'muted small' }, [`${plural(spofs.length, 'component')} whose loss alone cuts something off, most first.`]));
+    sec.appendChild(el(doc, 'p', { class: 'muted small' }, [`${plural(spofs.length, 'component')} whose loss alone cuts something off or ends a path between others, most first.`]));
     const ul = el(doc, 'ul', { class: 'onoff-weak-list' });
     for (const s of spofs.slice(0, WEAK_SHOWN)) ul.appendChild(this.weakRow(s));
     if (spofs.length > WEAK_SHOWN) ul.appendChild(el(doc, 'li', { class: 'muted small', 'data-more': '' }, [`… and ${spofs.length - WEAK_SHOWN} more (the first ${WEAK_SHOWN} are listed)`]));
@@ -627,6 +693,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     if (cut.length) out.push(`cuts off ${cut.slice(0, 4).join(', ')}${cut.length > 4 ? `, … (${cut.length})` : ''}`);
     if (s.relations.length) out.push(`${plural(s.relations.length, 'relation')} down`);
     if (s.guests.length) out.push(`${plural(s.guests.length, 'guest')} down`);
+    if (s.paths) out.push(`${plural(s.paths, 'path')} lost`);
     return out.join(' · ');
   }
 
@@ -635,7 +702,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     const model = (this.host.session() as Session).model;
     const refs = s.fail.filter((r) => switchable(model, r));
     const isOff = refs.length > 0 && refs.every((r) => this.off.has(r));
-    const name = `${KIND_TEXT[s.kind]} ${nameOf(s.ref)}`;
+    const name = `${KIND_TEXT[s.kind]} ${weakName(model, s.ref)}`;
     const kids: Array<Node | string | null> = [el(doc, 'span', { class: 'onoff-weak-name' }, [name[0].toUpperCase() + name.slice(1)]), el(doc, 'span', { class: 'muted small onoff-weak-takes' }, [' ' + this.takes(s) + (s.note ? ` (${s.note})` : '')])];
     if (refs.length) {
       const b = el(doc, 'button', { type: 'button', class: 'mini', 'data-weak': s.ref, 'aria-label': `${isOff ? 'Turn on' : 'Turn off'} ${name}` }, [isOff ? 'Turn on' : 'Turn off']);
@@ -649,6 +716,27 @@ export class OneViewTask implements AnalyzeTaskModule {
     } else kids.push(el(doc, 'span', { class: 'muted small' }, [' (a port: turn off its device or cable)']));
     return el(doc, 'li', { class: isOff ? 'is-off' : '', 'data-weak-row': s.ref }, kids);
   }
+}
+
+/** A cable's two ends, as its form names them ("r1:eth0 ↔ inet": an end may be a whole device). */
+function cableEnds(l: Model['links'][number]): string {
+  return `${endpointText(l.a)} ↔ ${endpointText(l.b)}`;
+}
+
+/** A weak spot's name: a device with its label, a cable with its two ends, anything else by its id. */
+function weakName(model: Model, ref: string): string {
+  const id = nameOf(ref);
+  const d = ref.indexOf('device:') === 0 ? model.index.devices.get(id) : undefined;
+  if (d) return nameWithId(d);
+  const l = ref.indexOf('link:') === 0 ? model.index.links.get(id) : undefined;
+  return l ? `${id} (${cableEnds(l)})` : id;
+}
+
+/** Why Weak spots can't say anything yet ('' it can): without a cable, or without one working path, nothing can be lost. */
+function nothingToLose(model: Model): string {
+  if (!model.links.length && !model.interconnects.length) return 'Nothing is connected yet, so there is nothing to lose.';
+  if (!anyPathWorks(model)) return 'No two devices reach each other yet, so there is nothing to lose. Trace path says what stops them.';
+  return '';
 }
 
 /** A time on the bars' log scale, in % of the track (10 ms and less at the start, the horizon at the end). */

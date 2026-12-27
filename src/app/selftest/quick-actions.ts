@@ -34,14 +34,17 @@ export async function quickActions(ctx: SelfTestContext): Promise<void> {
         const kind = it.getAttribute('data-kind') || '';
         const id = it.getAttribute('title') || '';
         const bs = Array.prototype.slice.call(row.querySelectorAll('.ol-quick button')) as HTMLElement[];
-        if (bs.length !== 2 || bs[0].getAttribute('data-act') !== 'dup-entity' || bs[1].getAttribute('data-act') !== 'del-entity') bad.push(`${id}: not Duplicate and Delete`);
-        else if (bs[0].getAttribute('aria-label') !== `Duplicate ${kind} ${id}` || bs[1].getAttribute('aria-label') !== `Delete ${kind} ${id}`) bad.push(`${id}: named ${bs.map((b) => b.getAttribute('aria-label')).join(', ')}`);
-        if (it.contains(bs[0])) bad.push(`${id}: the actions are inside the entry`);
+        // (a cable or an interconnect can't be duplicated: a copy would join ports that are taken)
+        const want = kind === 'link' || kind === 'interconnect' ? ['del-entity'] : ['dup-entity', 'del-entity'];
+        const names = want.map((a) => `${a === 'dup-entity' ? 'Duplicate' : 'Delete'} ${kind} ${id}`);
+        if (bs.map((b) => b.getAttribute('data-act')).join() !== want.join()) bad.push(`${id}: not ${want.join(' and ')}`);
+        else if (bs.map((b) => b.getAttribute('aria-label')).join() !== names.join()) bad.push(`${id}: named ${bs.map((b) => b.getAttribute('aria-label')).join(', ')}`);
+        if (bs.length && it.contains(bs[0])) bad.push(`${id}: the actions are inside the entry`);
         const shown = getComputedStyle(row.querySelector('.ol-quick') as HTMLElement).display !== 'none';
         if (shown !== (touch && row.classList.contains('current'))) bad.push(`${id}: shown=${shown}`);
       }
       check(
-        'object list: each row has Duplicate and Delete beside (not inside) its entry, named with action and object; hidden unless the row is hovered, focused or (touch) selected',
+        'object list: each row has Delete (and Duplicate, but for cables) beside (not inside) its entry, named with action and object; hidden unless the row is hovered, focused or (touch) selected',
         rows.length > 30 && !bad.length,
         `${rows.length} rows; ${bad.slice(0, 5).join('; ')}`,
       );
@@ -120,6 +123,14 @@ export async function quickActions(ctx: SelfTestContext): Promise<void> {
       for (const kind of ['device', 'link', 'network', 'relation', 'group', 'protocol'] as const) {
         for (const act of ['dup-entity', 'del-entity']) {
           await fresh();
+          // a cable has no Duplicate, on its row or on the Edit tab
+          if (act === 'dup-entity' && kind === 'link') {
+            click(`#outline-body .ol-item[data-kind="${kind}"][data-index="0"]`);
+            click('[data-tab="edit"]');
+            await tick();
+            if (quickBtn(act, kind, 0) || q(`#side-body .insp-actions [data-act="${act}"]`)) bad.push(`${kind}: offers ${act}`);
+            continue;
+          }
           const b = quickBtn(act, kind, 0);
           if (!b) {
             bad.push(`${kind}: no ${act}`);

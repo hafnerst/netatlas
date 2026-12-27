@@ -34,6 +34,13 @@ const BASES = new WeakMap<Element, Map<string, Box[]>>();
 /** The groups' frames (their edges), per drawn scene: avoided where possible, crossed when nothing else is free. */
 const FRAMES = new WeakMap<Element, Map<string, Box[]>>();
 
+/** Read the drawing again at the next placement: what is drawn in its boxes changed without a redraw (the far view's names). */
+export function forgetPlaces(scene: Element): void {
+  const key = scene.querySelector(':scope > .layer-nodes') || scene;
+  BASES.delete(key);
+  FRAMES.delete(key);
+}
+
 export class StatusPlacer {
   /** the drawing's obstacles (shared by every placer of the same drawn scene) */
   private grid: Map<string, Box[]>;

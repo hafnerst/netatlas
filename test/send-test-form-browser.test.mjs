@@ -75,7 +75,7 @@ for (const theme of ['light', 'dark']) {
       const from = await page.eval(`Array.from(document.querySelectorAll('#sim-t-from option')).map((o) => [o.value, o.disabled, o.textContent])`);
       const ids = await page.eval(`netatlas.session.model.devices.map((d) => d.id).sort()`);
       assert.deepEqual(from.slice(1).map((o) => o[0]), ids, 'every device');
-      assert.deepEqual(from.find((o) => o[0] === 'isp'), ['isp', true, 'isp — Cannot send IP packets']);
+      assert.deepEqual(from.find((o) => o[0] === 'isp'), ['isp', true, 'Provider (DSL) (isp) — Cannot send IP packets']);
       assert.deepEqual(s.kinds, ['Select…', 'ICMP (ping)', 'TCP', 'UDP']);
       assert.equal(s.port, null, 'no port before a protocol');
       assert.equal(s.portValue, '', 'and none assumed');

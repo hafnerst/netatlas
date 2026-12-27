@@ -234,6 +234,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 @container (max-width: 1700px) {
   .brand > span { display: none; }
 }
+/* seven menus and the three filters on one row in a 1366 px window */
+@container (max-width: 1500px) {
+  .topbar > .menu-wrap > .menu-btn { padding-left: 6px; padding-right: 6px; }
+}
 /* a very narrow toolbar: the menus' carets go (decorative: each menu button says it opens a menu, aria-haspopup) */
 @container (max-width: 700px) {
   .menu-btn .caret { display: none; }
@@ -423,6 +427,7 @@ button.start-card:hover, button.start-card:focus-visible { border-color: var(--a
 body.dropping .start-drop { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .start-row { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .start-row select { width: 100%; min-width: 0; }
+.start-help { margin: 16px 0 0; }
 .start-note { margin: 18px 0 0; }
 @media (max-height: 560px) {
   .start { margin-top: 0; }
@@ -576,6 +581,10 @@ button.ref:hover { text-decoration: underline; }
 .device { cursor: pointer; }
 .device:hover .dev-box { stroke: var(--accent); stroke-width: 2; }
 .dev-label { font-size: 13px; font-weight: 600; }
+/* seen from far away (ui/far-view.ts): the name and the icon of each box; what could not be read is hidden */
+.far-name { pointer-events: none; }
+.far-text { font-weight: 600; }
+svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry), svg.far .layer-labels > :not(.group-label), svg.far .group-kind { visibility: hidden; }
 .dev-sub { font-size: 10.5px; fill: var(--muted) !important; }
 /* a switch's layer: "L2" / "L3" in a framed badge over the icon's corner (text and frame, not colour) */
 .dev-badge rect { fill: var(--panel); stroke: var(--text); stroke-width: 1; }
@@ -780,6 +789,7 @@ button.mini { padding: 1px 7px; font-size: 11.5px; border-radius: 5px; }
 /* one glyph in both states, turned when folded: a transform takes no room, so the title never moves */
 .ol-section.folded .ol-caret { transform: rotate(-90deg); }
 .ol-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-count { flex: none; white-space: pre; }
 .ol-related { flex: none; color: var(--accent); letter-spacing: 0; }
 .ol-toggle .ol-badge { letter-spacing: 0; }
 .ol-head { gap: 4px; }
@@ -835,6 +845,7 @@ details[open] > summary > .fold-issues { display: none; }
 /* header of the edit panel: [type] [validation state] … [actions], the name below at full width */
 .insp-head { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--canvas); }
 .ih-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ih-elsewhere { margin: 0; font-size: 12px; color: var(--muted); }
 .ih-row > .badge { align-self: center; flex: none; }
 .insp-head h3 { margin: 0 !important; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .ih-status { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 11.5px; font-weight: 600; padding: 1px 8px 1px 5px; border-radius: 99px; border: 1px solid currentColor; overflow-wrap: anywhere; }
@@ -1305,18 +1316,10 @@ body:not([data-state="loaded"]) .view-group .tool-group-title, body:not([data-st
 .has-sim text.sim-degraded[data-ref^="route:"], .has-sim tspan.sim-degraded[data-ref^="route:"] { font-style: italic; text-decoration: underline dotted; }
 
 /* ---- simulation mode: recognisable beyond colour. A thin solid border inside the diagram's edge (--sim, at
-   least 3:1 against the canvas in both themes), the "Simulation running" label in its corner, the banner with
+   least 3:1 against the canvas in both themes), the banner with
    its ◈ mark, a marker in the status bar; editing is paused (the Edit tab is read-only). The border is an
    overlay: it never catches a click, and every menu, popover and dialog is in front of it. */
 body[data-mode~="simulation"] #canvas-wrap::after { content: ""; position: absolute; inset: 0; z-index: var(--z-overlay); pointer-events: none; box-shadow: inset 0 0 0 2px var(--sim); }
-.sim-badge { position: absolute; right: 12px; bottom: 12px; z-index: calc(var(--z-overlay) + 1); padding: 2px 9px; border: 2px solid var(--sim); border-radius: 6px; background: var(--raised); color: var(--text); font-size: 12.5px; font-weight: 700; letter-spacing: .02em; pointer-events: none; }
-.sim-badge[hidden] { display: none; }
-/* a narrow diagram (a wide side panel, a narrow window): the badge stands above the zoom bar, not beside it */
-#canvas-wrap { container-type: inline-size; }
-@container (max-width: 560px) {
-  .sim-badge { bottom: 58px; }
-}
-.sim-badge-mark { color: var(--sim); }
 body[data-mode~="simulation"] .mode-banner { border-bottom-color: var(--sim); }
 .mode-banner #mb-sim { background: var(--sim-soft); margin: -6px -12px 0; padding: 6px 12px; border-bottom: 2px dashed var(--sim); }
 .mode-banner #mb-sim .mb-icon { color: var(--sim); }
@@ -1324,26 +1327,29 @@ body[data-mode~="simulation"] .mode-banner { border-bottom-color: var(--sim); }
 .mode-banner .mb-short { display: none; }
 body[data-mode~="simulation"] .overlap-hint { bottom: 50px; }
 /* ---- the Experiments and Analyze workspaces: the same language as the simulation's — a frame inside the diagram's
-   edge, a badge in its corner, a banner row with its icon, its name and Exit — each in its own colour */
+   edge, a banner row with its icon, its name and Exit — each in its own colour */
 body[data-workspace="experiments"] #canvas-wrap::after, body[data-workspace="analyze"] #canvas-wrap::after { content: ""; position: absolute; inset: 0; z-index: var(--z-overlay); pointer-events: none; box-shadow: inset 0 0 0 2px var(--ws, var(--sim)); }
 body[data-workspace="experiments"] { --ws: var(--exp); --ws-soft: var(--exp-soft); }
 body[data-workspace="analyze"] { --ws: var(--an); --ws-soft: var(--an-soft); }
-body[data-workspace="experiments"] .sim-badge, body[data-workspace="analyze"] .sim-badge { border-color: var(--ws); }
-body[data-workspace="experiments"] .sim-badge-mark, body[data-workspace="analyze"] .sim-badge-mark { color: var(--ws); }
 .mode-banner #mb-ws { background: var(--ws-soft, var(--panel)); margin: -6px -12px 0; padding: 6px 12px; border-bottom: 2px dashed var(--ws, var(--border)); }
 .mode-banner #mb-ws .mb-icon { color: var(--ws); }
 .mode-banner #mb-ws + .mb-row { border-top: 0; }
+/* the path trace in the workspace's row: its line in place of the workspace's note (which screen readers keep) */
+.mode-banner .mb-trace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1 1 320px; min-width: 0; }
+.mode-banner .mb-trace[hidden], .mode-banner .mb-errors[hidden] { display: none; }
+.mode-banner #mb-ws.has-trace > .mb-text:not(.mb-short) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mode-banner #mb-ws.has-trace > .mb-short { display: block; flex: none; font-weight: 600; }
+.mode-banner .mb-errors { border-color: var(--error); color: var(--error); text-align: left; white-space: normal; }
 body[data-workspace="experiments"] .mode-banner, body[data-workspace="analyze"] .mode-banner { border-bottom-color: var(--ws); }
 #simulate-btn[aria-current="true"], #analyze-btn[aria-current="true"] { box-shadow: inset 0 -3px 0 var(--ws, var(--sim)); font-weight: 700; }
 /* (an analysis over a paused simulation: the dots are the simulation's, not the analysis's) */
 body[data-workspace="analyze"] #viewport .layer-sim, body[data-workspace="analyze"] #viewport .layer-sim-labels { display: none; }
-/* a very short window: the simulation's banner is one short line that says "Simulation running" itself (the full
-   text stays there for screen readers), in place of the badge, so the diagram keeps some room */
+/* a very short window: the simulation's banner is one short line (the full
+   text stays there for screen readers), so the diagram keeps some room */
 @media (max-height: 420px) {
   .mode-banner #mb-sim .mb-text:not(.mb-short) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .mode-banner #mb-sim .mb-short { display: block; flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .mode-banner #sim-results { display: none; }
-  .sim-badge { display: none; }
 }
 #status .sim-marker { flex: none; padding: 0 7px; border: 2px dashed var(--sim); border-radius: 6px; color: var(--text); font-weight: 700; white-space: nowrap; }
 #status .sim-marker > span { color: var(--sim); }
@@ -1364,6 +1370,9 @@ fieldset.locked-form { margin: 0; padding: 0; border: 0; min-width: 0; }
 .trace-form .tf-check { display: flex; align-items: flex-start; gap: 6px; }
 .trace-form .tf-check input { margin-top: 3px; }
 .tf-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.trace-remedy-h { margin: 8px 0 2px; font-size: 13px; }
+.trace-remedies { margin: 0 0 8px; padding-left: 18px; }
+.trace-remedies li { margin: 3px 0; }
 .trace-error { color: var(--error); font-weight: 600; }
 .trace-status { margin: 8px 0 4px; font-weight: 600; }
 .trace-status.stopped, .trace-end.stopped { color: var(--error); }
@@ -1674,7 +1683,8 @@ table.sim-table tr[data-kind="wait"] td:nth-child(5), table.sim-table tr[data-ki
 .pp { display: flex; flex-direction: column; min-height: 0; gap: 4px; }
 .pp-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .pp-title { flex: 1 1 auto; margin: 0; font-size: 13.5px; }
-.pp-count { font-weight: 400; color: var(--muted); }
+.pp-count, .psecs-sum { font-weight: 400; color: var(--muted); }
+.snd-toggle > .pp-count, .snd-toggle > .psecs-sum { margin-left: 5px; }
 .pp-tools { display: flex; gap: 4px; }
 .pp-list { min-height: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 8px; padding: 0 8px; background: var(--canvas); }
 .pp-group { padding: 4px 0 6px; border-bottom: 1px solid var(--border); }
@@ -1700,6 +1710,8 @@ dialog#modal.sim-start-dialog { max-width: 680px; }
 dialog#modal.sim-start-dialog .modal-body { max-height: none; display: flex; flex-direction: column; gap: 8px; overflow: auto; overscroll-behavior: contain; }
 dialog#modal.sim-start-dialog .modal-body > * { flex: none; }
 dialog#modal.sim-start-dialog .modal-body > .pp { flex: 0 1 auto; min-height: 140px; }
+dialog#modal.sim-start-dialog .modal-body > .pp.is-folded { flex: none; min-height: 0; }
+.pp-tools[hidden], .psec[hidden] { display: none; }
 /* the execution scope in one row: its name, the choice and what it runs (the details of a scope wrap below) */
 .sim-pd-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .sim-pd-scope > legend { float: left; padding: 0; font-weight: 600; }
@@ -2112,7 +2124,8 @@ dialog#modal.sim-start-dialog .modal-body { max-height: none; overscroll-behavio
 
 /* ---- the Experiments and Analyze workspaces' panels */
 .ws-dock { overflow: auto; padding: 8px 12px 12px; gap: 8px; }
-#outline > .sim-panel { overflow: auto; overscroll-behavior: contain; }
+/* (#outline scrolls: a second scroller inside it, as tall as its content, would keep a sticky row from sticking) */
+#outline > .sim-panel { overflow: visible; }
 .ex-head { display: grid; gap: 6px; }
 .ex-purpose { margin: 0; }
 .ex-list, .ex-seq { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
@@ -2219,6 +2232,13 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 @media (min-width: 1500px) and (min-height: 561px) {
   body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
 }
+/* folded, Addressing is one line: its title and its issue counts, and the diagram has the rest */
+@media (min-width: 1001px) and (min-height: 561px) {
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:has(#an-addressing.is-folded) main { grid-template-rows: minmax(0, 1fr) auto; }
+  body[data-workspace="analyze"][data-an-view="analyze"]:has(#an-addressing.is-folded) #sim-dock { height: auto; min-height: 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"]:has(#an-addressing.is-folded) #dock-splitter { display: none; }
+  #an-addressing.is-folded > :not(.addr-head) { display: none; }
+}
 /* a narrow (1000 px or less) or a short (560 px or less) window: Analyze shows one working surface at a time — On / off, Diagram,
    What breaks or Addressing — under its tabs, so that no pane squeezes the diagram to a sliver */
 #spt-results[hidden] { display: none !important; }
@@ -2284,11 +2304,13 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .has-an-marks .an-off :is(text, tspan) { text-decoration: line-through; }
 /* the one view: switches, the what-if banner, the counts, the weak spots */
 .onoff { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.onoff input[type="search"] { width: 100%; box-sizing: border-box; }
+.onoff input[type="search"] { width: 100%; box-sizing: border-box; position: sticky; top: 4px; z-index: 1; }
+/* (the result stands beside the list; where one pane shows at a time, the banner says it) */
+.onoff-banner-sum { display: none; }
 .onoff-banner { padding: 6px 8px; border: 1px solid var(--error); border-left-width: 4px; border-radius: 4px; background: var(--panel); color: var(--text); font-size: 12px; }
 .onoff-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .onoff-chip.active { border-color: var(--accent); font-weight: 600; }
-.onoff-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.onoff-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 4px; }
 .onoff-list li { border-bottom: 1px solid var(--border); }
 .onoff-list li:last-child { border-bottom: 0; }
 .onoff-sw { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "knob name state" "knob sub state"; gap: 0 8px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; color: var(--text); padding: 4px 6px; }
@@ -2338,6 +2360,21 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .onoff-ft-tips li { display: flex; gap: 6px; align-items: flex-start; color: var(--text); }
 .onoff-ft-tips li .icon-svg { flex: none; stroke: var(--accent); fill: none; }
 .addr-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+/* Addressing at the bottom of the one view: its title, filter, issues and exports on one line where they fit, then the tables */
+#an-addressing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#an-addressing .addr-request, #an-addressing .addr-results, #an-addressing .an-filters { display: contents; }
+#an-addressing .an-filters .tf-row { flex: 0 1 auto; grid-template-columns: auto minmax(0, 1fr); }
+#an-addressing .an-filters input { width: 210px; max-width: 100%; }
+#an-addressing .addr-controls { order: 1; margin-left: auto; }
+#an-addressing #addr-summary, #an-addressing #addr-status, #an-addressing .addr-legend { order: 2; margin: 0; }
+#an-addressing .addr-legend[open] { flex: 1 1 100%; }
+#an-addressing .addr-tables { order: 3; flex: 1 1 100%; min-width: 0; }
+.addr-fold { min-width: 26px; }
+#an-addressing:not(.is-folded) .addr-counts { display: none; }
+@media (max-width: 1000px), (max-height: 560px) {
+  .onoff-banner-sum { display: inline; }
+  .addr-fold, #an-addressing .addr-counts { display: none; }
+}
 .addr-row[data-addr-toggle] { cursor: pointer; }
 .addr-chev { display: inline-block; width: 1.2em; color: var(--accent); }
 /* the action in progress of a playing experiment: its target outlined solid, thicker (restrained: no fill, no motion) */
@@ -2498,11 +2535,11 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 .about-list dt { color: var(--muted); }
 .about-list dd { margin: 0; }
 /* ux-general: inline icons in banners, badges and notes sit on the text line */
-.mb-icon .icon-svg, .sim-badge-mark .icon-svg, .sim-marker .icon-svg, .sup-i .icon-svg, .fh-icon .icon-svg, .lock-note .icon-svg { display: inline-block; vertical-align: -3px; width: 15px; height: 15px; }
+.mb-icon .icon-svg, .sim-marker .icon-svg, .sup-i .icon-svg, .fh-icon .icon-svg, .lock-note .icon-svg { display: inline-block; vertical-align: -3px; width: 15px; height: 15px; }
 .sup-i .icon-svg { width: 13px; height: 13px; vertical-align: -2px; }
 /* ux-general: a legend row whose sample is a word shows it above its sentence, so it cannot run into it */
-.legend-row-word { flex-direction: column; align-items: flex-start; gap: 2px; }
-.legend-row-word .swatch { width: 100%; max-width: 120px; }
+.legend-code { flex: none; width: 9ch; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.legend-row-code { align-items: baseline; }
 /* ux-general: the card in the diagram of a model with no device */
 .empty-card { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 2; max-width: min(420px, calc(100% - 32px)); padding: 16px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 18px var(--shadow); text-align: center; }
 .empty-card[hidden] { display: none; }
@@ -2616,8 +2653,8 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
 .view-pill { border-style: solid; --ws: var(--accent, var(--sim)); }
 .ws-pill .mb-icon { color: var(--ws, var(--sim)); }
 .ws-pill .wp-name { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
-body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-body[data-pill] .mode-banner #mb-sim button, body[data-pill] .mode-banner #mb-ws button { display: none; }
+body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws:not(.has-trace) { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+body[data-pill] .mode-banner #mb-sim button, body[data-pill] .mode-banner #mb-ws > button { display: none; }
 body[data-pill] .mode-banner.mb-quiet { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
 @container (max-width: 760px) { .ws-pill .wp-name { display: none; } }
 /* ux2-chrome: the manual opened over a dialog (#help-over, stacked above #modal), and the Help button in a dialog's title row */
@@ -3334,3 +3371,10 @@ button.port-tile:focus-visible, button.pt-state:focus-visible { outline: 2px sol
 .cfg-vrf-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .cfg-vrfs .cfg-collabel { display: flex; flex-direction: column; gap: 2px; }
 .cfg-vrfs .cfg-collabel > input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Small controls keep their drawing and take the pointer in 24 x 24 px (WCAG 2.5.8): the area grows, not the button. */
+.ol-head > .mini, .onoff-chip, .inspector .cat-info { position: relative; }
+.ol-head > .mini::after, .onoff-chip::after { content: ''; position: absolute; inset: -3px 0; }
+.inspector .cat-info::after { content: ''; position: absolute; inset: -4px; }
+/* (up and to the sides: the field’s own input begins right under it) */
+.inspector .field > .hint-tog::after { content: ''; position: absolute; inset: -9px -5px -1px; }

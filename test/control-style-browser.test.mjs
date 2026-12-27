@@ -50,6 +50,11 @@ for (const theme of ['dark', 'light']) {
       for (const [cmd, what, min] of [['trace.open', 'Trace path', 3], ['analyze.open', 'Analyze', 2]]) {
         await run(page, `netatlas.runCommand(${jsLiteral(cmd)})`);
         await page.settle(600);
+        // (Addressing starts folded: opened, its filter is a field too)
+        if (what === 'Analyze') {
+          await run(page, `const f = document.querySelector('#an-addr-fold'); if (f.getAttribute('aria-expanded') !== 'true') f.click();`);
+          await page.settle(300);
+        }
         assert.ok((await look(what)) >= min, what);
         await run(page, `netatlas.runCommand('ws.exit')`);
         await page.settle(300);
