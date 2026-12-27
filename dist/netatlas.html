@@ -5177,6 +5177,8 @@ const scene = this.viewport.firstElementChild;
 if (this.session && (far !== this.far.step || scene !== this.far.scene)) {
 this.far = { step: far, scene };
 (0, far_view_1.applyFar)(this.svg, this.session.model, far ? z.k : 1);
+if (this.simCtl && scene)
+this.simCtl.placeAgain();
 }
 }
 fit() {
@@ -8456,6 +8458,9 @@ this.simPanelTab('actions', false);
 h.setAttribute('tabindex', '-1');
 h.focus();
 }
+}
+foldAddressing() {
+this.onoff.addressing.fold(true);
 }
 openAddressing() {
 this.showAnalyze('analyze');
@@ -84832,6 +84837,15 @@ return this.pacer.items.filter((it) => !it.drawn && it.f.view === view && !it.f.
 placement() {
 return new Map(this.sim.vmHost);
 }
+placeAgain() {
+if (this.stopped)
+return;
+const scene = this.host.scene();
+if (scene)
+(0, status_place_1.forgetPlaces)(scene);
+this.powerKey = '';
+this.drawPower();
+}
 refresh(ui) {
 if (this.stopped)
 return;
@@ -86742,6 +86756,7 @@ __defs["ui/status-place"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.StatusPlacer = void 0;
+exports.forgetPlaces = forgetPlaces;
 const CELL = 48;
 const LINE_LAYERS = ['.layer-links', '.layer-relations', '.layer-members', '.layer-next-hops', '.layer-vwires'];
 const STEP = 4;
@@ -86749,6 +86764,11 @@ const GAP = 3;
 const VGAP = 1;
 const BASES = new WeakMap();
 const FRAMES = new WeakMap();
+function forgetPlaces(scene) {
+const key = scene.querySelector(':scope > .layer-nodes') || scene;
+BASES.delete(key);
+FRAMES.delete(key);
+}
 class StatusPlacer {
 static for(scene) {
 const key = scene.querySelector(':scope > .layer-nodes') || scene;

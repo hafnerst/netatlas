@@ -1711,6 +1711,8 @@ export class App {
     if (this.session && (far !== this.far.step || scene !== this.far.scene)) {
       this.far = { step: far, scene };
       applyFar(this.svg, this.session.model, far ? z.k : 1);
+      // (the simulation's indicators keep clear of the names, which are larger now or back to their size)
+      if (this.simCtl && scene) this.simCtl.placeAgain();
     }
   }
 
@@ -5441,6 +5443,11 @@ export class App {
       h.setAttribute('tabindex', '-1');
       h.focus();
     }
+  }
+
+  /** Addressing folded to its title, as on a new page (the self-test's start of a section). */
+  foldAddressing(): void {
+    this.onoff.addressing.fold(true);
   }
 
   /** Analyze → Addressing (I): the one view, at its networks. */

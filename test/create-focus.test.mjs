@@ -182,13 +182,13 @@ test('the Inspector: interface, loopback, virtual and tunnel interfaces, a port 
     assert.match(s.p, /^\["devices",3,"routes",0,"prefix"\]$/);
     assert.match(s.toast, /^Route added to hq-rtr1/);
     await undoBack(page, 'route', '[data-act="add-route"]', `netatlas.mdoc.routeEntries(3).length === 0`);
-    // a route's duplicate (hq-rtr2 has one)
+    // a route's duplicate (hq-rtr2 has two: the Hamburg tunnel endpoint first)
     await open(page, 'enterprise-wan.yaml', 'device:hq-rtr2');
-    await press(page, '#side-body [data-act="dup-route"]');
+    await press(page, '#side-body [data-act="dup-route"][data-k="0"]');
     s = await page.eval(STATE);
     ready(s, 'duplicated route', { field: 'text', value: '192.0.2.34/32' });
     assert.match(s.markAt, /^\["devices",4,"routes",1\]$/);
-    await undoBack(page, 'duplicated route', '[data-act="dup-route"]', `netatlas.mdoc.routeEntries(4).length === 1`);
+    await undoBack(page, 'duplicated route', '[data-act="dup-route"]', `netatlas.mdoc.routeEntries(4).length === 2`);
     // a DNS name (a dialog)
     await press(page, '#side-body [data-act="add-dns"]');
     await page.eval(`(() => { const n = document.getElementById('dns-name'); n.value = 'edge.acme.example'; n.dispatchEvent(new Event('input', { bubbles: true })); const b = document.querySelector('#dns-ifaces input[type=checkbox]'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);

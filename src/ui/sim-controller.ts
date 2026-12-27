@@ -61,7 +61,7 @@ import { FailureResult, refLabel, simulate } from '../analysis/failure';
 import { CONV_LIMIT, FRAME_MAX, PACE_SCALES, PACE_SPEEDS, PaceMode, Pacer, conversationKey, flightKey, scaleText } from '../analysis/sim/pacing';
 import { ParamValue, Resolved, formatValue, sourceText } from '../analysis/sim/params';
 import { DeviceStateView, OpaqueSpec, QuerierInfo, SimProtocolEntry, Simulation, SnoopRole, TestKind, TravelScale, fmtSec, hasLifecycle, travelScale } from '../analysis/sim/simulation';
-import { StatusPlacer } from './status-place';
+import { StatusPlacer, forgetPlaces } from './status-place';
 import { SNOOP_FONT, SNOOP_GAP, SNOOP_ROW, snoopBlock } from '../layout/sizes';
 import { textWidth } from '../layout/text';
 
@@ -1126,6 +1126,15 @@ export class SimController implements SimulationMode {
   /** The VMs on another host than their own now (restarted by their HA cluster). */
   placement(): Map<string, string> {
     return new Map(this.sim.vmHost);
+  }
+
+  /** Place the status indicators again (the boxes' texts changed: the far view). */
+  placeAgain(): void {
+    if (this.stopped) return;
+    const scene = this.host.scene();
+    if (scene) forgetPlaces(scene);
+    this.powerKey = '';
+    this.drawPower();
   }
 
   /** Draw the dots now, and (when `ui`) the panels and the tables; what is down changed: the marks. */
