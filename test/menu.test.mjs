@@ -332,7 +332,8 @@ test('start screen: name, one sentence, three ways to begin; no link row, no lon
   assert.match(start, /<button id="open-empty" type="button" class="start-card start-drop">[\s\S]*?drop one here/);
   assert.match(start, /<label class="start-title" for="start-example">Load example<\/label>[\s\S]*?<select id="start-example"[^>]*><option value="">Choose an example…<\/option><\/select>\s*<button id="start-load" type="button" disabled>Load<\/button>/);
   // every action is a native, focusable control
-  assert.equal((start.match(/<button /g) || []).length, 3);
+  assert.equal((start.match(/<button /g) || []).length, 4, 'New model, Open model…, Load, and the way to the first chapter of the manual');
+  assert.match(start, /<button id="start-help" type="button" data-command="help\.start">/);
   assert.doesNotMatch(start, /tabindex|<a |linkish|example-buttons|onclick/);
   // short: the visible text besides the example names
   const text = start.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -468,7 +469,7 @@ test('Help menu: right after Simulate, with Getting started, User Manual, Keyboa
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'help\.manual'[^\n]*run: \(app\) => void app\.openHelp\('manual'\)/);
-  assert.match(cmds, /id: 'help\.start'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'open'\)/);
+  assert.match(cmds, /id: 'help\.start'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'first-network'\)/);
   assert.match(cmds, /id: 'help\.keys'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'keys'\)/);
   assert.match(cmds, /id: 'help\.about'[^\n]*run: \(app\) => void app\.openHelp\('about'\)/);
   assert.match(cmds, /id: 'help\.license'[^\n]*run: \(app\) => void app\.openHelp\('license'\)/);

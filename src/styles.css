@@ -423,6 +423,7 @@ button.start-card:hover, button.start-card:focus-visible { border-color: var(--a
 body.dropping .start-drop { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .start-row { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .start-row select { width: 100%; min-width: 0; }
+.start-help { margin: 16px 0 0; }
 .start-note { margin: 18px 0 0; }
 @media (max-height: 560px) {
   .start { margin-top: 0; }
@@ -3334,3 +3335,10 @@ button.port-tile:focus-visible, button.pt-state:focus-visible { outline: 2px sol
 .cfg-vrf-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .cfg-vrfs .cfg-collabel { display: flex; flex-direction: column; gap: 2px; }
 .cfg-vrfs .cfg-collabel > input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Small controls keep their drawing and take the pointer in 24 x 24 px (WCAG 2.5.8): the area grows, not the button. */
+.ol-head > .mini, .onoff-chip, .inspector .cat-info { position: relative; }
+.ol-head > .mini::after, .onoff-chip::after { content: ''; position: absolute; inset: -3px 0; }
+.inspector .cat-info::after { content: ''; position: absolute; inset: -4px; }
+/* (up and to the sides: the field’s own input begins right under it) */
+.inspector .field > .hint-tog::after { content: ''; position: absolute; inset: -9px -5px -1px; }

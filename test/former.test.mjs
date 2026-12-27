@@ -88,14 +88,14 @@ test('FORMAT.md lists every removed key and value, so its claim that they are re
 
 test('a link or relation end written device.interface (or with a space or "/") says how to write it', () => {
   const link = (a) => msgs(H + DEV() + `links:\n  - id: l\n    a: ${a}\n    b: b:e0\n`);
-  assert.ok(link('a.e0').includes('unknown device "a.e0" — did you mean "a:e0"? (an interface is written device:interface)'), link('a.e0').join('|'));
+  assert.ok(link('a.e0').includes('there is no device "a.e0" — did you mean "a:e0"? (an interface is written device:interface)'), link('a.e0').join('|'));
   assert.ok(link('"a e0"').some((m) => /did you mean "a:e0"\?/.test(m)));
   assert.ok(link('a/e0').some((m) => /did you mean "a:e0"\?/.test(m)));
   const rel = msgs(H + DEV() + 'relations:\n  - id: r\n    protocol: ospf\n    endpoints: [a.e0, b:e0]\n');
-  assert.ok(rel.some((m) => /unknown device "a\.e0" — did you mean "a:e0"\?/.test(m)), rel.join('|'));
+  assert.ok(rel.some((m) => /there is no device "a\.e0" — did you mean "a:e0"\?/.test(m)), rel.join('|'));
   // no hint when the part before the separator is no device, and the spelling suggestion stays
-  assert.ok(link('zz.e0').includes('unknown device "zz.e0" (known: a, b)'));
-  assert.ok(link('aa').some((m) => /unknown device "aa" — did you mean "a"\?/.test(m)));
+  assert.ok(link('zz.e0').includes('there is no device "zz.e0" (known: a, b): choose another device or delete this cable'));
+  assert.ok(link('aa').some((m) => /there is no device "aa" — did you mean "a"\?/.test(m)));
   // a valid end is still valid
   assert.deepEqual(link('a:e0'), []);
 });

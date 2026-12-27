@@ -327,8 +327,8 @@ loads one file per row.
 | the NAT service (`services.nat`) | `outside` (warning, ignored) | 0.1.13 | delete it: NetAtlas works the inside and outside interfaces out from the NAT rows |
 | the Wireless controller (`services.wireless_controller`) | `aps` (warning, ignored) | 0.1.13 | delete it: the access points name their controller (`services.wireless.controller`) |
 
-An interface end is written `device:interface`; `device.interface` is an
-unknown device, and the error says to use the colon.
+An interface end is written `device:interface`; `device.interface` names no
+device, and the error says to use the colon.
 
 ### Changes since 0.1.3
 
@@ -1924,7 +1924,8 @@ devices:
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
 | `side` | Physical view: the edge of its device's box its port sits on, `top`, `bottom`, `left` or `right`. It wins over the device's `port_sides`. On an aggregate: the edge of its member ports (a member's own `side` wins). Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `logical_side` | Logical view: the side of its device's box (`left` or `right`) of the port beside its row. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
-| `mac`, `description`, `attrs` | |
+| `mac` | the interface's MAC address: six pairs of hex digits (`02:00:00:00:00:01`, also with `-`) or three groups of four (`0200.0000.0001`). Other text is a warning and shown as written. |
+| `description`, `attrs` | |
 
 A **physical interface** has no other keys but its VLANs (`vlans`, `native`,
 `routed`). In particular it has **no `type` key**: every entry of `interfaces` is a physical interface, and writing
@@ -5861,6 +5862,9 @@ VLANs is routed, not "access in VLAN 1").
 | `relation-vrf-mismatch` | warning | a relation between interfaces in different VRFs (only where both name a VRF: a VRF interface facing one without, as a provider edge facing a customer, is normal) | relation endpoints; interfaces: `vrf` |
 | `snooping-not-configured` | warning | a switch that carries VLANs on its ports without an IGMP / MLD snooping choice for each (one finding per switch, listing them); until chosen the simulation floods their multicast | devices (switches): `igmp_mld_snooping`; their ports' and aggregates' `vlans` |
 | `unmanaged-loop` | warning | cables that close a loop of unmanaged switches only (or lead from one back to itself): no spanning tree blocks it | devices (switches): `unmanaged`; links |
+| `device-no-type` | info | a device without a `type`: it routes nothing and offers no services | devices: `type` |
+| `cable-no-port` | info | a cable's end that names only the device, at a device that has ports (not a cloud or an external network): a router or a host can't send over it, a switch bridges it without a port to set VLANs on. Not at a device without a type | links: `a`, `b`; devices: `type` |
+| `address-no-prefix` | info | an interface's address without a prefix length (`10.0.0.1`): it is alone on its subnet. Not a loopback's, nor a container's on its container network | interfaces, logical interfaces: `ip` |
 | `dhcp-no-server` | warning | a DHCP client that no DHCP server of the model reaches: none with a scope of its subnet in its broadcast domain, and no DHCP relay there to one. Nothing is reported in a model without a DHCP server, or for an interface cabled to a cloud | interfaces: `ipv4`, `dhcp_relay`; `services.dhcp`: `scopes`; links and VLANs |
 | `dhcp-relay-no-server` | warning | a `dhcp_relay` address that is no DHCP server of the model | interfaces: `dhcp_relay`; `services.dhcp` |
 | `multicast-no-querier` | warning | an interface that joins a group in a subnet where no multicast router (PIM, its querier not off) has an interface, and no switch on its Layer 2 way is a snooping querier | interfaces: `multicast.join`, `ip`; devices: `protocols.pim`, simulation `igmp_querier`, `snooping_querier`; links |

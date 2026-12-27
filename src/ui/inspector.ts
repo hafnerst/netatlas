@@ -666,7 +666,7 @@ export class Editor {
             folded && related ? this.e('span', { class: 'ol-related', title: `${related} related to the selection` }, [`• ${related}`]) : null,
             folded ? this.badge(errs, warns) : null,
           ]),
-          this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-entity', 'data-kind': kind, title: 'Add ' + kind }, ['+ Add']),
+          this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-entity', 'data-kind': kind, title: 'Add ' + kind, 'aria-label': 'Add ' + kind }, ['+ Add']),
         ]),
       );
       const list = this.e('div', { class: 'ol-list', id: listId });
@@ -3953,7 +3953,7 @@ export class Editor {
         this.e('span', { class: 'card-title' }, [summary]),
         o === 'interface' || doc.get(p.concat('members')) ? this.modeBadge(this.cardL2(devIndex, p)) : null,
         iss.length ? this.badge(errs, iss.length - errs) : null,
-        this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-iface', 'data-p': J(p), title: 'Delete this interface' }, ['×']),
+        this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-iface', 'data-p': J(p), title: 'Delete this interface', 'aria-label': `Delete interface ${id || '(no id)'}` }, ['×']),
       ]),
     );
     card.appendChild(this.ifIdField(p, loop ? 'lo0' : kind === 'tunnel' ? 'tun0' : kind === 'virtual' ? 'Vlan10, bond0' : 'ge-0/0/1'));
@@ -4378,7 +4378,30 @@ export class Editor {
       f.appendChild(m);
     }
     nameField(lab, control, described, invalid);
+    this.tieToRows(f, control, path, iss);
     return f;
+  }
+
+  /**
+   * A field of several rows (addresses, DNS servers): a message about one row describes that row's input too, and only
+   * the inputs with an error of their own are marked wrong (the group is not read again while the focus stays in it).
+   */
+  private tieToRows(f: HTMLElement, control: HTMLElement, path: Path, iss: Issue[]): void {
+    const ctls = controlsIn(control);
+    if (ctls.length < 2) return;
+    const wrong = new Set<HTMLElement>();
+    let all = true;
+    for (const is of iss) {
+      const at = this.doc.issuePath(is);
+      const c = at && at.length > path.length ? ctls.filter((x) => x.getAttribute('data-p') === J(at))[0] : undefined;
+      const n = this.shownIssues.get(is);
+      const m = c && n ? (f.querySelector(`:scope > [data-shown-issue="${n}"]`) as HTMLElement | null) : null;
+      if (c && m) describe(c, [m.id]);
+      if (is.severity !== 'error') continue;
+      if (c) wrong.add(c);
+      else all = false;
+    }
+    if (all) for (const c of ctls) if (!wrong.has(c)) c.removeAttribute('aria-invalid');
   }
 
   private input(p: Path, t: string, value: string, extra: { [k: string]: string } = {}): HTMLInputElement {
@@ -6194,7 +6217,7 @@ export class Editor {
       if (og.childNodes.length) s.appendChild(og);
     }
     s.value = current;
-    return this.field('Type', s, p, 'Chooses the icon and the default row in the physical view.');
+    return this.field('Type', s, p, 'Decides what the device can do: route, switch, filter, run services. Also its icon.');
   }
 
   /**
@@ -8699,6 +8722,19 @@ export function nameControls(root: HTMLElement): void {
     const what = (c.getAttribute('placeholder') || c.getAttribute('title') || '').trim();
     const name = own && what && what !== own ? `${own}: ${what}` : own || what;
     if (name) c.setAttribute('aria-label', name);
+  }
+  // the "×" of a row or a card: what it removes, not only "Remove"
+  const xs = root.querySelectorAll('button:not([aria-label])');
+  for (let i = 0; i < xs.length; i++) {
+    const b = xs[i] as HTMLElement;
+    if ((b.textContent || '').trim() !== '×') continue;
+    const row = b.closest('.list-row');
+    const own = row ? (row.querySelector('input, select') as HTMLInputElement | null) : null;
+    const head = b.closest('summary');
+    const title = head ? head.querySelector('.card-title') : null;
+    const what = (own ? own.value : title ? title.textContent || '' : '').trim();
+    const verb = b.title || 'Remove';
+    b.setAttribute('aria-label', what && verb.indexOf(what) < 0 ? `${verb}: ${what}` : verb);
   }
 }
 

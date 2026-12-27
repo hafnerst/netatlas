@@ -22,7 +22,7 @@ import { Device, Model, deviceInterfaces } from '../model/types';
 import { dnsNameProblem } from '../model/dns';
 import { Listener, appListeners, listenersConflict, serviceListeners } from '../analysis/listeners';
 import { YMap, YNode } from '../yaml/parse';
-import { Ctx, ID_RE, Reader, get, isNull, suggest } from './reader';
+import { Ctx, ID_RE, Reader, get, isNull, noDevice, suggest } from './reader';
 import { ServiceNodes, readParams } from './services';
 
 /** Where a device's applications were written. */
@@ -139,7 +139,7 @@ export function checkApplications(c: Ctx, model: Model, all: AppNodes[]): void {
       if (app.bind !== undefined && ifIds.indexOf(app.bind) < 0) c.error(get(node, 'bind') as YNode, path + '.bind', `"${d.id}" has no interface "${app.bind}"${suggest(app.bind, ifIds)}`);
       if (prof.id === 'mqtt_client' && app.broker !== undefined) {
         const b = devs.get(app.broker);
-        if (!b) c.error(get(node, 'broker') as YNode, path + '.broker', `"${app.broker}" is not a device of the model${suggest(app.broker, Array.from(devs.keys()))}`);
+        if (!b) c.error(get(node, 'broker') as YNode, path + '.broker', noDevice(app.broker, devs, 'this application'));
         else if (!b.appServices || !b.appServices.has('mqtt_broker')) c.error(get(node, 'broker') as YNode, path + '.broker', `"${app.broker}" runs no MQTT broker service: add it there (Services → Add service → MQTT broker)`);
         else {
           const ids = clientIds.get(b.id) || new Map<string, string>();
@@ -156,7 +156,7 @@ export function checkApplications(c: Ctx, model: Model, all: AppNodes[]): void {
       if (pr.device !== undefined) {
         const pd = devs.get(pr.device);
         if (!pd) {
-          c.error(peerNode, path + '.peer', `"${pr.device}" is not a device of the model${suggest(pr.device, Array.from(devs.keys()))}`);
+          c.error(peerNode, path + '.peer', noDevice(pr.device, devs, 'this application'));
           continue;
         }
         const target = (pd.applications || []).find((x) => x.id === pr.app);
@@ -171,7 +171,7 @@ export function checkApplications(c: Ctx, model: Model, all: AppNodes[]): void {
         }
         if (pd.id === d.id) c.warn(peerNode, path + '.peer', `"${app.id}" names an application of its own device: its messages never leave ${d.id}`);
       } else if (!parseAddress(app.peer) && devs.has(app.peer) === false && ID_RE.test(app.peer) && app.peer.indexOf('.') < 0) {
-        c.error(peerNode, path + '.peer', `"${app.peer}" is not a device of the model${suggest(app.peer, Array.from(devs.keys()))} (an address or a host name with a dot are taken as such)`);
+        c.error(peerNode, path + '.peer', `${noDevice(app.peer, devs, 'this application')} (an address or a host name with a dot are taken as such)`);
       }
     }
   }

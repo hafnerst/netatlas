@@ -152,7 +152,7 @@ const ALIASES: { [scope: string]: { [key: string]: string } } = {
   group: { name: 'did you mean "label"?' },
   device: { name: 'did you mean "label"? (its "id" is the identifier)' },
   interface: {
-    name: 'did you mean "label"?',
+    name: 'did you mean "id"? (the interface\'s name, such as eth0, is its "id")',
     address: 'did you mean "ip"? (addresses are listed under "ip:")',
     addresses: 'did you mean "ip"? (addresses are listed under "ip:")',
     ip_address: 'did you mean "ip"? (addresses are listed under "ip:")',
@@ -188,6 +188,15 @@ export function endpointHint(text: string, devices: { has(id: string): boolean }
     }
   }
   return '';
+}
+
+/**
+ * A reference to a device that the model doesn't have: what is wrong and the ways out. `remove`: what can go instead
+ * ("this cable"). A slip's correction (endpointHint, suggest) comes first: then nothing has to be removed.
+ */
+export function noDevice(id: string, devices: { has(id: string): boolean; keys(): Iterable<string> }, remove: string): string {
+  const hint = endpointHint(id, devices) || suggest(id, devices.keys());
+  return `there is no device "${id}"${hint || ' (deleted or renamed?)'}${hint.indexOf(' — did you mean') === 0 ? '' : `: choose another device or delete ${remove}`}`;
 }
 
 export function kindOf(n: YNode): string {

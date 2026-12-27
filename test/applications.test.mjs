@@ -97,7 +97,7 @@ test('validation: ids, required fields, fields of another profile, peers and the
   const h = (entry) => errs(BASE.replace('        - {id: poll, name: Register polling, profile: tcp_client, peer: plc/registers, interval: 5s}', '        - ' + entry));
   assert.ok(h('{id: poll, name: P, profile: tcp_client}').some((x) => /needs its peer/.test(x)));
   assert.ok(h('{id: poll, name: P, profile: tcp_client, peer: plc/nothing}').some((x) => /"plc" has no application "nothing"/.test(x)));
-  assert.ok(h('{id: poll, name: P, profile: tcp_client, peer: ghost/x}').some((x) => /"ghost" is not a device of the model/.test(x)));
+  assert.ok(h('{id: poll, name: P, profile: tcp_client, peer: ghost/x}').some((x) => /there is no device "ghost"/.test(x)));
   assert.ok(h('{id: poll, name: P, profile: udp_client, peer: plc/registers}').some((x) => /is a TCP listener \(request\/response\): a UDP client \(request\/response\) needs a UDP listener/.test(x)));
   // an application peer brings its own port: writing one is an error; a device, address or name needs it
   assert.ok(h('{id: poll, name: P, profile: tcp_client, peer: plc/registers, port: 502}').some((x) => /"port" does not apply here/.test(x)));

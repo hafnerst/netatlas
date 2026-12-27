@@ -26,8 +26,9 @@
  *     direction, and no underlay (`over`) or attributes of its own; any
  *     difference in purpose or attributes makes it a distinct relation.
  */
+import { capabilities } from './capabilities';
 import { normalizeProtocol } from './protocols';
-import { Endpoint, Model, Relation, endpointText, ifaceKey } from './types';
+import { Device, Endpoint, Model, Relation, endpointText, ifaceKey } from './types';
 import { isGuest, isVm } from './virtual';
 
 export type ConnectView = 'physical' | 'logical';
@@ -80,6 +81,14 @@ export function endpointProblem(model: Model, view: ConnectView, e: Endpoint): s
   }
   if (i.type === 'physical') return `“${endpointText(e)}” is a physical interface: in the logical view, relations connect devices and logical interfaces`;
   return '';
+}
+
+/**
+ * Can a new cable get a port of its own at this device? Not at a guest (it has no ports) and not at a cloud or an
+ * external network: what lies outside the model has no ports to name, a cable ends at it as a whole.
+ */
+export function takesNewPort(d: Device): boolean {
+  return !isGuest(d) && !capabilities(d).externalTransit;
 }
 
 /** Why the two endpoints can't be connected in this view ('' when they can). */
