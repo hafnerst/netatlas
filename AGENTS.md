@@ -136,8 +136,15 @@ policy, results, the support catalog) instead of writing parallel ones.
   `examples/README.md` and README; write its YAML as the writer does
   (`stringifyYaml(parseYaml(text)) === text`), comments indented like
   their neighbours. A change to a public example can also move the
-  DEVICE-CONFIG.md examples and row counts pinned in self-test sections. A
-  File-menu entry: the ids, order and count in `test/menu.test.mjs` and
+  DEVICE-CONFIG.md examples and row counts pinned in self-test sections,
+  and break a browser test that presses the first matching button: name the
+  row it means. A key that names another object or an interface: a row in
+  `RULES` (`src/editor/references.ts`), or a rename leaves it behind;
+  `test/rename.test.mjs` notices only if an example uses the key. A menu
+  entry that moves: the manual's "**Menu → Entry**" paths in `ui/help.ts`
+  (`test/help-groups.test.mjs`). A kind of diagram node: its box and its
+  name in `applyFar` (`ui/far-view.ts`), or it is an empty box when zoomed
+  out. A File-menu entry: the ids, order and count in `test/menu.test.mjs` and
   `src/app/selftest/toolbar.ts`, and the labels in `test/save.test.mjs`;
   the page's ids are unique (`menu.test.mjs`). A consistency check: a case
   in `test/examples/consistency-checks.yaml`, a row in FORMAT.md and an
@@ -237,7 +244,8 @@ policy, results, the support catalog) instead of writing parallel ones.
   message shown at every cell of a group bounds the names it lists, or its
   size grows with the square of the group.
 * **`ModelDoc.change()` does not nest:** a bulk operation writes inside one
-  `change()` with the low-level helpers (`replaceRows`).
+  `change()` with the low-level helpers (`replaceRows`). It is atomic: a
+  throw inside it restores the model and records no undo step.
 
 ## The interface
 
@@ -249,7 +257,15 @@ policy, results, the support catalog) instead of writing parallel ones.
   groups into the Arrange, Filters, "⋯" and "☰" overflows as the window
   narrows, so ids and commands stay. A check that clicks a header menu must
   open it through its overflow at small sizes (see `openTop` in
-  `src/app/viewport-check.ts`).
+  `src/app/viewport-check.ts`). A new header button can cost a step:
+  `test/viewport.test.mjs` pins the filters in the header at 1366 px.
+* **A command that replaces the screen** (New, Open, Close) names where the
+  focus goes with `App.keepFocus(ids)`, or it falls to `<body>`.
+* **The far view** (`ui/far-view.ts`, below 60 % zoom) changes the texts of
+  a drawn scene without a redraw. What is placed around texts is placed
+  again when it changes (`SimController.placeAgain`, which calls
+  `forgetPlaces`), and a check that measures texts keeps `.far-text` apart
+  from the hidden ordinary ones.
 * **Hidden regions refuse the focus silently.** In a small window the Edit
   workspace shows one region at a time (`ui/region-tabs.ts`): a path that
   focuses inside the Objects list, the diagram or the Inspector calls
@@ -368,6 +384,16 @@ policy, results, the support catalog) instead of writing parallel ones.
 Analyze and Trace path must decide a protocol fact exactly as the simulation
 does. Write each rule once and import it on both sides:
 
+* **Whether a path works** is decided only in `analysis/pair-way.ts`: there
+  and back, between the addresses a sender really uses. What breaks, Weak
+  spots and Failover time read it. `test/static-vs-ping.test.mjs` compares
+  the static verdict with a ping for every public example: fix a new
+  difference, or name it in `KNOWN` with its reason.
+* **A stop reason of the trace** needs its remedy in `analysis/remedy.ts`
+  (the text, and the object and field to open).
+* **A cable end without a port** is bridged at a device with `l2Transit`
+  and dead at a router or an endpoint: no text says in general that such a
+  cable carries nothing.
 * **Routing:** the rules live in `analysis/routing.ts` (`adjacencyRefusal`,
   `defaultCost`, `DEFAULT_MAX_PATHS` …), and `sim/` imports them. Tables
   from `ribOf` are rebuilt on each read, so compare entries with `entryKey`,
@@ -417,14 +443,18 @@ does. Write each rule once and import it on both sides:
 * **`simulate()` in `failure.ts` runs once per weak-spot candidate.** Put a
   per-result extra behind an on-demand function cached per result
   (`blackholedUnder`), and time `singlePointsOfFailure` over the examples
-  before and after.
+  before and after. The page counts in slices (`WeakSpotsJob`), never all
+  at once.
 * **Reading the simulation's log** for "the network changed", count only
   control protocols, cables and route recomputations (`isChange` in
   `sim/failover-time.ts`): application and test traffic log state and route
   lines all the time. A ping probe needs the way back too and several pings
   in flight: one timed-out ping hides a restoration behind its timeout.
 * **Tests:** when adding either side of a decision, add a test that pairs
-  the static verdict with the simulated one.
+  the static verdict with the simulated one. A simulated network boots
+  first, so a ping in its first seconds times out: run it on before
+  sending. `Simulation.fail()` takes `link:<id>`; a bare id returns `false`
+  and nothing fails, so assert its result.
 * **A cable's data channels are decided once:** `splitRefusal`
   (`model/cable-parts.ts`) is read by `hopRule`, so the route search, the
   simulation and validation agree that a split joins trunk and leg, never
@@ -466,7 +496,10 @@ Never pick one side of the bundle.
   `src/app/selftest/<section>.ts`, run in the order of `SECTIONS` in
   `src/app/selftest.ts`. Add a check to the section of the UI it tests.
   The runner resets before every section (`resetFor`: model closed, Dark
-  theme, no remembered simulation settings, then the section's example). A
+  theme, no remembered simulation settings, Addressing folded, then the
+  section's example). Interface state that outlives a model, such as a
+  fold, is reset there too: a section that passes alone can fail in the
+  full run. A
   section sets up everything else its checks need at its start, and never
   relies on the section before it: a model load (`App.openDoc`) keeps the
   view, the workspace and the Objects list's folding and filter.
@@ -474,7 +507,8 @@ Never pick one side of the bundle.
 * The self-test runs with Chrome's virtual time. A UI timer that re-arms
   itself from its own run spends the whole budget in real CPU, so the run
   hits its real-time timeout even after the checks have finished. Never let a
-  timer re-arm itself.
+  timer re-arm itself without an end: a job done in slices stops when it is
+  finished or its view is gone.
 * Some unit tests read source files and pin exact lines, e.g.
   `test/menu.test.mjs` reads `src/ui/app.ts` and `src/styles.css`. Before refactoring UI code,
   grep `test/` for `readFileSync(` on the files you change. When code moves
@@ -529,7 +563,9 @@ Never pick one side of the bundle.
   task, so the pacer's work budget never ends: a frame that runs before
   the pause can simulate to the 600 s cap (minutes of CPU on a loaded
   runner). A self-test that starts a simulation pauses it before its
-  first `await`.
+  first `await`. A slice of a background job is bounded by a count as well
+  as by time, or it does the whole job at once there
+  (`WeakSpotsJob.step`).
 * **draw.io output:** containers (group frames) go on the bottom layer, or
   their fill hides the lines of the layers below. An image in a style is
   `image=data:image/svg+xml,<base64>` without `;base64` (whose `;` would
@@ -550,7 +586,9 @@ Never pick one side of the bundle.
 * **Manual pictures** are embedded in the build (help assets): retake them
   after a build, then build again before committing, or `check:dist`
   fails. A shot of an element below the window throws (empty clip):
-  scroll it into view first.
+  scroll it into view first. A shot waits for a result that is still being
+  counted, and one that explains labels is taken at 60 % zoom or more (below
+  it the far view hides them). Look at every retaken picture.
 * A self-test check that reads a downloaded text awaits the download's
   `ready`, never a number of ticks.
 * A browser test with a local HTTP server opens its page with
