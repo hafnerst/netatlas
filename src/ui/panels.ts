@@ -797,15 +797,10 @@ export function relationSwatch(def: ProtocolDef): VNode {
   return swatchSvg(relationSwatchParts(def));
 }
 
-/**
- * A legend row. A swatch that is a word ("A · B +n", "Port VLANs: A T N R") is wider than the swatch
- * column, so such a row puts it above its sentence.
- */
+/** A legend row. A sample that is text ("A · B +n", "A · T · N") is wider than the swatches: those rows share a wider column. */
 function row(item: LegendItem): VNode {
   if (item.code) return h('li', { class: 'legend-row legend-row-code' }, [h('span', { class: 'legend-code' }, item.code), h('span', {}, item.label)]);
-  const word = item.swatch.some((n) => n.tag === 'text' && (n.text || '').length > 3) && !item.swatch.some((n) => n.tag === 'g');
-  const label = item.label;
-  return h('li', { class: word ? 'legend-row legend-row-word' : 'legend-row' }, [swatchSvg(item.swatch, item.swatchH), h('span', {}, label)]);
+  return h('li', { class: 'legend-row' }, [swatchSvg(item.swatch, item.swatchH), h('span', {}, item.label)]);
 }
 
 /** While a simulation runs: what the devices' lifecycle badges say (sim-controller.ts draws them); with PTP clocks, their marks. */

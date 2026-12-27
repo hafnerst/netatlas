@@ -2537,10 +2537,8 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 .mb-icon .icon-svg, .sim-marker .icon-svg, .sup-i .icon-svg, .fh-icon .icon-svg, .lock-note .icon-svg { display: inline-block; vertical-align: -3px; width: 15px; height: 15px; }
 .sup-i .icon-svg { width: 13px; height: 13px; vertical-align: -2px; }
 /* ux-general: a legend row whose sample is a word shows it above its sentence, so it cannot run into it */
-.legend-code { flex: none; width: 6ch; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.legend-code { flex: none; width: 9ch; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .legend-row-code { align-items: baseline; }
-.legend-row-word { flex-direction: column; align-items: flex-start; gap: 2px; }
-.legend-row-word .swatch { width: 100%; max-width: 120px; }
 /* ux-general: the card in the diagram of a model with no device */
 .empty-card { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 2; max-width: min(420px, calc(100% - 32px)); padding: 16px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 18px var(--shadow); text-align: center; }
 .empty-card[hidden] { display: none; }

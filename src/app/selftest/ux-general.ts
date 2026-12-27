@@ -53,17 +53,20 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
     check('after a load the Edit tab is the one in front', app.currentTab() === 'edit', app.currentTab());
     click('[data-tab="legend"]');
     await tick(20);
-    const words = Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row-word')) as HTMLElement[];
-    const apart = words.every((w) => {
-      const sw = w.querySelector('.swatch') as Element;
-      const t = w.querySelector('span') as Element;
-      return rect(sw).bottom <= rect(t).top + 1;
+    const words = Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row-code')) as HTMLElement[];
+    // each code inside its column, its sentence beside it, all sentences starting at one place
+    const texts = words.map((w) => w.querySelector('.legend-code + span') as HTMLElement);
+    const apart = words.every((w, i) => {
+      const code = w.querySelector('.legend-code') as HTMLElement;
+      return code.scrollWidth <= code.clientWidth + 1 && rect(code).right <= rect(texts[i]).left + 1 && rect(texts[i]).top < rect(code).bottom && Math.abs(rect(texts[i]).left - rect(texts[0]).left) < 1;
     });
+    // no other sample is a text too long for its swatch
+    const long = (Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row .swatch > text')) as Element[]).filter((t) => (t.textContent || '').length > 3 && !(t.parentElement as Element).querySelector('g'));
     // a sentence starts with a capital letter; a single term (a group kind such as "rack", "iBGP", "dsl") keeps its spelling, as in the exported legend
     const rows = (Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row > span')) as HTMLElement[]).map((s) => (s.textContent || '').trim());
     const sentences = rows.filter((t) => /\s/.test(t));
     const capital = sentences.length > 0 && sentences.every((t) => !/^[a-z]/.test(t));
-    check('legend: a sample that is a word sits above its sentence, and every sentence starts with a capital letter', words.length > 0 && apart && capital, `${words.length} ${apart} ${capital} ${sentences.filter((t) => /^[a-z]/.test(t)).slice(0, 2).join(' | ')}`);
+    check('legend: the samples that are text share one column with their sentences beside it, and every sentence starts with a capital letter', words.length > 1 && apart && !long.length && capital, `${words.length} ${apart} ${long.map((t) => t.textContent).join(',')} ${capital} ${sentences.filter((t) => /^[a-z]/.test(t)).slice(0, 2).join(' | ')}`);
     click('[data-tab="edit"]');
   }
 
