@@ -41,6 +41,8 @@ export interface SpofRow {
   relations: string;
   devicesCut: number;
   relationsDown: number;
+  /** paths lost between devices that stay up */
+  paths: number;
   /** devices cut off (guests that go down included) + relations down: kept for the CSV export only, never shown as a measure */
   impact: number;
   /** the configured dependencies that become unavailable (null: not checked yet) */
@@ -127,6 +129,7 @@ export function spofRows(model: Model, list: Spof[], service: Map<string, DepCha
       relations: s.relations.join(', '),
       devicesCut,
       relationsDown: s.relations.length,
+      paths: s.paths,
       impact: devicesCut + s.relations.length,
       ...fill(s.ref),
       fail: s.fail,
@@ -138,7 +141,7 @@ export function spofRows(model: Model, list: Spof[], service: Map<string, DepCha
       if (rows.some((r) => r.ref === c.ref)) continue;
       const f = fill(c.ref);
       if (!f.service && !f.reqs) continue;
-      rows.push({ ref: c.ref, element: elementText(model, c), type: TYPE[c.kind], cuts: '', relations: '', devicesCut: 0, relationsDown: 0, impact: 0, ...f, fail: c.fail, rank: rows.length });
+      rows.push({ ref: c.ref, element: elementText(model, c), type: TYPE[c.kind], cuts: '', relations: '', devicesCut: 0, relationsDown: 0, paths: 0, impact: 0, ...f, fail: c.fail, rank: rows.length });
     }
   }
   return rows;
@@ -167,8 +170,8 @@ export function shownSpofRows(rows: SpofRow[], st: SpofViewState): SpofRow[] {
 
 /** The rows as CSV (a header row, then one line per row; the context in every line). Counts are number cells, everything else text cells (model/csv.ts). */
 export function spofCsv(rows: SpofRow[], context = 'Configured model · Entire architecture'): string {
-  const head = ['element', 'type', 'cuts_off', 'relations_down', 'devices_cut_off', 'relations_down_count', 'structural_impact', 'services_unavailable', 'service_impact', 'requirements_unsatisfied', 'requirements', 'context'];
-  return [head.join(',')].concat(rows.map((r) => [csvText(r.element), csvText(r.type), csvText(r.cuts), csvText(r.relations), csvNumber(r.devicesCut), csvNumber(r.relationsDown), csvNumber(r.impact), r.service === null ? '' : csvNumber(r.service), csvText(r.serviceText), r.reqs === null ? '' : csvNumber(r.reqs), csvText(r.reqText), csvText(context)].join(','))).join('\n') + '\n';
+  const head = ['element', 'type', 'cuts_off', 'relations_down', 'devices_cut_off', 'relations_down_count', 'paths_lost', 'structural_impact', 'services_unavailable', 'service_impact', 'requirements_unsatisfied', 'requirements', 'context'];
+  return [head.join(',')].concat(rows.map((r) => [csvText(r.element), csvText(r.type), csvText(r.cuts), csvText(r.relations), csvNumber(r.devicesCut), csvNumber(r.relationsDown), csvNumber(r.paths), csvNumber(r.impact), r.service === null ? '' : csvNumber(r.service), csvText(r.serviceText), r.reqs === null ? '' : csvNumber(r.reqs), csvText(r.reqText), csvText(context)].join(','))).join('\n') + '\n';
 }
 
 /** A measure as an explicit value: a count, None affected, Checking, Not evaluated, with what is indeterminate. */
@@ -188,6 +191,7 @@ export function spofText(model: Model, rows: SpofRow[], o: { info?: ResultInfo; 
     lines.push(`  configured dependencies unavailable: ${measureText(r.service, r.serviceIndet, false, ['dependency', 'dependencies'])}${r.serviceText ? ' (' + r.serviceText + ')' : ''}`);
     lines.push(`  devices disconnected: ${r.devicesCut ? `${r.devicesCut} (${r.cuts})` : 'none'}`);
     lines.push(`  relations unavailable: ${r.relations || 'none'}`);
+    lines.push(`  paths lost between devices that stay up: ${r.paths || 'none'}`);
   }
   if (o.info) {
     lines.push('');

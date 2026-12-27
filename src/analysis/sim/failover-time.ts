@@ -38,7 +38,7 @@
 import { Model } from '../../model/types';
 import { failableRef, failureRefs, simulate } from '../failure';
 import { connectedOf } from '../routing';
-import { pathRefs, tracePath } from '../trace';
+import { PairWay, configuredWay, pairWay } from '../pair-way';
 import { StaticRouteVerdict, verdictRouteText } from '../static-route';
 import { paramDef } from './params';
 import { Simulation } from './simulation';
@@ -205,30 +205,6 @@ function tipsOf(rows: FailoverRow[]): string[] {
   return uniq.length > MAX_TIPS ? uniq.slice(0, MAX_TIPS - 1).concat(`… and ${uniq.length - MAX_TIPS + 1} more like these.`) : uniq;
 }
 
-interface Way {
-  ok: boolean;
-  refs: Set<string>;
-  devices: Set<string>;
-  /** where its paths stop without reaching (the devices) */
-  stops: Set<string>;
-  /** the destination address the trace took (without its prefix length) */
-  address: string;
-}
-
-function wayOf(model: Model, a: string, b: string, ctx?: ReturnType<typeof simulate>['ctx']): Way {
-  const t = tracePath(model, { from: a, to: b }, ctx);
-  const refs = new Set<string>();
-  const devices = new Set<string>();
-  const stops = new Set<string>();
-  for (const p of t.paths) {
-    pathRefs(p).forEach((r) => refs.add(r));
-    for (const h of p.hops) devices.add(h.device);
-    if (p.end.kind === 'stopped') stops.add(p.end.device);
-  }
-  const ok = !t.error && t.paths.length > 0 && t.paths.every((p) => p.end.kind === 'reached');
-  return { ok, refs, devices, stops, address: t.dest ? t.dest.address.replace(/\/[0-9]+$/, '') : '' };
-}
-
 /** The failover timeline of switching off `refs` (devices and cables; anything else is ignored), at once. */
 export function failoverTimeline(model: Model, refs: string[], opts: FailoverOptions = {}): FailoverTimeline {
   return new FailoverJob(model, refs, opts).runAll();
@@ -324,7 +300,7 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
     if (st === 'down' || r.indexOf('device:') !== 0) hit.add(r);
   });
   const devs = model.devices.filter((d) => connectedOf(model, d.id).length > 0).map((d) => d.id).sort(cmp);
-  type Pending = { from: string; to: string; way: Way; target: string; expect: 'restored' | 'lost'; tests: Test[]; done: boolean; path: FailoverPath };
+  type Pending = { from: string; to: string; way: PairWay; now: PairWay | null; expect: 'restored' | 'lost'; tests: Test[]; done: boolean; path: FailoverPath };
   const pend: Pending[] = [];
   let affected = 0;
   // the candidates: the pairs given (their way touched what is off, as the caller found), or every ordered pair
@@ -341,20 +317,15 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
         continue;
       }
       if (pause()) yield;
-      const was = wayOf(model, a, b);
-      if (!given && (!was.ok || !Array.from(was.refs).some((r) => hit.has(r)))) continue;
+      const was = configuredWay(model, a, b);
+      if (!given && (was.state !== 'ok' || !Array.from(was.refs).some((r) => hit.has(r)))) continue;
       affected++;
       if (pend.length >= maxPairs) continue;
       const endOff = res.devices.get(a) === 'down' || res.devices.get(b) === 'down';
-      // a ping needs the way back too: the path is expected back when both directions have a way after the failure
-      const now = endOff ? null : wayOf(model, a, b, res.ctx);
-      const back = endOff ? null : wayOf(model, b, a, res.ctx);
+      // (there and back, to the address the way had before: who sends knows no other)
+      const now = endOff ? null : pairWay(model, a, b, res.ctx, was);
       const path: FailoverPath = { from: a, to: b, restoredMs: null, state: 'not-measured', why: '' };
-      // (where either direction stops after the failure: a device keeping a blackholed route there makes it "never")
-      const stops = new Set<string>();
-      for (const w of [now, back]) if (w) w.stops.forEach((d) => stops.add(d));
-      // (the address the way takes after the failure: a device's address on an interface that is down answers no ping)
-      pend.push({ from: a, to: b, way: { ...was, stops }, target: now && now.ok && now.address ? now.address : was.address || b, expect: now && now.ok && back && back.ok ? 'restored' : 'lost', tests: [], done: false, path });
+      pend.push({ from: a, to: b, way: was, now, expect: now && now.state === 'ok' ? 'restored' : 'lost', tests: [], done: false, path });
       if (endOff) {
         path.state = 'lost';
         path.why = `${res.devices.get(a) === 'down' ? a : b} is off or down with what is off`;
@@ -428,7 +399,7 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
     for (const p of pend) {
       if (p.done) continue;
       if (p.tests.length >= MAX_IN_FLIGHT) continue;
-      const t = sim.sendTest({ from: p.from, to: p.target, kind: 'icmp' });
+      const t = sim.sendTest({ from: p.from, to: p.way.address || p.to, kind: 'icmp' });
       if (typeof t !== 'string') p.tests.push(t);
     }
     lastProbe = sim.now;
@@ -562,10 +533,14 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
   const bhDevs = new Set(blackholed.map((v) => v.device));
   for (const p of pend) {
     if (p.path.state !== 'not-measured' || p.path.why) continue;
-    const relies = Array.from(p.way.stops).find((d) => bhDevs.has(d));
+    const relies = Array.from(p.now ? p.now.stops : []).find((d) => bhDevs.has(d));
     if (relies !== undefined) {
       p.path.state = 'never';
       p.path.why = `${relies} keeps a blackholed static route (${blackholed.filter((v) => v.device === relies).map(verdictRouteText).join('; ')}): the traffic is lost until it is fixed`;
+    } else if (p.now && p.now.state === 'partial') {
+      p.path.why = 'only some of its equal-cost paths are left, and no ping took one of them';
+    } else if (p.now && p.now.state === 'unsure') {
+      p.path.why = `not established: ${p.now.detail}`;
     } else if (p.expect === 'lost') {
       p.path.state = 'lost';
       p.path.why = 'no way is left in one direction or both (the failure analysis finds none)';

@@ -34,6 +34,11 @@ export function bigAddr(v: bigint, version: 4 | 6): IpAddr {
   return { version, bytes };
 }
 
+/** A link-local address (169.254.0.0/16, fe80::/10): no source for a destination that is not one (RFC 6724, as Linux chooses). */
+export function linkLocal(a: IpAddr): boolean {
+  return a.version === 6 ? a.bytes[0] === 0xfe && (a.bytes[1] & 0xc0) === 0x80 : a.bytes[0] === 169 && a.bytes[1] === 254;
+}
+
 /**
  * Canonical text of an address: dotted quad for IPv4; for IPv6 the
  * recommended form (RFC 5952): lower case, no leading zeros, the longest run

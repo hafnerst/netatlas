@@ -139,9 +139,9 @@ test('single points of failure CSV: text cells neutralised, counts stay numbers 
   const head = cells(csv[0]);
   assert.ok(csv.slice(1, -1).every((l) => cells(l)[head.indexOf('context')] === "'+ctx"));
   // a row with formula-like text and negative counts (as no model gives them: the encoder decides by type)
-  const fake = { ...rows[0], element: '=1+1', type: '@x', cuts: '-a', relations: '\tb', devicesCut: -1, relationsDown: -2, impact: -3, service: -4, serviceText: '+s', reqs: 0, reqText: 'plain, text' };
+  const fake = { ...rows[0], element: '=1+1', type: '@x', cuts: '-a', relations: '\tb', devicesCut: -1, relationsDown: -2, paths: -5, impact: -3, service: -4, serviceText: '+s', reqs: 0, reqText: 'plain, text' };
   const line = cells(US.spofCsv([fake], 'c').split('\n')[1]);
-  assert.deepEqual(line, ["'=1+1", "'@x", "'-a", "'\tb", '-1', '-2', '-3', '-4', "'+s", '0', 'plain, text', 'c']);
+  assert.deepEqual(line, ["'=1+1", "'@x", "'-a", "'\tb", '-1', '-2', '-5', '-3', '-4', "'+s", '0', 'plain, text', 'c']);
   // null counts (not checked yet) are empty cells, as before
   const unchecked = cells(US.spofCsv([{ ...fake, service: null, reqs: null }], 'c').split('\n')[1]);
   assert.equal(unchecked[head.indexOf('services_unavailable')], '');

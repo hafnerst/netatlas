@@ -620,8 +620,9 @@ it.
   (no port exhaustion, no hairpin NAT); a NAT row with an empty or invalid
   field, or a NAT service without `enabled`, is not simulated, and the log
   says so. A DNAT row's `network-interface` is not checked. The path tracer
-  names a container's published ports without checking the port numbers;
-  it traces a NAT row's port forward on from the NAT device as a second
+  takes a container for reachable from outside its host only on the ports
+  it publishes (its own port numbers count too, as a question about the
+  container names them); without a service that is left open. It traces a NAT row's port forward on from the NAT device as a second
   leg, whose first hop's policy the simulation decides.
 * **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
   UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
@@ -1090,8 +1091,8 @@ parameters, CPU limits, full TCP-stack fidelity.
 turn off together, compared with the same configured architecture without
 them (paths lost, rerouted and kept, devices lost besides, static routes
 blackholed); **Weak spots**, the single-component failures (each cable,
-device and LAG alone) with the devices each one cuts off and the relations
-it takes down; **How long until it notices**, the failover time measured in
+device and LAG alone) with the devices each one cuts off, the relations
+it takes down and the paths it ends between devices that stay up; **How long until it notices**, the failover time measured in
 the protocol simulation. In the design report: the weak spots, the stated
 capacity, and the saved requirements (availability, isolation,
 dependencies, timing) evaluated statically. Experiments observe the saved
@@ -1116,9 +1117,15 @@ application's configured dependencies.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
-  ordered pairs of addressed devices, each traced device to device: at most
-  600, the pairs among the first 25 addressed devices by id, the same every
-  time (the answer says how many it left out). It does not establish
+  ordered pairs of addressed devices, each traced there and back: a path
+  counts only when the answer returns too, from the address the route gives
+  the source to the address a sender takes for the destination, which it
+  keeps under the failure. At most 600 are traced, the pairs among the first
+  25 addressed devices by id, the same every
+  time (the answer says how many it left out). No service is asked: a path
+  across a policy that decides by the service counts, and the answer says
+  how many do. A path over a cable that is not drawn, or through a tunnel
+  whose end gets its address at runtime, is counted apart. It does not establish
   that protocols converge, transient packet loss, how likely the outage is
   or the availability of the production network. *Unavailable together* is
   an assumption you make, not shared fate the model knows: objects drawn

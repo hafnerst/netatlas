@@ -52,12 +52,11 @@
 import { IpAddr, parseAddress } from '../../model/ip';
 import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
-import { compareAddr, formatAddr } from '../ipmath';
+import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
 import { lookup } from '../routing';
 import { IcmpKind, fmtSec, hashIndex } from './engine';
 import { isMulticastIp } from '../mac';
-import { isLinkLocal6 } from './engine';
 import { L3Iface } from '../net';
 import { Seg, StreamMark, TcpStream, initialSeq, segSpace, segmentLabel, tcpFlagsText, tcpHeaderLen } from './tcp';
 import { Resolved, Target, durationText, ifaceRef, parseTargets, relRef, resolvedText, paramDef } from './params';
@@ -71,7 +70,7 @@ import { ConnRow, DropCause, L4, Msg, Pkt, SessionRow, SessionStatus, SimEvent, 
 import type { DnsAttempt } from './netsvc';
 import { capabilities } from '../../model/capabilities';
 import { profileAt } from '../separation';
-import { Listening, appListeners, boundInterfaces, deviceListening, relationServerPorts } from '../listeners';
+import { Listening, appListeners, boundInterfaces, deviceListening, netServiceListeners, relationServerPorts, serviceListening } from '../listeners';
 import type { AppInstance } from '../../model/applications';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -657,6 +656,9 @@ export class Transport {
     const ls = this.listening(dev);
     if (!portsMatch(ls.rules, proto, port)) return false;
     if (!dst || ls.written) return true;
+    // (a DNS server that listens on one address: the others are closed, unless something else listens there)
+    const at = this.dnsAddressOnly(dev, proto, port);
+    if (at !== null && at !== formatAddr(dst)) return false;
     const bound = this.boundOnly(dev, proto, port);
     return !bound || bound.some((b) => this.addrOn(dev, b, dst));
   }
@@ -684,6 +686,14 @@ export class Transport {
     return boundInterfaces(this.P.m, dev, proto, port, this.relationRules(dev));
   }
 
+  /** The one address a port is open on because only a DNS server with `listen` takes it (else null). */
+  private dnsAddressOnly(dev: string, proto: 'tcp' | 'udp', port: number): string | null {
+    const md = this.P.m.index.devices.get(dev);
+    const at = netServiceListeners(md).find((x) => x.proto === proto && x.port === port && x.address !== undefined);
+    if (!at || portsMatch(serviceListening(md), proto, port) || portsMatch(this.relationRules(dev), proto, port)) return null;
+    return at.address as string;
+  }
+
   /** Is the address one of an interface's (configured or leased) now? */
   private addrOn(dev: string, iface: string, a: IpAddr): boolean {
     const l = this.P.sd(dev).l3.get(iface);
@@ -695,6 +705,8 @@ export class Transport {
     if (proto === 'tcp' && this.sessionPorts(dev).has(port)) return `no ${port === 646 ? 'LDP' : 'BGP'} speaker runs on ${dev}: port ${port} is open only while one does`;
     const ls = this.listening(dev);
     const bound = portsMatch(ls.rules, proto, port) ? this.boundOnly(dev, proto, port) : null;
+    const at = portsMatch(ls.rules, proto, port) && !ls.written ? this.dnsAddressOnly(dev, proto, port) : null;
+    if (at !== null && at !== formatAddr(dst)) return `${proto}/${port} listens on ${at} only, not on ${formatAddr(dst)}`;
     if (bound) return `${proto}/${port} listens on ${bound.join(', ')} only, not on ${formatAddr(dst)}`;
     return ls.text;
   }
@@ -2574,8 +2586,12 @@ export class Transport {
       if (l4.icmpCode !== undefined) flow.icmpCode = l4.icmpCode;
     }
     const d0 = policyDecision(this.P.m, dd as Device, flow);
-    // (the device's own traffic that no group of its kind holds: not filtered)
-    if (!d0) return true;
+    // (the device's own traffic that no group of its kind holds: not filtered — but a stateful device still tracks the flow it
+    // opens, or the answer would belong to no session at a group of the other kind)
+    if (!d0) {
+      if (local && stateful && opening && echoReq) this.openSession(dev, fwd, pkt, proto, sp, dp, 'not filtered', from.id, proto === 'other' ? pkt.msg.protocol : proto);
+      return true;
+    }
     const d = d0;
     const logProto = proto === 'other' ? pkt.msg.protocol : proto;
     const what0 = proto === 'other' || !l4 ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${proto === 'icmp' ? (pkt.dst.version === 4 ? 'ICMP' : 'ICMPv6') + ' ' + (l4.icmpName || '') : proto.toUpperCase() + ' ' + formatAddr(pkt.src) + ':' + l4.sport + ' → ' + formatAddr(pkt.dst) + ':' + l4.dport}`;
@@ -2606,11 +2622,7 @@ export class Transport {
     if (unevaluated && stateful && !(opening && echoReq)) return true;
     if (d.permit && (!stateful || (opening && echoReq))) {
       if (stateful) {
-        const flowText = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
-        // (an IP protocol without ports: tracked by its address pair, as Linux conntrack's generic protocol is — with UDP's timeout)
-        const s: FwSession = { key: fwd, proto, flow: flowText, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule: d.ruleId || (notEvaluated(d) ? 'not evaluated' : 'default allow'), timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp' };
-        tab.set(fwd, s);
-        this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, in ${from.id})`);
+        this.openSession(dev, fwd, pkt, proto, sp, dp, d.ruleId || (notEvaluated(d) ? 'not evaluated' : 'default allow'), from.id, logProto);
       }
       return true;
     }
@@ -2629,6 +2641,17 @@ export class Transport {
       } else this.e.icmpError(dev, pkt, 'admin', { from, cause: decided });
     }
     return false;
+  }
+
+  /** A stateful device's session for the flow a packet opens. */
+  private openSession(dev: string, key: string, pkt: Pkt, proto: 'tcp' | 'udp' | 'icmp' | 'other', sp: number, dp: number, rule: string, inIface: string, logProto: string): void {
+    const l4 = pkt.l4;
+    const ipName = !l4 ? 'IP' : l4.proto === 'igmp' ? 'IGMP' : `IP protocol ${l4.num}`;
+    const flow = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
+    // (an IP protocol without ports: tracked by its address pair, as Linux conntrack's generic protocol is — with UDP's timeout)
+    const s: FwSession = { key, proto, flow, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule, timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp' };
+    this.fwTable(dev).set(key, s);
+    this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, in ${inIface})`);
   }
 
   /** flows a device passed unevaluated, said once each */
@@ -2706,10 +2729,6 @@ export class Transport {
 }
 
 /** An IPv6 link-local address (fe80::/10), or IPv4 169.254/16. */
-function isLinkLocalAddr(a: IpAddr): boolean {
-  return a.version === 6 ? isLinkLocal6(a) : a.bytes[0] === 169 && a.bytes[1] === 254;
-}
-
 function inNet(a: { net: IpAddr & { prefix: number } }, ip: IpAddr): boolean {
   if (a.net.version !== ip.version) return false;
   let bits = a.net.prefix;

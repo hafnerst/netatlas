@@ -66,7 +66,7 @@ test('errors of a file that is still compared are listed in both files', () => {
   assert.match(C.comparisonCsv(c), /Errors in the files,chosen file,error,.*nonsense/);
 });
 
-test('a removed cable carries the note about what still counts as reachable without it', () => {
+test('a removed cable carries the note about what is not established without it', () => {
   const o = { kind: 'cable', id: 'lm', change: 'removed' };
   const rows = [{ kind: 'note', subject: 'gw → srv syslog', text: 'its way is no longer drawn', links: ['lm'] }, { kind: 'note', subject: 'x', text: 'y', links: ['other'] }];
   assert.deepEqual(C.cableNotes(o, rows), ['gw → srv syslog its way is no longer drawn']);

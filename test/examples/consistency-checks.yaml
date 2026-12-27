@@ -46,7 +46,8 @@ devices:
       - {id: e7, ip: 10.0.17.1/30, vrf: red}
     logical_interfaces:
       - {id: lo0, type: loopback, ip: 10.255.0.1/32}
-      # lag-member-speed (10G and 1G), lag-peer-devices (r2 and r3, no MLAG), lag-min-links (3 of 2)
+      # lag-member-speed (10G and 1G), lag-peer-devices (r2 and r3, no MLAG), lag-min-links (3 of 2),
+      # lag-one-end (neither far port is in an aggregate)
       - {id: Po1, type: virtual, members: [e3, e4], min_links: 3}
       # tunnel-mtu: 1500 + 24 bytes of GRE > 1500 of e6; tunnel-endpoint-mismatch: r2:tun0 is sourced from 10.0.16.2
       - {id: tun0, type: tunnel, ip: 172.16.0.1/30, mtu: 1500, source: e6, destination: 10.0.99.9}
@@ -202,12 +203,14 @@ devices:
   # multicast-rp-conflict: mc-r3 and mc-r4 share a PIM relation, but each names itself as the static RP
   - id: mc-r3
     type: router
-    protocols: {pim: {rp: 10.0.74.1}}
-    interfaces: [{id: e0, ip: 10.0.74.1/30}]
+    router_id: 10.0.74.1
+    protocols: {ospf: {}, pim: {rp: 10.0.74.1}}
+    interfaces: [{id: e0, ip: 10.0.74.1/30}]                  # segment-prefix-mismatch: /30 here, /29 at mc-r4
   - id: mc-r4
     type: router
-    protocols: {pim: {rp: 10.0.74.2}}
-    interfaces: [{id: e0, ip: 10.0.74.2/30}]
+    router_id: 10.0.74.2
+    protocols: {ospf: {}, pim: {rp: 10.0.74.2}}
+    interfaces: [{id: e0, ip: 10.0.74.2/29}]
   # DHCP: dhcp1 serves the dhcp-lan network; dhcp-pc is on another segment without a server or a relay there
   - id: dhcp1
     type: server
@@ -703,6 +706,8 @@ networks:
 
 relations:
   - {id: pim-mc-r3-r4, protocol: pim, endpoints: ["mc-r3:e0", "mc-r4:e0"], over: l-mc-r3-r4}
+  # adjacency-refused: the two Hellos carry different masks (see mc-r3)
+  - {id: ospf-mc-r3-r4, protocol: ospf, endpoints: ["mc-r3:e0", "mc-r4:e0"], over: l-mc-r3-r4}
   # relation-not-in-settings: acc-sw's settings name other syslog servers than r1
   - {id: syslog-acc-sw, protocol: syslog, endpoints: [acc-sw, r1]}
   # ospf-area-mismatch, ospf-network-type-mismatch, ospf-timer-mismatch

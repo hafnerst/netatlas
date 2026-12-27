@@ -45,7 +45,7 @@ export const ANALYSIS_SUPPORT: readonly AnalysisSupport[] = [
   {
     id: 'communication',
     name: 'Communication check',
-    does: 'Address, name resolution (the model’s DNS zones and forwarders), the path over every evaluated equal-cost path, the modeled policy, the destination’s listener and bind interface, for applications and services; the reverse direction as reverse routing and symmetry.',
+    does: 'Address, name resolution (the model’s DNS zones and forwarders), the path over every evaluated equal-cost path, the modeled policy, the destination’s listener and bind interface, for applications and services; the way back as an answer meets it (reverse routing, policies, translations) and its symmetry.',
     not: 'that the application accepts the connection, authentication, a TCP session, a stateful return decision, health and completion: runtime behaviour, which the simulation exchanges.',
   },
   {
@@ -75,7 +75,7 @@ export const ANALYSIS_SUPPORT: readonly AnalysisSupport[] = [
   {
     id: 'failure',
     name: 'Failures: what breaks, weak spots, capacity',
-    does: 'The devices and cables turned off together in Analyze (On / off), compared with the same configured architecture without them: the paths — ordered pairs of addressed devices, at most 600 — lost, rerouted and kept, the devices lost besides, and the static routes blackholed behind a switch (a static route fails over only when its own interface goes down). Single-component failures (each cable, device and LAG alone: the weak spots, also in the design report): the devices each one cuts off and the relations it takes down, counted apart. The stated traffic against the stated capacity in the design report (cables, an aggregate’s members, shared radios; overload although still carried said apart).',
+    does: 'The devices and cables turned off together in Analyze (On / off), compared with the same configured architecture without them: the paths — ordered pairs of addressed devices that work there and back, at most 600 — lost, rerouted and kept, the devices lost besides, and the static routes blackholed behind a switch (a static route fails over only when its own interface goes down). Single-component failures (each cable, device and LAG alone: the weak spots, also in the design report): the devices each one cuts off, the relations it takes down and the paths it ends between others, counted apart. The stated traffic against the stated capacity in the design report (cables, an aggregate’s members, shared radios; overload although still carried said apart).',
     not: 'the services and requirements a single failure or the set turned off breaks (requirements are evaluated without a failure, in the design report and in Experiments), business criticality, probabilities, production availability, protocol convergence, recovery times and transient loss (the failover time and Experiments measure them in the simulation), combinations beyond the condition given, a hypothetical outage on a simulation snapshot, a network or an application unavailable on its own; throughput, queues, delay and hardware forwarding limits; a spread of traffic over equal-cost paths or bundle members (both an equal split and all on one path are evaluated).',
   },
   {
