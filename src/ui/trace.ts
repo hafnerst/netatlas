@@ -11,6 +11,7 @@
 import { virtRefText } from '../analysis/trace-virtual';
 import { Hop, HopWhy, Path, Trace, TraceRequest, encapText, endStatus, endText, outcomeLines, pathRefs, traceOutcome, traceText } from '../analysis/trace';
 import { CommCheck, CommLayer, CommRequest, LAYER_LABEL, commText, parseCommEnd } from '../analysis/communication';
+import type { Remedy } from '../analysis/remedy';
 import { CommIdentity, Handoff, RunComparison } from '../analysis/comm-identity';
 import { PathMtu, PathMtuResult } from '../analysis/mtu';
 import { namedServices } from '../analysis/listeners';
@@ -472,16 +473,9 @@ const section = (doc: Document, id: string, title: string): HTMLElement => {
   return sec;
 };
 
-/** What to do about a stop: a sentence, and the object and field that set it (analysis/remedy.ts). */
-interface RemedyRow {
-  way: 'there' | 'back';
-  text: string;
-  at: { ref: string; field?: string };
-}
-
 /** The remedies of a check, as the analysis gives them (none: nothing is drawn). */
-function remediesOf(c: CommCheck): RemedyRow[] {
-  return (c as CommCheck & { remedies?: RemedyRow[] }).remedies || [];
+function remediesOf(c: CommCheck): Remedy[] {
+  return c.remedies || [];
 }
 
 /** The answer and its results (the bottom panel; see the module comment). */

@@ -103,7 +103,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     let text = '';
     if (this.off.size && this.host.session()) {
       const names = Array.from(this.off).sort().map(labelOf);
-      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current())}`;
+      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current(), (this.host.session() as Session).model)}`;
     } else if (this.said) text = 'Everything is on.';
     if (text === this.said) return;
     this.said = text;
@@ -376,7 +376,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       const f = this.host.doc.getElementById('onoff-search');
       if (f) f.focus();
     });
-    wrap.appendChild(el(doc, 'div', { class: 'onoff-banner' }, [el(doc, 'strong', {}, [`${plural(this.off.size, 'thing')} off: `]), what + '. ', el(doc, 'span', { class: 'muted' }, ['What-if only: the model is not changed. ']), el(doc, 'span', { class: 'onoff-banner-sum' }, [impactSentence(this.current()) + ' ']), reset]));
+    wrap.appendChild(el(doc, 'div', { class: 'onoff-banner' }, [el(doc, 'strong', {}, [`${plural(this.off.size, 'thing')} off: `]), what + '. ', el(doc, 'span', { class: 'muted' }, ['What-if only: the model is not changed. ']), el(doc, 'span', { class: 'onoff-banner-sum' }, [impactSentence(this.current(), (this.host.session() as Session).model) + ' ']), reset]));
     return wrap;
   }
 
@@ -474,7 +474,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       ['kept', p.kept, 'Kept'],
     ] as Array<[string, number, string]>) chips.appendChild(el(doc, 'span', { class: `onoff-count onoff-${id}`, 'data-onoff-count': id }, [el(doc, 'strong', {}, [String(n)]), ' ' + text]));
     sec.appendChild(chips);
-    sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp)]));
+    sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp, (this.host.session() as Session).model)]));
     const note = [`${p.total} of ${plural(p.eligible, 'pair')} of devices have a path when everything is on; these are counted${p.omitted ? ` (${plural(p.omitted, 'device')} beyond the limit left out)` : ''}.`, 'Counted without time: how long it takes is measured below.'].join(' ');
     sec.appendChild(el(doc, 'p', { class: 'muted small' }, [note]));
     return sec;

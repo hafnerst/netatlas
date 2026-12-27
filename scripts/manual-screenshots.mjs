@@ -365,7 +365,10 @@ async function main() {
       await page.mouse('mouseMoved', 700, 890);
       await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(250);
-      await save('spof', await page.rect('main'), { scale: 0.5, quality: 32 });
+      // (Weak spots count their paths in slices: wait for the result, not for the "Counting …" line)
+      for (let i = 0; i < 600 && (await page.eval(`!!document.querySelector('[data-weak-counting]')`)); i++) await page.settle(200);
+      await page.settle(250);
+      await save('spof',await page.rect('main'), { scale: 0.5, quality: 32 });
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
       await page.settle(100);
     }

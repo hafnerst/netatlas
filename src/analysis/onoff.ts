@@ -21,6 +21,7 @@
  * result depends on the model and the set, never on the order of the set.
  */
 import { Model } from '../model/types';
+import { nameWithId } from '../model/names';
 import { FailureResult, ReachScope, Spof, failableRef, failureRefs, scopePairs, simulate, structuralImpact } from './failure';
 import { PairWay, configuredWay, pairWay, sameWay } from './pair-way';
 
@@ -153,13 +154,18 @@ const works = (w: PairWay): boolean => w.state === 'ok' || w.state === 'partial'
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /** The summary in one sentence ('' when nothing is off). */
-export function impactSentence(imp: OnOffImpact): string {
+export function impactSentence(imp: OnOffImpact, model?: Model): string {
   if (!imp.off.length) return '';
-  const names = imp.off.map((r) => r.slice(r.indexOf(':') + 1));
+  // (a device by its label and id, as the diagram and the On / off list name it; a cable by its id)
+  const label = (id: string): string => {
+    const d = model ? model.index.devices.get(id) : undefined;
+    return d ? nameWithId(d) : id;
+  };
+  const names = imp.off.map((r) => (r.indexOf('device:') === 0 ? label(r.slice(7)) : r.slice(r.indexOf(':') + 1)));
   const what = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
   const p = imp.pairs;
   const bits: string[] = [];
-  if (imp.lostDevices.length) bits.push(`${plural(imp.lostDevices.length, 'device')} lost (${imp.lostDevices.slice(0, 4).join(', ')}${imp.lostDevices.length > 4 ? ', …' : ''})`);
+  if (imp.lostDevices.length) bits.push(`${plural(imp.lostDevices.length, 'device')} lost (${imp.lostDevices.slice(0, 4).map(label).join(', ')}${imp.lostDevices.length > 4 ? ', …' : ''})`);
   if (imp.lostRelations.length) bits.push(`${plural(imp.lostRelations.length, 'relation')} down`);
   if (p.total) bits.push(`${p.lost} of ${plural(p.total, 'path')} lost, ${p.rerouted} rerouted, ${p.kept} kept`);
   if (!bits.length) return `With ${what} off, nothing is lost${p.total ? `: all ${plural(p.total, 'path')} are kept` : ''}.`;
