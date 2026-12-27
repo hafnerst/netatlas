@@ -21,6 +21,7 @@ import { appProfile } from '../model/applications';
 import { devicesNamed } from '../model/names';
 import { Model, deviceInterfaces } from '../model/types';
 import { ChainLink, Diagnosis, DiagnosisState, LinkKind, diagnosisText } from '../analysis/diagnosis';
+import { ComboChoice, comboBox, comboMatches } from './combo';
 import { el } from './dom';
 import { ContextBarActions, ContextBarState, contextBar, limitsDetails, verdictLine } from './analysis-ui';
 import { EvidenceAction, EvidenceView } from './evidence';
@@ -301,21 +302,21 @@ export function bindingText(model: Model, field: 'from' | 'to', text: string, fr
   return field === 'from' ? 'Binding: the device’s interface toward the destination, its effective address (chosen when checked)' : 'Binding: the device’s effective address of the family (chosen when checked)';
 }
 
-/** The searchable ends of the model (a datalist): devices, interfaces, exact addresses, applications, services, host names. */
-function endsList(doc: Document, model: Model): HTMLElement {
-  const list = el(doc, 'datalist', { id: 'trace-ends' });
+/** The searchable ends of the model (the list of From and To): devices, interfaces, exact addresses, applications, services, host names. */
+function endChoices(model: Model): ComboChoice[] {
+  const list: ComboChoice[] = [];
   for (const d of model.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    list.appendChild(el(doc, 'option', { value: d.id }, [`Device${d.label !== d.id ? ' · ' + d.label : ''}`]));
+    list.push({ value: d.id, note: `Device${d.label !== d.id ? ' · ' + d.label : ''}` });
     for (const i of deviceInterfaces(d)) {
-      list.appendChild(el(doc, 'option', { value: d.id + ':' + i.id }, [`Interface${i.addresses.length ? ' · ' + i.addresses.join(', ') : ''}`]));
-      for (const a of i.addresses) list.appendChild(el(doc, 'option', { value: a.split('/')[0] }, [`Exact address · ${d.id}:${i.id}`]));
+      list.push({ value: d.id + ':' + i.id, note: `Interface${i.addresses.length ? ' · ' + i.addresses.join(', ') : ''}` });
+      for (const a of i.addresses) list.push({ value: a.split('/')[0], note: `Exact address · ${d.id}:${i.id}` });
     }
     for (const a of d.applications || []) {
       const p = appProfile(a.profile);
-      list.appendChild(el(doc, 'option', { value: `${d.id}/${a.id}` }, [`Application · ${a.name} — ${p ? p.short : a.profile}${a.port !== undefined && p && p.listener ? ' ' + a.port : ''}`]));
+      list.push({ value: `${d.id}/${a.id}`, note: `Application · ${a.name} — ${p ? p.short : a.profile}${a.port !== undefined && p && p.listener ? ' ' + a.port : ''}` });
     }
-    for (const s of namedServices(d)) list.appendChild(el(doc, 'option', { value: `${d.id}/${s.id}` }, [`Service · ${s.label} — ${s.proto.toUpperCase()} ${s.port}`]));
-    for (const n of d.dnsNames) list.appendChild(el(doc, 'option', { value: n.name.replace(/\.$/, '') }, [`Host name · ${d.id}`]));
+    for (const s of namedServices(d)) list.push({ value: `${d.id}/${s.id}`, note: `Service · ${s.label} — ${s.proto.toUpperCase()} ${s.port}` });
+    for (const n of d.dnsNames) list.push({ value: n.name.replace(/\.$/, ''), note: `Host name · ${d.id}` });
   }
   return list;
 }
@@ -361,13 +362,12 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
   }
   // ---- the form
   const f = el(doc, 'form', { class: 'trace-form', 'aria-label': 'Communication question' }) as HTMLFormElement;
-  f.appendChild(endsList(doc, model));
+  let ends: ComboChoice[] | null = null;
   const binds: { [k: string]: HTMLElement } = {};
   const field = (id: 'from' | 'to', label: string): HTMLElement => {
     const input = el(doc, 'input', {
       id: 'trace-' + id,
       type: 'text',
-      list: 'trace-ends',
       autocomplete: 'off',
       spellcheck: 'false',
       placeholder: id === 'to' ? 'device, address or host' : 'device, address or app',
@@ -395,7 +395,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
       bind.textContent = bindingText(model, id, input.value, id === 'from' ? input.value : form.from);
       if (id === 'from' && binds.to) binds.to.textContent = bindingText(model, 'to', form.to, input.value);
     });
-    return el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-' + id }, [label]), el(doc, 'div', { class: 'tf-col' }, [input, wrong, bind])]);
+    return el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-' + id }, [label]), el(doc, 'div', { class: 'tf-col' }, [comboBox(input, { what: 'devices, interfaces, addresses and applications', choices: (typed) => comboMatches(ends || (ends = endChoices(model)), typed, true) }), wrong, bind])]);
   };
   const grid = el(doc, 'div', { class: 'tf-grid' });
   grid.appendChild(field('from', 'From'));

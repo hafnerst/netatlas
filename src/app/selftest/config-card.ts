@@ -199,12 +199,14 @@ devices:
   const at = row(0)!.querySelector('[data-np-bind]') as HTMLInputElement;
   const note = row(0)!.querySelector('[data-np-bind-note]') as HTMLElement;
   check('a VLAN binding that the switch carries is marked as existing', at.value === '10' && note.getAttribute('data-state') === 'existing' && /VLAN 10 is on sw1/.test(note.textContent || ''), note.textContent || '');
-  const list = doc.getElementById(at.getAttribute('list') || '');
-  const typedFirst = !!list && Array.from(list.querySelectorAll('option')).map((o) => o.getAttribute('value')).join() === '10';
+  const list = doc.getElementById(at.getAttribute('aria-controls') || '');
+  const offered = (): string[] => (list && !list.hidden ? Array.from(list.querySelectorAll('[role="option"]')).map((o) => o.getAttribute('data-value') || '') : []);
+  fire(at, 'input');
+  const typedFirst = offered().join() === '10';
   at.value = '';
   fire(at, 'input');
-  check('typing offers what matches: "10" offers 10, an empty field offers every VLAN of the switch', typedFirst && !!list && Array.from(list.querySelectorAll('option')).map((o) => o.getAttribute('value')).join() === '10,20', list ? Array.from(list.querySelectorAll('option')).map((o) => o.getAttribute('value')).join() : 'no list');
-  check('the suggestion list belongs to the binding and holds only VLAN numbers', !!list && Array.from(list.querySelectorAll('option')).every((o) => /^\d+$/.test(o.getAttribute('value') || '')), '');
+  check('typing offers what matches: "10" offers 10, an empty field offers every VLAN of the switch', typedFirst && offered().join() === '10,20', offered().join());
+  check('the suggestion list belongs to the binding and holds only VLAN numbers', offered().length === 2 && offered().every((v) => /^\d+$/.test(v)), '');
   const before = app.exportText();
   at.value = '300';
   fire(at, 'input');

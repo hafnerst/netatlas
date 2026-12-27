@@ -23,6 +23,7 @@ import { ExpRunResult, OUTCOME_TEXT, ObsResult, RunCompare } from '../analysis/s
 import { exportFooter, resultInfo } from '../analysis/result';
 import { DURATION_FIELDS, EXP_ACTIONS, EXP_MAX_DURATION, EXP_OBSERVE, ExpAction, ExpObservation, ExpScope, Experiment, FIELD_CHOICES, FIELD_LABEL, StepField, TargetKind, actionDef, actionText, durText, observationText, observeDef, scopeText, stepTimes, whenText } from '../model/experiments';
 import { Model, deviceInterfaces } from '../model/types';
+import { ComboChoice, comboBox, comboMatches } from './combo';
 import { el } from './dom';
 import { durationControl } from './duration-input';
 
@@ -414,13 +415,13 @@ export function experimentsRight(doc: Document, v: ExpWsView, act: ExpWsActions)
       row(id, lab, cs, missing.has(f) ? `${FIELD_LABEL[f]} is required` : undefined);
       continue;
     }
-    const i = el(doc, 'input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', placeholder: f === 'service' ? 'tcp/443, udp/53, icmp' : f === 'group' ? '239.1.1.1' : f === 'interval' ? '1s' : f === 'to' ? 'device, interface, address, application' : f === 'port' ? '5000' : f === 'size' ? '1000' : '1', list: f === 'to' ? 'ex-ends' : null }) as HTMLInputElement;
+    const i = el(doc, 'input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', placeholder: f === 'service' ? 'tcp/443, udp/53, icmp' : f === 'group' ? '239.1.1.1' : f === 'interval' ? '1s' : f === 'to' ? 'device, interface, address, application' : f === 'port' ? '5000' : f === 'size' ? '1000' : '1' }) as HTMLInputElement;
     i.value = val === undefined ? '' : String(val);
     i.disabled = !!v.locked;
     i.addEventListener('change', () => act.set(P(...base, f), f === 'count' || f === 'port' || f === 'size' || f === 'min' ? 'int' : 'text', i.value.trim()));
     row(id, lab, i, missing.has(f) ? `${FIELD_LABEL[f]} is required` : undefined);
+    if (f === 'to') offerEnds(i, v.model);
   }
-  if (fields.indexOf('to') >= 0) g.appendChild(endsList(doc, v.model));
   // an observation: what it expects, over which window
   if (list === 'observe') {
     const o = step as ExpObservation;
@@ -468,15 +469,19 @@ export function experimentsRight(doc: Document, v: ExpWsView, act: ExpWsActions)
   return box;
 }
 
-/** The ends a communication can name (a datalist). */
-function endsList(doc: Document, model: Model): HTMLElement {
-  const list = el(doc, 'datalist', { id: 'ex-ends' });
-  for (const d of model.devices) {
-    list.appendChild(el(doc, 'option', { value: d.id }));
-    for (const i of deviceInterfaces(d)) if (i.addresses.length) list.appendChild(el(doc, 'option', { value: d.id + ':' + i.id }));
-    for (const a of d.applications || []) list.appendChild(el(doc, 'option', { value: `${d.id}/${a.id}` }));
-  }
-  return list;
+/** Make a field of the form offer the ends a communication can name. */
+function offerEnds(input: HTMLInputElement, model: Model): void {
+  const ends = (): ComboChoice[] => {
+    const list: ComboChoice[] = [];
+    for (const d of model.devices) {
+      list.push({ value: d.id, note: 'Device' });
+      for (const i of deviceInterfaces(d)) if (i.addresses.length) list.push({ value: d.id + ':' + i.id, note: 'Interface' });
+      for (const a of d.applications || []) list.push({ value: `${d.id}/${a.id}`, note: 'Application' });
+    }
+    return list;
+  };
+  let all: ComboChoice[] | null = null;
+  comboBox(input, { what: 'devices, interfaces and applications', choices: (typed) => comboMatches(all || (all = ends()), typed) });
 }
 
 /** The target control a kind needs: a device, then an interface or an application; a cable; what can fail; a step; expectations; a source. */
@@ -573,11 +578,12 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
     return;
   }
   // a source: a device, interface, application or address
-  const i = el(doc, 'input', { type: 'text', id: 'ex-target', list: 'ex-ends', autocomplete: 'off', spellcheck: 'false', placeholder: 'device, interface, application or address' }) as HTMLInputElement;
+  const i = el(doc, 'input', { type: 'text', id: 'ex-target', autocomplete: 'off', spellcheck: 'false', placeholder: 'device, interface, application or address' }) as HTMLInputElement;
   i.value = t;
   i.disabled = !!v.locked;
   i.addEventListener('change', () => act.set(path, 'text', i.value.trim()));
   row('ex-target', 'From', i, msg);
+  offerEnds(i, m);
   function g(control: HTMLElement, m2?: string): void {
     row('ex-target', 'Target', control, m2);
   }

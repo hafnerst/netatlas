@@ -6122,7 +6122,15 @@ export class App {
         // a press handled earlier whose click never came (the button moved away as the form re-rendered) must not swallow this one
         this.clickHandled = false;
         const btn = (e.target as Element).closest('[data-act]') as HTMLElement | null;
-        if (!btn) return;
+        if (!btn) {
+          // another field pressed while one is being typed in: that one is written first, and when this redrew the form the
+          // press goes to the field's new element (its click would hit a removed one)
+          if (this.editor.pressAfterEdit(e.target as Element, () => this.guarded(() => this.commitActiveField()))) {
+            e.preventDefault();
+            this.clickHandled = true;
+          }
+          return;
+        }
         // a checkbox acts on its click, when its new state is set (on pointerdown it would still read the old one);
         // but the field being typed in is committed first, and if that re-rendered the form, the click would hit
         // a removed box: then the new box with the same id is toggled here, and the click that follows is ignored

@@ -1365,8 +1365,6 @@ fieldset.locked-form { margin: 0; padding: 0; border: 0; min-width: 0; }
 .trace-form { display: grid; gap: 6px; margin: 8px 0 10px; }
 .trace-form .tf-row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); align-items: center; gap: 6px; }
 .trace-form .tf-row input, .trace-form .tf-row select { width: 100%; min-width: 0; }
-/* From and To search the same list: both show its ▾ at all times, not only the focused one (R2-17) */
-.trace-form input[list]::-webkit-calendar-picker-indicator { display: block; opacity: 1; cursor: pointer; }
 .trace-form .tf-check { display: flex; align-items: flex-start; gap: 6px; }
 .trace-form .tf-check input { margin-top: 3px; }
 .tf-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
@@ -1432,6 +1430,9 @@ details.svc-own-rid > summary { cursor: pointer; font-size: 12px; color: var(--l
 .ctl.combo > input { width: 100%; }
 ul.combo-list { position: absolute; z-index: var(--z-menu); left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 2px 0; list-style: none; max-height: 220px; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
 ul.combo-list[hidden] { display: none; }
+ul.combo-list.up { top: auto; bottom: 100%; margin: 0 0 2px; }
+.combo-opt.combo-now { font-weight: 600; }
+.combo-btn:disabled { visibility: hidden; }
 .combo-opt { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; cursor: pointer; overflow-wrap: anywhere; }
 .combo-opt:hover, .combo-opt[aria-selected="true"] { background: var(--accent-soft); }
 .combo-count, .combo-empty { color: var(--muted); font-size: 11.5px; }
@@ -2860,7 +2861,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-exchange .rs-readonly { margin: 0; color: var(--warn); font-size: 12px; }
 .rs-exchange input[type="file"] { max-width: 100%; font-size: 12px; }
 .list-row.np-group-row { flex-wrap: wrap; }
-.list-row.np-group-row > input, .list-row.np-group-row > select { min-width: 0; flex: 1 1 90px; }
+.list-row.np-group-row > input, .list-row.np-group-row > select, .list-row.np-group-row > .combo { min-width: 0; flex: 1 1 90px; }
 .np-group-head { margin: 2px 0 0; }
 .rule-add.np-remove { justify-content: flex-end; align-items: center; margin-top: 10px; }
 

@@ -101,7 +101,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   Addressing starts folded to one line; the result of a switch-off is in the
   banner of a narrow window; one banner instead of a badge in the diagram.
 - **Zoomed out** below 60 %, a device box shows only its name and icon,
-  larger (screen only; exports unchanged).
+  larger; all names in the picture have the same, or nearly the same, size
+  (screen only; exports unchanged).
+- **One click shows the suggestions** in every field that has some (Medium,
+  Speed, Protocol, Connector, From and To of Trace path, bindings and the
+  others): the whole list, also when the field already has a value; typing
+  filters it. A click from a field just edited into the next one is no longer
+  lost when the form is redrawn.
 - **Start simulation** shows protocols, senders and parameters as one line
   each; the first `Esc` in a running simulation pauses it and the second exits.
 - A copied device leaves out values only one device may have and says which;
