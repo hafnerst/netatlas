@@ -236,7 +236,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 }
 /* seven menus and the three filters on one row in a 1366 px window */
 @container (max-width: 1500px) {
-  .topbar > .menu-wrap > .menu-btn { padding-left: 7px; padding-right: 7px; }
+  .topbar > .menu-wrap > .menu-btn { padding-left: 6px; padding-right: 6px; }
 }
 /* a very narrow toolbar: the menus' carets go (decorative: each menu button says it opens a menu, aria-haspopup) */
 @container (max-width: 700px) {

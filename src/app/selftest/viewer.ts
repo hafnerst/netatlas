@@ -558,8 +558,21 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     const hidden = doc.defaultView!.getComputedStyle(q('#viewport .node.device .dev-sub') as Element).visibility;
     const size = Math.min(...names.map((t) => t.getBoundingClientRect().height));
     const svg = app.exportSvg();
-    check('zoomed out to 30 %: every device box shows its name larger, inside the box; what could not be read is hidden', count('#viewport .node.device .far-name') === app.session!.model.devices.length && inBox && hidden === 'hidden' && size > 7, `${names.length} ${inBox} ${hidden} ${size}`);
+    check('zoomed out to 30 %: every device box shows its name larger, inside the box; what could not be read is hidden', count('.node.device .far-name') === app.session!.model.devices.length && inBox && hidden === 'hidden' && size > 7, `${names.length} ${inBox} ${hidden} ${size}`);
     check('… an export made then has every text and none of the enlarged names', svg.indexOf('far-') < 0 && !/visibility:\s*hidden/.test(svg) && /dev-sub/.test(svg));
+    app.loadExampleNamed('interconnects.yaml');
+    app.setView('physical');
+    zoomTo(0.4);
+    await tick();
+    const bars = Array.from(doc.querySelectorAll('#viewport .node.interconnect')) as Element[];
+    check('… and a bus’s bar shows its name too, inside the bar', bars.length >= 3 && bars.every((n) => {
+      const b = n.querySelector('.ic-bar')!.getBoundingClientRect();
+      const t = n.querySelector('.far-text');
+      const r = t && t.getBoundingClientRect();
+      return !!r && !!t!.textContent && r.left >= b.left - 1.5 && r.right <= b.right + 1.5 && r.top >= b.top - 1.5 && r.bottom <= b.bottom + 1.5;
+    }), bars.map((n) => (n.querySelector('.far-text') || n).textContent).join(' | '));
+    app.loadExampleNamed('enterprise-wan.yaml');
+    app.setView('physical');
     zoomTo(1);
     await tick();
     check('zoomed in to 100 % the boxes show everything again', count('.far-name') === 0 && doc.defaultView!.getComputedStyle(q('#viewport .node.device .dev-sub') as Element).visibility === 'visible');

@@ -1326,7 +1326,7 @@ export class Editor {
     return [
       this.e('div', { class: 'field draft-ports' }, [
         this.e('label', { class: 'check' }, [box, named.length === 2 ? ' Create a port on each end' : ` Create a port on ${named[0].e.device}`]),
-        this.e('p', { class: 'muted small', id: 'draft-ports-names' }, [`New: ${names}. Without a port the cable carries nothing.${next}`]),
+        this.e('p', { class: 'muted small', id: 'draft-ports-names' }, [`New: ${names}. A router, server or endpoint uses a cable only at a port.${next}`]),
       ]),
     ];
   }

@@ -103,7 +103,7 @@ export function applyFar(svg: Element, model: Model, k: number): void {
   svg.classList.add('far');
   const most = NAME_PX / k;
   const nodes = Array.from(svg.querySelectorAll('.layer-nodes .node[data-ref]'));
-  const boxes = nodes.map((n) => boxOf(n.querySelector(':scope > .dev-box, :scope > .net-box')));
+  const boxes = nodes.map((n) => boxOf(n.querySelector(':scope > .dev-box, :scope > .net-box, :scope > .ic-bar')));
   // (what is drawn inside a device, such as a host's virtual machines and switches, keeps its place: the name goes above it)
   const inner = boxes.concat(Array.from(svg.querySelectorAll('.layer-nodes .vbar > rect:first-of-type')).map(boxOf)).filter((b): b is Box => !!b);
   nodes.forEach((n, i) => {
@@ -113,7 +113,9 @@ export function applyFar(svg: Element, model: Model, k: number): void {
     const id = ref.slice(ref.indexOf(':') + 1);
     const d = ref.indexOf('device:') === 0 ? model.index.devices.get(id) : undefined;
     const net = ref.indexOf('network:') === 0 ? model.index.networks.get(id) : undefined;
-    const name = d ? d.label : net ? net.label : '';
+    // (a bus or a cable's split: the text of its bar)
+    const bar = n.querySelector(':scope > .ic-bar-label');
+    const name = d ? d.label : net ? net.label : bar ? bar.textContent : '';
     if (!name) return;
     let bottom = b.y + b.h;
     if (d && b.h > 90) for (const o of inner) if (o !== b && o.x >= b.x && o.x + o.w <= b.x + b.w && o.y > b.y && o.y + o.h <= b.y + b.h) bottom = Math.min(bottom, o.y);
