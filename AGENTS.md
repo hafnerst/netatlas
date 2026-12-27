@@ -23,7 +23,9 @@ Keep it that way:
 * No runtime or application-library dependencies. The only package is the
   TypeScript compiler. No cloud services, telemetry or external assets: the
   page may load nothing.
-* Deterministic: results never depend on file order, time or machine.
+* Deterministic: results never depend on file order, time or machine. A
+  check about a date compares with the model's `as_of`, never with the
+  machine's clock, and a document prints only dates the model writes.
 * The model format `netatlas: 1` is independent of the application version.
   Change the format only when the task authorizes it, and then update
   validation, the schema, the editor, the examples, the fixtures and
@@ -98,7 +100,8 @@ policy, results, the support catalog) instead of writing parallel ones.
   `test/snapshots/documents.json` pins the HTML of every public example: a
   change to the tree or a writer keeps it unchanged. Rewrite it
   (`UPDATE_SNAPSHOTS=1`) only for a deliberate HTML change, and check which
-  hashes moved.
+  hashes moved; for a deliberate change, also compare the HTML with the
+  base's, not only the list of moved hashes.
   An optional node goes in with a conditional spread: a `null` in a
   `body` array writes an empty line and moves every pinned hash. A new
   model key moves the fingerprint, so the report hashes of the examples
@@ -123,7 +126,9 @@ policy, results, the support catalog) instead of writing parallel ones.
   `tier` if it is equipment-like, `node scripts/capability-matrix.mjs
   --write`, and the type lists in `test/device-types.test.mjs`,
   `test/routes.test.mjs` (`ROUTE_DEVICE_TYPES`) and
-  `test/type-filter.test.mjs`. A public example: `CATALOG` in
+  `test/type-filter.test.mjs`, `STARRED` in
+  `test/equipment-icons.test.mjs` and the self-test section
+  `edit-forms`. A public example: `CATALOG` in
   `scripts/gen-examples.mjs`, `EXAMPLES.length` in
   `src/app/selftest/toolbar.ts`, the list and `INTERNAL_EXAMPLES.length`
   in `test/menu.test.mjs`, the file counts in `test/interfaces.test.mjs`,
@@ -137,7 +142,9 @@ policy, results, the support catalog) instead of writing parallel ones.
   the page's ids are unique (`menu.test.mjs`). A consistency check: a case
   in `test/examples/consistency-checks.yaml`, a row in FORMAT.md and an
   entry in `src/analysis/findings.ts` (no test fails without the last); the
-  public examples must stay finding-free (`menu.test.mjs`); the case
+  public examples must stay finding-free (`menu.test.mjs`); no test
+  notices a missing row in FORMAT.md's table of checks or of simulation
+  attributes, so add it by hand; the case
   raises no validation warning (`validate.test`, `interfaces.test`), and a
   new device in it moves `default-arrange.json`. A removed key
   that is only ignored: `severity: 'warn'` in `FORMER`, a "warning,
@@ -167,7 +174,14 @@ policy, results, the support catalog) instead of writing parallel ones.
   `model/form-parts.ts`; a type's own content goes in
   `ui/form-network|security|equipment.ts` through `FormKit`, never as a
   type check in `inspector.ts`. A form part asks `Editor.capsAt` /
-  `likeAt`, never `capabilities({type})`. A service's source interface
+  `likeAt`, never `capabilities({type})`. A service that is a type's
+  main function but not built in gets its own category through
+  `ownCategory` (`model/form-parts.ts`), which keeps it out of the
+  Services cards; a service's simulation fields are added in
+  `Inspector.serviceSimOwners`, never in its card (the self-test
+  `edit-forms` fails on a simulation field elsewhere). A block that is an
+  error when empty is removed with its last value (`ModelDoc.pruneGnss`),
+  or clearing its fields leaves an error. A service's source interface
   and VRF come only from `model/service-sources.ts`; where a syslog
   message goes only from `syslogTarget` (the entry: a plain host is UDP
   514) and `syslogListener` (the collector), and an entry never follows
@@ -178,6 +192,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   `mlagOf`), never a formula of its own. Compare a relation's protocol
   with `protocolBase`, never by its written name (`ebgp` is `bgp`).
 * **The device export** (`analysis/device-config*.ts`, DEVICE-CONFIG.md):
+  * A service with its own reader (`custom: true`, or a branch of its own
+    in `validation/services.ts` such as `gnss`) is not in `appServices`:
+    the export leaves it out silently unless it is written or reported
+    by hand.
   * A new setting is `optional: true` unless every device must state it,
     or it enters every export's `not_stated`; its `requires` names a
     toggle. A service parameter that only the simulation reads is
@@ -206,7 +224,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   `undecidedBy: 'not-evaluated'`: passed and marked in the simulation,
   indeterminate statically, never skipped. "No modeled policy on the path"
   (`analysis/communication.ts`) claims enforcement: a ruleset that nothing
-  evaluates turns that layer indeterminate.
+  evaluates turns that layer indeterminate. A cell offers only the
+  suggestions its column's reference check accepts (`cellSuggestions` in
+  `model/rule-suggest.ts`, paired with `refProblems` in
+  `test/ruleset-suggest.test.mjs`).
 * **Derived results are sorted.** Every list a derived result holds
   (sources, ids) is sorted by value, or interface order leaks into reports
   and tooltips. A comparison treats lists that come from a mapping's key
@@ -275,7 +296,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   (`parentOf` in `settings-card.ts`). After adding a `requires`, check in
   the browser that the row is there; no unit test notices.
   `[data-cfg-group]` exists in the device's card and in every port's card,
-  ports first: a query scopes to `[data-group="config"]`.
+  ports first: a query scopes to `[data-group="config"]`. A setting whose
+  `requires` names a feature of another card (a port's `qos.trust` under
+  the device's `qos.enabled`) has no row, and its group is left out,
+  while that feature is off: look at the card with it off and on.
 * **Folds.** A form part that must open from a diagram click, a problem
   badge or a new entry is (or sits inside) a `<details>`. Code that
   focuses a field from outside goes through `App.focusInForm`, which opens
@@ -305,7 +329,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   `visibility: hidden` still costs style and paint in every row. A grid
   that rebuilds its cells on click never gets `dblclick` in Chrome: start
   edits from `click` with `detail >= 2`. An editor's field order is not the
-  model's key order: write in the contract's order (`columnIds`).
+  model's key order: write in the contract's order (`columnIds`). An
+  edit saved on blur must not redraw rows that did not change: the redraw
+  falls between the mousedown and the click and loses the click. Test
+  cell-to-cell clicks after a typed change, with real input events.
 * **Automatic connections** (`auto:` refs) are handled in
   `diagram/session.ts` and `ui/auto-controller.ts`, never in
   `model/queries.ts`. They are never written and
@@ -330,6 +357,11 @@ policy, results, the support catalog) instead of writing parallel ones.
   Esc on `keydown` in its body: Chrome lets a page refuse `cancel` only
   once per user activation, so `confirmCancel` alone does not hold. A `<details>` opened from code fires `toggle`, which the
   Inspector remembers as the person's choice: mark it `data-auto-open`.
+  What explains a disabled button or reports a result stays outside the
+  scrolling `.modal-body` (before `.modal-btns`); test it with
+  `elementFromPoint`. After a dialog closes, `document.activeElement` can
+  still be inside it: code that restores the focus checks
+  `closest('dialog')`, not only `body`.
 
 ## Static analysis and simulation agree
 
@@ -355,6 +387,21 @@ does. Write each rule once and import it on both sides:
 * **Settings reach the simulation** only as configured values through
   `analysis/settings-params.ts` (`SimParams.setConfigured`); the export
   reads the same effective values. Never read `settings` in the engine.
+  Simulation attributes belong to a device, a VLAN, a relation or a
+  service (`ParamLevel` in `sim/params.ts`), never to an interface: what
+  one port has is a device setting, and it wins over the attribute. A
+  setting that changes the spanning tree goes into both the engine's
+  `stpConfig` and `settingsStpConfig`; `test/settings-sim.test.mjs`
+  compares the two trees.
+* **Clock references and positions** are decided only in
+  `analysis/reference.ts` (`referenceState`, `positionState`); the
+  simulation adds time (`sim/gnss.ts`). A new way to break a chain goes
+  into `ReferenceLoss`; pass a new one per state, since results are kept
+  by its identity. Things that can feed each other in a ring are decided
+  together as a fixed point, never by recursion along the path, which is
+  exponential on a crafted model. A scope that follows a chain over
+  non-IP interconnects keeps every end of a point-to-point one, or the
+  cut-down model disagrees with the full one.
 * **Management-only requests:** what a Security gateway or an IDS/IPS asks
   the servers its settings name is decided by `managementRefusal` /
   `managementEnds` (`analysis/service-clients.ts`) on both sides.
@@ -442,6 +489,10 @@ Never pick one side of the bundle.
   the items while they exist, and assert that the collection is not empty.
   A loop over the examples gets a count assertion too: a case that no
   example has makes it pass on nothing.
+* Counts in docs/TESTING.md written as "(N)" or "(N tests: …)" are not
+  guarded by `testing-doc.test.mjs`: recount them at a release. The text
+  of a cable `split` is drawn in a small box: over about 11 characters it
+  is cut, and `addresses.test` and `readability.test` fail.
 * A browser test that clicks inside the Edit form opens every fold around
   the target first, and a geometry check in a small window asserts that the
   Inspector is shown (`regionTabs.reveal('inspector')`). A self-test query
@@ -584,7 +635,10 @@ fix the code, reply in the thread, then resolve it.
   writes hold no macros; an import reads an `.xlsm`'s cells and never
   unpacks its code parts (`codePart` in `model/xlsx-read.ts`): a part of an
   untrusted archive that must not be read is removed from the directory
-  before any relationship is followed.
+  before any relationship is followed. An import key that leaves out host
+  names must still tell apart rows whose hosts are their only difference
+  (masquerade, NO_NAT): test the import without the id column for each
+  kind of row.
 * **Caps.** A cap on input is also a cap on what is kept per input: undo
   snapshots need a memory budget measured at the caps. An export that the
   app imports again is tested at the model's limits, not on samples.
@@ -598,6 +652,8 @@ fix the code, reply in the thread, then resolve it.
 * **A field beside a secret gets the secret pasted into it**: a choice
   next to one (`secret_form`), a key id, a column named "key" that holds a
   number. Its error message and the comparison never quote refused text.
+  A new block that holds a secret needs a rule in `secretUnder`
+  (`analysis/model-diff.ts`) that shows only the values its fields take.
 * **Model text the device export writes** passes `textProblems` (no line
   breaks, control, invisible or bidi characters) and `literalSecretIn`;
   otherwise it is left out and listed in `not_represented`. A rule's free
