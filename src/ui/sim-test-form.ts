@@ -22,6 +22,7 @@
  */
 import { DELIVERIES, DELIVERY_LABEL, Delivery, KIND_LABEL, MAX_INTERVAL, MAX_MESSAGES, MIN_INTERVAL, TestPlan, kindsFor, needsInterface, usesPorts } from '../analysis/sim/test-plan';
 import { Simulation, TestDestination, TestKind, TestSource } from '../analysis/sim/simulation';
+import { nameWithId } from '../model/names';
 import { el } from './dom';
 import type { SendPrefill } from '../analysis/comm-identity';
 
@@ -312,8 +313,9 @@ export class TestForm {
     const on = !!t;
     this.typeHelp.hidden = on;
     // From: every device (one that can't send: disabled, with the reason in a few words)
+    const named = (id: string): string => nameWithId(sim.model.index.devices.get(id) || { id });
     const sources = sim.testSources();
-    this.options(this.from, [{ value: '', label: 'Select…' }, ...sources.map((x) => ({ value: x.id, label: x.ok ? x.id : `${x.id} — ${x.short}`, disabled: !x.ok, title: x.ok ? undefined : x.reason }))]);
+    this.options(this.from, [{ value: '', label: 'Select…' }, ...sources.map((x) => ({ value: x.id, label: x.ok ? named(x.id) : `${named(x.id)} — ${x.short}`, disabled: !x.ok, title: x.ok ? undefined : x.reason }))]);
     this.from.disabled = !on;
     this.to.disabled = !on;
     if (on) this.from.removeAttribute('aria-describedby');
@@ -328,7 +330,7 @@ export class TestForm {
     this.show('scope', t === 'broadcast');
     this.show('subnet', t === 'directed');
     const dests = t === 'unicast' || !on ? sim.testDestinations(this.from.value) : [];
-    this.options(this.to, [{ value: '', label: 'Select…' }, ...dests.map((x) => ({ value: x.id, label: x.ok ? x.id : `${x.id} — ${x.short}`, disabled: !x.ok })), { value: OTHER, label: 'Address or host name…' }]);
+    this.options(this.to, [{ value: '', label: 'Select…' }, ...dests.map((x) => ({ value: x.id, label: x.ok ? named(x.id) : `${named(x.id)} — ${x.short}`, disabled: !x.ok })), { value: OTHER, label: 'Address or host name…' }]);
     this.show('addr', t === 'unicast' && this.to.value === OTHER);
     const dest = dests.find((x) => x.id === this.to.value);
     this.syncToIface(t === 'unicast' ? dest : undefined);

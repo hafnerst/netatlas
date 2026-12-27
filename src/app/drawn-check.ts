@@ -1,7 +1,9 @@
 /**
  * What is wrong with a drawn diagram, measured in the browser with the real font: text that leaves
  * its box or frame, shortened text, devices and networks that overlap, labels over labels or nodes,
- * and text drawn over text. Used by the self-tests (public and full).
+ * and text drawn over text. Used by the self-tests (public and full). Zoomed out, the diagram shows
+ * its boxes' names enlarged in place of its texts (ui/far-view.ts): the two pictures are never on the
+ * screen together, so each is measured on its own.
  */
 export function drawnProblems(doc: Document, rootSel = '#viewport'): string[] {
   const q = (sel: string): HTMLElement | null => doc.querySelector(sel) as HTMLElement | null;
@@ -25,6 +27,7 @@ export function drawnProblems(doc: Document, rootSel = '#viewport'): string[] {
     });
   boxed('g.device', '.dev-box', 'text');
   boxed('g.network', '.net-box', 'text');
+  const far = (t: Element): boolean => t.classList.contains('far-text');
   // a group's title is drawn above the lines (in the label layer), inside its frame
   each('g.group-label', (gl) => {
     const frame = root.querySelector(`g.group[data-ref="${gl.getAttribute('data-ref')}"] .group-box`);
@@ -35,7 +38,7 @@ export function drawnProblems(doc: Document, rootSel = '#viewport'): string[] {
   boxed('g.loop-chip', 'rect', 'text');
   boxed('g.dns-chip', 'rect', 'text');
   each('text', (t) => {
-    if (/…$|\.\.\.$/.test(t.textContent || '')) out.push(`shortened text "${t.textContent}"`);
+    if (!far(t) && /…$|\.\.\.$/.test(t.textContent || '')) out.push(`shortened text "${t.textContent}"`);
   });
   const nodes: Array<[string, R]> = [];
   each('g.device .dev-box, g.network .net-box', (e) => nodes.push([(e.parentElement as Element).getAttribute('data-ref') || '', bb(e)]));
@@ -56,13 +59,14 @@ export function drawnProblems(doc: Document, rootSel = '#viewport'): string[] {
   });
   // no text is drawn over other text: every pair of <text> elements, measured with the real font
   const texts: Array<[string, R]> = [];
+  const names: Array<[string, R]> = [];
   each('text', (t) => {
     const r = bb(t);
-    if (r.w > 0 && r.h > 0) texts.push([(t.textContent || '').slice(0, 40), r]);
+    if (r.w > 0 && r.h > 0) (far(t) ? names : texts).push([(t.textContent || '').slice(0, 40), r]);
   });
   // (a text's box spans the font's whole ascent and descent, so the boxes of two lines set one under the
   // other touch: what counts is an overlap of more than 30 % of a line's height, i.e. glyphs on glyphs)
   const textHit = (a: R, b: R): boolean => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.3 * Math.min(a.h, b.h);
-  for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) if (textHit(texts[i][1], texts[j][1])) out.push(`text overlaps text: "${texts[i][0]}" / "${texts[j][0]}"`);
+  for (const set of [texts, names]) for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) if (textHit(set[i][1], set[j][1])) out.push(`text overlaps text: "${set[i][0]}" / "${set[j][0]}"`);
   return out;
 }

@@ -1,4 +1,5 @@
 // Self-test section "analyze-view" (src/app/selftest.ts runs it; "#selftest=analyze-view" runs it alone).
+import { deviceTypeLabel } from '../../model/device-types';
 import { type SelfTestContext, tick } from './context';
 
 export async function analyzeView(ctx: SelfTestContext): Promise<void> {
@@ -119,7 +120,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
       check('Undo from the keyboard puts it back and the focus stays on that switch', app.offRefs().length === 0 && doc.activeElement === sw(ref2));
       // the switch’s name: name, kind, state
       const d0 = m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))[0];
-      check('a switch reads “name, kind, state”; a cable “cable name, state”', sw('device:' + d0.id).getAttribute('aria-label') === `${d0.id}, ${d0.type}, on` && new RegExp('^cable [^,]+, on$').test(sw('link:' + m.links[0].id).getAttribute('aria-label') || ''), sw('device:' + d0.id).getAttribute('aria-label') || '');
+      check('a switch reads “name, kind, state”; a cable “cable name, state”', sw('device:' + d0.id).getAttribute('aria-label') === `${d0.id}, ${deviceTypeLabel(d0.type)}, on` && new RegExp('^cable [^,]+, on$').test(sw('link:' + m.links[0].id).getAttribute('aria-label') || ''), sw('device:' + d0.id).getAttribute('aria-label') || '');
       // the live region: said when it changes, not on a render that changes nothing
       const live = q('#onoff-live') as HTMLElement;
       check('a polite live region exists outside the panes and says nothing while everything was always on', live.getAttribute('aria-live') === 'polite' && !!live.getAttribute('role') && live.parentElement === doc.body);
@@ -156,7 +157,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     }
     // a model without a weak spot: the green empty state
     app.loadText(
-      'netatlas: 1\ntitle: Ring\ndevices:\n  - {id: r1, type: router, interfaces: [{id: a}, {id: b}]}\n  - {id: r2, type: router, interfaces: [{id: a}, {id: b}]}\n  - {id: r3, type: router, interfaces: [{id: a}, {id: b}]}\nlinks:\n  - {id: l1, a: "r1:b", b: "r2:a"}\n  - {id: l2, a: "r2:b", b: "r3:a"}\n  - {id: l3, a: "r3:b", b: "r1:a"}\n',
+      'netatlas: 1\ntitle: Ring\ndevices:\n  - {id: r1, type: router, interfaces: [{id: a}, {id: b, ip: 10.0.0.1/30}]}\n  - {id: r2, type: router, interfaces: [{id: a, ip: 10.0.0.2/30}, {id: b}]}\n  - {id: r3, type: router, interfaces: [{id: a}, {id: b}]}\nlinks:\n  - {id: l1, a: "r1:b", b: "r2:a"}\n  - {id: l2, a: "r2:b", b: "r3:a"}\n  - {id: l3, a: "r3:b", b: "r1:a"}\n',
       'ring.yaml',
     );
     await tick();
@@ -164,12 +165,68 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     await tick();
     for (let n = 0; n < 200 && q('#ws-an-right [data-weak-counting]'); n++) await tick();
     check('Weak spots: a ring has none, and the section says so with a mark (the empty state, not a blank)', !!q('#ws-an-right [data-onoff-none]') && /No single device or cable takes anything down on its own\./.test(q('#ws-an-right [data-onoff-none]')!.textContent || '') && !q('#ws-an-right [data-weak-row]'));
+    // nothing works even with everything on: no green mark, but why there is nothing to lose
+    app.loadText('netatlas: 1\ntitle: Loose\ndevices:\n  - {id: a, type: router}\n  - {id: b, type: router}\n', 'loose.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    check('Weak spots: with no working path the section says that, not “No single device or cable takes anything down”', !!q('[data-onoff-nothing]') && !q('[data-onoff-none]') && !/No single device/.test(q('#ws-an-right')!.textContent || ''), q('.onoff-weak') ? q('.onoff-weak')!.textContent || '' : '');
+    app.loadText('netatlas: 1\ntitle: Two\ndevices:\n  - {id: ber-rtr, label: Berlin router, type: router, interfaces: [{id: a}]}\n  - {id: net, label: Provider, type: cloud}\nlinks:\n  - {id: l1, a: "ber-rtr:a", b: net}\n', 'two.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    check('a device is listed by its label with its id, its type in words; a cable by both its ends, one of them a whole device (no trailing colon)', /Berlin router \(ber-rtr\)/.test(q('#onoff-list')!.textContent || '') && /Router/.test(q('#onoff-list')!.textContent || '') && /ber-rtr:a ↔ net/.test(q('#onoff-list')!.textContent || '') && !/net:/.test(q('#onoff-list')!.textContent || ''), q('#onoff-list')!.textContent || '');
+    const find = q('#onoff-search') as HTMLInputElement;
+    const found = async (t: string): Promise<string> => {
+      find.value = t;
+      find.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      return switches().map((s) => s.getAttribute('data-onoff')).join();
+    };
+    const byLabel = await found('berlin');
+    const byId = await found('ber-rtr');
+    const byType = await found('router');
+    await found('');
+    check('the search finds a device by its label, its id and its type', /device:ber-rtr/.test(byLabel) && /device:ber-rtr/.test(byId) && /device:ber-rtr/.test(byType), [byLabel, byId, byType].join(' | '));
+    // Addressing: one line until it is opened
+    const adr = q('#an-addressing') as HTMLElement;
+    const wide = doc.defaultView!.innerWidth > 1000 && doc.defaultView!.innerHeight > 560;
+    const shut = adr.classList.contains('is-folded') && (!wide || !(q('#addr-filter') || q('#an-addressing input'))!.checkVisibility()) && q('#an-addr-fold')!.getAttribute('aria-expanded') === 'false';
+    click('#an-addr-fold');
+    await tick();
+    check('Addressing starts folded to its title and counts; its button opens it', shut && !q('#an-addressing')!.classList.contains('is-folded') && q('#an-addr-fold')!.getAttribute('aria-expanded') === 'true');
+    // a model with errors: the banner says so, and its button lists them
+    app.loadText('netatlas: 1\ntitle: Wrong\ndevices:\n  - {id: a, type: router, interfaces: [e0]}\nlinks:\n  - {id: l1, a: "a:e0", b: nowhere}\n', 'wrong.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    const warn = q('#ws-errors') as HTMLElement;
+    const warned = !warn.hidden && /^The model has \d+ errors?: results may be incomplete$/.test(warn.textContent || '');
+    warn.click();
+    await tick(60);
+    check('Analyze on a model with errors: the banner says the results may be incomplete; its button leaves Analyze and lists them in Problems', warned && app.workspace() === 'edit' && q('[data-tab="problems"]')!.classList.contains('active'), warn.textContent || '');
+    app.mdoc!.markSaved();
     // Trace path: a device's right-click menu and the key T; the one view is one click away
     app.loadExampleNamed('enterprise-wan.yaml');
     await tick();
     click('#analyze-btn');
     click('#btn-analyze');
     await tick();
+    // in Analyze nothing starts a cable: the model isn't edited there, and the form of a new link isn't on screen
+    const menuAt = (ref: string): string[] => {
+      const n = q(`#viewport [data-endpoint][data-ref="${ref}"]`) as unknown as Element;
+      const r = n.getBoundingClientRect();
+      n.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 2 }));
+      const got = Array.from(doc.querySelectorAll('#dev-menu [role^="menuitem"]')).map((x) => (x.textContent || '').trim());
+      const m = q('#dev-menu');
+      if (m) m.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return got;
+    };
+    const devItems = menuAt('device:muc-rtr');
+    const aPort = (q('#viewport rect.port[data-endpoint]') as unknown as Element).getAttribute('data-ref') as string;
+    const portItems = menuAt(aPort);
+    const byCall = app.startConnection('device:muc-rtr');
+    check('in Analyze a right-click starts no connection: a device’s menu holds Trace path to…, Device view… and Export device configuration… only, a port has none', devItems.join('|') === 'Trace path to…|Device view…|Export device configuration…' && !portItems.length && !byCall && !app.connecting && /exit Analyze first/.test(q('#toast')!.textContent || ''), `${devItems.join('|')} ${portItems.join('|')} ${q('#toast')!.textContent}`);
     await app.exitWorkspace();
     const node = q('#viewport g[data-ref="device:muc-rtr"]') as unknown as Element;
     const nr = node.getBoundingClientRect();

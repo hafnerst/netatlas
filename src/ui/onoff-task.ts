@@ -17,16 +17,29 @@
  * everything on. The diagram marks it (an-off, an-lost, an-new).
  */
 import { OnOffImpact, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
+import { anyPathWorks } from '../analysis/any-path';
 import { Spof, WeakSpotsJob } from '../analysis/failure';
 import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText } from '../analysis/sim/failover-time';
 import type { Session } from '../diagram/session';
-import type { Model } from '../model/types';
+import { deviceTypeLine } from '../model/device-types';
+import { nameWithId } from '../model/names';
+import { type Model, endpointText } from '../model/types';
 import { AddressingPart } from './addressing-task';
 import type { AnalyzeParts } from './analyze-controller';
 import type { AnalyzeTaskModule, TaskHost } from './analyze-task';
 import { el, icon } from './dom';
 import { findFocusKey, focusKey } from './focus-key';
 import { plural } from './plural';
+
+/** One line of the On / off list: `name` as shown, `find` what the search looks through (ids, labels, types, both ends). */
+interface ListItem {
+  ref: string;
+  name: string;
+  sub: string;
+  type: string;
+  find: string;
+  cable: boolean;
+}
 
 export type OnOffChip = 'all' | 'devices' | 'cables' | 'off';
 
@@ -287,21 +300,28 @@ export class OneViewTask implements AnalyzeTaskModule {
   }
 
   /** The things that can be switched, in the order of the list: devices, then cables, each by id. */
-  private items(): Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> {
+  private items(): ListItem[] {
     const m = (this.host.session() as Session).model;
-    const out: Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> = [];
-    for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'device:' + d.id, name: d.id, sub: d.type + (d.host ? ' on ' + d.host : ''), type: d.type, cable: false });
-    for (const l of m.links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'link:' + l.id, name: l.id, sub: `${l.a.device}:${l.a.iface} ↔ ${l.b.device}:${l.b.iface}`, type: 'cable', cable: true });
+    const out: ListItem[] = [];
+    for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const line = deviceTypeLine(d) || d.type || 'no type';
+      out.push({ ref: 'device:' + d.id, name: nameWithId(d), sub: line + (d.host ? ' on ' + d.host : ''), type: line, find: `${nameWithId(d)} ${line} ${d.type} ${d.host || ''}`, cable: false });
+    }
+    const label = (id: string): string => (m.index.devices.get(id) || { label: '' }).label || '';
+    for (const l of m.links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const ends = cableEnds(l);
+      out.push({ ref: 'link:' + l.id, name: l.id, sub: ends, type: 'cable', find: `${l.id} ${l.label || ''} ${ends} ${label(l.a.device)} ${label(l.b.device)}`, cable: true });
+    }
     return out;
   }
 
-  private shown(): Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> {
+  private shown(): ListItem[] {
     const q = this.filter.trim().toLowerCase();
     return this.items().filter((i) => {
       if (this.chip === 'devices' && i.cable) return false;
       if (this.chip === 'cables' && !i.cable) return false;
       if (this.chip === 'off' && !this.off.has(i.ref)) return false;
-      return !q || (i.name + ' ' + i.sub).toLowerCase().indexOf(q) >= 0;
+      return !q || i.find.toLowerCase().indexOf(q) >= 0;
     });
   }
 
@@ -356,7 +376,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       const f = this.host.doc.getElementById('onoff-search');
       if (f) f.focus();
     });
-    wrap.appendChild(el(doc, 'div', { class: 'onoff-banner' }, [el(doc, 'strong', {}, [`${plural(this.off.size, 'thing')} off: `]), what + '. ', el(doc, 'span', { class: 'muted' }, ['What-if only: the model is not changed. ']), reset]));
+    wrap.appendChild(el(doc, 'div', { class: 'onoff-banner' }, [el(doc, 'strong', {}, [`${plural(this.off.size, 'thing')} off: `]), what + '. ', el(doc, 'span', { class: 'muted' }, ['What-if only: the model is not changed. ']), el(doc, 'span', { class: 'onoff-banner-sum' }, [impactSentence(this.current()) + ' ']), reset]));
     return wrap;
   }
 
@@ -455,7 +475,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     ] as Array<[string, number, string]>) chips.appendChild(el(doc, 'span', { class: `onoff-count onoff-${id}`, 'data-onoff-count': id }, [el(doc, 'strong', {}, [String(n)]), ' ' + text]));
     sec.appendChild(chips);
     sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp)]));
-    const note = [`A path is an ordered pair of addressed devices (${p.total} of ${p.eligible} checked${p.omitted ? `; ${plural(p.omitted, 'device')} beyond the limit are not` : ''}).`, 'Counted without time: how long it takes is measured below.'].join(' ');
+    const note = [`${p.total} of ${plural(p.eligible, 'pair')} of devices have a path when everything is on; these are counted${p.omitted ? ` (${plural(p.omitted, 'device')} beyond the limit left out)` : ''}.`, 'Counted without time: how long it takes is measured below.'].join(' ');
     sec.appendChild(el(doc, 'p', { class: 'muted small' }, [note]));
     return sec;
   }
@@ -649,6 +669,11 @@ export class OneViewTask implements AnalyzeTaskModule {
     const sec = el(doc, 'section', { class: 'onoff-weak', id: 'onoff-weak', 'aria-labelledby': 'onoff-weak-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-weak-h' }, ['Weak spots'])]);
     if (!job.done) sec.appendChild(el(doc, 'p', { class: 'muted small', 'data-weak-counting': '' }, ['Counting the paths that each device and cable carries alone …']));
     if (!spofs.length && !job.done) return sec;
+    const nothing = spofs.length ? '' : nothingToLose((this.host.session() as Session).model);
+    if (nothing) {
+      sec.appendChild(el(doc, 'p', { class: 'muted', 'data-onoff-nothing': '' }, [nothing]));
+      return sec;
+    }
     if (!spofs.length) {
       sec.appendChild(el(doc, 'p', { class: 'onoff-green', 'data-onoff-none': '' }, [icon(doc, 'ok'), ' No single device or cable takes anything down on its own.']));
       return sec;
@@ -677,7 +702,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     const model = (this.host.session() as Session).model;
     const refs = s.fail.filter((r) => switchable(model, r));
     const isOff = refs.length > 0 && refs.every((r) => this.off.has(r));
-    const name = `${KIND_TEXT[s.kind]} ${nameOf(s.ref)}`;
+    const name = `${KIND_TEXT[s.kind]} ${weakName(model, s.ref)}`;
     const kids: Array<Node | string | null> = [el(doc, 'span', { class: 'onoff-weak-name' }, [name[0].toUpperCase() + name.slice(1)]), el(doc, 'span', { class: 'muted small onoff-weak-takes' }, [' ' + this.takes(s) + (s.note ? ` (${s.note})` : '')])];
     if (refs.length) {
       const b = el(doc, 'button', { type: 'button', class: 'mini', 'data-weak': s.ref, 'aria-label': `${isOff ? 'Turn on' : 'Turn off'} ${name}` }, [isOff ? 'Turn on' : 'Turn off']);
@@ -691,6 +716,27 @@ export class OneViewTask implements AnalyzeTaskModule {
     } else kids.push(el(doc, 'span', { class: 'muted small' }, [' (a port: turn off its device or cable)']));
     return el(doc, 'li', { class: isOff ? 'is-off' : '', 'data-weak-row': s.ref }, kids);
   }
+}
+
+/** A cable's two ends, as its form names them ("r1:eth0 ↔ inet": an end may be a whole device). */
+function cableEnds(l: Model['links'][number]): string {
+  return `${endpointText(l.a)} ↔ ${endpointText(l.b)}`;
+}
+
+/** A weak spot's name: a device with its label, a cable with its two ends, anything else by its id. */
+function weakName(model: Model, ref: string): string {
+  const id = nameOf(ref);
+  const d = ref.indexOf('device:') === 0 ? model.index.devices.get(id) : undefined;
+  if (d) return nameWithId(d);
+  const l = ref.indexOf('link:') === 0 ? model.index.links.get(id) : undefined;
+  return l ? `${id} (${cableEnds(l)})` : id;
+}
+
+/** Why Weak spots can't say anything yet ('' it can): without a cable, or without one working path, nothing can be lost. */
+function nothingToLose(model: Model): string {
+  if (!model.links.length && !model.interconnects.length) return 'Nothing is connected yet, so there is nothing to lose.';
+  if (!anyPathWorks(model)) return 'No two devices reach each other yet, so there is nothing to lose. Trace path says what stops them.';
+  return '';
 }
 
 /** A time on the bars' log scale, in % of the track (10 ms and less at the start, the horizon at the end). */

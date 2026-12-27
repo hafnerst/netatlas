@@ -1,5 +1,5 @@
 /**
- * Rules for connecting two endpoints in a diagram (right-click, or the
+ * Rules for connecting two endpoints in a diagram (with the mouse, or the
  * keyboard equivalent): which endpoints can take part, which pairs are
  * compatible, and when a new relation would only repeat an existing one.
  * Everything follows the format's validation rules (validation/validate.ts),

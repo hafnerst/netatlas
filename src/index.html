@@ -71,13 +71,6 @@
       <button id="btn-outline-filter" type="button" role="menuitem" data-command="find.outline" title="Open or create a model first" disabled><span class="mi-label">Filter object list…</span></button>
       <button id="btn-views" type="button" role="menuitem" aria-haspopup="dialog" data-command="view.saved" title="Open or create a model first" disabled><span class="mi-label">Saved views…</span></button>
       <button id="btn-browse" type="button" role="menuitem" aria-haspopup="dialog" data-command="find.browse" title="Open or create a model first" disabled><span class="mi-label">Applications, VLANs and VRFs…</span></button>
-      <button id="btn-keep-auto" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.keep-auto" title="Open or create a model first" disabled><span class="mi-label">Keep all automatic connections…</span></button>
-      <div class="menu-sep" role="separator"></div>
-      <div class="menu-title" role="presentation">Device configuration</div>
-      <button id="btn-profiles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.profiles" title="Open or create a model first" disabled><span class="mi-label">Profiles…</span></button>
-      <button id="btn-coverage" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.coverage" title="Open or create a model first" disabled><span class="mi-label">Coverage…</span></button>
-      <button id="btn-compare" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.compare" title="Open or create a model first" disabled><span class="mi-label">Compare devices…</span></button>
-      <button id="btn-roles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.roles" title="Open or create a model first" disabled><span class="mi-label">Roles and users…</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-palette" type="button" role="menuitem" aria-haspopup="dialog" data-command="palette.open" title="Search every action and every object of the model, and run or select it (Ctrl+K)"><span class="mi-label">Command palette…</span><span class="mi-hint">Ctrl+K</span></button>
     </div>
@@ -118,6 +111,19 @@
       <button id="btn-help-keys" type="button" role="menuitem" data-command="help.keys" aria-haspopup="dialog" title="Every key and mouse action, in the manual"><span class="mi-label">Keyboard shortcuts</span></button>
       <button id="btn-about" type="button" role="menuitem" data-command="help.about" aria-haspopup="dialog" title="The version, the model format and what stays on this computer"><span class="mi-label">About NetAtlas</span></button>
       <button id="btn-license" type="button" role="menuitem" data-command="help.license" aria-haspopup="dialog" title="The license NetAtlas is distributed under (Apache License, Version 2.0)"><span class="mi-label">License</span></button>
+    </div>
+  </div>
+  <div class="menu-wrap">
+    <button id="edit-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="edit-menu" title="Edit: device configuration, roles and users, automatic connections">Edit <span class="caret" aria-hidden="true">▾</span></button>
+    <div id="edit-menu" class="dropdown menu" role="menu" aria-label="Edit" hidden>
+      <div class="menu-reason" role="presentation">Open or create a model first.</div>
+      <div class="menu-title" role="presentation">Device configuration</div>
+      <button id="btn-profiles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.profiles" title="Open or create a model first" disabled><span class="mi-label">Profiles…</span></button>
+      <button id="btn-coverage" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.coverage" title="Open or create a model first" disabled><span class="mi-label">Coverage…</span></button>
+      <button id="btn-compare" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.compare" title="Open or create a model first" disabled><span class="mi-label">Compare devices…</span></button>
+      <button id="btn-roles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.roles" title="Open or create a model first" disabled><span class="mi-label">Roles and users…</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button id="btn-keep-auto" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.keep-auto" title="Open or create a model first" disabled><span class="mi-label">Keep all automatic connections…</span></button>
     </div>
   </div>
   <div id="overflow-wrap" class="menu-wrap overflow-wrap" hidden>
@@ -269,14 +275,14 @@
         <span id="ws-icon" class="mb-icon" aria-hidden="true"></span>
         <span id="ws-text" class="mb-text" role="status"></span>
         <span id="ws-short" class="mb-text mb-short" aria-hidden="true"></span>
+        <span id="mb-trace" class="mb-trace" hidden>
+          <span id="trace-text" class="mb-text" role="status"></span>
+          <button id="trace-hops" type="button" class="mini" data-command="trace.open">Hop table</button>
+          <button id="trace-exit-banner" type="button" class="mini" data-command="trace.exit">Exit trace</button>
+        </span>
+        <button id="ws-errors" type="button" class="mini mb-errors" hidden></button>
         <button id="ws-help-banner" type="button" class="mini" data-command="help.workspace" aria-haspopup="dialog" title="Open the manual at this workspace's chapter">Help</button>
         <button id="ws-exit-banner" type="button" class="mini" data-command="ws.exit">Exit</button>
-      </div>
-      <div id="mb-trace" class="mb-row" hidden>
-        <span class="mb-icon" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 12h13 M13 7l5 5-5 5"/></svg></span>
-        <span id="trace-text" class="mb-text" role="status"></span>
-        <button id="trace-hops" type="button" class="mini" data-command="trace.open">Hop table</button>
-        <button id="trace-exit-banner" type="button" class="mini" data-command="trace.exit">Exit trace</button>
       </div>
     </div>
     <div id="filter-hint" class="filter-hint" role="status" hidden><span class="fh-icon" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 5h17l-6.5 8v6l-4-2v-4z"/></svg></span> <span id="filter-hint-text">Filtered-view positions are temporary and are not saved in YAML.</span></div>
@@ -328,7 +334,6 @@
       </div>
     </div>
     <div id="errors" class="overlay error-overlay"></div>
-    <div id="sim-badge" class="sim-badge" aria-hidden="true" hidden><span id="sim-badge-mark" class="sim-badge-mark" data-icon="simulation"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M12 3l9 9-9 9-9-9z M12 8l4 4-4 4-4-4z"/></svg></span> <span id="sim-badge-text">Simulation running</span></div>
     <div id="tooltip" role="tooltip" hidden></div>
     <div id="drop-hint" aria-hidden="true">Drop the YAML file to open it</div>
     <div id="toast" role="status" aria-live="polite" hidden></div>

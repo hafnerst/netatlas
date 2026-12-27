@@ -2278,7 +2278,7 @@ export class SimController implements SimulationMode {
     (d.getElementById('sim-pace-scale-wrap') as HTMLElement).hidden = this.pacer.mode !== 'proportional';
     const sk = d.getElementById('sim-skipped') as HTMLElement;
     const s = this.pacer.skipped;
-    const st = s && this.pacer.clock - s.at < 1500 * this.pacer.speed ? `⏩ ${fmtSec(s.ms)} skipped` : '';
+    const st = s && this.pacer.clock - s.at < 1500 * this.pacer.speed ? `${fmtSec(s.ms)} skipped` : '';
     if (sk.textContent !== st) sk.textContent = st;
     const fw = d.getElementById('sim-follow') as HTMLElement;
     const f = this.pacer.follow;
@@ -2512,7 +2512,7 @@ export class SimController implements SimulationMode {
       const more = i + 1 < shown.length && logTime(shown[i + 1].t) === tt;
       const grouped = same || more;
       prev = tt;
-      const time = same ? [el(doc, 'span', { 'aria-hidden': 'true', class: 'sim-ditto', title: `${tt} s (the same moment)` }, ['〃']), el(doc, 'span', { class: 'sr-only' }, [`${tt} (the same moment)`])] : [tt];
+      const time = same ? [el(doc, 'span', { 'aria-hidden': 'true', class: 'sim-ditto', title: `${tt} s (the same moment)` }, ['"']), el(doc, 'span', { class: 'sr-only' }, [`${tt} (the same moment)`])] : [tt];
       tb.appendChild(
         el(doc, 'tr', { 'data-kind': e.kind, 'data-protocol': e.protocol, class: grouped ? (same ? 'sim-t-same' : 'sim-t-first') + (more ? '' : ' sim-t-end') : '' }, [
           el(doc, 'td', { class: 'mono' }, time),

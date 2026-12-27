@@ -6,8 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { root } from './helpers.mjs';
 import { VIEWPORTS, findBrowser, runViewportCheck } from '../scripts/browser-selftest.mjs';
+import { openPage } from '../scripts/cdp.mjs';
 
 const css = readFileSync(join(root, 'src', 'styles.css'), 'utf8');
 /** declarations of the first rule with exactly this selector, outside media queries */
@@ -51,6 +53,32 @@ test('the viewport check is part of the built page and covers the documented win
   // one region at a time (D16): short but wide, and narrow but tall
   // (640 px of height since R2-21: an 800x600 window or a 1024x600 netbook gets one region at a time)
   assert.ok(sizes.some(([w, h]) => h <= 640 && w > 1100) && sizes.some(([w, h]) => w <= 720 && h > 700), 'the one-region layout, by height and by width');
+});
+
+test('in the browser: the seven menus leave room for the diagram filters in the header at 1366 px, and for the Arrange options at 1440 px', { skip: findBrowser() ? false : 'no Chromium-based browser found' }, async () => {
+  const page = await openPage(pathToFileURL(join(root, 'dist', 'netatlas.html')).href, { width: 1366, height: 768 });
+  try {
+    assert.ok(await page.eval(`netatlas.loadExampleNamed('enterprise-wan.yaml'); !!netatlas.session`), 'the example opened');
+    for (const [width, most] of [[1366, 3], [1440, 0]]) {
+      await page.cmd('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: false });
+      // the header is fitted again when its size changes: wait for the level it settles at, 5 s at most
+      const got = JSON.parse(await page.eval(`new Promise((done) => {
+        const until = performance.now() + 5000;
+        const look = () => {
+          const h = document.querySelector('header.topbar');
+          const level = Number(h.getAttribute('data-tb'));
+          if ((h.clientWidth === ${width} && level <= ${most}) || performance.now() > until) done(JSON.stringify({ width: h.clientWidth, level, edit: document.querySelector('#edit-btn').offsetWidth > 0 }));
+          else requestAnimationFrame(look);
+        };
+        look();
+      })`));
+      assert.equal(got.width, width);
+      assert.ok(got.level <= most, `at ${width} px the header is at level ${got.level}, not ${most} or less`);
+      assert.ok(got.edit, 'the Edit menu is in the header');
+    }
+  } finally {
+    await page.close();
+  }
 });
 
 for (const v of VIEWPORTS) {

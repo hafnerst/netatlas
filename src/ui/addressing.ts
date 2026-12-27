@@ -34,10 +34,12 @@ export interface AddrViewState {
   /** networks whose members are shown in place, as "<vrf>|<id>" */
   open: Set<string>;
   issue: AddrIssue;
+  /** folded to its title and its issue counts (how it starts: the diagram keeps the room) */
+  folded: boolean;
 }
 
 export function newAddrViewState(): AddrViewState {
-  return { filter: '', sort: 'prefix', desc: false, open: new Set(), issue: 'all' };
+  return { filter: '', sort: 'prefix', desc: false, open: new Set(), issue: 'all', folded: true };
 }
 
 /** The networks an issue filter keeps (null: every one). */

@@ -6,6 +6,7 @@
  * dirty and re-validates. Export serializes the tree with yaml-write.ts.
  * This module has no DOM dependency and is fully testable in Node.
  */
+import { takesNewPort } from '../model/connect';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { actionDef, observeDef } from '../model/experiments';
 import { targetProblem } from '../validation/experiments';
@@ -3366,13 +3367,40 @@ export class ModelDoc {
   }
 
   /**
+   * The port a new cable would create at an end: an end that names a port already, or a device that takes none
+   * (takesNewPort), gets none (null). The name goes on from the device's last port (Gi1/0/4 → Gi1/0/5; a management
+   * port is no pattern), else eth0.
+   */
+  newPortAt(end: string): { index: number; id: string } | null {
+    if (!end || end.indexOf(':') >= 0) return null;
+    const at = this.findEntity('device', end);
+    const d = this.result.model ? this.result.model.index.devices.get(end) : undefined;
+    if (!at || !d || !takesNewPort(d)) return null;
+    const ids = this.interfaceIds(at.index);
+    if (ids.length >= MAX_DEVICE_INTERFACES) return null;
+    const ports = this.interfaceEntries(at.index).filter((e) => e.kind === 'interface' && !!e.id && /\d$/.test(e.id) && !/^(mgmt|mgt|management|con|aux)/i.test(e.id));
+    const last = ports.length ? (ports[ports.length - 1].id as string) : 'eth0';
+    return { index: at.index, id: this.uniqueId(last, new Set(ids)) };
+  }
+
+  /**
    * Add a physical link or a logical relation between endpoints chosen in the
    * diagram, in one undo step. Endpoints are written as "device" or
    * "device:interface" (stable ids). `fields` are the other values entered
    * for it (empty values are left out); they are written in the format's key
-   * order. Returns the new entry's index.
+   * order. `newPorts`: a cable's whole-device ends each get a new port first
+   * (newPortAt), in the same step. Returns the new entry's index.
    */
-  addConnection(kind: 'link' | 'relation', id: string, ends: string[], fields: Array<[string, string]> = []): number {
+  addConnection(kind: 'link' | 'relation', id: string, ends: string[], fields: Array<[string, string]> = [], newPorts = false): number {
+    const made: Array<[number, string]> = [];
+    if (newPorts && kind === 'link') {
+      ends = ends.map((e) => {
+        const p = this.newPortAt(e);
+        if (!p) return e;
+        made.push([p.index, p.id]);
+        return `${e}:${p.id}`;
+      });
+    }
     const value = (k: string): string => (fields.find(([f]) => f === k) || ['', ''])[1].trim();
     // "device:interface" is written in double quotes, as in the format's examples
     const ref = (e: string): YNode => (e.indexOf(':') >= 0 ? { ...strNode(e), quoted: true, style: 'double' } : strNode(e));
@@ -3384,6 +3412,7 @@ export class ModelDoc {
       else if (value(key)) entries.push([key, strNode(value(key))]);
     }
     return this.change(`Add ${kind} ${id}`, () => {
+      for (const [index, port] of made) this.newIface(index, 'interfaces', [['id', strNode(port)]], port);
       const node = mapNode(entries, kind === 'link');
       const seq = this.ensureSeq([SECTION[kind]]);
       seq.items.push(node);

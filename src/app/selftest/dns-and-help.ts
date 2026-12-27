@@ -189,11 +189,15 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
     const viaArrow = !(q('#find-menu') as HTMLElement).hidden && viewBtn.getAttribute('aria-expanded') === 'true' && (q('#find-menu') as HTMLElement).contains(doc.activeElement);
     const entries = textsOf('#find-menu button');
     check(
-      'Find menu next to Export: Find in diagram… (/), Filter object list…, Saved views…, Applications, VLANs and VRFs…, Keep all automatic connections…, the device configuration\'s Profiles…, Coverage…, Compare devices…, Roles and users… and Command palette… (Ctrl+K), reached with the arrow keys like File and Export; no search box in the toolbar, no filter box always in the outline',
-      viaArrow && entries.join(' | ') === 'Find in diagram…/ | Filter object list… | Saved views… | Applications, VLANs and VRFs… | Keep all automatic connections… | Profiles… | Coverage… | Compare devices… | Roles and users… | Command palette…Ctrl+K' && !q('header.topbar #search') && !q('header.topbar [data-t="outline-filter"]') &&
+      'Find menu next to Export: Find in diagram… (/), Filter object list…, Saved views…, Applications, VLANs and VRFs… and Command palette… (Ctrl+K), nothing that edits, reached with the arrow keys like File and Export; no search box in the toolbar, no filter box always in the outline',
+      viaArrow && entries.join(' | ') === 'Find in diagram…/ | Filter object list… | Saved views… | Applications, VLANs and VRFs… | Command palette…Ctrl+K' && !q('header.topbar #search') && !q('header.topbar [data-t="outline-filter"]') &&
         /in the diagram/.test((q('#btn-find') as HTMLElement).title) && /object list/.test((q('#btn-outline-filter') as HTMLElement).title) && /diagram is not changed/.test((q('#btn-outline-filter') as HTMLElement).title),
       `${viaArrow} ${entries.join(' | ')}`,
     );
+    click('#edit-btn');
+    const edits = textsOf('#edit-menu button');
+    check('Edit menu beside Undo and Redo: Profiles…, Coverage…, Compare devices…, Roles and users… and Keep all automatic connections…', !(q('#edit-menu') as HTMLElement).hidden && (q('#find-menu') as HTMLElement).hidden && edits.join(' | ') === 'Profiles… | Coverage… | Compare devices… | Roles and users… | Keep all automatic connections…', edits.join(' | '));
+    click('#find-btn');
     (q('#find-menu') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     click('#find-btn');
     click('#btn-find');

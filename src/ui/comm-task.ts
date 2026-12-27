@@ -27,7 +27,7 @@ import { el } from './dom';
 import { evidenceHint } from './evidence';
 import { downloadText, pictureBaseName } from './files';
 import type { SimController } from './sim-controller';
-import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText } from './trace';
+import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commRequest, commResults, formRequest, newTraceForm, resolveName, sameRequest, traceExportText } from './trace';
 import type { Workspace } from './workspace';
 
 /** the check on screen, the model and snapshot it was computed on (computed again only by Trace or Refresh) */
@@ -339,6 +339,7 @@ export class CommTask implements AnalyzeTaskModule {
 
   private actions(): TracePanelActions {
     return {
+      remedy: (at) => this.host.openInEdit(at.ref, at.field),
       input: (field: 'from' | 'to' | 'vrf' | 'service' | 'family' | 'back', value: string | boolean) => {
         if (field === 'back') this.form.back = !!value;
         else this.form[field] = String(value);
@@ -417,15 +418,19 @@ export class CommTask implements AnalyzeTaskModule {
     const s = this.host.session();
     if (!s) return false;
     if (this.host.activeTask() !== 'communication') this.open();
+    if (!(again && this.run)) {
+      // a device's label is as good as its id, when only one device has it: the form then shows what was asked
+      for (const f of ['from', 'to'] as const) {
+        const r = resolveName(s.model, this.form[f]);
+        if (r.many) return this.refuse(`${f === 'from' ? 'Source' : 'Destination'}: ${r.many}`);
+        if (r.text !== this.form[f].trim()) this.form[f] = r.text;
+      }
+    }
     const req = again && this.run ? this.run.request : formRequest(this.form);
     const snap = this.host.snapshot();
     const run = this.compute(req, snap);
     if (run.check.error && /^(Source|Destination|Service): /.test(run.check.error)) {
-      this.error = run.check.error;
-      this.renderWindow();
-      const bad = this.host.doc.getElementById(/^Destination/.test(run.check.error) ? 'trace-to' : /^Service/.test(run.check.error) ? 'trace-service' : 'trace-from');
-      if (bad) bad.focus();
-      return false;
+      return this.refuse(run.check.error);
     }
     this.error = '';
     this.rule = null;
@@ -439,6 +444,15 @@ export class CommTask implements AnalyzeTaskModule {
     this.host.updateChrome();
     this.host.an().revealResults();
     return true;
+  }
+
+  /** The question can't be asked: why, at its field, which gets the focus. */
+  private refuse(why: string): false {
+    this.error = why;
+    this.renderWindow();
+    const bad = this.host.doc.getElementById(/^Destination/.test(why) ? 'trace-to' : /^Service/.test(why) ? 'trace-service' : 'trace-from');
+    if (bad) bad.focus();
+    return false;
   }
 
   /** Remove the path trace from the diagram (the form keeps what was typed; the window stays open). */

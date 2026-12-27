@@ -141,6 +141,10 @@ export interface EditorHost {
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
   /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
   deviceView?(device: string): void;
+  /** the view that draws an object the shown view never draws (null: this one can draw it) */
+  drawnElsewhere?(ref: string): 'physical' | 'logical' | null;
+  /** switch to the view that draws an object, keep it selected and bring it into sight */
+  showInView?(ref: string): void;
   /** the ports chosen in Edit several ports changed (none: it is closed): their marks in the diagram */
   portsChosen?(device: string, ports: string[]): void;
   /** run an edit made outside `onClick` / `onChange`; one the lock refuses only says why */
@@ -200,10 +204,10 @@ const KIND_TITLE: { [k in EntityKind]: string } = {
   device: 'Devices',
   link: 'Links (cables)',
   network: 'Networks',
-  relation: 'Relations (logical)',
-  group: 'Groups / locations',
+  relation: 'Relations',
+  group: 'Groups',
   protocol: 'Protocols',
-  interconnect: 'Interconnects (non-IP)',
+  interconnect: 'Interconnects',
 };
 
 /** A feature's state for its main toggle: not written, on, off, or written without saying on or off. */
@@ -662,7 +666,9 @@ export class Editor {
         this.e('div', { class: 'ol-head' }, [
           this.e('button', { type: 'button', class: 'ol-toggle', 'data-act': 'fold', 'data-kind': kind, 'aria-expanded': folded ? 'false' : 'true', 'aria-controls': listId, title: (folded ? 'Show' : 'Hide') + ' the entries of this section' }, [
             this.e('span', { class: 'ol-caret', 'aria-hidden': 'true' }, ['▾']),
-            this.e('span', { class: 'ol-title' }, [`${KIND_TITLE[kind]} (${ents.length})`]),
+            this.e('span', { class: 'ol-title' }, [KIND_TITLE[kind]]),
+            // (its own element, never cut off: a narrow list shortens the name, not the number)
+            this.e('span', { class: 'ol-count' }, [` (${ents.length})`]),
             folded && related ? this.e('span', { class: 'ol-related', title: `${related} related to the selection` }, [`• ${related}`]) : null,
             folded ? this.badge(errs, warns) : null,
           ]),
@@ -1104,7 +1110,7 @@ export class Editor {
   openDraft(kind: 'link' | 'relation', ends: Endpoint[]): void {
     const taken = this.doc.allIds();
     const base = (kind === 'relation' ? 'rel-' : '') + ends.map((e) => e.device).join('-');
-    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1144,7 +1150,7 @@ export class Editor {
    */
   openPickDraft(kind: 'link' | 'relation'): void {
     const taken = this.doc.allIds();
-    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1275,6 +1281,7 @@ export class Editor {
         this.e('code', { class: 'ih-id' }, [endpointText(e)]),
       ]);
     const ends = dr.pick ? [pickRow(dr.ends[0], 0), pickRow(dr.ends[1], 1)] : [endRow(dr.ends[0], 'A'), endRow(dr.ends[1], 'B')];
+    if (link) ends.push(...this.draftPortsRow(dr));
     w.appendChild(this.group(link ? 'Ends' : 'Endpoints', [...ends, this.e('div', { class: 'field-err', id: 'draft-err-ends', role: 'status' })], 'ends'));
     if (dr.pick) w.appendChild(identity);
     if (link) {
@@ -1300,11 +1307,36 @@ export class Editor {
     this.updateDraftUi();
   }
 
+  /**
+   * "Create a port on each end" of a new cable (on unless switched off): its whole-device ends that can take a port,
+   * with the names the ports get. Nothing to show when both ends name a port or take none (a cloud).
+   */
+  private draftPortsRow(dr: ConnectionDraft): HTMLElement[] {
+    const named = dr.ends.map((e) => ({ e, p: this.doc.newPortAt(endpointText(e)) })).filter((x) => !!x.p);
+    if (!named.length) return [];
+    const box = this.e('input', { type: 'checkbox', id: 'draft-ports', 'data-t': 'draft', 'data-k': 'ports', 'aria-describedby': 'draft-ports-names' }) as HTMLInputElement;
+    box.checked = !!dr.values.ports;
+    const model = this.doc.result.model;
+    const sw = named.filter((x) => {
+      const d = model ? model.index.devices.get(x.e.device) : undefined;
+      return !!d && capabilities(d).switchFeatures;
+    });
+    const next = sw.length ? ` ${sw.map((x) => x.e.device).join(' and ')} ${sw.length === 1 ? 'is a switch: its port needs' : 'are switches: their ports need'} VLANs next.` : '';
+    const names = named.map((x) => `${x.e.device}:${(x.p as { id: string }).id}`).join(' and ');
+    return [
+      this.e('div', { class: 'field draft-ports' }, [
+        this.e('label', { class: 'check' }, [box, named.length === 2 ? ' Create a port on each end' : ` Create a port on ${named[0].e.device}`]),
+        this.e('p', { class: 'muted small', id: 'draft-ports-names' }, [`New: ${names}. A router, server or endpoint uses a cable only at a port.${next}`]),
+      ]),
+    ];
+  }
+
   /** A value of the draft was typed or chosen: keep it, and update its messages and the Create button. */
   draftInput(t: HTMLElement): void {
     const k = t.getAttribute('data-k');
     if (!this.draft || !k) return;
-    this.draft.values[k] = (t as HTMLInputElement).value;
+    const box = t as HTMLInputElement;
+    this.draft.values[k] = box.type === 'checkbox' ? (box.checked ? 'on' : '') : box.value;
     this.updateDraftUi();
   }
 
@@ -1342,7 +1374,7 @@ export class Editor {
       dr.kind === 'link'
         ? [['medium', v.medium], ['speed', v.speed], ['label', v.label]]
         : [['protocol', v.protocol], ['label', v.label], ['direction', v.direction === 'unidirectional' ? 'unidirectional' : '']];
-    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields);
+    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields, !!v.ports);
     this.draft = null;
     this.didCreate([dr.kind === 'link' ? 'links' : 'relations', index], `Added ${dr.kind === 'link' ? 'physical link' : 'relation'} “${id}”. Undo with Ctrl+Z.`, null, { sel: { kind: dr.kind, index } });
     return true;
@@ -1451,6 +1483,12 @@ export class Editor {
     // the same header as in Details (panels.ts), with the actions added to its first row
     const head = materialize(objectHead(kind, title, id, { errors, warnings: issues.length - errors }), this.d) as HTMLElement;
     if (actions) (head.querySelector('.ih-row') as HTMLElement).appendChild(actions);
+    const ref = this.sel && this.sel.kind !== 'document' && id !== undefined ? entityRef(this.sel.kind, id) : '';
+    const other = ref && this.host.drawnElsewhere ? this.host.drawnElsewhere(ref) : null;
+    if (other) {
+      const name = (v: string): string => (v === 'logical' ? 'Logical' : 'Physical');
+      head.appendChild(this.e('p', { class: 'ih-elsewhere' }, [`Not drawn in the ${name(other === 'logical' ? 'physical' : 'logical')} view. `, this.e('button', { type: 'button', class: 'mini', 'data-act': 'show-in', 'data-ref': ref, 'data-view': other }, [`Show in ${name(other)}`])]));
+    }
     return head;
   }
 
@@ -2176,6 +2214,9 @@ export class Editor {
     const logical = entries.length - phys - nics;
     const out = [caps.canBeGuest ? plural(nics, caps.canBeGuest === 'vm' ? 'virtual NIC' : 'attachment') : plural(phys, 'port')];
     if (caps.canBeGuest && phys) out.push(plural(phys, 'port'));
+    // cables that end at the device as a whole (a cloud's, or one drawn before its ports are named) are attachments too
+    const whole = this.doc.result.model && d ? this.doc.result.model.links.filter((l) => [l.a, l.b].some((x) => x.device === d.id && !x.iface)).length : 0;
+    if (whole) out.splice(0, phys || nics ? 0 : 1, `${plural(whole, 'cable')}, no named port${whole === 1 ? '' : 's'}`);
     if (!caps.l2Forward && !caps.l3Forward) {
       const addrs = entries.reduce((all, e) => all.concat(this.listTexts(e.path.concat('ip')).filter((x) => x !== 'dhcp')), [] as string[]);
       if (addrs.length) out.push(addrs[0] + (addrs.length > 1 ? ` +${addrs.length - 1}` : ''));
@@ -6252,7 +6293,7 @@ export class Editor {
     if (modes.length > 1 || (modes.length && doc.get(mp))) {
       const cur = doc.text(mp) || '';
       const sel = this.e('select', { 'data-p': J(mp), 'data-t': 'dev-model', 'data-key': 'mode', 'data-index': String(devIndex), 'data-o': o }) as HTMLSelectElement;
-      sel.appendChild(this.e('option', { value: '' }, [modes.length ? `${modes[0].label} (not written: the first)` : '(none)']));
+      sel.appendChild(this.e('option', { value: '' }, [modes.length ? `${modes[0].label} (default)` : '(none)']));
       if (cur && !modes.some((m) => m.id === cur)) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a mode of this type)']));
       for (const m of modes) sel.appendChild(this.e('option', { value: m.id }, [m.label]));
       sel.value = cur;
@@ -8183,6 +8224,9 @@ export class Editor {
       case 'fold-all':
         this.collapsed = new Set(kind === ('close' as string) ? ENTITY_KINDS : []);
         this.refocusOutline('[data-act="fold-all"]', () => this.host.changed('filter'));
+        return true;
+      case 'show-in':
+        if (this.host.showInView) this.host.showInView(btn.getAttribute('data-ref') || '');
         return true;
       case 'add-entity': {
         this.collapsed.delete(kind);

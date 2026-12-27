@@ -35,6 +35,10 @@ const around = (rs, m = 12) => {
   return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) + m - x, h: Math.max(...rs.map((r) => r.y + r.h)) + m - y };
 };
 
+/** What the pictures' WebP quality is multiplied with, and the least one used. */
+const QUALITY = 0.62;
+const LEAST_QUALITY = 22;
+
 async function main() {
   if (!existsSync(html)) {
     console.error('build/netatlas-test.html not found: run "npm run build" first');
@@ -46,7 +50,8 @@ async function main() {
   const only = process.env.SHOTS ? process.env.SHOTS.split(',').map((x) => x.trim()) : null;
   const save = async (name, clip, opts) => {
     if (only && only.indexOf(name) < 0) return;
-    const data = await page.shot(clip, opts);
+    // every picture is embedded in the page: a WebP quality at which 11 px text is still read easily, no more
+    const data = await page.shot(clip, { ...opts, quality: Math.max(LEAST_QUALITY, Math.round(((opts && opts.quality) || 82) * QUALITY)) });
     writeFileSync(join(outDir, name + '.webp'), data);
     saved.push(`${name}.webp ${(data.length / 1024).toFixed(1)} KiB`);
   };
@@ -82,6 +87,8 @@ async function main() {
     await page.eval('netatlas.loadExampleNamed("metro-ring.yaml"), netatlas.setView("logical"), true');
     await page.settle(200);
     await page.key('f', 'KeyF', 70);
+    // (at 60 % and more: seen from farther away the boxes show their names only)
+    await page.key('+', 'Equal', 187);
     await page.key('+', 'Equal', 187);
     await page.key('+', 'Equal', 187);
     await page.mouse('mouseMoved', 1430, 890);
@@ -524,7 +531,7 @@ relations:
       await page.settle(200);
       await save('sim-start', around([await page.rect('#modal')], 4), { scale: 0.75, quality: 40 });
       // Senders in the dialog: the routers chosen with By type ▾
-      await page.eval(`(() => { document.getElementById('sim-pd-senders-bytype').click(); Array.from(document.querySelectorAll('#sim-pd-senders .snd-menuitem')).find((b) => /^Routers/.test(b.textContent)).click(); document.getElementById('sim-pd-senders').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      await page.eval(`(() => { document.getElementById('sim-pd-senders-toggle').click(); document.getElementById('sim-pd-senders-bytype').click(); Array.from(document.querySelectorAll('#sim-pd-senders .snd-menuitem')).find((b) => /^Routers/.test(b.textContent)).click(); document.getElementById('sim-pd-senders').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(200);
       await save('senders', around([await page.rect('#sim-pd-senders')], 6), { quality: 50 });
       await page.eval(`document.querySelector('#modal [data-value="cancel"]').click(), sessionStorage.clear(), true`);
@@ -622,11 +629,13 @@ relations:
       }
       // the non-IP interconnects (a test example): a USB line, a one-way serial line, an RS-485 bus with its roles, a fabric switch's transit
       await page.eval(`netatlas.loadExampleNamed("interconnects.yaml"), netatlas.setView("physical"), netatlas.select(null), netatlas.fit(), true`);
+      // (at 62 % at least: seen from farther away the buses' and lines' labels are not drawn)
+      await page.eval(`netatlas.zoomBy(Math.max(1, 62 / parseInt(document.querySelector('#zoom-level').textContent, 10))), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
-        const r = await page.eval(`(() => { const ids = ['device:ctl', 'device:scope', 'device:gps', 'device:meter1', 'device:meter2', 'interconnect:meter-bus', 'device:fsw', 'device:payload1', 'device:payload3']; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const id of ids) { const b = document.querySelector('#canvas [data-ref="' + id + '"]').getBoundingClientRect(); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom); } return { x: x0 - 12, y: y0 - 14, w: x1 - x0 + 24, h: y1 - y0 + 28 }; })()`);
+        const r = await page.eval(`(() => { const ids = ['device:ctl', 'device:scope', 'device:gps', 'device:meter1', 'device:meter2', 'interconnect:meter-bus', 'device:fsw', 'device:payload1', 'device:payload3']; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const id of ids) { const b = document.querySelector('#canvas [data-ref="' + id + '"]').getBoundingClientRect(); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom); } const c = document.querySelector('#canvas-wrap').getBoundingClientRect(); const x = Math.max(c.left + 4, x0 - 12), y = Math.max(c.top + 4, y0 - 14); return { x, y, w: Math.min(c.right - 4, x1 + 12) - x, h: Math.min(c.bottom - 4, y1 + 14) - y }; })()`);
         await save('interconnects', r, { scale: 1.5, quality: 45 });
       }
       await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(await ex('cross-domain'))}), netatlas.setView("physical"), netatlas.select(null), netatlas.fit(), true`);
