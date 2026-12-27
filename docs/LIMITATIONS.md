@@ -1212,13 +1212,19 @@ with the simulation).
   group may join data connections of different technologies (a USB–GPIB
   adapter). Nothing is converted on any other type, and what an adapter
   does to the data (framing, rates, protocol) is not modelled.
-* **No coupling with the IP side.** An opaque port's device being powered
-  off stops its data; nothing else of the IP simulation affects or is
-  affected by an interconnect. Its failure is a failure of the connection
-  only: no electrical fault (a shorted bus taking everything down) is
-  inferred.
-* **Not in Analyze.** The path trace, what breaks, the weak spots, the
-  failover time, requirements and experiments cover the IP side only.
+* **No coupling with the IP side, except for satellite time and position.**
+  An opaque port's device being powered off stops its data; nothing else of
+  the IP simulation affects or is affected by an interconnect. The exception
+  is an interconnect on the way from an antenna to a clock or a device that
+  takes its position from a receiver
+  ([Time and position by satellite](#time-and-position-by-satellite)). A
+  failure is one of the connection only: no electrical fault (a shorted bus
+  taking everything down) is inferred.
+* **Not in Analyze, with the same exception.** The path trace, what breaks,
+  the weak spots, the failover time, requirements and experiments cover the
+  IP side only. What breaks, the weak spots, the failover time and
+  experiments also follow satellite time and position over non-IP
+  interconnects; no other interconnect has an effect there.
 
 ## Cable parts
 
@@ -1266,9 +1272,9 @@ CSV) and the design report; three warnings (`part-fibre-mismatch`,
 
 ## Equipment, signals and power
 
-**Implemented.** Twelve equipment device types (Controller, Drive, Actuator,
-Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection
-box, Component) with kinds, and interconnects of class `signal` and `power`
+**Implemented.** Thirteen equipment device types (Controller, Drive, Actuator,
+Sensor, Detector, GNSS receiver, Instrument, Source, Power, I/O module,
+Adapter, Connection box, Component) with kinds, and interconnects of class `signal` and `power`
 beside `data`, with their roles (output, input, monitor; supply, load),
 structural warnings, transit by class, and the derived *Powered by*,
 *Supplies* and signal inputs and outputs, in the details panel, the design
@@ -1292,7 +1298,7 @@ report and the cable plan.
 * **Equipment is a host on the IP side.** With a network interface it acts
   like a server or storage host (an address, DHCP, ping): it forwards and
   routes nothing, and does not send test traffic. The Analyze tasks cover
-  its IP side only.
+  its IP side only, apart from satellite time and position.
 * **Types are a fixed list.** There are no user-defined types: a device that
   fits none is a Component with a kind name.
 

@@ -77,7 +77,10 @@ meaning ([Satellite time and position](#satellite-time-and-position-gnss)).
 A PTP clock of class 6 and an NTP server of stratum 1 that state no
 `reference` are still taken as given, but the new check
 `clock-reference-unstated` reports them. Ten
-[consistency checks](#consistency-checks) are new.
+[consistency checks](#consistency-checks) about time and position are new,
+and six others: `cable-no-port`, `address-no-prefix`, `device-no-type`,
+`lag-one-end`, `adjacency-refused` and `segment-prefix-mismatch`. A `mac`
+that is no MAC address is a warning. A file valid for 0.1.13 stays valid.
 
 0.1.13 reports every new key as unknown and every new value as invalid
 (errors).
