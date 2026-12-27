@@ -53,8 +53,14 @@ test('Delete on the diagram, a device with its cables, a taken id, the counts on
     // a model whose split cable has no valid end opens (with its errors), and the editor goes on working
     await page.eval(`netatlas.loadText(${jsLiteral('netatlas: 1\ndevices:\n  - id: a\n    interfaces: [{id: p, stack: opaque}]\ninterconnects:\n  - id: ic\n    topology: point_to_point\n    endpoints: []\n    parts:\n      - {split: y, legs: [{end: "gone:p"}, {end: "lost:p"}]}\n')}, 'split.yaml', 'file')`);
     assert.equal(await page.eval(`netatlas.mdoc.fileName`), 'split.yaml');
-    // (and the editor goes on: an edit is made and undone)
+    // (and the editor goes on: an edit is made)
     assert.equal(await page.eval(`(() => { netatlas.mdoc.addEntity('device'); return netatlas.mdoc.entities('device').length; })()`), 2);
+    // a model that fails while it is opened: the one that was open stays, and the file is reported
+    const open = await page.eval(`netatlas.mdoc.exportText()`);
+    await page.eval(`(() => { const real = netatlas.openDoc; netatlas.openDoc = function () { netatlas.openDoc = real; throw new Error('boom'); }; netatlas.loadText(${jsLiteral(MODEL)}, 'broken.yaml', 'file'); })()`);
+    await waitFor(page, `document.querySelector('#modal[open]')`);
+    assert.match(await page.eval(`document.querySelector('#modal').textContent`), /“broken.yaml” was not opened/);
+    assert.deepEqual(await page.eval(`[netatlas.mdoc.fileName, netatlas.mdoc.exportText() === ${jsLiteral(open)}]`), ['split.yaml', true]);
   } finally {
     await page.close();
   }
