@@ -102,12 +102,10 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
         assert.equal(d.role, 'img', id);
         assert.equal(d.aria, d.tip, id);
         assert.equal(d.overlaps, false, `${id}: clear of every text and port`);
-        if (id === 'isp') assert.deepEqual([d.state, d.text], ['external', 'External']);
-        else {
-          assert.deepEqual([d.state, d.text], ['operational', 'Operational'], id);
-          assert.equal(d.led, rgb(st.ok), `${id}: a green LED`);
-          assert.match(d.tip, new RegExp(`^${id}: Operational: powered on and booted`));
-        }
+        // (a Cloud's "External": streams-browser.test.mjs)
+        assert.deepEqual([d.state, d.text], ['operational', 'Operational'], id);
+        assert.equal(d.led, rgb(st.ok), `${id}: a green LED`);
+        assert.match(d.tip, new RegExp(`^${id}: Operational: powered on and booted`));
       }
       assert.equal(st.crossed, false, 'no indicator over another');
       // powered off, booting, back; a shut interface never marks the device; the menu says the same
