@@ -116,3 +116,62 @@ test('Internet edge: the shopper reaches the published shop through the port for
   assert.equal(t.ok, true, t.result);
   assert.ok(layer(c, 'proxy'), c.layers.map((l) => l.id).join());
 });
+
+// ---------------------------------------------------------------- hairpin NAT (services.nat.hairpin)
+
+/** An inside client beside the server (10.0.0.50), one behind another port of the firewall (10.1.0.50), and a server at 10.0.0.80. */
+const HAIRPIN = ({ hairpin = ', hairpin: true', nat = FORWARD } = {}) => `netatlas: 1
+title: hairpin
+devices:
+  - {id: near, type: server, interfaces: [{id: eth0, ip: 10.0.0.50/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}]}
+  - {id: far, type: server, interfaces: [{id: eth0, ip: 10.1.0.50/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: gw
+    type: router
+    services: {nat: {enabled: true${hairpin}}}
+    interfaces: [{id: wan, ip: 203.0.113.1/24}, {id: lan, ip: 10.0.0.1/24}, {id: lab, ip: 10.1.0.1/24}]
+    nat_rules:
+      - {id: ${nat}}
+  - {id: srv, type: server, simulation: {listening: "tcp/8443, tcp/443"}, interfaces: [{id: eth0, ip: 10.0.0.80/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}]}
+  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+links:
+  - {id: l1, a: "near:eth0", b: "sw:p1"}
+  - {id: l2, a: "srv:eth0", b: "sw:p2"}
+  - {id: l3, a: "gw:lan", b: "sw:p3"}
+  - {id: l4, a: "far:eth0", b: "gw:lab"}
+`;
+
+for (const nat of [FORWARD, WHOLE]) {
+  for (const from of ['near', 'far']) {
+    test(`hairpin NAT: ${from} reaches the server at its outside address only with hairpin (${nat === WHOLE ? 'whole address' : 'one port'}; static = simulated)`, () => {
+      const on = both(model(HAIRPIN({ nat })), from, '203.0.113.1', 443);
+      assert.equal(on.c.verdict, 'satisfied', on.c.headline);
+      assert.equal(on.t.ok, true, on.t.result);
+      assert.equal(on.c.trace.inside.device, 'srv');
+      for (const hairpin of ['', ', hairpin: false']) {
+        const off = both(model(HAIRPIN({ nat, hairpin })), from, '203.0.113.1', 443);
+        assert.notEqual(off.c.verdict, 'satisfied', off.c.headline);
+        assert.notEqual(off.t.ok, true, off.t.result);
+      }
+    });
+  }
+}
+
+test('hairpin NAT: the source is translated only when the traffic leaves where it came in, and the hop says both', () => {
+  const m = model(HAIRPIN());
+  const hop = (from) => T.tracePath(m, { from, to: '203.0.113.1', service: 'tcp/443' }).paths[0].hops.find((h) => h.device === 'gw');
+  assert.deepEqual([hop('near').nat, hop('near').natTo, hop('near').forward.to], ['snat', '10.0.0.1', '10.0.0.80']);
+  assert.ok(hop('near').notes.some((n) => /^Hairpin NAT: source 10\.0\.0\.50 → 10\.0\.0\.1/.test(n)));
+  assert.equal(hop('far').nat, 'dnat');
+  const s = new Simulation(m);
+  s.runTo(70000);
+  s.sendTest({ from: 'near', to: '203.0.113.1', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 10000);
+  assert.ok(s.events().some((e) => e.device === 'gw' && e.what === 'Hairpin NAT'));
+});
+
+test('a trace without a service says which ports the device forwards', () => {
+  const t = T.tracePath(model(NET()), { from: 'client', to: '203.0.113.1' });
+  assert.match(t.paths[0].hops[1].notes.join('\n'), /fw forwards tcp\/443 to 10\.0\.0\.80:8443 \(nat-1\): give the service to follow it there/);
+  // a device that forwards nothing there says nothing
+  assert.doesNotMatch(T.tracePath(model(HAIRPIN({ hairpin: '' })), { from: 'near', to: '203.0.113.1' }).paths[0].hops.flatMap((h) => h.notes).join('\n'), /give the service/);
+});

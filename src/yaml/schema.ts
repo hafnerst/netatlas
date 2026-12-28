@@ -37,7 +37,7 @@ export const SCHEMA = {
   proxyPublished: ['name', 'port', 'servers', 'server_port'],
   proxyAllowed: ['destination', 'port'],
   load_balancing: ['virtual_address', 'port', 'backends', 'algorithm', 'snat'],
-  nat: ['enabled'],
+  nat: ['enabled', 'hairpin'],
   wireless_controller: [],
   storage: ['protocols'],
   mqtt_broker: ['port', 'retry_interval'],

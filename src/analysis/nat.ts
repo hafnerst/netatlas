@@ -30,7 +30,7 @@ import { NAT_P_TYPES, NAT_TYPES, RulesetRow, isAny, cellText, isEmptyCell, match
 import { masqueradeOf, outsideColumn, outsideOf } from '../model/nat-ways';
 import { natHostNets } from '../model/ruleset-ctx';
 import { Device, Model, deviceInterfaces } from '../model/types';
-import { compareAddr, inPrefix, networkOf } from './ipmath';
+import { compareAddr, inPrefix, networkOf, formatAddr } from './ipmath';
 
 export interface NatRule {
   id: string;
@@ -64,6 +64,8 @@ export interface NatFeature {
   device: string;
   /** on: enabled: true; off: enabled: false; unstated: no NAT service, or enabled not written */
   state: 'on' | 'off' | 'unstated';
+  /** its port forwards take what comes in through its other interfaces too (services.nat.hairpin) */
+  hairpin: boolean;
   rules: NatRule[];
 }
 
@@ -137,7 +139,7 @@ export function natOf(model: Model, devId: string): NatFeature | undefined {
     const state: NatFeature['state'] = !svc ? 'unstated' : enabled === false ? 'off' : enabled === true ? 'on' : 'unstated';
     const rules: NatRule[] = [];
     for (const row of dev.natRules || []) rules.push(compile(model, dev, row, []));
-    out = { device: devId, state, rules };
+    out = { device: devId, state, hairpin: !!svc && svc.values.hairpin === true, rules };
   }
   m.set(devId, out);
   return out || undefined;
@@ -181,9 +183,25 @@ export function dnatFor(nat: NatFeature, inIface: string, dst: IpAddr, proto: st
   if (nat.state !== 'on') return null;
   for (const r of nat.rules) {
     if (r.type !== 'DNAT' || r.gaps.length || !r.natIp) continue;
-    if (r.outside === inIface && translates(r, proto) && (r.anyProto || r.natPort === dport) && compareAddr(r.natIp, dst) === 0) return r;
+    if ((r.outside === inIface || nat.hairpin) && translates(r, proto) && (r.anyProto || r.natPort === dport) && compareAddr(r.natIp, dst) === 0) return r;
   }
   return null;
+}
+
+/**
+ * Does forwarded traffic get the device's own address as its source (hairpin NAT)? When it leaves through the interface it
+ * came in on: the server would answer its neighbour, the client, directly, and the client would not know the answer.
+ */
+export function hairpins(nat: NatFeature, inIface: string, outIface: string): boolean {
+  return nat.state === 'on' && nat.hairpin && inIface === outIface;
+}
+
+/** The port forwards of an address that need a port to match ("tcp/443 to 10.0.0.80:8443 (nat-2)"): what a question without a service leaves open. */
+export function forwardsAt(nat: NatFeature, inIface: string, dst: IpAddr): string[] {
+  if (nat.state !== 'on') return [];
+  return nat.rules
+    .filter((r) => r.type === 'DNAT' && !r.gaps.length && !r.anyProto && (r.outside === inIface || nat.hairpin) && !!r.natIp && compareAddr(r.natIp, dst) === 0 && r.natPort !== undefined && !!r.translationIp)
+    .map((r) => `${r.protos.join('/')}/${r.natPort} to ${formatAddr(r.translationIp as IpAddr)}:${r.translationPort !== undefined ? r.translationPort : r.natPort} (${r.id})`);
 }
 
 /** The rows that are not simulated, with their reasons ("nat-3: p-type is empty"). */

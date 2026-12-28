@@ -5,12 +5,26 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.14) names
+Two version numbers are involved. The **application version** (0.1.15) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.15] - 2026-12-28
+
+A release about **modelling a network as it is built**. Seven network device
+types that were missing can be picked directly: a proxy (forward or reverse),
+a wireless LAN controller, a modem, a network TAP, a media converter, a
+repeater and a patch panel. A DSL line can be modelled as it works, with
+PPPoE and a changing address. Trace path follows a connection through a proxy
+and through a port forward to the server inside, as the simulation does.
+NetAtlas is still one self-contained, offline HTML file. The model format is
+still `netatlas: 1` with new, optional keys
+([Changes since 0.1.14](docs/FORMAT.md#changes-since-0114)): a file valid for
+0.1.14 stays valid, but Trace path and what builds on it can give another
+answer than 0.1.14 for traffic to a port forward (see *Fixed*).
 
 ### Added
 
@@ -27,6 +41,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   are joined. It passes signals without power.
 * Trace path and the simulation follow a connection through a proxy: they
   show the client's connection and the proxy's own, and why one fails.
+* **Hairpin NAT** (`hairpin: true` in the NAT service, **Hairpin NAT** in the
+  NAT rules category): clients inside reach a published server at its outside
+  address too, in Trace path and in the simulation. Off unless you switch it on.
+* A trace without a service says which ports a device forwards at the address.
 * **PPPoE access lines.** An interface can get its address by PPPoE
   (`ipv4: pppoe`), as on most DSL lines. The provider's side is a new service
   of routers and firewalls, with its address pool, DNS servers and session
@@ -60,6 +78,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   server could show as blocked by the firewall that publishes it.
 * Renaming an interface now also renames it in the `translation-ip` of the
   device's NAT rules.
+
+### Known limitations
+
+As in [0.1.14](#0114---2026-12-28). A forward proxy carries TCP 80 and 443 of
+the clients it lists, without logins, caching or TLS inspection. A modem's
+access line is a cable with a speed and a latency. An optical splitter (one
+port to many) has no type. See [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## [0.1.14] - 2026-12-28
 
@@ -5189,6 +5214,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.15]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.15
 [0.1.14]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.14
 [0.1.13]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.13
 [0.1.12]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.12

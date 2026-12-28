@@ -69,6 +69,7 @@ Everything here is new and optional ([PPPoE](#pppoe),
   `tap`, `media_converter`, `repeater` and `patch_panel`;
 * `clients`, `published` and `allowed` in `services.proxy`. A reverse proxy
   needs a published service, or its `upstream` as before;
+* `hairpin` in `services.nat`: port forwards take inside clients too;
 * `ipv4: pppoe` on an interface, with its login under `pppoe`;
 * the service `pppoe` of a router or firewall: the provider's side;
 * the [consistency checks](#consistency-checks) `pppoe-no-server` and
@@ -1200,7 +1201,15 @@ mapping it is quoted, `"TCP,UDP"`), and `p-type: ANY` every protocol: its port
 fields stay empty, and a DNAT row then forwards the whole address. Trace path notes
 the source translation. It follows a port forward to the inside server: the row
 comes before the device's own input rules, its forwarding rules decide the
-translated traffic, and the answer has to pass the device again.
+translated traffic, and the answer has to pass the device again. Without a
+service, the hop names the ports it forwards.
+
+* **Hairpin NAT** (`services.nat.hairpin: true`). A DNAT row then also takes
+  what comes in through the device's other interfaces, so a client inside
+  reaches the published server at its outside address. Traffic that leaves
+  through the interface it came in on gets the device's own IPv4 address there
+  as its source, or the server would answer the client directly. Without it
+  (the default) such traffic is for the device itself.
 
 * **Masquerade.** A SNAT row's `translation-ip` may name an interface of the
   device instead of an address: the row translates what leaves there to the
@@ -2661,7 +2670,7 @@ The parameters of the services without a section of their own:
 | `monitoring` | **`targets`** (devices), `icmp_interval`, `snmp_interval` | polls each target by SNMP (and the ICMP probes of the monitoring attributes) |
 | `proxy` | **`mode`** (`forward`, `reverse`), `listener` (port; **required for a forward proxy** and with `upstream`), `clients` (devices; forward), `upstream` (address), `upstream_port`, `published` (reverse: `name`, `port`, `servers`, `server_port`), `allowed` (forward: `destination`, `port`) | ends the client's connection and opens its own; the answer goes back on the first connection ([Proxies](#proxies)); listens on its listener and published ports |
 | `load_balancing` | `virtual_address`, `port`, `backends` (devices), `algorithm`, `snat` | its backends (else its service relations' servers) are its pool: health checks, the algorithm, persistence. `virtual_address` and `snat` are not simulated: clients connect to an address of its interfaces, and backends always see the load balancer's own |
-| `nat` | `enabled`; the rules are the device's [`nat_rules`](#rulesets-the-acl--firewall-policy-and-the-nat-rules), which also say its inside and outside | translates by its NAT rules on the way out (SNAT, PAT) and forwards outside ports in (DNAT), the replies translated back; the path tracer notes the translation |
+| `nat` | `enabled`; the rules are the device's [`nat_rules`](#rulesets-the-acl--firewall-policy-and-the-nat-rules), which also say its inside and outside; `hairpin` (`true`: its port forwards take what comes in through its other interfaces too) | translates by its NAT rules on the way out (SNAT, PAT) and forwards outside ports in (DNAT), the replies translated back; the path tracer notes the translation |
 | `wireless_controller` | none (`wireless_controller: {}`; a Wireless LAN controller needs no entry): it manages every access point whose `services.wireless.controller` names it | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
 | `storage` | **`protocols`** (`nfs`, `smb`, `iscsi`) | listens on TCP 2049, 445, 3260 |
 | `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 5.0 broker: [MQTT](#mqtt-broker-and-clients) |

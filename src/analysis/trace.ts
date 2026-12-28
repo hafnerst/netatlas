@@ -50,7 +50,7 @@ import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { autoIpv6 } from '../model/ipv6';
 import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, undecided } from './policy';
-import { dnatFor, natOf, snatFor } from './nat';
+import { dnatFor, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
@@ -672,6 +672,10 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
       const f = w.answer.forwards[0];
       return stop('not-translated', `the answer comes from ${f.to}, not from ${f.address}: it does not pass ${f.device}, which forwarded the request, and ${at.device} takes it for no answer`);
     }
+    // (a port forward needs a port: without a service the question is about the device itself, and the hop says what it forwards)
+    const natHere = !w.svc && !w.answer && !w.outer && at.ingress !== undefined ? natOf(model, at.device) : undefined;
+    const open = natHere && at.ingress !== undefined ? forwardsAt(natHere, at.ingress, w.dest) : [];
+    if (open.length) hop.notes.push(`${at.device} forwards ${open.slice(0, 4).join(', ')}${open.length > 4 ? ` and ${open.length - 4} more` : ''}: give the service to follow it there`);
     const own = connectedIn(model, at.device, w.ctx).find((c) => compareAddr(c.addr, w.dest) === 0);
     hop.via = { kind: 'local', text: `${w.destText} is an address of ${at.device}${own ? ' (' + own.iface + ')' : ''}` };
     // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
@@ -2418,6 +2422,15 @@ function redirectHops(w: Walk, hop: Hop, r: { device: string; port: string; text
 function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: Hop): void {
   const nat = natOf(w.model, dev.id);
   if (!nat || !w.src) return;
+  if (hop.forward && hairpins(nat, inIface, outIface)) {
+    const own = connectedOf(w.model, dev.id).find((c) => c.iface === outIface && c.addr.version === 4);
+    if (own) {
+      hop.nat = 'snat';
+      hop.natTo = formatAddr(own.addr);
+      hop.notes.push(`Hairpin NAT: source ${formatAddr(w.src)} → ${hop.natTo} (${dev.id} sends it back out of ${outIface}, so the answer has to come back to it)`);
+    }
+    return;
+  }
   // (a row is TCP, UDP, both or ANY: with a service, that one's; without one, the first that translates TCP or UDP, said so)
   const protos = w.svc ? [w.svc.proto] : ['tcp', 'udp'];
   const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((r) => !!r);

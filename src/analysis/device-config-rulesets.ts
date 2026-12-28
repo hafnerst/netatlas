@@ -48,7 +48,7 @@ export interface RulesetFeatureInput {
     filtersNothing?: readonly string[];
   };
   /** the NAT feature, when the device has one; its inside and outside as its rows say (model/nat-ways.ts natSides) */
-  nat?: { enabled?: boolean; inside: readonly string[]; outside: readonly string[] };
+  nat?: { enabled?: boolean; hairpin?: boolean; inside: readonly string[]; outside: readonly string[] };
   rows: { [k in RulesetKind]: readonly RulesetRow[] };
   /** every row id of the whole model, with repeats: an id is unique per model */
   allIds: Iterable<string>;
@@ -110,7 +110,7 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
   const n = input.nat;
   if (n) {
     if (n.enabled === undefined) blockers.push({ what: 'nat.enabled', why: 'the NAT feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
-    entries.push(['nat', pairs([['enabled', n.enabled], ['inside', n.inside.length ? n.inside.slice().sort() : undefined], ['outside', n.outside.length ? n.outside.slice().sort() : undefined]])]);
+    entries.push(['nat', pairs([['enabled', n.enabled], ['inside', n.inside.length ? n.inside.slice().sort() : undefined], ['outside', n.outside.length ? n.outside.slice().sort() : undefined], ['hairpin', n.hairpin]])]);
     // two rows can put one interface on both sides (one row alone is a warning of the row)
     for (const i of n.inside.filter((x) => n.outside.indexOf(x) >= 0).sort()) notRepresented.push({ what: `nat.inside.${i}`, why: `the NAT rows make ${i} both an inside and an outside interface (written in both lists)` });
   } else if (nat.length) blockers.push({ what: 'nat_rules', why: 'the device has NAT rows but no NAT feature that owns them' });
@@ -207,7 +207,7 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   const ctx = rulesetCtx(model, dev);
   const out = rulesetFeatures({
     policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups, filtersNothing: groupsFilteringNothing(dev).map((x) => x.group.name) } : undefined,
-    nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, ...natSides(dev, dev.natRules || []) } : undefined,
+    nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, hairpin: typeof nat.values.hairpin === 'boolean' ? nat.values.hairpin : undefined, ...natSides(dev, dev.natRules || []) } : undefined,
     rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
     allIds,
     ctx,

@@ -2092,7 +2092,9 @@ export class Editor {
     const summary = state === 'on' ? `${plural(rows, 'rule')}${inside || outside ? ` · inside ${inside || '?'} → outside ${outside || '?'}` : ''}` : state === 'off' ? `Off${kept}` : state === 'open' ? `on or off not stated${rows ? ' · ' + plural(rows, 'rule') : ''}` : `Off · not stated${kept}`;
     const drop = written ? this.e('div', { class: 'rule-add np-remove' }, [this.e('span', { class: 'help small' }, ['Removes the NAT settings; the rules stay (Ctrl+Z brings it back).']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': 'nat', 'data-index': String(index) }, ['Remove NAT'])]) : null;
     const own = written ? doc.issuesAt(base.concat('services', 'nat')).map((x) => this.issueMsg(x)) : [];
-    return { key: part.key, title: part.title, summary, toggle: this.featureToggle(index, 'nat', 'NAT', state), ...this.featureBody(state, 'nat', index, [base.concat('services', 'nat'), base.concat('nat_rules')], [...own, ...this.partKids(natg), drop]), rulesKey: rows ? 'nat_rules' : undefined, devId: kit.id, info: 'Address translation by the NAT rules, in order: the first that matches translates. The inside and outside interfaces follow from the rules’ interfaces and addresses.' };
+    const hp = (serviceDef('nat') as SvcDef).params.find((p) => p.key === 'hairpin') as SvcParam;
+    const hairpin = written ? this.svcParamField(base.concat('services', 'nat'), hp, 'nat', index) : null;
+    return { key: part.key, title: part.title, summary, toggle: this.featureToggle(index, 'nat', 'NAT', state), ...this.featureBody(state, 'nat', index, [base.concat('services', 'nat'), base.concat('nat_rules')], [...own, ...this.partKids(natg), hairpin, drop]), rulesKey: rows ? 'nat_rules' : undefined, devId: kit.id, info: 'Address translation by the NAT rules, in order: the first that matches translates. The inside and outside interfaces follow from the rules’ interfaces and addresses.' };
   }
 
   /** What the file has that this device can't use: one line each, with its size, its message and Remove (one undo step each). */
