@@ -33,6 +33,8 @@ export interface Capabilities {
   externalTransit: boolean;
   /** physical continuity between paired ports, without an IP stack (a patch panel, a TAP) */
   passThrough: boolean;
+  /** a pass-through device with electronics of its own: it boots, and it can be powered off (a modem, a media converter; not a patch panel or a TAP) */
+  poweredPassThrough: boolean;
   /** may run guests: VMs (the Hypervisor service) and / or containers (the Container engine) */
   canHostGuests: { vms: boolean; containers: boolean };
   /** is a guest: it needs a host and has no ports of its own */
@@ -116,6 +118,7 @@ const NONE: Capabilities = {
   passiveCopy: false,
   externalTransit: false,
   passThrough: false,
+  poweredPassThrough: false,
   canHostGuests: { vms: false, containers: false },
   canBeGuest: null,
   vpnTermination: false,
@@ -202,9 +205,9 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return { ...HOST, sessionBreak: true, settingsClass: 'appliance' };
     case 'wireless_controller':
       return { ...HOST, settingsClass: 'appliance' };
-    case 'modem':
-      // a bridge between the access line and one LAN port, frame for frame (a modem that routes is a router, kind CPE)
-      return { passThrough: true, l2Transit: true, needsPortPairs: true };
+    case 'line_device':
+      // a modem, media converter or repeater: a bridge between two ports, frame for frame (a modem that routes is a router, kind CPE)
+      return { passThrough: true, poweredPassThrough: true, l2Transit: true, needsPortPairs: true };
     case 'pass_through':
       return { passThrough: true, l2Transit: true, needsPortPairs: true };
     case 'ids_ips':

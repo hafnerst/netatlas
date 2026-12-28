@@ -13372,6 +13372,7 @@ inline: false,
 passiveCopy: false,
 externalTransit: false,
 passThrough: false,
+poweredPassThrough: false,
 canHostGuests: { vms: false, containers: false },
 canBeGuest: null,
 vpnTermination: false,
@@ -13435,8 +13436,8 @@ case 'proxy':
 return { ...HOST, sessionBreak: true, settingsClass: 'appliance' };
 case 'wireless_controller':
 return { ...HOST, settingsClass: 'appliance' };
-case 'modem':
-return { passThrough: true, l2Transit: true, needsPortPairs: true };
+case 'line_device':
+return { passThrough: true, poweredPassThrough: true, l2Transit: true, needsPortPairs: true };
 case 'pass_through':
 return { passThrough: true, l2Transit: true, needsPortPairs: true };
 case 'ids_ips':
@@ -13643,7 +13644,7 @@ kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label:
 id: 'modem',
 label: 'Modem',
 plural: 'Modems',
-group: 'network', behaviour: 'modem',
+group: 'network', behaviour: 'line_device',
 tier: 1,
 kinds: [{ id: 'dsl', label: 'DSL modem' }, { id: 'cable', label: 'Cable modem' }, { id: 'fiber_ont', label: 'Fibre terminal (ONT)' }, { id: 'mobile', label: 'LTE / 5G modem' }, OTHER],
 },
@@ -13658,14 +13659,14 @@ kinds: [{ id: 'passive', label: 'Passive TAP' }, { id: 'active', label: 'Active 
 id: 'media_converter',
 label: 'Media converter',
 plural: 'Media converters',
-group: 'network', behaviour: 'pass_through',
+group: 'network', behaviour: 'line_device',
 kinds: [{ id: 'copper_fiber', label: 'Copper to fibre' }, { id: 'fiber_mode', label: 'Multimode to single-mode' }, OTHER],
 },
 {
 id: 'repeater',
 label: 'Repeater',
 plural: 'Repeaters',
-group: 'network', behaviour: 'pass_through',
+group: 'network', behaviour: 'line_device',
 kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
 },
 {
@@ -66095,7 +66096,7 @@ return { state: 'off', since: this.off.get(dev), why };
 }
 const md = this.model.index.devices.get(dev);
 const c = md ? (0, capabilities_1.capabilities)(md) : null;
-if (c && (c.externalTransit || c.passThrough))
+if (c && (c.externalTransit || (c.passThrough && !c.poweredPassThrough)))
 return null;
 return { state: 'on' };
 }

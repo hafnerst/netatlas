@@ -1041,7 +1041,7 @@ export class Engine {
     }
     const md = this.model.index.devices.get(dev);
     const c = md ? capabilities(md) : null;
-    if (c && (c.externalTransit || c.passThrough)) return null;
+    if (c && (c.externalTransit || (c.passThrough && !c.poweredPassThrough))) return null;
     return { state: 'on' };
   }
 

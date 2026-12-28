@@ -163,6 +163,8 @@ links:
     assert.equal(checkCommunication(m, { from: 'pc', to: 'far', service: 'icmp' }).verdict, 'satisfied');
     const s = new Simulation(m);
     s.runTo(70000);
+    // (a TAP passes signals without power; the others have electronics that boot)
+    assert.equal(s.deviceState('x').state, type === 'tap' ? 'passive' : 'operational');
     const ping = () => {
       const t = s.sendTest({ from: 'pc', to: 'far', kind: 'icmp' });
       s.runTo(s.now + 8000);
@@ -172,6 +174,9 @@ links:
     assert.equal(s.powerOff('x'), true);
     s.runTo(s.now + 1000);
     assert.ok(!ping(), 'nothing passes while it is off');
+    assert.equal(s.powerOn('x'), true);
+    s.runTo(s.now + 40000);
+    assert.ok(ping(), 'and again once it is on');
   });
 }
 

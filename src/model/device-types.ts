@@ -31,7 +31,7 @@ export type BaseBehaviour =
   | 'load_balancer'
   | 'proxy'
   | 'wireless_controller'
-  | 'modem'
+  | 'line_device'
   | 'pass_through'
   | 'ids_ips'
   | 'vpn_gateway'
@@ -150,7 +150,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     id: 'modem',
     label: 'Modem',
     plural: 'Modems',
-    group: 'network', behaviour: 'modem',
+    group: 'network', behaviour: 'line_device',
     tier: 1,
     kinds: [{ id: 'dsl', label: 'DSL modem' }, { id: 'cable', label: 'Cable modem' }, { id: 'fiber_ont', label: 'Fibre terminal (ONT)' }, { id: 'mobile', label: 'LTE / 5G modem' }, OTHER],
   },
@@ -165,14 +165,14 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     id: 'media_converter',
     label: 'Media converter',
     plural: 'Media converters',
-    group: 'network', behaviour: 'pass_through',
+    group: 'network', behaviour: 'line_device',
     kinds: [{ id: 'copper_fiber', label: 'Copper to fibre' }, { id: 'fiber_mode', label: 'Multimode to single-mode' }, OTHER],
   },
   {
     id: 'repeater',
     label: 'Repeater',
     plural: 'Repeaters',
-    group: 'network', behaviour: 'pass_through',
+    group: 'network', behaviour: 'line_device',
     kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
   },
   {
