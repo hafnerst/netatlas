@@ -13431,6 +13431,14 @@ case 'access_point':
 return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true, settingsClass: 'appliance' };
 case 'load_balancer':
 return { ...ROUTER, sessionBreak: true, loadBalancing: true, settingsClass: 'appliance_l3' };
+case 'proxy':
+return { ...HOST, sessionBreak: true, settingsClass: 'appliance' };
+case 'wireless_controller':
+return { ...HOST, settingsClass: 'appliance' };
+case 'modem':
+return { passThrough: true, l2Transit: true, needsPortPairs: true };
+case 'pass_through':
+return { passThrough: true, l2Transit: true, needsPortPairs: true };
 case 'ids_ips':
 return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
 case 'vpn_gateway':
@@ -13617,6 +13625,49 @@ modes: [
 ],
 },
 { id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', group: 'network', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
+{
+id: 'proxy',
+label: 'Proxy',
+plural: 'Proxies',
+group: 'network', behaviour: 'proxy',
+kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
+},
+{
+id: 'wireless_controller',
+label: 'Wireless LAN controller',
+plural: 'Wireless LAN controllers',
+group: 'network', behaviour: 'wireless_controller',
+kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
+},
+{
+id: 'modem',
+label: 'Modem',
+plural: 'Modems',
+group: 'network', behaviour: 'modem',
+tier: 1,
+kinds: [{ id: 'dsl', label: 'DSL modem' }, { id: 'cable', label: 'Cable modem' }, { id: 'fiber_ont', label: 'Fibre terminal (ONT)' }, { id: 'mobile', label: 'LTE / 5G modem' }, OTHER],
+},
+{
+id: 'tap',
+label: 'Network TAP',
+plural: 'Network TAPs',
+group: 'network', behaviour: 'pass_through',
+kinds: [{ id: 'passive', label: 'Passive TAP' }, { id: 'active', label: 'Active TAP' }, OTHER],
+},
+{
+id: 'media_converter',
+label: 'Media converter',
+plural: 'Media converters',
+group: 'network', behaviour: 'pass_through',
+kinds: [{ id: 'copper_fiber', label: 'Copper to fibre' }, { id: 'fiber_mode', label: 'Multimode to single-mode' }, OTHER],
+},
+{
+id: 'repeater',
+label: 'Repeater',
+plural: 'Repeaters',
+group: 'network', behaviour: 'pass_through',
+kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
+},
 {
 id: 'ids_ips',
 label: 'IDS/IPS',
@@ -16830,6 +16881,8 @@ aaa: 'aaa',
 syslog: 'syslog',
 monitoring: 'monitoring',
 proxy: 'proxy',
+'proxy/published/#': 'proxyPublished',
+'proxy/allowed/#': 'proxyAllowed',
 load_balancing: 'load_balancing',
 nat: 'nat',
 wireless_controller: 'wireless_controller',
@@ -29978,6 +30031,7 @@ const types_1 = __req("model/types");
 const virtual_1 = __req("model/virtual");
 const ports_1 = __req("analysis/ports");
 const relation_profile_1 = __req("analysis/relation-profile");
+const proxy_1 = __req("analysis/proxy");
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 exports.MQTT_PORT = 1883;
 exports.NTS_PORT = 4460;
@@ -30008,9 +30062,9 @@ if (log) {
 const at = syslogListener(log.values);
 add(at.proto, at.port, 'Syslog collector');
 }
-const px = s.get('proxy');
-if (px && typeof px.values.listener === 'number')
-add('tcp', px.values.listener, 'Proxy');
+const px = (0, proxy_1.proxyOf)(d);
+for (const port of px ? (0, proxy_1.proxyPorts)(px) : [])
+add('tcp', port, 'Proxy');
 const lb = s.get('load_balancing');
 if (lb && typeof lb.values.port === 'number')
 add('tcp', lb.values.port, 'Load balancing');
@@ -30555,6 +30609,78 @@ return out;
 }
 
 };
+__defs["analysis/proxy"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PROXIED_PORTS = void 0;
+exports.proxyOf = proxyOf;
+exports.proxyPorts = proxyPorts;
+exports.clientProxy = clientProxy;
+exports.proxyRefusal = proxyRefusal;
+const ip_1 = __req("model/ip");
+const ipmath_1 = __req("analysis/ipmath");
+exports.PROXIED_PORTS = [80, 443];
+const num = (x) => (typeof x === 'number' ? x : undefined);
+const texts = (x) => (Array.isArray(x) ? x : []);
+function proxyOf(d) {
+const s = d && d.appServices ? d.appServices.get('proxy') : undefined;
+if (!d || !s)
+return null;
+const v = s.values;
+const up = typeof v.upstream === 'string' ? (0, ip_1.parseAddress)(v.upstream) : null;
+const listener = num(v.listener);
+const reverse = v.mode === 'reverse';
+const published = [];
+if (reverse) {
+if (listener !== undefined && up)
+published.push({ name: '', port: listener, servers: [], address: up, serverPort: num(v.upstream_port) || listener });
+for (const x of s.lists.published || []) {
+const port = num(x.port);
+if (port !== undefined)
+published.push({ name: String(x.name || ''), port, servers: texts(x.servers), serverPort: num(x.server_port) || port });
+}
+}
+return {
+device: d.id,
+mode: reverse ? 'reverse' : 'forward',
+listener: reverse ? undefined : listener,
+clients: reverse ? [] : texts(v.clients),
+...(!reverse && up ? { parent: { address: up, port: num(v.upstream_port) || 3128 } } : {}),
+allowed: reverse ? [] : (s.lists.allowed || []).map((x) => ({ to: String(x.destination || 'any'), port: num(x.port) })),
+published,
+};
+}
+function proxyPorts(p) {
+const all = p.mode === 'forward' ? (p.listener === undefined ? [] : [p.listener]) : p.published.map((x) => x.port);
+return Array.from(new Set(all)).sort((a, b) => a - b);
+}
+function clientProxy(m, client, port, to) {
+if (exports.PROXIED_PORTS.indexOf(port) < 0)
+return null;
+const found = [];
+for (const d of m.devices) {
+const p = d.id === client ? null : proxyOf(d);
+if (p && p.mode === 'forward' && p.listener !== undefined && p.clients.indexOf(client) >= 0)
+found.push(p);
+}
+found.sort((a, b) => (a.device < b.device ? -1 : 1));
+return found.length && found[0].device !== to ? found[0] : null;
+}
+function proxyRefusal(p, to, port) {
+if (!p.allowed.length)
+return '';
+const fits = (x) => {
+if (x.port !== undefined && x.port !== port)
+return false;
+if (x.to === 'any')
+return true;
+const net = (0, ip_1.parsePrefix)(x.to, false);
+return !!net && (0, ipmath_1.inPrefix)(net, to);
+};
+return p.allowed.some(fits) ? '' : `${p.device} does not allow ${(0, ipmath_1.formatAddr)(to)} port ${port}: it is none of its allowed destinations`;
+}
+
+};
 __defs["analysis/separation"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -30733,7 +30859,9 @@ pppoe: ['interfaces', 'pool', 'gateway', 'dns', 'session_limit', 'new_address', 
 aaa: ['protocol', 'secret', 'clients'],
 syslog: ['port', 'transport', 'senders'],
 monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
-proxy: ['mode', 'listener', 'upstream', 'upstream_port'],
+proxy: ['mode', 'listener', 'clients', 'upstream', 'upstream_port', 'published', 'allowed'],
+proxyPublished: ['name', 'port', 'servers', 'server_port'],
+proxyAllowed: ['destination', 'port'],
 load_balancing: ['virtual_address', 'port', 'backends', 'algorithm', 'snat'],
 nat: ['enabled'],
 wireless_controller: [],
@@ -32770,14 +32898,38 @@ id: 'proxy',
 label: 'Proxy',
 badge: 'PRX',
 help: 'Ends client connections and opens its own to the upstream.',
-support: { level: 'modeled', does: 'Ends each client connection and opens its own to the upstream (a full TCP proxy), with its connect and client timeouts.', not: 'caching, HTTP semantics, TLS inspection.' },
-types: [...SERVERS, 'firewall'],
+support: { level: 'modeled', does: 'Ends each client connection and opens its own: a forward proxy to the address its client asks for (or to its parent), a reverse proxy to a server of the published service, by turns.', not: 'caching, HTTP semantics, logins at the proxy, TLS inspection.' },
+types: ['proxy', ...SERVERS, 'firewall'],
+builtIn: ['proxy'],
 needs: routedFirewall,
 params: [
 { key: 'mode', label: 'Mode', type: 'enum', required: true, options: [{ id: 'forward', label: 'Forward proxy' }, { id: 'reverse', label: 'Reverse proxy' }], help: 'Forward: clients reach out through it. Reverse: it fronts a server.' },
-{ key: 'listener', label: 'Listener port', type: 'port', ...PORT, required: true, help: 'The port its clients connect to.', placeholder: '3128' },
-{ key: 'upstream', label: 'Upstream address', type: 'address', required: (v) => v.mode === 'reverse', help: 'Where it sends requests (a reverse proxy’s server, a forward proxy’s parent).' },
+{ key: 'listener', label: 'Listener port', type: 'port', ...PORT, required: (v) => v.mode !== 'reverse' || v.upstream !== undefined, help: 'The port its clients connect to.', placeholder: '3128' },
+{ key: 'clients', label: 'Clients', type: 'devices', when: (v) => v.mode !== 'reverse', help: 'Devices whose web connections (TCP 80, 443) go through it.' },
+{ key: 'upstream', label: 'Upstream address', type: 'address', help: 'Forward: a parent proxy, if any. Reverse: the server of the listener port.' },
 { key: 'upstream_port', label: 'Upstream port', type: 'port', ...PORT, required: (v) => v.upstream !== undefined, when: (v) => v.upstream !== undefined, help: 'The upstream’s port.', placeholder: '443' },
+],
+lists: [
+{
+key: 'published',
+label: 'Published services',
+item: 'published service',
+params: [
+{ key: 'name', label: 'Name', type: 'text', required: true, help: 'What it publishes.', placeholder: 'Web shop' },
+{ key: 'port', label: 'Listener port', type: 'port', ...PORT, required: true, help: 'The port clients connect to.', placeholder: '443' },
+{ key: 'servers', label: 'Servers', type: 'devices', required: true, help: 'The devices that answer, by turns.' },
+{ key: 'server_port', label: 'Server port', type: 'port', ...PORT, help: 'The servers’ port (the listener’s if empty).', placeholder: '8443' },
+],
+},
+{
+key: 'allowed',
+label: 'Allowed destinations',
+item: 'allowed destination',
+params: [
+{ key: 'destination', label: 'Destination', type: 'prefix', required: true, help: 'An address, a network, or any.', placeholder: '203.0.113.0/24' },
+{ key: 'port', label: 'Port', type: 'port', ...PORT, help: 'Only this port (every one if empty).', placeholder: '443' },
+],
+},
 ],
 },
 {
@@ -32839,7 +32991,8 @@ label: 'Wireless controller',
 badge: 'WLC',
 help: 'Manages the access points that name it as their controller (CAPWAP control).',
 support: { level: 'modeled', does: 'The CAPWAP control channel to its access points (echo requests at the RFC 5415 interval).', not: 'firmware and radio management (channels, power).' },
-types: ['server', 'vm', 'system'],
+types: ['wireless_controller', 'server', 'vm', 'system'],
+builtIn: ['wireless_controller'],
 needs: systemHost,
 params: [],
 },
@@ -52246,7 +52399,7 @@ const PROTOCOL_BLOCKS = [`${D}.protocols`, `${D}.interfaces.#.protocols`, `${D}.
 const RULESET_ROWS = [`${D}.communication_matrix.#`, `${D}.nat_rules.#`];
 const RULES = [
 ...R('id', 'group', `${D}.group`, 'groups.#.parent', 'views.#.focus.group', 'views.#.collapse.#', 'experiments.#.scope.group'),
-...R('id', 'device', `${D}.host`, `${S}.container_engine.networks.#.hosts.#`, `${S}.aaa.clients.#`, `${S}.syslog.senders.#`, `${S}.monitoring.targets.#`, `${S}.load_balancing.backends.#`, `${S}.wireless.controller`, `${S}.applications.#.broker`, `${D}.protocols.*.import.#.peer`, `${D}.protocols.*.export.#.peer`, 'expectations.#.boundary', 'views.#.devices.#', 'experiments.#.scope.device', 'relations.#.attrs.primary', 'relations.#.attrs.secondary'),
+...R('id', 'device', `${D}.host`, `${S}.container_engine.networks.#.hosts.#`, `${S}.aaa.clients.#`, `${S}.proxy.clients.#`, `${S}.proxy.published.#.servers.#`, `${S}.syslog.senders.#`, `${S}.monitoring.targets.#`, `${S}.load_balancing.backends.#`, `${S}.wireless.controller`, `${S}.applications.#.broker`, `${D}.protocols.*.import.#.peer`, `${D}.protocols.*.export.#.peer`, 'expectations.#.boundary', 'views.#.devices.#', 'experiments.#.scope.device', 'relations.#.attrs.primary', 'relations.#.attrs.secondary'),
 ...R('id', 'network', `${S}.dhcp.scopes.#.network`),
 ...R('id', 'relation', ...RULESET_ROWS.map((r) => `${r}.relation`)),
 ...R('id', ['link', 'relation', 'network'], 'relations.#.over.#'),
@@ -55495,6 +55648,19 @@ load_balancer: [
 ['circle', { cx: 5, cy: 12, r: 2.5 }],
 ['path', { d: 'M7.5 12h4M11.5 12l7-6.5M11.5 12l7 6.5M11.5 12h7M16.5 4.5l2 1-1 2M16.5 19.5l2-1-1-2M17 10l2 2-2 2' }],
 ],
+proxy: [
+['rect', { x: 8, y: 4, width: 8, height: 16, rx: 1.5 }],
+['path', { d: 'M1.5 12H8M16 12h6.5M5.5 9.5 8 12l-2.5 2.5M20 9.5l2.5 2.5-2.5 2.5M12 7.5v2M12 14.5v2' }],
+],
+wireless_controller: [
+['rect', { x: 3, y: 14, width: 18, height: 6.5, rx: 1.5 }],
+['path', { d: 'M5.5 7.5a9.2 9.2 0 0 1 13 0M8.3 10.3a5.2 5.2 0 0 1 7.4 0M12 12v2M6.5 17.25h.01M9.5 17.25h.01M13 17.25h5' }],
+],
+modem: [
+['rect', { x: 3, y: 8, width: 18, height: 9, rx: 1.5 }],
+['path', { d: 'M6 12.5c1-2.5 2-2.5 3 0s2 2.5 3 0M14.5 14v-3h3v3M6 17v2.5M18 17v2.5' }],
+],
+repeater: [['path', { d: 'M1.5 12H7M7 5.5v13l10-6.5zM17 12h5.5M20 9.5l2.5 2.5-2.5 2.5' }]],
 ids_ips: [
 ['path', { d: 'M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6zM6.5 12s2-3.2 5.5-3.2 5.5 3.2 5.5 3.2-2 3.2-5.5 3.2-5.5-3.2-5.5-3.2z' }],
 ['circle', { cx: 12, cy: 12, r: 1.3 }],
@@ -55603,6 +55769,7 @@ generic: [
 ...equipment_icons_1.EQUIPMENT_GLYPHS,
 };
 GLYPHS.eq_controller_plc = GLYPHS.plc;
+GLYPHS.media_converter = GLYPHS.converter;
 GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 function iconName(type, layer3) {
 if ((0, device_types_1.isEquipmentType)(type))
@@ -77487,6 +77654,7 @@ const tcp_1 = __req("analysis/sim/tcp");
 const params_1 = __req("analysis/sim/params");
 const ports_1 = __req("analysis/ports");
 const dns_1 = __req("model/dns");
+const proxy_1 = __req("analysis/proxy");
 const relation_profile_1 = __req("analysis/relation-profile");
 const capabilities_1 = __req("model/capabilities");
 const separation_1 = __req("analysis/separation");
@@ -77582,6 +77750,7 @@ this.sessionPortCache = new Map();
 this.convN = 0;
 this.appListening = new Map();
 this.lastPkt = 0;
+this.proxyTurns = new Map();
 this.probeState = new Map();
 this.unevalSaid = new Set();
 this.P = P;
@@ -78090,6 +78259,14 @@ t.resolved = `${name} = ${(0, ipmath_1.formatAddr)(r.addr)} (DNS: ${(0, params_1
 this.begin(t);
 });
 return;
+}
+const px = t.kind === 'tcp' && !t.ask && t.source !== 'upstream' && t.source !== 'health' && t.source !== 'probe' ? (0, proxy_1.clientProxy)(this.P.m, dev, t.port, this.e.ownerOf(t.dst) || undefined) : null;
+const at = px ? this.firstAddr(px.device) : null;
+if (px && at) {
+t.ask = { proxy: px.device, addr: t.dst, port: t.port };
+this.e.note('note', 'tcp', dev, px.device, 'via proxy', '', `Test ${t.series}: ${dev} asks its proxy ${px.device} (${(0, ipmath_1.formatAddr)(at)}:${px.listener}) for ${(0, ipmath_1.formatAddr)(t.dst)}:${t.port}`);
+t.dst = at;
+t.port = px.listener;
 }
 const pick = this.pickSource(dev, t.dst, t.via);
 if ('why' in pick) {
@@ -78957,6 +79134,11 @@ return { kind: 'answered', by, byAddr: (0, ipmath_1.formatAddr)(pkt.src) };
 answered(c, pkt) {
 const t = c.test;
 const got = c.tcp.received;
+if (t && t.refused) {
+this.finish(t, false, t.refused, { kind: 'refused', by: c.dev === t.from ? this.e.ownerOf(c.remote) || undefined : undefined });
+this.close(c, 'closes the connection');
+return;
+}
 if (c.front) {
 const front = c.front;
 this.e.note('message', 'tcp', c.dev, this.e.ownerOf(front.remote) || '', 'relayed', '', `${c.dev} passes the answer of ${(0, ipmath_1.formatAddr)(c.remote)}:${c.rport} back to ${(0, ipmath_1.formatAddr)(front.remote)}:${front.rport}`);
@@ -78982,9 +79164,9 @@ if (caps.loadBalancing && !c.upstream) {
 this.proxy(c, pkt);
 return;
 }
-const px = svcOf(this.P.m, c.dev, 'proxy');
-if (px && px.values.listener === c.lport && !c.upstream) {
-this.proxyService(c, px.values);
+const px = (0, proxy_1.proxyOf)(this.P.m.index.devices.get(c.dev));
+if (px && (0, proxy_1.proxyPorts)(px).indexOf(c.lport) >= 0 && !c.upstream) {
+this.proxyService(c, px);
 return;
 }
 if (caps.sessionBreak && caps.securityGateway && !c.upstream) {
@@ -79234,30 +79416,67 @@ const m = this.msg('udp', 'UDP answer', `UDP ← ${(0, ipmath_1.formatAddr)(r.lo
 this.sendPkt(dev, r.local, r.client, r.vrf, m, { proto: 'udp', num: 17, sport: r.lport, dport: r.cport }, 8 + UDP_RESPONSE, false, this.e.ownerOf(r.client) || '', r.conv || this.newConv('udp'));
 return true;
 }
-proxyService(front, v) {
+proxyService(front, p) {
 const dev = front.dev;
-const up = typeof v.upstream === 'string' ? (0, ip_1.parseAddress)(v.upstream) : null;
-const port = typeof v.upstream_port === 'number' ? v.upstream_port : exports.DEFAULT_TCP_PORT;
+const asked = this.tests.filter((t) => !!t.conn && t.conn.conv === front.conv && t.conn.dev !== dev).pop();
+const ask = asked && asked.ask;
+let up = null;
+let port = 0;
+let why = '';
+if (p.mode === 'reverse') {
+const s = p.published.find((x) => x.port === front.lport);
+port = s.serverPort;
+const on = s.servers.filter((x) => this.e.deviceOn(x) && !!this.firstAddr(x));
+const k = `${dev}|${s.port}`;
+const turn = this.proxyTurns.get(k) || 0;
+this.proxyTurns.set(k, turn + 1);
+up = s.address || (on.length ? this.firstAddr(on[turn % on.length]) : null);
+if (!up)
+why = '502 Bad Gateway: no server of its published service is up';
+}
+else if (!ask) {
+if (p.parent)
+({ address: up, port } = p.parent);
+else
+why = '400 Bad Request: the client names no destination';
+}
+else {
+why = (0, proxy_1.proxyRefusal)(p, ask.addr, ask.port);
+if (why)
+why = '403 Forbidden: ' + why;
+else if (p.parent)
+({ address: up, port } = p.parent);
+else
+({ addr: up, port } = ask);
+}
 if (!up) {
-this.e.note('note', 'tcp', dev, '', 'no upstream', '', `${dev} is a forward proxy without a parent: it would open a connection to the address the client asks for, which a simulated test does not name — it answers with an error (a limitation of the simulation)`);
-this.sendData(front, 200, 'an error: 502 Bad Gateway (no destination named)');
+this.proxyError(front, why);
 return;
 }
 const target = this.e.ownerOf(up) || '';
-this.e.note('message', 'tcp', dev, target, 'proxied', '', `${dev} (${v.mode} proxy) ends the connection of ${(0, ipmath_1.formatAddr)(front.remote)}:${front.rport} at port ${front.lport} and opens its own to ${(0, ipmath_1.formatAddr)(up)}:${port}`);
+this.e.note('message', 'tcp', dev, target, 'proxied', '', `${dev} (${p.mode} proxy) ends the connection of ${(0, ipmath_1.formatAddr)(front.remote)}:${front.rport} at port ${front.lport} and opens its own to ${(0, ipmath_1.formatAddr)(up)}:${port}`);
 const t = this.run({ from: dev, target, dst: up, kind: 'tcp', port, source: 'upstream', series: `${dev} → ${target || (0, ipmath_1.formatAddr)(up)} (proxy upstream)`, front, timeout: { value: 3600000 } });
 if (typeof t === 'string') {
-this.sendData(front, 200, `an error: 502 Bad Gateway (${t})`);
+this.proxyError(front, `502 Bad Gateway: ${t}`);
 return;
 }
+if (p.mode === 'forward' && p.parent && ask)
+t.ask = { proxy: target, addr: ask.addr, port: ask.port };
 if (t.conn) {
 t.conn.front = front;
 front.upstream = t.conn;
 }
 t.onDone = (x) => {
-if (!x.ok)
-this.upstreamFailed(x.conn || front, x.result, front);
+if (!x.ok && front.state === 'ESTABLISHED')
+this.proxyError(front, `502 Bad Gateway: ${x.result}`);
 };
+}
+proxyError(front, why) {
+this.e.note('drop', 'tcp', front.dev, '', 'proxy error', '', `${front.dev} answers ${(0, ipmath_1.formatAddr)(front.remote)} with an error: ${why}`);
+for (const t of this.tests)
+if (!t.done && t.conn && t.conn.conv === front.conv && t.conn.dev !== front.dev)
+t.refused = `${front.dev} answered ${why}`;
+this.sendData(front, 200, `an error: ${why}`);
 }
 upstreamFailed(c, why, front) {
 const f = front || c.front;

@@ -249,15 +249,38 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Proxy',
     badge: 'PRX',
     help: 'Ends client connections and opens its own to the upstream.',
-    support: { level: 'modeled', does: 'Ends each client connection and opens its own to the upstream (a full TCP proxy), with its connect and client timeouts.', not: 'caching, HTTP semantics, TLS inspection.' },
+    support: { level: 'modeled', does: 'Ends each client connection and opens its own: a forward proxy to the address its client asks for (or to its parent), a reverse proxy to a server of the published service, by turns.', not: 'caching, HTTP semantics, logins at the proxy, TLS inspection.' },
     types: ['proxy', ...SERVERS, 'firewall'],
     builtIn: ['proxy'],
     needs: routedFirewall,
     params: [
       { key: 'mode', label: 'Mode', type: 'enum', required: true, options: [{ id: 'forward', label: 'Forward proxy' }, { id: 'reverse', label: 'Reverse proxy' }], help: 'Forward: clients reach out through it. Reverse: it fronts a server.' },
-      { key: 'listener', label: 'Listener port', type: 'port', ...PORT, required: true, help: 'The port its clients connect to.', placeholder: '3128' },
-      { key: 'upstream', label: 'Upstream address', type: 'address', required: (v) => v.mode === 'reverse', help: 'Where it sends requests (a reverse proxy’s server, a forward proxy’s parent).' },
+      { key: 'listener', label: 'Listener port', type: 'port', ...PORT, required: (v) => v.mode !== 'reverse' || v.upstream !== undefined, help: 'The port its clients connect to.', placeholder: '3128' },
+      { key: 'clients', label: 'Clients', type: 'devices', when: (v) => v.mode !== 'reverse', help: 'Devices whose web connections (TCP 80, 443) go through it.' },
+      { key: 'upstream', label: 'Upstream address', type: 'address', help: 'Forward: a parent proxy, if any. Reverse: the server of the listener port.' },
       { key: 'upstream_port', label: 'Upstream port', type: 'port', ...PORT, required: (v) => v.upstream !== undefined, when: (v) => v.upstream !== undefined, help: 'The upstream’s port.', placeholder: '443' },
+    ],
+    lists: [
+      {
+        key: 'published',
+        label: 'Published services',
+        item: 'published service',
+        params: [
+          { key: 'name', label: 'Name', type: 'text', required: true, help: 'What it publishes.', placeholder: 'Web shop' },
+          { key: 'port', label: 'Listener port', type: 'port', ...PORT, required: true, help: 'The port clients connect to.', placeholder: '443' },
+          { key: 'servers', label: 'Servers', type: 'devices', required: true, help: 'The devices that answer, by turns.' },
+          { key: 'server_port', label: 'Server port', type: 'port', ...PORT, help: 'The servers’ port (the listener’s if empty).', placeholder: '8443' },
+        ],
+      },
+      {
+        key: 'allowed',
+        label: 'Allowed destinations',
+        item: 'allowed destination',
+        params: [
+          { key: 'destination', label: 'Destination', type: 'prefix', required: true, help: 'An address, a network, or any.', placeholder: '203.0.113.0/24' },
+          { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'Only this port (every one if empty).', placeholder: '443' },
+        ],
+      },
     ],
   },
   {

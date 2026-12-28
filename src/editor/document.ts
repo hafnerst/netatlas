@@ -947,6 +947,8 @@ export class ModelDoc {
         syslog: 'syslog',
         monitoring: 'monitoring',
         proxy: 'proxy',
+        'proxy/published/#': 'proxyPublished',
+        'proxy/allowed/#': 'proxyAllowed',
         load_balancing: 'load_balancing',
         nat: 'nat',
         wireless_controller: 'wireless_controller',
