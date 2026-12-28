@@ -322,11 +322,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'NAT',
     badge: 'NAT',
     help: 'Translates addresses by the device’s NAT rules.',
-    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of the protocols the row names (TCP, UDP, both or ANY: every protocol), at the interface whose network holds the row’s outside address, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ALGs, hairpinning, port-block allocation.' },
+    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of the protocols the row names (TCP, UDP, both or ANY: every protocol), at the interface whose network holds the row’s outside address, with the translations for the replies; with hairpin, port forwards from the other interfaces too.', not: 'rows outside these semantics (they are marked not simulated), ALGs, port-block allocation.' },
     types: ['router', 'switch', 'firewall', 'load_balancer', 'vpn_gateway', 'vm', 'system'],
     needs: (c) => (!c.l3Forward ? 'NAT is a Layer 3 forwarder’s: it routes nothing' : null),
     params: [
       { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
+      { key: 'hairpin', label: 'Hairpin NAT', type: 'bool', help: 'Yes: inside clients reach a published server at its outside address too.' },
     ],
   },
   {

@@ -627,7 +627,7 @@ it.
   row translates its `p-type` only: with TCP or UDP, ICMP and other
   protocols leave untranslated; `ANY` takes them all); an ICMP error about a translated packet goes back to the
   inside host with its quoted header translated back (PMTUD through NAT) —
-  (no port exhaustion, no hairpin NAT); a NAT row with an empty or invalid
+  (no port exhaustion; hairpin NAT only with `services.nat.hairpin`); a NAT row with an empty or invalid
   field, or a NAT service without `enabled`, is not simulated, and the log
   says so. A DNAT row's `network-interface` is not checked. The path tracer
   takes a container for reachable from outside its host only on the ports

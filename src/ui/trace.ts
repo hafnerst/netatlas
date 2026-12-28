@@ -811,7 +811,7 @@ function hopRows(doc: Document, tb: HTMLElement, hops: Hop[], prefix: string, de
     const tags: Array<Node | string> = [];
     if (h.vrf) tags.push(el(doc, 'span', { class: 'th-tag' }, ['VRF ' + h.vrf]));
     if (h.ecmp > 1) tags.push(el(doc, 'span', { class: 'th-tag' }, [`equal-cost ${h.branch + 1} of ${h.ecmp}`]));
-    if (h.nat) tags.push(el(doc, 'span', { class: 'th-tag', title: h.nat === 'snat' ? 'The source address becomes the host’s' : h.forward ? `A port forward (${h.forward.rule}): to ${h.forward.to}${h.forward.toPort !== undefined ? ':' + h.forward.toPort : ''}` : 'To a published port of a container' }, [h.nat.toUpperCase()]));
+    for (const nat of h.forward && h.nat === 'snat' ? (['dnat', 'snat'] as const) : h.nat ? [h.nat] : []) tags.push(el(doc, 'span', { class: 'th-tag', title: nat === 'snat' ? 'The source address becomes the host’s' : h.forward ? `A port forward (${h.forward.rule}): to ${h.forward.to}${h.forward.toPort !== undefined ? ':' + h.forward.toPort : ''}` : 'To a published port of a container' }, [nat.toUpperCase()]));
     const addrs: Array<Node | string> = [];
     if (h.inAddr) addrs.push(`in ${h.inAddr}`);
     if (h.outAddr) addrs.push(`${addrs.length ? ' · ' : ''}out ${h.outAddr}`);

@@ -128,7 +128,13 @@ policy, results, the support catalog) instead of writing parallel ones.
   `test/routes.test.mjs` (`ROUTE_DEVICE_TYPES`) and
   `test/type-filter.test.mjs`, `STARRED` in
   `test/equipment-icons.test.mjs` and the self-test section
-  `edit-forms`. A public example: `CATALOG` in
+  `edit-forms`. A pass-through type with electronics is
+  `poweredPassThrough`, or the simulation shows it as passive and it can't be
+  powered off. In `test/examples/device-types.yaml` the new device is cabled
+  in: one without a cable moves the layout and breaks `ports`, `strategies`
+  and the self-test. A changed device count of a public example also breaks
+  `drawio-browser`, `report-browser` and the self-test sections `viewer`,
+  `focus-mode` and `analyze-view`. A public example: `CATALOG` in
   `scripts/gen-examples.mjs`, `EXAMPLES.length` in
   `src/app/selftest/toolbar.ts`, the list and `INTERNAL_EXAMPLES.length`
   in `test/menu.test.mjs`, the file counts in `test/interfaces.test.mjs`,
@@ -439,6 +445,17 @@ does. Write each rule once and import it on both sides:
   exponential on a crafted model. A scope that follows a chain over
   non-IP interconnects keeps every end of a point-to-point one, or the
   cut-down model disagrees with the full one.
+* **Proxies** are decided only in `analysis/proxy.ts`: who a client's proxy
+  is, what a proxy refuses, what a reverse proxy publishes. The check
+  (`proxiedCheck` in `communication.ts`) and `sim/transport.ts` read it.
+* **A port forward is part of the walk** (`forwardOf` in `trace.ts`): it comes
+  before the device's input rules, and the forwarding rules decide the rest.
+  The end the traffic really reaches is `trace.inside`, not `trace.dest`: a
+  listener, an answer or a proxy behind it reads `inside` first. A hop's
+  earlier notes are kept when the walk goes on from it.
+* **What a device depends on** (DNS, DHCP, a proxy …) is listed only in
+  `analysis/dependencies.ts`. What breaks and the execution scope read it: a
+  dependency that is missing there is left out of a cut-down simulation.
 * **Management-only requests:** what a Security gateway or an IDS/IPS asks
   the servers its settings name is decided by `managementRefusal` /
   `managementEnds` (`analysis/service-clients.ts`) on both sides.

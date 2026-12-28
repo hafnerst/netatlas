@@ -105,7 +105,7 @@ import { SeparationSim } from './separation';
 import { managementRefusal } from '../service-clients';
 import { domainOf, otherDomain } from '../separation';
 import { filtersBridged, policyKind } from '../policy';
-import { dnatFor, dnatMeant, natNotSimulated, natOf, snatFor, snatMeant, NatFeature } from '../nat';
+import { dnatFor, dnatMeant, hairpins, natNotSimulated, natOf, snatFor, snatMeant, NatFeature } from '../nat';
 
 /** A packet's fragments that have not all arrived within this are dropped (Linux ipfrag_time 30 s). */
 export const REASSEMBLY_MS = 30000;
@@ -2911,6 +2911,17 @@ export class Engine {
     }
     // the NAT rules: from a row's network-interface out of the interface its translation-ip belongs to, a source its SNAT row names (analysis/nat.ts)
     const nat = natOf(this.model, dev);
+    // hairpin NAT: a port forward back out of the interface it came in on takes the device's address there, or the server answers the client directly
+    if (nat && hairpins(nat, from.id, out.id) && this.forwarded(dev, pkt)) {
+      const a = out.addrs.find((x) => x.addr.version === pkt.src.version);
+      if (a) {
+        const sport = natPort(pkt.l4, 'src');
+        const port = this.translate(dev, a.addr, pkt, from.vrf, true);
+        const moved = port !== sport && port !== undefined;
+        this.note('route', pkt.msg.protocol, dev, '', 'Hairpin NAT', '', `${dev} translates the source (hairpin NAT, back out of ${out.id}): ${formatAddr(pkt.src)}${moved ? ':' + sport : ''} → ${formatAddr(a.addr)}${moved ? ':' + port : ''} (${pkt.msg.label})`, this.now, pkt.msg);
+        return { ...pkt, src: a.addr, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'src', port as number) : pkt.l4 };
+      }
+    }
     if (nat) {
       const rule = snatFor(nat, from.id, out.id, pkt.src, pkt.l4 ? pkt.l4.proto : '', pkt.dst);
       if (rule && rule.type === 'NO_NAT') {
@@ -2940,6 +2951,13 @@ export class Engine {
     const moved = port !== sport && port !== undefined;
     this.note('route', pkt.msg.protocol, dev, '', 'SNAT', '', `${dev} translates the source (masquerade, network ${b.name}): ${formatAddr(pkt.src)}${moved ? ':' + sport : ''} → ${formatAddr(a.addr)}${moved ? ':' + port : ''} out of ${out.id} (${pkt.msg.label})`, this.now, pkt.msg);
     return { ...pkt, src: a.addr, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'src', port as number) : pkt.l4 };
+  }
+
+  /** Did this device's port forward give the packet its destination (`dnat`)? */
+  private forwarded(dev: string, pkt: Pkt): boolean {
+    const l4 = pkt.l4;
+    if (l4 && l4.sport !== undefined && l4.dport !== undefined && this.dnatTable.has(`${dev}|${formatAddr(pkt.dst)}|${l4.dport}|${formatAddr(pkt.src)}|${l4.sport}`)) return true;
+    return this.dnatWhole.has(`${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${l4 ? l4.proto : ''}`);
   }
 
   /** A packet to a container host's own address: the reply to a translated packet, or to a published port, goes on to its container. */
