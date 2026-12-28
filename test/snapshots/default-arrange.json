@@ -673,48 +673,48 @@
  },
  "device-types.yaml physical": {
   "positions": [
-   "access 1225 1334",
-   "ap 1480 1334",
+   "access 256 1301",
+   "ap 482 1301",
    "core 1099 876",
-   "desktop 1110 1540",
+   "desktop 127 1507",
    "edge 1229 382",
    "fw 1235 651",
-   "host 190 1678",
+   "host 1532 1678",
    "ips 912 651",
    "isp 1099 83",
-   "laptop 1595 1540",
+   "laptop 612 1507",
    "lb 1845 1099",
-   "mc 1227 1117",
+   "mc 244 1094",
    "modem 725 382",
-   "nas 494 1333",
-   "nms 536 1678",
-   "pp 1465 1117",
+   "nas 1228 1333",
+   "nms 1186 1678",
+   "pp 482 1094",
    "proxy 2071 1099",
-   "rep 1369 1540",
-   "sep 494 1122",
+   "rep 386 1507",
+   "sep 1228 1122",
    "tap 1486 382",
    "vpn-gw 1003 382",
-   "wlc 840 1678"
+   "wlc 882 1678"
   ],
-  "scene": "6202c968b3c238e9"
+  "scene": "582b3088ce4bcede"
  },
  "device-types.yaml logical": {
   "positions": [
-   "api 417 1387",
-   "app-vm 418 1017",
-   "app-vm/bridge 630 1229",
-   "core 97 1255",
-   "edge 1500 618",
-   "fw 946 601",
-   "host 905 1220",
-   "isp 1211 82",
-   "lb 1158 1700",
-   "nas 1105 993",
-   "nms 802 1367",
-   "proxy 1158 1854",
-   "vpn-gw 1840 607"
+   "api 191 1435",
+   "app-vm 192 1065",
+   "app-vm/bridge 404 1277",
+   "core 97 1653",
+   "edge 1589 675",
+   "fw 520 658",
+   "host 879 1268",
+   "isp 716 82",
+   "lb 1247 1544",
+   "nas 679 1041",
+   "nms 576 1415",
+   "proxy 1247 1698",
+   "vpn-gw 1929 664"
   ],
-  "scene": "2036219e65233388"
+  "scene": "50d795bd92b9d684"
  },
  "home-network.yaml physical": {
   "positions": [
