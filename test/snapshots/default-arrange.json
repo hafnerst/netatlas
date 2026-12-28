@@ -673,8 +673,8 @@
  },
  "device-types.yaml physical": {
   "positions": [
-   "access 242 1301",
-   "ap 497 1301",
+   "access 256 1301",
+   "ap 482 1301",
    "core 1099 876",
    "desktop 127 1507",
    "edge 1229 382",
@@ -684,10 +684,11 @@
    "isp 1099 83",
    "laptop 612 1507",
    "lb 1845 1099",
-   "mc 369 1094",
+   "mc 244 1094",
    "modem 725 382",
    "nas 1228 1333",
    "nms 1186 1678",
+   "pp 482 1094",
    "proxy 2071 1099",
    "rep 386 1507",
    "sep 1228 1122",
@@ -695,7 +696,7 @@
    "vpn-gw 1003 382",
    "wlc 882 1678"
   ],
-  "scene": "13d391aa78a4f41f"
+  "scene": "582b3088ce4bcede"
  },
  "device-types.yaml logical": {
   "positions": [

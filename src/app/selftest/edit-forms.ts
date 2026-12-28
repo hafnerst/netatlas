@@ -24,6 +24,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['tap', '', 'ifaces,other'],
   ['media_converter', '', 'ifaces,other'],
   ['repeater', '', 'ifaces,other'],
+  ['patch_panel', '', 'ifaces,other'],
   ['server', '', 'ifaces,routing,netservices,other'],
   ['storage', '', 'ifaces,routing,netservices,other'],
   ['vm', '', 'guest,ifaces,routing,netservices,other'],

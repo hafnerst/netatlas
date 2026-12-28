@@ -33,6 +33,8 @@ export interface Capabilities {
   externalTransit: boolean;
   /** physical continuity between paired ports, without an IP stack (a patch panel, a TAP) */
   passThrough: boolean;
+  /** its ports come as a front and a back each, joined in pairs (a patch panel) */
+  panelPorts: boolean;
   /** a pass-through device with electronics of its own: it boots, and it can be powered off (a modem, a media converter; not a patch panel or a TAP) */
   poweredPassThrough: boolean;
   /** may run guests: VMs (the Hypervisor service) and / or containers (the Container engine) */
@@ -119,6 +121,7 @@ const NONE: Capabilities = {
   externalTransit: false,
   passThrough: false,
   poweredPassThrough: false,
+  panelPorts: false,
   canHostGuests: { vms: false, containers: false },
   canBeGuest: null,
   vpnTermination: false,
@@ -210,6 +213,8 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return { passThrough: true, poweredPassThrough: true, l2Transit: true, needsPortPairs: true };
     case 'pass_through':
       return { passThrough: true, l2Transit: true, needsPortPairs: true };
+    case 'patch_panel':
+      return { passThrough: true, panelPorts: true, l2Transit: true, needsPortPairs: true };
     case 'ids_ips':
       return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
     case 'vpn_gateway':

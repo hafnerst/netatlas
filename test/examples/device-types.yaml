@@ -1,8 +1,8 @@
 # NetAtlas example: every device type
 #
-# A small campus that uses each of the 21 network device types once or
+# A small campus that uses each of the 22 network device types once or
 # more: cloud, modem, router, vpn_gateway, tap, firewall, ids_ips,
-# load_balancer, proxy, wireless_controller, media_converter, repeater,
+# load_balancer, proxy, wireless_controller, media_converter, repeater, patch_panel,
 # security_gateway, switch, ap, endpoint, server, vm, container, storage
 # and system.
 netatlas: 1
@@ -70,6 +70,14 @@ devices:
     port_pairs:
       - {a: a, b: b}
     interfaces: [a, b]
+  - id: pp
+    label: pp1
+    type: patch_panel
+    kind: copper
+    group: office
+    port_pairs:
+      - {a: front-1, b: back-1}
+    interfaces: [front-1, back-1]
   - id: wlc
     label: wlc1
     type: wireless_controller
@@ -292,7 +300,8 @@ links:
   - {id: l-fw-proxy, a: "fw:dmz2", b: "proxy:eth0", speed: 1G}
   - {id: l-core-mc, a: "core:Et2", b: "mc:fiber", medium: fiber, speed: 10G}
   - {id: l-mc-access, a: "mc:copper", b: "access:Et49", speed: 10G}
-  - {id: l-access-ap, a: "access:Et1", b: "ap:eth0", speed: 1G}
+  - {id: l-access-pp, a: "access:Et1", b: "pp:front-1", speed: 1G}
+  - {id: l-pp-ap, a: "pp:back-1", b: "ap:eth0", speed: 1G}
   - {id: l-access-rep, a: "access:Et2", b: "rep:a", speed: 1G}
   - {id: l-rep-pc, a: "rep:b", b: "desktop:eth0", speed: 1G}
   - {id: l-wifi, a: "ap:wlan0", b: "laptop:wlan0", medium: wireless, wireless_network: office}

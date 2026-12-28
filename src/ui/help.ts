@@ -630,6 +630,7 @@ const MANUAL: Section[] = [
     steps: [
       'Select a device and open the **Edit** tab. Its *Identity* card says what it is, in order: **Type**, then **Kind** (optional: the type’s kinds, such as *NGFW* for a firewall or *PLC* for an endpoint, or **Other** with a **Kind name** of your own), then **Role** (optional: *core*, *access*, *spine*, *leaf*, *border* … or your own).',
       'A firewall, an IDS/IPS and an access point have a **Mode**: a firewall *Routed* or *Transparent* (it bridges its data ports and filters what passes), an IDS/IPS *Inline* (between its paired ports) or *Passive* (it receives copies). A System has a **Purpose**, required and not preselected (host, Layer 2 or Layer 3 forwarder, inline, passive monitor, pass-through, external network), and an **Icon** among its purpose’s.',
+      'On a **Patch panel**, **+ Panel ports…** creates the ports: each has a front and a back, already joined.',
       'An inline device and a pass-through System have **Port pairs** above their ports: press **+ Add port pair**, choose its two ports and its direction, and on a System the monitor ports that get a **copy** (a TAP). A firewall, an IDS/IPS or a Security gateway lists its **Management interfaces**: never forwarded.',
       'Changing the type, the mode or the purpose asks first when something would no longer fit, lists it and what stays but is then reported, and does it in one step you can undo. Nothing new is chosen for you.',
     ],

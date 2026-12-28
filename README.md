@@ -26,7 +26,7 @@ interfaces and addresses, cables with their speeds, zones drawn as groups.*
 
 ### Model
 
-* Add devices: [34 types](#what-each-device-type-can-do) in five categories.
+* Add devices: [35 types](#what-each-device-type-can-do) in five categories.
 * Give them interfaces, addresses, VLANs, routes, services and applications.
 * Connect them with cables. A cable can have connectors, adapters and media
   converters, or split into several legs.
@@ -242,12 +242,12 @@ what the model and the simulation define moves over it.
 
 ## What each device type can do
 
-There are 34 device types, in the five categories in which the editor offers
+There are 35 device types, in the five categories in which the editor offers
 them:
 
 | Category | Device types |
 |---|---|
-| [Network](#network) | Router, Switch, Access point, Load balancer, Proxy, Wireless LAN controller, Modem, Network TAP, Media converter, Repeater, Cloud |
+| [Network](#network) | Router, Switch, Access point, Load balancer, Proxy, Wireless LAN controller, Modem, Network TAP, Media converter, Repeater, Patch panel, Cloud |
 | [Security](#security) | Firewall, IDS/IPS, VPN gateway, Security gateway |
 | [Compute](#compute) | Server, Virtual machine, Container, Storage, Endpoint |
 | [Equipment](#equipment) | Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver |
@@ -275,6 +275,7 @@ the network. [docs/FORMAT.md](docs/FORMAT.md#device-types) lists every kind.
 | Network TAP (`tap`) | Monitoring | Passes traffic between its paired ports and copies it to its monitor ports | Copies in one direction only: nothing comes back from a monitor port |
 | Media converter (`media_converter`) | Copper to fiber, multimode to single-mode | Passes traffic between its paired ports | No address, no settings |
 | Repeater (`repeater`) | Longer cable runs | Passes traffic between its paired ports | No address, no settings; cable lengths are not checked |
+| Patch panel (`patch_panel`) | Copper, fiber, wall outlet, splice box | Joins the front and the back of each port | No address, no settings, no power |
 | Cloud (`cloud`) | Internet, carrier, MPLS service, mobile network | An external network crossed as one Layer 3 hop with its latency and loss | Its inside is not modeled |
 
 ### Security

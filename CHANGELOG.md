@@ -22,6 +22,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   * **Modem** (DSL, cable, fiber ONT, LTE/5G), **Network TAP**, **Media
     converter** and **Repeater**, which pass traffic between their paired
     ports.
+* **Patch panel** as a network device type (copper, fiber, wall outlet, splice
+  box). **+ Panel ports…** creates its ports: each has a front and a back that
+  are joined. It passes signals without power.
 * Trace path and the simulation follow a connection through a proxy: they
   show the client's connection and the proxy's own, and why one fails.
 * **PPPoE access lines.** An interface can get its address by PPPoE
@@ -50,6 +53,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+* Trace path decides a port forward (a DNAT row) as the simulation does: before
+  the device's own input rules, and then by its forwarding rules. It follows the
+  traffic to the inside server, checks its listener on the translated port, and
+  reports an answer that does not pass the device again. Before, a published
+  server could show as blocked by the firewall that publishes it.
 * Renaming an interface now also renames it in the `translation-ip` of the
   device's NAT rules.
 

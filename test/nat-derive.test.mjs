@@ -47,7 +47,8 @@ function send(m, from, to, port, kind = 'tcp') {
   return { s, t, gw, what: (w) => gw.filter((e) => e.what === w) };
 }
 const patNotes = (m, from, to, service) => T.tracePath(m, { from, to, service }).paths[0].hops.flatMap((h) => h.notes).filter((n) => /^(PAT|SNAT):/.test(n));
-const dnatLegs = (m, from, to, service) => (T.tracePath(m, { from, to, service }).legs || []).map((l) => l.note).filter((n) => /^DNAT/.test(n));
+// (a port forward is a hop of the path itself: the walk goes on to the inside address)
+const dnatLegs = (m, from, to, service) => T.tracePath(m, { from, to, service }).paths[0].hops.flatMap((h) => h.notes).filter((n) => /^DNAT/.test(n));
 
 test('SNAT: translated out of the interface whose network holds translation-ip, and no other (static = simulated)', () => {
   const m = model();
