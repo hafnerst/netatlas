@@ -101,14 +101,19 @@ test('during the startup burst (more than is drawn), a test is drawn at once, an
     await load(page);
     // (a frame's work budget on a frozen clock: what a frame gets done does not depend on how busy the machine is)
     await page.eval(`netatlas.startProtocolSimulation({ params: {}, senders: netatlas.session.model.devices.map((d) => d.id) }), netatlas.simController().pacer.workClock = () => 0, true`);
-    // the burst after the links come up: more dots than the limit
-    await until(page, `netatlas.simController().pacer.notDrawn > 0`, (b) => b, 'the startup burst');
+    // the burst after the links come up: more dots than the limit. In its very first frame pc1's own port can still be down, and a ping
+    // sent then is dropped at pc1 ("no route") with nothing to draw: go on, frame by frame, until pc1 has its route. The frames and the
+    // send are one step of the page, so nothing moves in between.
     const r = await page.eval(`(() => { const c = netatlas.simController(); const p = c.pacer;
+      const ready = () => p.notDrawn > 0 && c.sim.routeLookup('pc1', '10.10.10.2').kind === 'forward';
+      let frames = 0; for (; frames < 20000 && !ready(); frames++) { c.advance(16); c.refresh(true); }
+      if (!ready()) return { waited: frames, t: c.t, notDrawn: p.notDrawn };
       const drawnBefore = p.items.filter((it) => it.drawn && !it.f.hidden && c.drawItems().some((d) => d.f === it.f)).length;
       const now = c.t; const msg = c.sendTest({ from: 'pc1', to: 'core1', kind: 'icmp' }); const t = c.sim.tests()[0];
       c.advance(16); c.refresh(true);
       const mine = p.items.filter((it) => it.test);
       return { notDrawn: p.notDrawn, drawnBefore, now, started: t.started, first: mine.length ? Math.min(...mine.map((it) => it.f.t0)) : null, mineDrawn: mine.every((it) => it.drawn), mine: mine.length, dom: document.querySelectorAll('#canvas .layer-sim .sim-test').length, msg }; })()`);
+    assert.equal(r.waited, undefined, 'the startup burst, with pc1 connected: ' + JSON.stringify(r));
     // (the burst is more than is drawn: bundled, the rest is cable activity)
     assert.ok(r.notDrawn > 0 && r.drawnBefore >= 1, 'the burst is bundled: ' + JSON.stringify(r));
     assert.equal(r.started, r.now, 'started at the current simulated time');

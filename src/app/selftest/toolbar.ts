@@ -3,7 +3,7 @@ import { ModelDoc } from '../../editor/document';
 import { EXAMPLES } from '../../generated/examples';
 import { exampleInfo } from '../../ui/examples';
 import { Interface } from '../../model/types';
-import { type SelfTestContext, tick } from './context';
+import { type SelfTestContext, inRealTime, tick } from './context';
 
 export async function toolbar(ctx: SelfTestContext): Promise<void> {
   const { app, doc, check, q, STRATS, arrangeBtn, shown, click, textsOf, downloads, answerDialog, pictures, setField, count, expandOutline, exampleNamed } = ctx;
@@ -192,10 +192,29 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         if (text !== undefined) dt.setData('text/plain', text);
         return new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt });
       };
-      /** wait until a dropped file has been read and handled (reading a file is asynchronous) */
-      // up to 5 s: reading a dropped file is asynchronous, and slow on a busy machine (CI runs browser suites side by side)
-      const until = async (done: () => boolean): Promise<void> => {
-        for (let n = 0; n < 500 && !done(); n++) await tick(10);
+      /**
+       * Drop, and wait until the file has been read and handled: for the load itself, never for a number of ticks (`inRealTime`).
+       * Only the wait for the load to begin is bounded, so a drop that opens nothing fails its check instead of hanging; each of its
+       * rounds reads a Blob, which takes real time too.
+       */
+      const dropFile = async (target: EventTarget, e: DragEvent): Promise<void> => {
+        const loads: Array<Promise<unknown>> = [];
+        const loadFile = app.loadFile;
+        app.loadFile = (...args) => {
+          const load = loadFile.apply(app, args);
+          loads.push(load);
+          return load;
+        };
+        try {
+          target.dispatchEvent(e);
+          for (let n = 0; n < 500 && !loads.length; n++) {
+            await inRealTime(new Blob(['x']).arrayBuffer());
+            await tick(10);
+          }
+          await inRealTime(Promise.all(loads));
+        } finally {
+          app.loadFile = loadFile;
+        }
       };
       const idleBg = doc.defaultView!.getComputedStyle(openBtn).backgroundColor;
       const over = dragEvent('dragover', [new File(['x'], 'x.yaml')]);
@@ -205,8 +224,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       check('dragging a file over the page marks the "Open model…" card as the drop target; the drag is taken over by the page', over.defaultPrevented && marked && !doc.body.classList.contains('dropping'), `${over.defaultPrevented} ${marked}`);
 
       const good = dragEvent('drop', [new File([exampleNamed('minimal.yaml')!.text], 'dropped.yaml', { type: 'application/yaml' })]);
-      (q('header.topbar') as HTMLElement).dispatchEvent(good);
-      await until(() => !!app.mdoc);
+      await dropFile(q('header.topbar') as HTMLElement, good);
       check(
         'dropping a YAML file anywhere on the page opens it (the same loader as the file picker); the browser does not navigate; without a writable file handle Save model stays unavailable',
         good.defaultPrevented && !!app.mdoc && app.mdoc.fileName === 'dropped.yaml' && app.mdoc.origin === 'file' && app.mdoc.valid && doc.body.getAttribute('data-state') === 'loaded' && !app.linked && (q('#btn-save') as HTMLButtonElement).disabled && !(q('#btn-save-as') as HTMLButtonElement).disabled && app.fileState().kind === 'unlinked',
@@ -215,8 +233,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       toStart();
 
       const bad = dragEvent('drop', [new File(['netatlas: 1\ndevices:\n  - &x {id: a}\n'], 'broken.yaml')]);
-      openBtn.dispatchEvent(bad);
-      await until(() => doc.body.getAttribute('data-state') === 'error');
+      await dropFile(openBtn, bad);
       const errText = (q('#errors') as HTMLElement).textContent || '';
       check(
         'an invalid file gives clear feedback: what could not be opened, where and why, and how to go on',
@@ -225,8 +242,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         errText.slice(0, 300),
       );
       const notYaml = dragEvent('drop', [new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00, 0x01])], 'picture.png', { type: 'image/png' })]);
-      doc.body.dispatchEvent(notYaml);
-      await until(() => /picture\.png/.test((q('#errors') as HTMLElement).textContent || ''));
+      await dropFile(doc.body, notYaml);
       const pngText = (q('#errors') as HTMLElement).textContent || '';
       click('#errors [data-act-top="start"]');
       check('a file that is not YAML at all is refused the same way, and "Back to the start screen" returns', notYaml.defaultPrevented && /Could not open picture\.png/.test(pngText) && doc.body.getAttribute('data-state') === 'empty' && shownNow(start) && !app.mdoc, pngText.slice(0, 200));

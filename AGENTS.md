@@ -578,6 +578,14 @@ Never pick one side of the bundle.
   first `await`. A slice of a background job is bounded by a count as well
   as by time, or it does the whole job at once there
   (`WeakSpotsJob.step`).
+* A self-test that waits for real work (a file or Blob read) waits for its
+  promise with `inRealTime` (`selftest/context.ts`): a number of ticks can
+  pass before the read ends, and a bare `await` with no timer running lets
+  Chrome skip to the end of the virtual-time budget and end the page.
+* A browser test that needs a passing moment of the simulation steps the
+  frames (`c.advance`) and acts in one `page.eval`: between two calls the
+  page moves on. In the first frame of the startup burst a host's port can
+  still be down, so wait for its route too.
 * **draw.io output:** containers (group frames) go on the bottom layer, or
   their fill hides the lines of the layers below. An image in a style is
   `image=data:image/svg+xml,<base64>` without `;base64` (whose `;` would
