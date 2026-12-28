@@ -91,7 +91,7 @@ test('every type is accepted and has its own icon and a default tier', () => {
     assert.equal(icons.iconName(id), id, `${id} has a glyph of its own`);
     glyphs.add(id);
   }
-  assert.equal(glyphs.size, 15);
+  assert.equal(glyphs.size, 21);
   // tiers keep the physical view's top-to-bottom order
   assert.ok(defaultTier('cloud') < defaultTier('router') && defaultTier('router') < defaultTier('firewall'));
   assert.ok(defaultTier('firewall') < defaultTier('switch') && defaultTier('switch') < defaultTier('ap') && defaultTier('ap') < defaultTier('server'));

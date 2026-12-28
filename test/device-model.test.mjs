@@ -117,7 +117,6 @@ test('a System says what it does: its purpose is required, its icon is one of it
 
 test('the removed types say what they became', () => {
   assert.match(errs(one('    type: gateway\n    interfaces: [a]\n'))[0], /unknown device type "gateway" \(.*vpn_gateway.*\)/);
-  assert.match(errs(one('    type: proxy\n    interfaces: [a]\n'))[0], /an application proxy is a server, vm or container; a boundary between security domains is a security_gateway/);
 });
 
 // ------------------------------------------------------------ the VPN gateway
@@ -377,7 +376,7 @@ test('the diagram says what a port is for (its domain, management, its pair) and
   assert.equal(Dv.endRoleText(ot, { device: 'tap', iface: 'mon' }), 'copy');
   assert.equal(Dv.endRoleText(ot, { device: 'tap', iface: 'net-a' }), 'pair');
   const labels = L.legendOf(ot, 'physical').sections[0].items.map((x) => x.label);
-  assert.ok(labels.some((x) => /^Endpoint · PLC/.test(x)) && labels.some((x) => /^System · Pass-through, Network TAP/.test(x)) && labels.some((x) => /^(Switch|Layer 2 switch)/.test(x)), labels.join(' | '));
+  assert.ok(labels.some((x) => /^Endpoint · PLC/.test(x)) && labels.some((x) => /^Network TAP/.test(x)) && labels.some((x) => /^(Switch|Layer 2 switch)/.test(x)), labels.join(' | '));
 });
 
 test('editor: changing the type, mode, purpose or implementation lists what goes, removes it in one undo step, chooses nothing new', () => {
@@ -394,7 +393,7 @@ test('editor: changing the type, mode, purpose or implementation lists what goes
   d.undo();
   assert.equal(d.exportText(), before, 'one undo step');
   // a System's purpose: its icon goes when it is not one of the new purpose's
-  const ot = openDoc(example('ot-network.yaml'));
+  const ot = openDoc(example('ot-network.yaml').replace('    type: tap\n    kind: passive\n', '    type: system\n    kind: other\n    kind_label: Network TAP\n    purpose: pass_through\n    icon: tap\n'));
   const tap = ot.entities('device').find((x) => x.id === 'tap').index;
   const p2 = ot.deviceModelPlan(tap, 'purpose', 'host');
   assert.ok(p2.removed.some((x) => /^icon: tap/.test(x.text)) && p2.removed.some((x) => /port pairs/.test(x.text)), p2.removed.map((x) => x.text).join(' | '));
@@ -415,10 +414,10 @@ test('editor: changing the type, mode, purpose or implementation lists what goes
   assert.ok(validate.loadModel(w.exportText()).errors.some((e) => /VPN gateway "hq-core" needs the configuration of its VPN/.test(e.message)));
 });
 
-test('every example converts its devices by behaviour: no generic gateway or proxy; a System always says what it does', () => {
+test('every example converts its devices by behaviour: no generic gateway; a System always says what it does', () => {
   for (const f of ['device-types.yaml', 'metro-ring.yaml', 'ot-network.yaml', 'cross-domain.yaml', 'wan-vpn.yaml']) {
     for (const d of model(example(f)).devices) {
-      assert.ok(d.type !== 'gateway' && d.type !== 'proxy', `${f}: ${d.id}`);
+      assert.ok(d.type !== 'gateway', `${f}: ${d.id}`);
       if (DT.hasPurpose(d.type)) assert.ok(d.purpose, `${f}: ${d.id} has its purpose`);
     }
   }

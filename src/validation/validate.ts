@@ -1847,7 +1847,7 @@ function deviceType(r: Reader, m: YMap, dpath: string, c: Ctx): string {
   // equipment written by what it is ("stepper_driver", "psu", "scope"): its closest type and kind
   const close = typeHint(t).map((x) => (x.kind ? `"${x.type}" (kind: ${x.kind})` : `"${x.type}"`));
   const nearest = close.length ? ` — did you mean ${close.join(' or ')}?` : '';
-  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 30);
+  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 40);
   c.error(get(m, 'type') as YNode, dpath + '.type', `unknown device type "${t}"${why}`);
   return NO_DEVICE_TYPE;
 }

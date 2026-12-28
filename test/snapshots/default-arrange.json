@@ -52,36 +52,37 @@
  },
  "dmz-services.yaml physical": {
   "positions": [
-   "app1 274 1322",
-   "app2 500 1322",
-   "br-pc 1190 788",
-   "br-rtr 1190 562",
-   "dmz-sw 381 1096",
-   "fw 512 579",
-   "inet 655 83",
-   "ips 646 1096",
-   "lb 387 870",
-   "nas 896 870",
-   "rproxy 127 1096",
-   "shopper 655 267"
+   "app1 297 1322",
+   "app2 523 1322",
+   "br-mc 1264 780",
+   "br-pc 1264 964",
+   "br-rtr 1264 562",
+   "dmz-sw 427 1096",
+   "fw 535 579",
+   "inet 706 83",
+   "ips 692 1096",
+   "lb 410 870",
+   "nas 942 870",
+   "rproxy 150 1096",
+   "shopper 706 267"
   ],
-  "scene": "08ba5313c43c50d7"
+  "scene": "ed5f8a8a6081db5a"
  },
  "dmz-services.yaml logical": {
   "positions": [
-   "app1 122 874",
-   "app2 352 874",
+   "app1 122 739",
+   "app2 352 739",
    "br-pc 2450 119",
    "br-rtr 2460 396",
-   "fw 1027 542",
-   "lb 582 874",
-   "nas 1705 372",
-   "net-dmz 646 687",
-   "net-inside 1409 429",
-   "rproxy 137 1086",
-   "shopper 119 1416"
+   "fw 1027 407",
+   "lb 582 739",
+   "nas 1705 237",
+   "net-dmz 646 551",
+   "net-inside 1409 294",
+   "rproxy 150 951",
+   "shopper 119 1281"
   ],
-  "scene": "5955c5997c9e153c"
+  "scene": "e4a1b5e9f69a9043"
  },
  "edge-router.yaml physical": {
   "positions": [
@@ -111,82 +112,88 @@
  },
  "enterprise-campus.yaml physical": {
   "positions": [
-   "acc1 127 825",
-   "acc2 840 825",
-   "ap1 531 825",
-   "ap2 1210 825",
-   "core1 693 144",
-   "dist1 693 337",
-   "laptop1 398 1033",
-   "laptop2 988 1033",
-   "srv 672 545",
-   "srv2 372 545",
-   "visitor 693 1033",
-   "wlc 993 545"
+   "acc1 779 1544",
+   "acc2 1005 1544",
+   "ap1 293 1544",
+   "ap2 1374 1544",
+   "core1 770 1090",
+   "dist1 770 1283",
+   "inet 775 27",
+   "laptop1 480 1752",
+   "laptop2 1070 1752",
+   "srv 768 803",
+   "srv2 468 803",
+   "visitor 775 1752",
+   "web-proxy 775 552",
+   "wlc 1075 803",
+   "www 775 216"
   ],
-  "scene": "d4da8c7fd0c0add0"
+  "scene": "3207f6235dfbbfbf"
  },
  "enterprise-campus.yaml logical": {
   "positions": [
-   "ap1 1009 1896",
-   "ap2 1348 1896",
-   "core1 721 488",
-   "guest 1094 457",
-   "laptop1 994 2114",
-   "laptop2 1303 2114",
-   "mgmt 1167 1453",
-   "servers 508 807",
-   "srv 613 1123",
-   "srv2 172 832",
-   "staff 608 133",
-   "visitor 1612 2114",
-   "wlc 1405 188"
+   "ap1 1087 1320",
+   "ap2 1426 1320",
+   "core1 357 765",
+   "guest 133 1019",
+   "laptop1 1072 1538",
+   "laptop2 1381 1538",
+   "mgmt 1072 917",
+   "servers 581 204",
+   "srv 1007 198",
+   "srv2 1321 188",
+   "staff 622 542",
+   "visitor 1690 1538",
+   "web-proxy 1629 206",
+   "wlc 1030 472",
+   "www 2032 52"
   ],
-  "scene": "f79422c5acdb65e4"
+  "scene": "3b593f732dc4506b"
  },
  "enterprise-wan.yaml physical": {
   "positions": [
-   "ham-rtr 386 306",
-   "ham-sw 386 565",
-   "hq-acc1 666 1693",
-   "hq-core1 465 1474",
-   "hq-core2 867 1474",
-   "hq-fw 666 1163",
-   "hq-log 666 1896",
-   "hq-rtr1 553 877",
-   "hq-rtr2 779 877",
-   "inet 499 27",
-   "isp1-pe 670 264",
-   "isp2-pe 896 264",
+   "ham-lte 708 318",
+   "ham-rtr 386 318",
+   "ham-sw 543 577",
+   "hq-acc1 980 1705",
+   "hq-core1 779 1486",
+   "hq-core2 1181 1486",
+   "hq-fw 980 1175",
+   "hq-log 980 1908",
+   "hq-rtr1 867 889",
+   "hq-rtr2 1093 889",
+   "inet 656 27",
+   "isp1-pe 985 264",
+   "isp2-pe 1211 264",
    "muc-ap 101 718",
    "muc-rtr 101 282",
    "muc-sw 101 506"
   ],
-  "scene": "fa93cb92b7700966"
+  "scene": "d2ec9f8c5a4b917c"
  },
  "enterprise-wan.yaml logical": {
   "positions": [
-   "ham-rtr 1103 234",
-   "hq-acc1 1627 2540",
-   "hq-core1 1116 2825",
-   "hq-core2 1484 3264",
-   "hq-fw 1356 1966",
-   "hq-log 975 3550",
-   "hq-rtr1 1027 1583",
-   "hq-rtr2 1572 1100",
-   "isp1-pe 2601 2802",
-   "isp2-pe 2822 2418",
-   "muc-ap 101 3326",
-   "muc-rtr 101 2726",
-   "net-ham-lan 975 604",
-   "net-lte 2610 2630",
-   "net-muc-lan 101 3026",
-   "net-servers 1132 3290",
-   "net-transit 1457 1616",
-   "net-users 1467 2799",
-   "ospf-hq-area0 1526 2307"
+   "ham-rtr 796 235",
+   "hq-acc1 1501 2540",
+   "hq-core1 990 2825",
+   "hq-core2 1358 3264",
+   "hq-fw 1230 1966",
+   "hq-log 849 3550",
+   "hq-rtr1 901 1583",
+   "hq-rtr2 1446 1100",
+   "isp1-pe 2532 2605",
+   "isp2-pe 2753 2221",
+   "muc-ap 101 3445",
+   "muc-rtr 101 2845",
+   "net-ham-lan 668 605",
+   "net-lte 2541 2433",
+   "net-muc-lan 101 3145",
+   "net-servers 1006 3290",
+   "net-transit 1331 1616",
+   "net-users 1341 2799",
+   "ospf-hq-area0 1400 2307"
   ],
-  "scene": "e29c42c2324fc3aa"
+  "scene": "840a636631071bc5"
  },
  "gnss-timing-position.yaml physical": {
   "positions": [
@@ -294,7 +301,7 @@
    "plc 565 733",
    "tap 474 344"
   ],
-  "scene": "5892d3c6620c1019"
+  "scene": "f14e1c0e20cfefbd"
  },
  "ot-network.yaml logical": {
   "positions": [
@@ -666,42 +673,47 @@
  },
  "device-types.yaml physical": {
   "positions": [
-   "access 1320 1101",
-   "ap 1575 1101",
-   "core 851 852",
-   "desktop 1335 1295",
-   "edge 738 370",
-   "fw 715 627",
-   "host 666 1654",
-   "ips 1037 627",
-   "isp 851 83",
-   "laptop 1561 1295",
-   "lb 127 1075",
-   "nas 837 1309",
-   "nms 1012 1654",
-   "proxy 353 1075",
-   "sep 837 1098",
-   "vpn-gw 964 370"
+   "access 242 1301",
+   "ap 497 1301",
+   "core 1099 876",
+   "desktop 127 1507",
+   "edge 1229 382",
+   "fw 1235 651",
+   "host 1532 1678",
+   "ips 912 651",
+   "isp 1099 83",
+   "laptop 612 1507",
+   "lb 1845 1099",
+   "mc 369 1094",
+   "modem 725 382",
+   "nas 1228 1333",
+   "nms 1186 1678",
+   "proxy 2071 1099",
+   "rep 386 1507",
+   "sep 1228 1122",
+   "tap 1486 382",
+   "vpn-gw 1003 382",
+   "wlc 882 1678"
   ],
-  "scene": "4ae31c5cfb37909e"
+  "scene": "13d391aa78a4f41f"
  },
  "device-types.yaml logical": {
   "positions": [
-   "api 491 1561",
-   "app-vm 492 1147",
-   "app-vm/bridge 704 1359",
-   "core 1431 1575",
-   "edge 1748 729",
-   "fw 775 712",
-   "host 979 1394",
-   "isp 1264 82",
-   "lb 122 1680",
-   "nas 1113 1123",
-   "nms 876 1541",
-   "proxy 122 1828",
-   "vpn-gw 2088 718"
+   "api 191 1435",
+   "app-vm 192 1065",
+   "app-vm/bridge 404 1277",
+   "core 97 1653",
+   "edge 1589 675",
+   "fw 520 658",
+   "host 879 1268",
+   "isp 716 82",
+   "lb 1247 1544",
+   "nas 679 1041",
+   "nms 576 1415",
+   "proxy 1247 1698",
+   "vpn-gw 1929 664"
   ],
-  "scene": "40ca31c890b21bcf"
+  "scene": "50d795bd92b9d684"
  },
  "home-network.yaml physical": {
   "positions": [
