@@ -17,6 +17,7 @@
  * proposed by that end's network (its prefix), to review; without one it
  * is reported as untraced, never guessed. Pure.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { IpAddr, parseAddress, parsePrefix, prefixContains } from '../model/ip';
 import { autoIpv6 } from '../model/ipv6';
 import type { RoutingCtx } from './routing';
@@ -100,7 +101,7 @@ export function proposeRelationRows(model: Model, fw: string, ctx: RoutingCtx = 
         // an end on DHCP / SLAAC: its network's prefix (the address it has now is not configuration)
         const runtime = (d: string): boolean => {
           const dev = model.index.devices.get(d);
-          return !!dev && deviceInterfaces(dev).some((i) => i.dhcp || autoIpv6(i.ipv6));
+          return !!dev && deviceInterfaces(dev).some((i) => runtimeIpv4(i) || autoIpv6(i.ipv6));
         };
         const netOf = (a: string | undefined): { id: string; cidr: string } | null => {
           const ad: IpAddr | null = a ? parseAddress(a) : null;

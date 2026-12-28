@@ -55,6 +55,7 @@
  * and what the run waits for now (status). None measures convergence time,
  * throughput or synchronization accuracy.
  */
+import { waitsForAddress } from './lease-wait';
 import { ExpAction, ExpObservation, Experiment, durText, observeDef, scopeText, stepTimes } from '../../model/experiments';
 import { Model, ifaceKey } from '../../model/types';
 import { isGuest } from '../../model/virtual';
@@ -428,7 +429,7 @@ export class ExperimentRunner {
     if (booting.length) out.push(`Booting: ${booting.slice(0, 3).map((d) => `${d} (up at t = ${secs((e.booting.get(d) as number) - this.exp.settle)})`).join(', ')}${booting.length > 3 ? ` +${booting.length - 3}` : ''}`);
     for (const w of this.waits) out.push(`Waiting for device boot: ${w.dev} (action ${w.index + 1})`);
     const dhcp = new Set<string>();
-    this.sends.forEach((r) => r.tests.forEach((x) => !x.done && x.result.indexOf('waiting for a DHCP lease') === 0 && dhcp.add(r.plan.from || '?')));
+    this.sends.forEach((r) => r.tests.forEach((x) => !x.done && waitsForAddress(x.result) && dhcp.add(r.plan.from || '?')));
     if (dhcp.size) out.push(`Waiting for DHCP: ${Array.from(dhcp).join(', ')}`);
     for (const w of e.waiting()) if (w.origin && this.relevance.spec.devices.has(w.origin)) out.push(`${w.origin}: ${w.label} waits for ${w.why}`);
     for (const p of this.open) {

@@ -24,6 +24,7 @@ import { Capabilities, DeviceLike, capabilities } from './capabilities';
 import { DEVICE_TYPE_IDS, EQUIPMENT_TYPE_IDS, deviceTypeLabel } from './device-types';
 import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS } from './ptp';
 import type { Support } from './support';
+import { PPPOE_LIMIT_MAX } from './pppoe';
 import { HOLDOVER_MAX, OSCILLATORS, REFERENCE_KINDS } from './gnss';
 
 /** What a parameter holds, as written. */
@@ -154,6 +155,24 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     needs: l3Switch,
     params: [],
     custom: true,
+  },
+  {
+    id: 'pppoe',
+    label: 'PPPoE server',
+    badge: 'PPPOE',
+    help: 'The provider’s side of a PPPoE access: gives each session an address.',
+    support: { level: 'modeled', does: 'Sessions of the PPPoE clients on its access interfaces: discovery (PADI, PADO, PADR, PADS), the login and the address as one step each, a session limit, and another address for the next session.', not: 'the negotiation of PPP’s options (LCP, PAP or CHAP, IPCP) message by message, checking the credentials, RADIUS, IPv6 over PPP.' },
+    types: ['router', 'firewall'],
+    needs: routedFirewall,
+    params: [
+      { key: 'interfaces', label: 'Access interfaces', type: 'interfaces', required: true, help: 'Where its clients connect. They need no address of their own.' },
+      { key: 'pool', label: 'Address pool', type: 'text', required: true, placeholder: '203.0.113.10-203.0.113.99', help: 'The IPv4 addresses it assigns, start-end.' },
+      { key: 'gateway', label: 'Gateway address', type: 'address', required: true, placeholder: '203.0.113.1', help: 'Its own address: the clients’ default gateway.' },
+      { key: 'dns', label: 'DNS servers', type: 'addresses', help: 'The DNS servers it gives its clients.' },
+      { key: 'session_limit', label: 'Session limit', type: 'duration', max: PPPOE_LIMIT_MAX, placeholder: '24h', help: 'It ends a session after this long (empty: never).' },
+      { key: 'new_address', label: 'New address each time', type: 'bool', help: 'Whether the next session gets another address (yes if empty).' },
+      { key: 'service_name', label: 'Service name', type: 'text', advanced: true, help: 'Answers only clients that ask for this service or for any.' },
+    ],
   },
   {
     id: 'dns',

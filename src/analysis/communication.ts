@@ -36,6 +36,7 @@
  * connection), reported apart. A TCP session itself (handshake, timeouts) is
  * the simulation's: offered, never started. Pure and deterministic.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { filtersBridged, policyKind } from './policy';
 import { modelKind, ordered, reachRank, sourceRank } from './endpoint-order';
 import { AppInstance, AppProfile, appFamily, appProfile, topicMatches } from '../model/applications';
@@ -236,7 +237,7 @@ export function egressSource(model: Model, dev: string, dest: string, ctx: Routi
 function autoAddressed(d: Device | undefined, v: 4 | 6): string[] {
   if (!d) return [];
   return deviceInterfaces(d)
-    .filter((i) => (v === 4 ? i.dhcp : autoIpv6(i.ipv6)))
+    .filter((i) => (v === 4 ? runtimeIpv4(i) : autoIpv6(i.ipv6)))
     .map((i) => i.id);
 }
 

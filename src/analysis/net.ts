@@ -40,6 +40,7 @@
  *           came in untagged and left tagged, and an access port dropped it
  *           while Trace path passed it.
  */
+import { pppoeServer } from '../model/pppoe';
 import { interfaceVlans, isBridgePort, portL2, subinterfaceParent, endL2 } from '../model/derive';
 import { deviceRoutingRole, isLayer2Switch, Capabilities, capabilities } from '../model/capabilities';
 import { parsePrefix, IpAddr } from '../model/ip';
@@ -96,8 +97,8 @@ export interface Lease {
   domain?: string;
   /** the server that leased it (its address) */
   server?: IpAddr;
-  kind: 'dhcp' | 'link-local';
-  /** when it was bound, and when it ends (ms; a link-local address: never) */
+  kind: 'dhcp' | 'link-local' | 'ppp';
+  /** when it was bound, and when it ends (ms; a link-local address or a PPPoE session's: not known) */
   bound: number;
   expires: number;
 }
@@ -296,6 +297,9 @@ export function buildNet(model: Model): SimNet {
     // the aggregates and their members
     const memberOf = new Map<string, Interface>();
     for (const i of all) if (i.type === 'virtual' && i.members.length) for (const m of i.members) memberOf.set(m, i);
+    // (a PPPoE server's access interfaces: Layer 3 without an address of their own)
+    const ppp = pppoeServer(d);
+    const configured = (i: Interface): boolean => ipConfigured(i) || (!!ppp && ppp.interfaces.indexOf(i.id) >= 0);
     for (const i of all) {
       const addrs = simAddrs(i);
       const base = { device: d.id, id: i.id, addrs, vrf: i.vrf || '', ...((): { mac: string; macSimulated: boolean } => {
@@ -312,13 +316,13 @@ export function buildNet(model: Model): SimNet {
       }
       if (i.type === 'virtual' && i.members.length) {
         // a routed aggregate (no VLANs): one layer-3 interface over its members
-        if (!bridgeKind(i.id) && (addrs.length || ipConfigured(i) || routedPort(i.id) || !bridge)) sd.l3.set(i.id, { ...base, kind: 'aggregate', vlan: 0, ports: i.members.slice().sort(cmp) });
+        if (!bridgeKind(i.id) && (addrs.length || configured(i) || routedPort(i.id) || !bridge)) sd.l3.set(i.id, { ...base, kind: 'aggregate', vlan: 0, ports: i.members.slice().sort(cmp) });
         continue;
       }
       if (i.type === 'virtual') {
         const vs = interfaceVlans(model, i);
         const vlan = vs.length ? vs[0] : 0;
-        if (!addrs.length && !ipConfigured(i)) continue;
+        if (!addrs.length && !configured(i)) continue;
         const parent = subinterfaceParent(model, i);
         if (parent !== undefined) {
           // a subinterface ("ge-0/0/2.10"): its VLAN 802.1Q-tagged on its port (an aggregate: on its members)
@@ -331,7 +335,7 @@ export function buildNet(model: Model): SimNet {
       }
       // a physical port: routed (a router's port without VLANs, a Layer 3 switch's routed port), or on a device that does not bridge
       if (memberOf.has(i.id)) continue;
-      if (routedPort(i.id) || ((addrs.length || ipConfigured(i)) && !bridgeKind(i.id)) || !bridge) sd.l3.set(i.id, { ...base, kind: 'routed', vlan: 0, ports: [i.id] });
+      if (routedPort(i.id) || ((addrs.length || configured(i)) && !bridgeKind(i.id)) || !bridge) sd.l3.set(i.id, { ...base, kind: 'routed', vlan: 0, ports: [i.id] });
     }
     if (bridge) {
       // bridge ports: cabled ports without addresses; an aggregate without addresses is one port

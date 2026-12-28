@@ -77,6 +77,7 @@
  * it boots for its boot time and starts afresh. Everything else reacts as
  * its timers say.
  */
+import { PPPOE_MTU, runtimeIpv4 } from '../../model/pppoe';
 import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
 import { protocolBase } from '../../model/protocols';
@@ -1207,7 +1208,7 @@ export class Engine {
     }
     const addresses: SnapAddr[] = [];
     for (const l of this.leases.values()) {
-      const s: SnapAddr = { device: l.dev, iface: l.iface, vrf: l.vrf, address: l.addr.text, text: formatAddr(l.addr.addr), version: 4, method: l.kind === 'dhcp' ? 'dhcpv4' : 'link-local', state: 'bound' };
+      const s: SnapAddr = { device: l.dev, iface: l.iface, vrf: l.vrf, address: l.addr.text, text: formatAddr(l.addr.addr), version: 4, method: l.kind === 'dhcp' ? 'dhcpv4' : l.kind === 'ppp' ? 'pppoe' : 'link-local', state: 'bound' };
       if (l.server) s.from = formatAddr(l.server);
       if (l.kind === 'dhcp') s.validUntil = l.expires;
       addresses.push(s);
@@ -1276,7 +1277,7 @@ export class Engine {
   /** Does an interface have its address: a configured one, or (a DHCP client) a lease? */
   addressReady(dev: string, iface: string): boolean {
     const i = this.model.index.interfaces.get(dev + ':' + iface);
-    if (!i || !i.dhcp) return true;
+    if (!i || !runtimeIpv4(i)) return true;
     return this.leases.has(dev + ':' + iface);
   }
 
@@ -1295,11 +1296,36 @@ export class Engine {
     return c ? c.id : null;
   }
 
+  /** the far ends known by a PPPoE session, by "device:interface", then address: their MAC address (PPP has no ARP) */
+  private pppNeighbors = new Map<string, Map<string, { ip: IpAddr; mac: string }>>();
+
+  /** A PPPoE session tells an interface who has an address at its far end (null: the session is over). */
+  pppNeighbor(dev: string, iface: string, ip: IpAddr, mac: string | null): void {
+    const k = dev + ':' + iface;
+    const m = this.pppNeighbors.get(k) || new Map<string, { ip: IpAddr; mac: string }>();
+    if (mac) m.set(formatAddr(ip), { ip, mac });
+    else m.delete(formatAddr(ip));
+    this.pppNeighbors.set(k, m);
+  }
+
+  private pppMac(dev: string, iface: string, ip: IpAddr): string | undefined {
+    const m = this.pppNeighbors.get(dev + ':' + iface);
+    const e = m ? m.get(formatAddr(ip)) : undefined;
+    return e ? e.mac : undefined;
+  }
+
+  /** An outside address is gone: the translations to it are too (a new connection gets the address the interface has then). */
+  flushNat(dev: string, outside: IpAddr): void {
+    const a = `${dev}|${formatAddr(outside)}|`;
+    for (const k of Array.from(this.natTable.keys())) if (k.indexOf(a) === 0) this.natTable.delete(k);
+    for (const [k, v] of Array.from(this.dnatTable)) if (k.indexOf(dev + '|') === 0 && compareAddr(v.addr, outside) === 0) this.dnatTable.delete(k);
+  }
+
   private leaseConnected(device: string): Connected[] {
     const out: Connected[] = [];
     for (const l of this.leases.values()) {
       if (l.dev !== device) continue;
-      out.push({ device, iface: l.iface, vrf: l.vrf, net: { version: l.addr.net.version, bytes: l.addr.net.bytes, prefix: l.addr.net.prefix }, addr: l.addr.addr, address: l.addr.text });
+      out.push({ device, iface: l.iface, vrf: l.vrf, net: { version: l.addr.net.version, bytes: l.addr.net.bytes, prefix: l.addr.net.prefix }, addr: l.addr.addr, address: l.addr.text, ...(l.kind === 'ppp' && l.gateway ? { peer: l.gateway } : {}) });
     }
     if (this.v6Hook) out.push(...this.v6Hook.connected(device));
     return out;
@@ -1309,8 +1335,21 @@ export class Engine {
     const out: RibEntry[] = [];
     for (const l of this.leases.values()) {
       if (l.dev !== device || l.vrf !== vrf || !l.gateway) continue;
+      // (a PPPoE session's far end is no neighbour in a subnet: PPP adds a route to it)
+      if (l.kind === 'ppp') out.push({ kind: 'static', device, vrf, net: { version: 4, bytes: l.gateway.bytes, prefix: 32 }, distance: 1, metric: 0, iface: l.iface, blackhole: false });
       const zero = { version: 4 as const, bytes: [0, 0, 0, 0], prefix: 0 };
       out.push({ kind: 'static', device, vrf, net: zero, distance: 254, metric: 0, iface: l.iface, via: l.gateway, blackhole: false });
+    }
+    // a PPPoE server's route to each of its clients (their own default routes are above)
+    const sd = this.net.devices.get(device);
+    if (sd) for (const [k, m] of this.pppNeighbors) {
+      if (k.indexOf(device + ':') !== 0) continue;
+      const iface = k.slice(device.length + 1);
+      const l3 = sd.l3.get(iface);
+      if (!l3 || l3.vrf !== vrf || this.leases.has(k)) continue;
+      const own = this.model.index.interfaces.get(k);
+      if (own && own.pppoe) continue;
+      for (const n of m.values()) out.push({ kind: 'static', device, vrf, net: { version: 4, bytes: n.ip.bytes, prefix: 32 }, distance: 1, metric: 0, iface, blackhole: false });
     }
     if (this.v6Hook) out.push(...this.v6Hook.routes(device, vrf));
     return out;
@@ -3285,6 +3324,7 @@ export class Engine {
         if (pi && pi.mtu !== undefined) own = own === undefined ? pi.mtu : Math.min(own, pi.mtu);
       }
     }
+    if (own === undefined && ((i && i.pppoe) || this.pppNeighbors.has(dev + ':' + l3.id))) return this.params.get('mtu', undefined, { value: PPPOE_MTU, where: `${dev}:${l3.id}, PPPoE` });
     return this.params.get('mtu', undefined, own !== undefined ? { value: own, where: `${dev}:${l3.id}` } : null);
   }
 
@@ -3400,7 +3440,7 @@ export class Engine {
     }
     const nh = hop.gateway || pkt.dst;
     // a next hop that is in the model but not on the egress interface's networks (a route out of an interface to an address behind a provider): a tunnel's outer packet takes its declared underlay
-    if (!came && !out.addrs.some((a) => inNetAddr(a, nh)) && this.viaUnderlay(dev, pkt)) return;
+    if (!came && !out.addrs.some((a) => inNetAddr(a, nh)) && !this.pppMac(dev, out.id, nh) && this.viaUnderlay(dev, pkt)) return;
     // the egress interface's MTU: a larger packet is fragmented (IPv4 without DF), else dropped with an ICMP error (Fragmentation Needed, Packet Too Big)
     const mtu = this.mtu(dev, out);
     const size = ipLen(pkt);
@@ -3843,6 +3883,11 @@ export class Engine {
     // a virtual address this device holds itself, or its own address: never resolved
     const tab = this.arp.get(dev) as Map<string, ArpEntry>;
     const key = this.entryKey(l3.id, ip);
+    const ppp = this.pppMac(dev, l3.id, ip);
+    if (ppp) {
+      send(ppp);
+      return;
+    }
     const e = tab.get(key);
     if (e && e.type !== 'incomplete' && e.mac) {
       e.used = true;

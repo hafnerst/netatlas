@@ -23,6 +23,7 @@
  * `addresses`. Pure and deterministic: the order depends on the model's content (port order, ids), never on the
  * order objects were found in.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { orderedAddresses } from '../model/addresses';
 import { deviceTypeLine, roleLabel } from '../model/device-types';
 import { parseAddress, parsePrefix, prefixContains } from '../model/ip';
@@ -146,7 +147,7 @@ export function deviceFacts(model: Model, d: Device): DeviceFact[] {
 function ifaceAddress(model: Model, i: Interface | undefined): NeighbourAddress {
   if (!i) return { addresses: [], shown: [], note: L2_ONLY };
   let addrs = i.addresses;
-  let dhcp = i.dhcp;
+  let dhcp = runtimeIpv4(i);
   if (!addrs.length && !dhcp) {
     const d = model.index.devices.get(i.device);
     const agg = d ? d.logical.find((x) => x.members.indexOf(i.id) >= 0) : undefined;

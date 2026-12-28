@@ -172,11 +172,19 @@ nested network, unallocated), and suggests only unallocated addresses.
   A name belongs to whole interfaces, never one address of an interface. A
   DHCP client without a DHCP server in the model gets no address (or a
   link-local one with its fallback on). DHCP is not available on loopbacks.
+* **PPPoE.** Discovery (PADI, PADO, PADR, PADS) is sent message by message.
+  PPP itself is one login and one answer with the address: LCP, PAP or CHAP and
+  IPCP are not negotiated option by option, and the login is not checked.
+  LCP echoes go out every 30 s; three unanswered ones end the session. When a
+  session ends, its address and the NAT translations to it are gone at once.
+  A client dials again after 1 s. In the configured model the address is
+  unknown, as with DHCP: Analyze and Trace path know it in a snapshot only.
 * **Addresses in `attrs`** are recognised by their value (an IPv4 / IPv6
   address or prefix, a MAC address) and drawn with their key; other
   identifiers there (a route target, a VNI) stay in the details.
 
-**Not supported.** DHCPRELEASE, INFORM and option 82 (DHCPDECLINE is sent
+**Not supported.** IPv6 over PPPoE, prefix delegation, carrier-grade NAT,
+DS-Lite, RADIUS at the provider, and the DSL line itself; DHCPRELEASE, INFORM and option 82 (DHCPDECLINE is sent
 only by a client whose `arp_probe` finds the offered address in use); DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
 privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP; IPv4

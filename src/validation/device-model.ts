@@ -9,6 +9,7 @@
  * read (checkDeviceModel). Nothing is chosen for the user: every value the
  * behaviour depends on must be written.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { capabilities } from '../model/capabilities';
 import { kindsOf, modesOf, purposeDef, ROLES, SYSTEM_PURPOSES, typeDef } from '../model/device-types';
 import { parseAddress, parsePrefix } from '../model/ip';
@@ -426,7 +427,7 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
   const data = dev.interfaces.filter((i) => dev.management.indexOf(i.id) < 0);
   // a transparent firewall's (and a filtering bridge's) data ports have no addresses
   if (caps.firewallPolicy && caps.l2Forward) {
-    for (const i of data) if (i.addresses.length || i.dhcp) c.error(nodes.map, `${p}.interfaces`, `"${dev.id}" is a transparent firewall: its data port "${i.id}" has no address (put the firewall's own address on a management interface)`, { key: 'interfaces' });
+    for (const i of data) if (i.addresses.length || runtimeIpv4(i)) c.error(nodes.map, `${p}.interfaces`, `"${dev.id}" is a transparent firewall: its data port "${i.id}" has no address (put the firewall's own address on a management interface)`, { key: 'interfaces' });
   }
   // the VPN gateway's references
   const v = dev.vpn;
@@ -441,7 +442,7 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
     if (v.listener !== undefined) {
       const i = ifaceOf(v.listener);
       if (!i) c.error(get(nodes.vpnNode, 'listener') as YNode, vp + '.listener', `"${dev.id}" has no interface "${v.listener}"`);
-      else if (!i.addresses.length && !i.dhcp) c.error(get(nodes.vpnNode, 'listener') as YNode, vp + '.listener', `the clients connect to an address: "${v.listener}" has none`);
+      else if (!i.addresses.length && !runtimeIpv4(i)) c.error(get(nodes.vpnNode, 'listener') as YNode, vp + '.listener', `the clients connect to an address: "${v.listener}" has none`);
     }
     v.protected.forEach((x, k) => {
       if (!networks.some((n) => n.id === x) && !parsePrefix(x)) c.error(get(nodes.vpnNode!, 'protected') as YNode, `${vp}.protected[${k}]`, `"${x}" is neither a network of the model nor a prefix${suggest(x, networks.map((n) => n.id))}`);
@@ -462,8 +463,8 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
         else if (seen.has(id)) c.error(nodes.separationNode!, at, `"${id}" is already in domain "${seen.get(id)}": an interface belongs to one domain`);
         else {
           seen.set(id, d.name);
-          if (s.implementation === 'filtering_bridge' && (i.addresses.length || i.dhcp)) c.error(nodes.separationNode!, at, `a filtering bridge has no address in its domains: "${id}" has one (put the gateway's own address on a management interface)`);
-          if ((s.implementation === 'filtering_router' || s.implementation === 'protocol_break') && !i.addresses.length && !i.dhcp && i.type !== 'virtual') c.error(nodes.separationNode!, at, `a ${s.implementation === 'protocol_break' ? 'protocol break' : 'filtering router'} has an address in each domain: "${id}" has none`);
+          if (s.implementation === 'filtering_bridge' && (i.addresses.length || runtimeIpv4(i))) c.error(nodes.separationNode!, at, `a filtering bridge has no address in its domains: "${id}" has one (put the gateway's own address on a management interface)`);
+          if ((s.implementation === 'filtering_router' || s.implementation === 'protocol_break') && !i.addresses.length && !runtimeIpv4(i) && i.type !== 'virtual') c.error(nodes.separationNode!, at, `a ${s.implementation === 'protocol_break' ? 'protocol break' : 'filtering router'} has an address in each domain: "${id}" has none`);
         }
       });
     });

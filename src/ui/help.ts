@@ -730,6 +730,18 @@ const MANUAL: Section[] = [
     figures: [['dhcp-sim', 'The simulation of enterprise-campus.yaml: the clients’ leases in the diagram, and srv’s DHCP leases in the simulation panel.']],
   },
   {
+    id: 'pppoe',
+    title: 'Model a DSL line with PPPoE',
+    steps: [
+      'Open **private-house.yaml** and click the port *wan* of the DSL router. **PPPoE** beside its addresses is on: the provider assigns the address. Below are the user name and the password of the login. The password is a secret reference, never the password itself.',
+      'The provider is the router *isp*. Its service **PPPoE server** has the access interfaces, the address pool, its own gateway address, the DNS servers and the session limit (24 h).',
+      'Start a simulation. The router dials in and gets its address, its default route and its DNS server. The address is written into the port’s line in the diagram.',
+      'Click the port *wan* and choose **Reconnect (PPPoE)**, or press **Reconnect** in **Interface actions**. The address is gone at once, with the NAT translations to it: open connections break. The next session has another address.',
+      'Click *isp* for **Show PPPoE sessions**.',
+    ],
+    notes: ['A NAT rule on such a line names the interface (*translation-ip: wan*), not an address. The **Problems** tab warns when a NAT rule, a tunnel, a VPN peer or a DNS record names an address that changes. The login is not checked in the simulation.'],
+  },
+  {
     id: 'sim-virtual',
     title: 'Follow virtual networking in a simulation',
     steps: [

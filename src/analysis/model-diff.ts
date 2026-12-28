@@ -341,6 +341,8 @@ function secretUnder(at: string, key: string, v: CNode, c: Cx): boolean {
   // (the military signal of a GNSS receiver: a key gets pasted into the field beside its own)
   const military = /(?:^|\.)services\.gnss\.secure(?:\.(.+))?$/.exec(at);
   if (military) return military[1] === undefined ? !(v instanceof Map) : !(typeof v === 'string' && secureValueShown(military[1], v));
+  // (a PPPoE login: its password gets pasted into the fields beside its own)
+  if (/(^|\.)interfaces\[\]\.pppoe\.|(^|\.)pppoe\.(username|password|service_name)$/.test(at)) return !/(^|\.)services\./.test(at);
   // (a public key is shown; anything else written there may be a private key or a password)
   if (/(^|\.)users\[\]\.ssh_keys$/.test(at)) return typeof v === 'string' && publicSshKeyProblem(v) !== null;
   if (c.secretKeys.has(key) || (id && c.secretKeys.has(id[1]))) return true;

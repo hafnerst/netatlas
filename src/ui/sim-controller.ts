@@ -53,6 +53,7 @@
  * happens. Nothing here changes the model or adds an undo step (a device's
  * Simulation settings are edited in the Actions panel, see modelChanged).
  */
+import { waitsForAddress } from '../analysis/sim/simulation';
 import type { SendPrefill } from '../analysis/comm-identity';
 import { ExecScope, scopedModel } from '../analysis/exec-scope';
 import { virtBridgeId } from '../model/virtual';
@@ -164,7 +165,7 @@ export type MenuItem = { label: string; act: () => void };
 
 /** The tables of a device the simulation panel can show (the status side's tabs). */
 type DevTable = Exclude<TableKind, 'packet'>;
-const DEV_TABLE_LABEL: { [k in DevTable]: string } = { arp: 'ARP', mac: 'MAC', conn: 'Connections', fw: 'Sessions', igmp: 'IGMP / MLD', querier: 'Querier', snoop: 'Snooping', members: 'Memberships', mroute: 'Multicast routes', dhcp: 'DHCP leases', dnscache: 'DNS cache', dnszone: 'DNS zone', mqtt: 'MQTT sessions', mqttc: 'MQTT clients', ipv6: 'IPv6', ptp: 'PTP', ntp: 'NTP' };
+const DEV_TABLE_LABEL: { [k in DevTable]: string } = { arp: 'ARP', mac: 'MAC', conn: 'Connections', fw: 'Sessions', igmp: 'IGMP / MLD', querier: 'Querier', snoop: 'Snooping', members: 'Memberships', mroute: 'Multicast routes', dhcp: 'DHCP leases', pppoe: 'PPPoE sessions', dnscache: 'DNS cache', dnszone: 'DNS zone', mqtt: 'MQTT sessions', mqttc: 'MQTT clients', ipv6: 'IPv6', ptp: 'PTP', ntp: 'NTP' };
 
 /** An interval in seconds as the form has it: "1 s", "0.25 s". */
 function secText(sec: number): string {
@@ -1222,6 +1223,11 @@ export class SimController implements SimulationMode {
     return this.did(!a.error, `${dev}:${iface} shut`);
   }
 
+  /** Reconnect (a PPPoE client's interface): its session ends and it dials in again, usually with another address. */
+  reconnect(dev: string, iface: string): boolean {
+    return this.did(this.sim.pppoeReconnect(dev, iface), `${dev}:${iface} reconnects (PPPoE)`);
+  }
+
   noShut(dev: string, iface: string): boolean {
     return this.did(this.sim.noShut(dev, iface), `${dev}:${iface} no shut`);
   }
@@ -1421,6 +1427,7 @@ export class SimController implements SimulationMode {
     if (kind === 'querier') return () => this.sim.querierTable(dev);
     if (kind === 'mroute') return () => this.sim.mrouteTable(dev);
     if (kind === 'dhcp') return () => this.sim.leaseGrid(dev);
+    if (kind === 'pppoe') return () => this.sim.pppoeGrid(dev);
     if (kind === 'dnscache') return () => this.sim.dnsCacheGrid(dev);
     if (kind === 'dnszone') return () => this.sim.dnsZoneGrid(dev);
     if (kind === 'mqtt') return () => this.sim.mqttBrokerTable(dev);
@@ -1601,13 +1608,13 @@ export class SimController implements SimulationMode {
       const dev = r.slice(7);
       const d = this.sim.tableDevices().find((q) => q.id === dev);
       const tabs = this.deviceTables(dev);
-      const show: { [k in DevTable]: string } = { arp: 'Show ARP table', mac: 'Show MAC table', conn: 'Show connections', fw: 'Show sessions', igmp: 'Show IGMP / MLD groups', querier: 'Show querier election', mroute: 'Show multicast routes', snoop: 'Show snooping table', members: 'Show group memberships', dhcp: 'Show DHCP leases', dnscache: 'Show DNS cache', dnszone: 'Show DNS zone', mqtt: 'Show MQTT sessions', mqttc: 'Show MQTT clients', ipv6: 'Show IPv6 configuration', ptp: 'Show PTP clock', ntp: 'Show NTP status' };
+      const show: { [k in DevTable]: string } = { arp: 'Show ARP table', mac: 'Show MAC table', conn: 'Show connections', fw: 'Show sessions', igmp: 'Show IGMP / MLD groups', querier: 'Show querier election', mroute: 'Show multicast routes', snoop: 'Show snooping table', members: 'Show group memberships', dhcp: 'Show DHCP leases', pppoe: 'Show PPPoE sessions', dnscache: 'Show DNS cache', dnszone: 'Show DNS zone', mqtt: 'Show MQTT sessions', mqttc: 'Show MQTT clients', ipv6: 'Show IPv6 configuration', ptp: 'Show PTP clock', ntp: 'Show NTP status' };
       for (const k of ['arp', 'mac', 'conn', 'fw'] as DevTable[]) if (tabs.indexOf(k) >= 0) items.push({ label: show[k], act: () => void this.showTable(k, dev) });
       items.push({ label: 'Send network packets…', act: () => this.sendTestFrom(dev) });
       // multicast: a host's memberships, a router's IGMP / MLD groups and multicast routes, a switch's snooping table
       for (const k of ['members', 'igmp', 'querier', 'mroute', 'snoop'] as DevTable[]) if (tabs.indexOf(k) >= 0) items.push({ label: show[k], act: () => void this.showTable(k, dev) });
       // DHCP and DNS
-      for (const k of ['ipv6', 'dhcp', 'dnszone', 'dnscache', 'mqtt', 'mqttc', 'ptp', 'ntp'] as DevTable[]) if (tabs.indexOf(k) >= 0) items.push({ label: show[k], act: () => void this.showTable(k, dev) });
+      for (const k of ['ipv6', 'dhcp', 'pppoe', 'dnszone', 'dnscache', 'mqtt', 'mqttc', 'ptp', 'ntp'] as DevTable[]) if (tabs.indexOf(k) >= 0) items.push({ label: show[k], act: () => void this.showTable(k, dev) });
       if (this.senders.has(dev)) items.push({ label: 'Stop as sender', act: () => void this.setSender(dev, false) });
       else items.push({ label: 'Use as sender', act: () => void this.setSender(dev, true) });
       const sdv = this.sim.simDevice(dev);
@@ -1666,6 +1673,8 @@ export class SimController implements SimulationMode {
     const ref = `iface:${dev}:${iface}`;
     if (this.eventOf(ref, 'shut')) items.push({ label: 'No shut', act: () => this.noShut(dev, iface) });
     else items.push({ label: 'Shut interface', act: () => this.shut(dev, iface) });
+    const ppp = this.sim.pppoeStatus(dev, iface);
+    if (ppp && ppp.state === 'UP') items.push({ label: 'Reconnect (PPPoE)', act: () => this.reconnect(dev, iface) });
     if (this.cabled(dev, iface)) {
       if (this.eventOf(ref, 'flap')) items.push({ label: 'Stop flapping', act: () => this.stopFlap(ref) });
       else items.push({ label: 'Start flapping', act: () => this.startFlap(ref) });
@@ -1694,6 +1703,8 @@ export class SimController implements SimulationMode {
       const iface = k.slice(dev.length + 1);
       const shut = !!this.eventOf('iface:' + k, 'shut');
       items.push({ label: `${shut ? 'No shut' : 'Shut'} ${iface}`, act: () => (shut ? this.noShut(dev, iface) : this.shut(dev, iface)) });
+      const ppp = this.sim.pppoeStatus(dev, iface);
+      if (ppp && ppp.state === 'UP') items.push({ label: `Reconnect ${iface} (PPPoE)`, act: () => this.reconnect(dev, iface) });
     }
     this.openMenu(`${dev}: interfaces`, items, x, y);
   }
@@ -1846,7 +1857,7 @@ export class SimController implements SimulationMode {
 
   /** Is a Send test on its way (sent, not answered or failed yet, not waiting for a DHCP lease)? While it is, it alone sets the pace. */
   testRunning(): boolean {
-    return this.sim.tests().some((t) => !t.done && t.result.indexOf('waiting for a DHCP lease') !== 0);
+    return this.sim.tests().some((t) => !t.done && !waitsForAddress(t.result));
   }
 
 
@@ -1932,6 +1943,7 @@ export class SimController implements SimulationMode {
       join: (d: string, i: string, g: string, src: string[]) => this.joinGroup(d, i, g, src),
       leave: (d: string, i: string, g: string) => this.leaveAct(d, i, g),
       stream: (d: string, i: string, g: string, port: number, iv: number, size: number) => this.startStream(d, i, g, port, iv, size),
+      reconnect: (d: string, i: string) => (this.reconnect(d, i) ? `${d}:${i} ended its PPPoE session at t = ${fmtSec(this.t)} and dials in again.` : `${d}:${i} has no PPPoE session now.`),
       shut: (d: string, i: string) => (this.shut(d, i) ? `${d}:${i} shut at t = ${fmtSec(this.t)}; see Active events.` : `${d}:${i} could not be shut.`),
       flap: (d: string, i: string) => (this.startFlap(`iface:${d}:${i}`) ? `${d}:${i} flapping from t = ${fmtSec(this.t)}; see Active events.` : `${d}:${i} could not start flapping.`),
       noShut: (d: string, i: string) => (this.noShut(d, i) ? `${d}:${i} brought up at t = ${fmtSec(this.t)} (no shut).` : `${d}:${i} is not shut.`),

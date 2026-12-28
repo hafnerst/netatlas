@@ -8,6 +8,7 @@
  * cabled to a switch or router, the management interface and VRF. Maps keyed by model text are read into `Map`s.
  * Profiles are a flat list: a profile never lists profiles.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { deviceTypeLabel, withArticle } from '../model/device-types';
 import { Device, Interface, Model, deviceInterfaces } from '../model/types';
 import {
@@ -691,7 +692,7 @@ function sourceChecks(c: Ctx, at: YNode, path: string, model: Model, dev: Device
     const vrf = row.get('vrf');
     const p = ports.find((x) => x.id === id);
     if (id !== undefined && !p) c.error(at, path + '.settings', `${what}: "${String(id)}" is no interface of ${dev.id}`);
-    if (p && !p.addresses.length && !p.dhcp && !p.ipv6) c.warn(at, path + '.settings', `${what}: ${dev.id}:${p.id} has no address to send from`);
+    if (p && !p.addresses.length && !runtimeIpv4(p) && !p.ipv6) c.warn(at, path + '.settings', `${what}: ${dev.id}:${p.id} has no address to send from`);
     if (p && !portHoldsSettings(dev, p.id)) c.warn(at, path + '.settings', `${what}: ${dev.id}:${p.id} is not a management interface: management traffic would use a port of the data path — choose one listed under "management"`);
     if (p && vrf !== undefined && p.vrf !== vrf) c.warn(at, path + '.settings', `${what}: the VRF is "${String(vrf)}", but ${dev.id}:${p.id} is in ${p.vrf ? `the VRF "${p.vrf}"` : 'no VRF'}`);
     else if (!p && vrf !== undefined && !ports.some((x) => x.vrf === vrf)) c.warn(at, path + '.settings', `${what}: no interface of ${dev.id} is in the VRF "${String(vrf)}"`);

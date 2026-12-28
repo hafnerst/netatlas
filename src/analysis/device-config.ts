@@ -25,6 +25,7 @@
  * `FeatureProvider`: the default one is `deviceRulesetFeatures`
  * (device-config-rulesets.ts), which reads the model's rows.
  */
+import { PppoeClient } from '../model/pppoe';
 import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
 import { deviceSettingsBlock } from './device-config-settings';
@@ -128,6 +129,19 @@ function endSettings(model: Model, dev: string, iface: string): { speed?: string
   return {};
 }
 
+/** A PPPoE client's login (its password as the reference that is written); what is unsafe to paste or missing is listed. */
+function pppoeLogin(p: PppoeClient, at: (k: string) => string, notRep: DcFinding[]): DcValue | undefined {
+  const out: Array<[string, DcValue]> = [];
+  for (const [k, v] of [['username', p.username], ['service_name', p.serviceName]] as Array<[string, string | undefined]>) {
+    const bad = v ? unsafeText(v) : '';
+    if (bad) notRep.push({ what: at('pppoe.' + k), why: bad });
+    else if (v) out.push([k, v]);
+  }
+  if (p.password) out.push(['password', p.password]);
+  if (!p.username || !p.password) notRep.push({ what: at('pppoe'), why: `the PPPoE login has no ${!p.username && !p.password ? 'user name and no password' : !p.username ? 'user name' : 'password'}` });
+  return out.length ? { entries: out } : undefined;
+}
+
 /** The parent of a subinterface: `Gi0/0.100` is a virtual interface on `Gi0/0` (docs/FORMAT.md, subinterfaces). */
 function parentOf(dev: Device, i: Interface): string | undefined {
   if (i.type !== 'virtual' || i.members.length) return undefined;
@@ -167,7 +181,8 @@ function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boole
     ['speed', text(set.speed)],
     ['duplex', text(set.duplex)],
     ['vrf', text(i.vrf)],
-    ['ipv4', i.dhcp ? 'dhcp' : undefined],
+    ['ipv4', i.dhcp ? 'dhcp' : i.pppoe ? 'pppoe' : undefined],
+    ['pppoe', i.pppoe ? pppoeLogin(i.pppoe, at, notRep) : undefined],
     ['addresses', i.addresses.length ? i.addresses.slice() : undefined],
     ['ipv6', i.ipv6 && autoIpv6(i.ipv6) ? i.ipv6 : undefined],
     ['dhcp_relay', i.dhcpRelay && i.dhcpRelay.length ? i.dhcpRelay.slice() : undefined],

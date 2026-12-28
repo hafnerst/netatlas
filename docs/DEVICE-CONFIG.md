@@ -76,7 +76,8 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 
 `id`, `type`, then only what is written: `description` (see [Texts](#texts)), `parent` (a subinterface `Gi0/0.100`
 on `Gi0/0`, from the format's naming rule), `admin_state` (`up` or `down`),
-`mtu`, `speed` and `duplex`, `vrf`, `ipv4: dhcp`, `addresses`, `ipv6` (only a
+`mtu`, `speed` and `duplex`, `vrf`, `ipv4` (`dhcp`, or `pppoe` with its login under `pppoe`: `username`,
+`service_name`, and `password` as the reference that is written), `addresses`, `ipv6` (only a
 method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`,
 `native`, `voice_vlan`, `routed`, `out_of_band` (a switch's port outside its
 switching, with an address of its own), `tcp_mss` (a number, or `pmtu`), `vlan` (a VLAN interface), `members`, `min_links` and `lacp`

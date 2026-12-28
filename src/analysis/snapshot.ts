@@ -15,13 +15,13 @@
 import type { RoutingCtx } from './routing';
 
 /** How an address was obtained. */
-export type AddrMethod = 'static' | 'dhcpv4' | 'slaac' | 'dhcpv6' | 'link-local';
+export type AddrMethod = 'static' | 'dhcpv4' | 'slaac' | 'dhcpv6' | 'pppoe' | 'link-local';
 
 export const ADDR_METHOD_TEXT: { [m in AddrMethod]: string } = {
   static: 'Static',
   dhcpv4: 'DHCPv4',
   slaac: 'SLAAC',
-  dhcpv6: 'DHCPv6',
+  dhcpv6: 'DHCPv6', pppoe: 'PPPoE',
   'link-local': 'Link-local',
 };
 

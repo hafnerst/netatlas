@@ -322,7 +322,7 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     run(model: Model, emit) {
       for (const r of model.relations) {
         const { behaviour } = relationProfile(model, r);
-        if (behaviour !== 'service' && behaviour !== 'custom' && behaviour !== 'dhcp-server') continue;
+        if (behaviour !== 'service' && behaviour !== 'custom' && behaviour !== 'dhcp-server' && behaviour !== 'pppoe-server') continue;
         const devs = relationDevices(r);
         const server = devs[devs.length - 1];
         for (const client of devs.slice(0, -1)) {

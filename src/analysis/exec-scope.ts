@@ -36,6 +36,7 @@
  * When what was asked for can't run faithfully in the scope (an end outside
  * it), that is said instead of running it. Pure and deterministic.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { Group, Interface, Link, Model, ModelIndex, Relation, deviceInterfaces, ifaceKey, relationDevices, routeKey } from '../model/types';
 import { protocolBase } from '../model/protocols';
 import { CommCheck } from './communication';
@@ -138,7 +139,7 @@ function closeOver(model: Model, seed: Set<string>, included: Array<{ device: st
     for (const d of Array.from(out).sort(cmp)) {
       const dev = model.index.devices.get(d);
       for (const i of dev ? deviceInterfaces(dev) : []) {
-        if (!i.addresses.length && !i.dhcp) continue;
+        if (!i.addresses.length && !runtimeIpv4(i)) continue;
         const dom = l2Domain(net, { dev: d, iface: i.id });
         if (!dom.reached.some((x) => x.dev !== d && out.has(x.dev))) continue;
         for (const b of dom.bridges) {

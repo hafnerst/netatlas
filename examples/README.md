@@ -78,7 +78,7 @@ only models built into `dist/netatlas.html`.
 | [`enterprise-campus.yaml`](enterprise-campus.yaml) | **Enterprise campus.** Core, distribution and access switches by role; two controller-managed access points with Staff and Guest on VLANs; a services server with DHCP (through the core's relays), DNS, NTP, AAA, syslog and monitoring. | A three-tier campus with VLAN-backed Wi-Fi and the services that run it; the simulation shows the leases, CAPWAP, RADIUS and the rest; the core's network policy keeps the guests out, the Staff relay has an alternative DHCP server, the traced communication can be the execution scope, and a saved Guest VLAN view. |
 | [`datacenter-evpn.yaml`](datacenter-evpn.yaml) | **Data center.** A spine/leaf fabric in racks: an eBGP underlay, EVPN between loopbacks, a VXLAN VNI, MLAG and a tenant VRF. | A routed fabric with an overlay: the physical racks and the logical sessions apart; stated replication traffic over two spines and what turning one off breaks (Analyze) and the stated capacity (design report), and a view with a compute rack collapsed. |
 | [`virtualization.yaml`](virtualization.yaml) | **Virtualized servers.** Two hypervisors in an HA cluster with teamed uplinks, VMs on port groups, a virtual router, a container host with a NAT bridge and macvlan. | Hosts with their guests and virtual switches; in the simulation an HA restart, an uplink failover and NAT. |
-| [`private-house.yaml`](private-house.yaml) | **Private house.** Three floors; a DSL modem/router with NAT and a firewall; a Layer 3 switch in the basement as the core; a distribution switch on the second floor; an access point on every floor with Internal, IoT and Guest on VLANs 10, 20 and 30 over one uplink; Internal dual-stack (SLAAC from the core's router advertisements); a thermostat with two applications. | The smallest complete network: floors as groups, several Wi-Fi networks per access point, zones with a policy point, and a shared uplink as a single point of failure; saved expectations whose clients take their addresses by DHCP (indeterminate in the configured model, observed in an experiment on the running simulation) and a shared-power failure domain; saved views (the IoT VLAN, the floors collapsed); two experiments that play in the diagram: a cold start in which the TV boots, gets its address and reaches the thermostat, and the TV joining, receiving and leaving the thermostat's multicast stream. See [the private house](#the-private-house-example). |
+| [`private-house.yaml`](private-house.yaml) | **Private house.** Three floors; a DSL modem/router that dials in by PPPoE, with NAT and a firewall; the provider's access router; a Layer 3 switch in the basement as the core; a distribution switch on the second floor; an access point on every floor with Internal, IoT and Guest on VLANs 10, 20 and 30 over one uplink; Internal dual-stack (SLAAC from the core's router advertisements); a thermostat with two applications. | The smallest complete network: floors as groups, several Wi-Fi networks per access point, zones with a policy point, and a shared uplink as a single point of failure; saved expectations whose clients take their addresses by DHCP (indeterminate in the configured model, observed in an experiment on the running simulation) and a shared-power failure domain; saved views (the IoT VLAN, the floors collapsed); two experiments that play in the diagram: a cold start in which the TV boots, gets its address and reaches the thermostat, and the TV joining, receiving and leaving the thermostat's multicast stream. See [the private house](#the-private-house-example). |
 | [`dmz-services.yaml`](dmz-services.yaml) | **Internet edge.** A firewall with a site-to-site VPN and NAT (PAT, a port forward), an inline IPS, a reverse proxy in front of a load balancer with two application servers, a NAS reached over the VPN. | The services of a perimeter, end to end: a request through DNAT, the proxy and the pool, and what the IPS blocks. |
 | [`hybrid-cloud.yaml`](hybrid-cloud.yaml) | **Hybrid cloud.** A data centre joined over a private interconnect to an AWS VPC and an Azure VNet, each with a cloud gateway and cloud instances. | Public cloud as groups (region, VPC, VNet) and instances without a host of their own. |
 | [`ot-network.yaml`](ot-network.yaml) | **OT cell.** A PLC and an HMI behind a protocol gateway, a pass-through TAP feeding a passive IDS; the PLC's applications (a register listener the HMI polls, telemetry published by MQTT) and an MQTT broker with a matching and a non-matching subscriber. | Industrial devices, port pairs and a monitoring copy that forwards nothing; Endpoints that run applications without becoming servers, and MQTT's fan-out by topic filter; dependency expectations, a violated isolation requirement (a forwarder without a policy) and the broker every MQTT client depends on; repeatable experiments of the cabinet's outage and of the HMI's dashboard receiving the PLC's temperatures by MQTT. |
@@ -96,13 +96,15 @@ basement)** and **Second floor (top)**; every device is in the floor where it
 stands, also when its cable runs to a switch on another floor. The physical
 view draws the house as a cross-section (each device's `tier`).
 
-* **WAN edge.** NetAtlas has no DSL or PPPoE model, so the modem is a
-  **combined DSL modem/router**, and says so: its type is *Firewall* (the
-  type whose policy NetAtlas enforces) with the kind *DSL modem/router*. It
-  terminates the line to the provider (a Cloud, one Layer 3 hop; the cable's
-  label says *VDSL2 (PPPoE)*), translates the house's addresses (its NAT
-  service, PAT), filters by its rows, and answers DNS for `home.arpa`. The Layer 3 switch
-  only routes: no NAT, no firewall, no DSL.
+* **WAN edge.** The **combined DSL modem/router** dials in to the provider by
+  PPPoE (`ipv4: pppoe`). The provider's access router *isp* assigns the public
+  address, the default route and the DNS server. It ends each session after
+  24 hours and then gives another address, as is common for a home line. So no
+  rule names the public address: the NAT rules translate to the interface
+  `wan`. The router also filters by its rows and answers DNS for `home.arpa`.
+  Its type is *Firewall* (the type whose policy NetAtlas enforces) with the
+  kind *DSL modem/router*. The Layer 3 switch only routes: no NAT, no
+  firewall, no DSL.
 * **Inside.** The Layer 3 switch *core* in the basement is the gateway of
   every VLAN and the DHCP server of all three Wi-Fi networks. The distribution
   switch *dist* on the second floor feeds the first- and second-floor access
@@ -138,8 +140,10 @@ view draws the house as a cross-section (each device's `tier`).
   sync*, a TCP client of the web server's HTTPS application every 30 s. The
   TV's *Thermostat control* is a client of the first (both are in IoT).
   *Network events → Start application* starts a client.
-* **What to try.** Start a simulation: each client is leased in its
-  network's VLAN; the laptop finds the NAS by name and opens it; the TV's and
+* **What to try.** Start a simulation, click the port `wan` of the DSL router
+  and choose **Reconnect (PPPoE)**: the address is gone, open connections
+  break, and new ones use the next address. *isp* shows its sessions (**Show
+  PPPoE sessions**). Each client is leased in its network's VLAN; the laptop finds the NAS by name and opens it; the TV's and
   the guest phone's attempts at the NAS are dropped by the DSL router. Trace
   path from `core:Vlan30` to `192.168.10.20` with the service `tcp/445`: it
   stops at the DSL router's policy. Fail `l-core-dist`: both upper-floor
@@ -147,8 +151,8 @@ view draws the house as a cross-section (each device's `tier`).
 * **Limits.** Nothing is permitted between the zones here. "Internal may open
   IoT, IoT may not open Internal" would be one more row of the DSL router's
   matrix (`dir: UNI`, see [docs/FORMAT.md](../docs/FORMAT.md)); the example
-  does not have it. There is no radio or roaming model, and no DSL or PPPoE
-  model (see [Limitations](../docs/LIMITATIONS.md)).
+  does not have it. There is no radio or roaming model, and the DSL line itself
+  is only a cable (see [Limitations](../docs/LIMITATIONS.md)).
 
 ### Internal test examples
 

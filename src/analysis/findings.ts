@@ -149,6 +149,8 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'multicast-rpf-not-pim': M('contradiction', 'Enable PIM on the RPF interface, or change the unicast route to the source.', 'The RPF check fails: the stream is not forwarded.'),
   'dhcp-no-server': M('missing', 'Add a DHCP server with a scope for the network, or a relay to one.', 'The client gets no address (its link-local fallback, if any).'),
   'dhcp-relay-no-server': M('missing', 'Point the relay at a DHCP server of the model that has a scope for the network.', 'The clients behind the relay get no address.'),
+  'pppoe-no-server': M('missing', 'Connect it to an access interface of a PPPoE server, or correct the server’s access interfaces or the service name.', 'The client gets no address, no default route and no DNS server.'),
+  'changing-address': M('contradiction', 'Name the interface, or let the end with the changing address connect.', 'It works until the next PPPoE session, then it stops.'),
   'protocol-not-enabled': M('missing', 'Enable the protocol on the device (Protocols), or remove the relation.', 'The relation forms no adjacency: what it would carry is missing.'),
   'protocol-unused': M('risk', 'Remove the protocol, or add the relations that use it.'),
   'duplicate-router-id': M('contradiction', 'Give each router its own router ID.', 'Routing protocols confuse the two routers.'),

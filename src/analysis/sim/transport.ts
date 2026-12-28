@@ -49,6 +49,7 @@
  * administratively prohibited). Sessions time out by the firewall's
  * session timeouts. Pure and deterministic.
  */
+import { leaseWaitText } from './lease-wait';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
@@ -981,8 +982,8 @@ export class Transport {
     // (the DHCP client's own line, just written: the recorded failure the tests' outcome names)
     const seq = this.e.lastSeq;
     for (const t of this.tests) {
-      if (t.done || t.from !== dev || t.result.indexOf('waiting for a DHCP lease on ' + dev + ':' + iface) !== 0) continue;
-      this.e.withTest(t.source === 'manual' || t.source === 'experiment' ? t.id : null, () => this.finish(t, false, `not sent: ${dev}:${iface} has no DHCP lease (${why})`, { unsent: true, kind: 'no-address', down: `${dev}:${iface}`, event: seq }));
+      if (t.done || t.from !== dev || t.result !== 'waiting for ' + this.addressWait(dev, iface)) continue;
+      this.e.withTest(t.source === 'manual' || t.source === 'experiment' ? t.id : null, () => this.finish(t, false, `not sent: ${dev}:${iface} has no ${this.addressWait(dev, iface).replace(/^a | on .*$/g, '')} (${why})`, { unsent: true, kind: 'no-address', down: `${dev}:${iface}`, event: seq }));
     }
   }
 
@@ -1002,15 +1003,21 @@ export class Transport {
     return true;
   }
 
+  /** What a test waits for on an interface without its address yet: "a DHCP lease on pc:eth0", "a PPPoE session on gw:wan". */
+  private addressWait(dev: string, iface: string): string {
+    const i = this.e.model.index.interfaces.get(dev + ':' + iface);
+    return leaseWaitText(!!i && !!i.pppoe, dev, iface);
+  }
+
   private beginNow(t: Test, name?: string): void {
     if (t.done) return;
     const dev = t.from;
     const lease = this.leaseWait(dev, t.via, name ? t.qtype === 'AAAA' : t.dst.version === 6);
     const what: Msg = { protocol: t.kind, type: 'test', label: `Test ${t.series}`, detail: `Test ${t.series}` };
     if (lease) {
-      t.result = `waiting for a DHCP lease on ${dev}:${lease}`;
-      this.waitOf(t, 'lease', `a DHCP lease on ${dev}:${lease}`);
-      this.e.waitFor('lease:' + dev + (t.via !== undefined ? ':' + t.via : ''), `a DHCP lease on ${dev}:${lease}`, dev, what, () => this.begin(t, name), 'test|' + t.id);
+      t.result = `waiting for ${this.addressWait(dev, lease)}`;
+      this.waitOf(t, 'lease', this.addressWait(dev, lease));
+      this.e.waitFor('lease:' + dev + (t.via !== undefined ? ':' + t.via : ''), this.addressWait(dev, lease), dev, what, () => this.begin(t, name), 'test|' + t.id);
       return;
     }
     this.waitDone(t, 'lease');

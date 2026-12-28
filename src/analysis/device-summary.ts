@@ -5,6 +5,7 @@
  * asks, the zones it serves). Derived from the model on each call, never
  * stored. Pure, DOM-free: the UI words and draws it.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { Device, Interface, Model, Network, deviceInterfaces, relationDevices } from '../model/types';
 import { PortL2, interfaceVlans, isBridgePort, isVlanInterface, portL2 } from '../model/derive';
 import { SnoopingChoice, hasSnooping, snoopingChoice } from '../model/snooping';
@@ -126,7 +127,7 @@ export function dnsSummary(d: Device): DnsSummary {
   const out: DnsSummary = {
     names: d.dnsNames.map((n) => ({ name: n.name, interfaces: n.interfaces.slice() })),
     asks: (d.dnsServers || []).slice(),
-    fromDhcp: deviceInterfaces(d).some((i) => !!i.dhcp),
+    fromDhcp: deviceInterfaces(d).some((i) => runtimeIpv4(i)),
   };
   const s = d.netServices && d.netServices.dns;
   if (s) out.server = { zones: s.zones.map((z) => ({ name: z.name, records: z.records.length })), reverse: s.reverse.slice(), forwarders: s.forwarders.slice() };

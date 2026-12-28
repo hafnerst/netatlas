@@ -25,6 +25,8 @@ export interface EventFormHost {
   flap(dev: string, iface: string): string;
   /** the reverse actions: No shut (Bring interface up), Stop flapping */
   noShut(dev: string, iface: string): string;
+  /** a PPPoE client's Reconnect */
+  reconnect(dev: string, iface: string): string;
   stopFlap(dev: string, iface: string): string;
   /** a device's interfaces, labelled as Send network packets labels them, with whether each is cabled */
   interfacesOf(dev: string): Array<{ id: string; label: string; cabled: boolean }>;
@@ -417,6 +419,8 @@ export class IfaceForm {
   private t: Target;
   private shutBtn: HTMLButtonElement;
   private flapBtn: HTMLButtonElement;
+  /** Reconnect: shown for a PPPoE client's interface only */
+  private pppBtn: HTMLButtonElement;
   private state: HTMLElement;
   private times: HTMLElement;
   private f: { el: HTMLElement; need: HTMLElement; msg: HTMLElement };
@@ -432,12 +436,14 @@ export class IfaceForm {
     this.flapBtn = el(doc, 'button', { type: 'button', id: 'sim-i-flap', class: 'sp-primary' }, ['Start flapping']) as HTMLButtonElement;
     this.state = el(doc, 'p', { id: 'sim-i-state', class: 'small sim-i-state' });
     this.times = el(doc, 'p', { id: 'sim-i-times', class: 'small muted sim-t-note' });
-    this.f = footer(doc, 'sim-i', [this.shutBtn, this.flapBtn]);
+    this.pppBtn = el(doc, 'button', { type: 'button', id: 'sim-i-reconnect', class: 'sp-primary', hidden: '' }, ['Reconnect']) as HTMLButtonElement;
+    this.f = footer(doc, 'sim-i', [this.shutBtn, this.flapBtn, this.pppBtn]);
     this.t.iface.setAttribute('aria-describedby', 'sim-i-state');
     this.el = el(doc, 'div', { class: 'sim-ev-form sim-i-form' }, [grid(doc, [['sim-i-dev', 'Device', this.t.dev], ['sim-i-if', 'Interface', this.t.iface]]), this.state, this.times, this.f.el]);
     for (const e of [this.t.dev, this.t.iface]) e.addEventListener('change', () => this.sync());
     this.shutBtn.addEventListener('click', () => this.press(this.shutBtn, () => (this.isShut() ? this.host.noShut(this.dev(), this.iface()) : this.host.shut(this.dev(), this.iface()))));
     this.flapBtn.addEventListener('click', () => this.press(this.flapBtn, () => (this.isFlapping() ? this.host.stopFlap(this.dev(), this.iface()) : this.host.flap(this.dev(), this.iface()))));
+    this.pppBtn.addEventListener('click', () => this.press(this.pppBtn, () => this.host.reconnect(this.dev(), this.iface())));
     this.sync();
   }
 
@@ -488,6 +494,9 @@ export class IfaceForm {
     if (this.flapBtn.textContent !== fl) this.flapBtn.textContent = fl;
     this.shutBtn.setAttribute('data-op', shut ? 'noshut' : 'shut');
     this.flapBtn.setAttribute('data-op', flap ? 'stop' : 'start');
+    const ppp = dev && i ? sim.pppoeStatus(dev, i) : null;
+    this.pppBtn.hidden = !ppp;
+    this.pppBtn.disabled = !ppp || ppp.state !== 'UP';
     // its state, marked (an icon and words, not the colour alone): administrative and in operation apart
     let text = '';
     let mark = '';
@@ -503,6 +512,7 @@ export class IfaceForm {
         mark = 'flapping';
         text = `↯ Flapping: ${fo && fo.down ? 'down' : 'up'} now, cycle ${fo ? fo.done + (fo.down ? 1 : 0) : 0}${n ? ' of ' + n : ''} · administratively up`;
       } else text = `Administratively up · ${oper}`;
+      if (ppp) text += ` · ${ppp.state === 'UP' ? `PPPoE session with ${ppp.server || '?'}` : 'no PPPoE session, dialling in'}`;
     }
     if (this.state.textContent !== text) this.state.textContent = text;
     if (mark) this.el.setAttribute('data-state', mark);

@@ -29,9 +29,15 @@
 
 export type Ipv6Method = 'static' | 'slaac' | 'dhcpv6' | 'slaac_dhcpv6';
 
-/** Does an interface take part in IP: written addresses, IPv4 by DHCP, automatic IPv6, or a router's advertisements? */
-export function ipConfigured(i: { addresses: string[]; dhcp: boolean; ipv6?: Ipv6Method; ra?: unknown }): boolean {
-  return i.addresses.length > 0 || i.dhcp || autoIpv6(i.ipv6) || !!i.ra;
+/** An interface as far as its IPv4 method goes: DHCP, a PPPoE session (model/pppoe.ts), or neither. */
+export interface DhcpClientLike {
+  dhcp: boolean;
+  pppoe?: unknown;
+}
+
+/** Does an interface take part in IP: written addresses, IPv4 by DHCP or PPPoE, automatic IPv6, or a router's advertisements? */
+export function ipConfigured(i: DhcpClientLike & { addresses: string[]; ipv6?: Ipv6Method; ra?: unknown }): boolean {
+  return i.addresses.length > 0 || i.dhcp || !!i.pppoe || autoIpv6(i.ipv6) || !!i.ra;
 }
 
 export const IPV6_METHODS: ReadonlyArray<{ id: Ipv6Method; label: string; help: string }> = [

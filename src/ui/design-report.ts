@@ -27,6 +27,7 @@
  * lists for the PDF (the app draws them, see App.reportDiagrams); node
  * tests build reports directly.
  */
+import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { CLASS_TEXT as IC_CLASS_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { AddressingOverview, NetEntry, addressingOverview, countText } from '../analysis/addressing';
 import { metresText, partsLine, partsOf, splitName, totalLengthM } from '../model/cable-parts';
@@ -377,7 +378,7 @@ function managementOf(model: Model, d: Device): H.Html {
       .sort(cmp)
       .map((m) => {
         const i = model.index.interfaces.get(ifName(d.id, m));
-        return [H.code(m), i && i.addresses.length ? ' ' + i.addresses.join(', ') : i && i.dhcp ? ' DHCP' : ''];
+        return [H.code(m), i && i.addresses.length ? ' ' + i.addresses.join(', ') : i && runtimeIpv4(i) ? ' ' + runtimeIpv4Label(i) : ''];
       }),
     H.br(),
   );
