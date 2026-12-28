@@ -20,6 +20,7 @@ import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, Model
 import { LINK_STATE, POLICY_PROTOCOLS, REDISTRIBUTE_SOURCES, ROUTE_POLICY_KEYS } from '../model/routing-policy';
 import { BlockTarget } from '../editor/yaml-block';
 import { DialogOpts } from './dialogs';
+import { ComboChoice, comboBox, comboMatches } from './combo';
 import { el, icon, materialize } from './dom';
 import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
@@ -55,7 +56,8 @@ import { Fact, mlagOf } from '../analysis/mlag';
 import { NETWORK_FORM, wirelessFields, wirelessSummary } from './form-network';
 import { SECURITY_FORM } from './form-security';
 import { EQUIPMENT_FORM } from './form-equipment';
-import { DeviceForm, FormPart } from '../model/form-parts';
+import { CLOCK_KEYS, GNSS_FORM, referenceGroup, signalRoleField } from './form-gnss';
+import { DeviceForm, FormPart, ownCategory } from '../model/form-parts';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
 import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
@@ -140,6 +142,10 @@ export interface EditorHost {
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
   /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
   deviceView?(device: string): void;
+  /** the view that draws an object the shown view never draws (null: this one can draw it) */
+  drawnElsewhere?(ref: string): 'physical' | 'logical' | null;
+  /** switch to the view that draws an object, keep it selected and bring it into sight */
+  showInView?(ref: string): void;
   /** the ports chosen in Edit several ports changed (none: it is closed): their marks in the diagram */
   portsChosen?(device: string, ports: string[]): void;
   /** run an edit made outside `onClick` / `onChange`; one the lock refuses only says why */
@@ -199,10 +205,10 @@ const KIND_TITLE: { [k in EntityKind]: string } = {
   device: 'Devices',
   link: 'Links (cables)',
   network: 'Networks',
-  relation: 'Relations (logical)',
-  group: 'Groups / locations',
+  relation: 'Relations',
+  group: 'Groups',
   protocol: 'Protocols',
-  interconnect: 'Interconnects (non-IP)',
+  interconnect: 'Interconnects',
 };
 
 /** A feature's state for its main toggle: not written, on, off, or written without saying on or off. */
@@ -661,11 +667,13 @@ export class Editor {
         this.e('div', { class: 'ol-head' }, [
           this.e('button', { type: 'button', class: 'ol-toggle', 'data-act': 'fold', 'data-kind': kind, 'aria-expanded': folded ? 'false' : 'true', 'aria-controls': listId, title: (folded ? 'Show' : 'Hide') + ' the entries of this section' }, [
             this.e('span', { class: 'ol-caret', 'aria-hidden': 'true' }, ['▾']),
-            this.e('span', { class: 'ol-title' }, [`${KIND_TITLE[kind]} (${ents.length})`]),
+            this.e('span', { class: 'ol-title' }, [KIND_TITLE[kind]]),
+            // (its own element, never cut off: a narrow list shortens the name, not the number)
+            this.e('span', { class: 'ol-count' }, [` (${ents.length})`]),
             folded && related ? this.e('span', { class: 'ol-related', title: `${related} related to the selection` }, [`• ${related}`]) : null,
             folded ? this.badge(errs, warns) : null,
           ]),
-          this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-entity', 'data-kind': kind, title: 'Add ' + kind }, ['+ Add']),
+          this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-entity', 'data-kind': kind, title: 'Add ' + kind, 'aria-label': 'Add ' + kind }, ['+ Add']),
         ]),
       );
       const list = this.e('div', { class: 'ol-list', id: listId });
@@ -1103,7 +1111,7 @@ export class Editor {
   openDraft(kind: 'link' | 'relation', ends: Endpoint[]): void {
     const taken = this.doc.allIds();
     const base = (kind === 'relation' ? 'rel-' : '') + ends.map((e) => e.device).join('-');
-    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1137,13 +1145,43 @@ export class Editor {
   }
 
   /**
+   * A press on a field while another one holds typed text: `commit` writes that text. When this redraws the form, the field
+   * pressed gets the focus in the new form and shows its choices, as the press would have done: true, the press is done.
+   */
+  pressAfterEdit(target: Element, commit: () => void): boolean {
+    const t = target.closest('input, select, textarea') as HTMLInputElement | null;
+    const box = t ? (t.closest('#side-body') as HTMLElement | null) : null;
+    const a = this.d.activeElement as HTMLInputElement | null;
+    if (!t || !box || t.disabled || t.type === 'checkbox' || t.type === 'radio' || !a || a === t || !box.contains(a)) return false;
+    const tt = a.getAttribute('data-t');
+    if (!tt || tt === 'draft' || !(a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && a.type === 'text')) || a.value === a.defaultValue) return false;
+    const key = focusAttrs(t);
+    commit();
+    if (t.isConnected) return false;
+    const to = tabbables(box).find((e) => sameFocusAttrs(e, key)) as HTMLInputElement | undefined;
+    if (!to) return false;
+    to.focus();
+    if (to.tagName === 'SELECT') {
+      try {
+        to.showPicker();
+      } catch {
+        // (a browser without it: the select has the focus)
+      }
+    } else {
+      to.setSelectionRange(to.value.length, to.value.length);
+      to.click();
+    }
+    return true;
+  }
+
+  /**
    * A new link or relation from "+ Add" (FORM-4): the same draft as from the
    * diagram, with both ends still to choose in the form; nothing is in the
    * model before it is complete and created.
    */
   openPickDraft(kind: 'link' | 'relation'): void {
     const taken = this.doc.allIds();
-    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '', ports: kind === 'link' ? 'on' : '' } };
   }
 
   /**
@@ -1240,14 +1278,10 @@ export class Editor {
         attrs['aria-required'] = 'true';
       }
       if (placeholder) attrs.placeholder = placeholder;
-      let dl: { id: string; node: HTMLElement } | null = null;
-      if (suggestions) {
-        dl = this.datalist(suggestions);
-        attrs.list = dl.id;
-      }
       const i = this.e('input', attrs) as HTMLInputElement;
       i.value = dr.values[k] || '';
-      return this.e('div', { class: 'field' }, [this.e('label', { for: 'draft-' + k }, [label + (required ? ' *' : '')]), dl ? this.e('span', { class: 'ctl' }, [i, dl.node]) : i, this.e('div', { class: 'field-err', id: 'draft-err-' + k, role: 'status' })]);
+      const ctl = suggestions ? this.suggestBox(i, suggestions, k === 'protocol' ? 'protocols' : k === 'medium' ? 'media' : 'speeds') : i;
+      return this.e('div', { class: 'field' }, [this.e('label', { for: 'draft-' + k }, [label + (required ? ' *' : '')]), ctl, this.e('div', { class: 'field-err', id: 'draft-err-' + k, role: 'status' })]);
     };
     const identity = this.group('Identity', [input('id', 'ID', true), input('label', 'Label', false)], 'identity');
     // (from + Add the ends come first: they are what to choose; the ID is proposed)
@@ -1274,6 +1308,7 @@ export class Editor {
         this.e('code', { class: 'ih-id' }, [endpointText(e)]),
       ]);
     const ends = dr.pick ? [pickRow(dr.ends[0], 0), pickRow(dr.ends[1], 1)] : [endRow(dr.ends[0], 'A'), endRow(dr.ends[1], 'B')];
+    if (link) ends.push(...this.draftPortsRow(dr));
     w.appendChild(this.group(link ? 'Ends' : 'Endpoints', [...ends, this.e('div', { class: 'field-err', id: 'draft-err-ends', role: 'status' })], 'ends'));
     if (dr.pick) w.appendChild(identity);
     if (link) {
@@ -1299,11 +1334,36 @@ export class Editor {
     this.updateDraftUi();
   }
 
+  /**
+   * "Create a port on each end" of a new cable (on unless switched off): its whole-device ends that can take a port,
+   * with the names the ports get. Nothing to show when both ends name a port or take none (a cloud).
+   */
+  private draftPortsRow(dr: ConnectionDraft): HTMLElement[] {
+    const named = dr.ends.map((e) => ({ e, p: this.doc.newPortAt(endpointText(e)) })).filter((x) => !!x.p);
+    if (!named.length) return [];
+    const box = this.e('input', { type: 'checkbox', id: 'draft-ports', 'data-t': 'draft', 'data-k': 'ports', 'aria-describedby': 'draft-ports-names' }) as HTMLInputElement;
+    box.checked = !!dr.values.ports;
+    const model = this.doc.result.model;
+    const sw = named.filter((x) => {
+      const d = model ? model.index.devices.get(x.e.device) : undefined;
+      return !!d && capabilities(d).switchFeatures;
+    });
+    const next = sw.length ? ` ${sw.map((x) => x.e.device).join(' and ')} ${sw.length === 1 ? 'is a switch: its port needs' : 'are switches: their ports need'} VLANs next.` : '';
+    const names = named.map((x) => `${x.e.device}:${(x.p as { id: string }).id}`).join(' and ');
+    return [
+      this.e('div', { class: 'field draft-ports' }, [
+        this.e('label', { class: 'check' }, [box, named.length === 2 ? ' Create a port on each end' : ` Create a port on ${named[0].e.device}`]),
+        this.e('p', { class: 'muted small', id: 'draft-ports-names' }, [`New: ${names}. A router, server or endpoint uses a cable only at a port.${next}`]),
+      ]),
+    ];
+  }
+
   /** A value of the draft was typed or chosen: keep it, and update its messages and the Create button. */
   draftInput(t: HTMLElement): void {
     const k = t.getAttribute('data-k');
     if (!this.draft || !k) return;
-    this.draft.values[k] = (t as HTMLInputElement).value;
+    const box = t as HTMLInputElement;
+    this.draft.values[k] = box.type === 'checkbox' ? (box.checked ? 'on' : '') : box.value;
     this.updateDraftUi();
   }
 
@@ -1341,7 +1401,7 @@ export class Editor {
       dr.kind === 'link'
         ? [['medium', v.medium], ['speed', v.speed], ['label', v.label]]
         : [['protocol', v.protocol], ['label', v.label], ['direction', v.direction === 'unidirectional' ? 'unidirectional' : '']];
-    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields);
+    const index = this.doc.addConnection(dr.kind, id, dr.ends.map(endpointText), fields, !!v.ports);
     this.draft = null;
     this.didCreate([dr.kind === 'link' ? 'links' : 'relations', index], `Added ${dr.kind === 'link' ? 'physical link' : 'relation'} “${id}”. Undo with Ctrl+Z.`, null, { sel: { kind: dr.kind, index } });
     return true;
@@ -1361,6 +1421,7 @@ export class Editor {
           this.textField(['title'], 'Title', 'top'),
           this.textField(['description'], 'Description', 'top', 'textarea'),
           this.textField(['doc_base'], 'Link base URL', 'top', 'text', undefined, 'Optional: the http:, https: or file: folder that relative links resolve against.', 'file:///srv/netdocs/'),
+          this.textField(['as_of'], 'Date of the model', 'top', 'text', undefined, 'Optional: what expiry dates are compared with (never the clock).', '2027-01-31'),
           this.showAttrsField(),
         ],
         'model',
@@ -1449,6 +1510,12 @@ export class Editor {
     // the same header as in Details (panels.ts), with the actions added to its first row
     const head = materialize(objectHead(kind, title, id, { errors, warnings: issues.length - errors }), this.d) as HTMLElement;
     if (actions) (head.querySelector('.ih-row') as HTMLElement).appendChild(actions);
+    const ref = this.sel && this.sel.kind !== 'document' && id !== undefined ? entityRef(this.sel.kind, id) : '';
+    const other = ref && this.host.drawnElsewhere ? this.host.drawnElsewhere(ref) : null;
+    if (other) {
+      const name = (v: string): string => (v === 'logical' ? 'Logical' : 'Physical');
+      head.appendChild(this.e('p', { class: 'ih-elsewhere' }, [`Not drawn in the ${name(other === 'logical' ? 'physical' : 'logical')} view. `, this.e('button', { type: 'button', class: 'mini', 'data-act': 'show-in', 'data-ref': ref, 'data-view': other }, [`Show in ${name(other)}`])]));
+    }
     return head;
   }
 
@@ -1473,8 +1540,10 @@ export class Editor {
         icon(this.d, name) as unknown as Node,
         this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, [label]),
       ]);
+    // (a copy of a cable would join ports that are already cabled: there is nothing to copy it onto)
+    const copyable = kind !== 'link' && kind !== 'interconnect';
     return this.e('div', { class: cls, role: 'group', 'aria-label': `Actions for ${kind} ${id}` }, [
-      btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy with a new id`, ''),
+      ...(copyable ? [btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy with a new id`, '')] : []),
       btn('del-entity', 'delete', 'Delete', `Delete this ${kind} (asks first; can be undone)`, ' danger'),
     ]);
   }
@@ -2172,6 +2241,9 @@ export class Editor {
     const logical = entries.length - phys - nics;
     const out = [caps.canBeGuest ? plural(nics, caps.canBeGuest === 'vm' ? 'virtual NIC' : 'attachment') : plural(phys, 'port')];
     if (caps.canBeGuest && phys) out.push(plural(phys, 'port'));
+    // cables that end at the device as a whole (a cloud's, or one drawn before its ports are named) are attachments too
+    const whole = this.doc.result.model && d ? this.doc.result.model.links.filter((l) => [l.a, l.b].some((x) => x.device === d.id && !x.iface)).length : 0;
+    if (whole) out.splice(0, phys || nics ? 0 : 1, `${plural(whole, 'cable')}, no named port${whole === 1 ? '' : 's'}`);
     if (!caps.l2Forward && !caps.l3Forward) {
       const addrs = entries.reduce((all, e) => all.concat(this.listTexts(e.path.concat('ip')).filter((x) => x !== 'dhcp')), [] as string[]);
       if (addrs.length) out.push(addrs[0] + (addrs.length > 1 ? ` +${addrs.length - 1}` : ''));
@@ -2220,7 +2292,7 @@ export class Editor {
     const like = this.likeAt(['devices', devIndex]);
     const ids = n && n.kind === 'map' ? Array.from(n.entries.keys()).filter((k) => {
       const def = serviceDef(k);
-      return !!def && k !== 'separation' && !(k === 'nat' && natRulesApply(like)) && !isBuiltIn(def, like) && serviceEligibility(def, like) === null;
+      return !!def && k !== 'separation' && !ownCategory(k, like) && !isBuiltIn(def, like) && serviceEligibility(def, like) === null;
     }) : [];
     const names = ids.map((k) => (serviceDef(k) || { label: k }).label);
     return names.length ? names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') : 'none on';
@@ -2544,100 +2616,18 @@ export class Editor {
   }
 
   /**
-   * A VRF field as an ARIA combobox: it offers the VRFs the model uses
-   * (sorted, with how often each is used) and takes a new name as typed.
-   * Arrow keys move through the list, Enter picks, Esc closes it. A name
-   * that differs from one in use only in case is flagged as a probable typo.
-   */
-  /**
-   * A text field with its known values in a list (FORM-13): an ARIA
-   * combobox, as the VRF field (role=combobox, a listbox, ↑ ↓ Enter Esc),
-   * whose ▾ shows every choice, grouped (protocols by category) and with a
+   * A text field with its known values in a list (FORM-13): a combobox
+   * (ui/combo.ts), its choices grouped (protocols by category) and with a
    * note (a protocol's support level). Any other value may still be typed.
    */
   private comboField(path: Path, label: string, order: string, choices: Array<{ value: string; group?: string; note?: string }>, what: string, help?: string, placeholder?: string): HTMLElement {
     const n = this.doc.get(path);
     if (n && n.kind !== 'scalar') return this.textField(path, label, order, 'text', choices.map((c) => c.value), help, placeholder);
     const val = this.doc.text(path) || '';
-    const uid = 'cb-' + nextUid();
-    const extra: { [k: string]: string } = { 'data-o': order, role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': uid + '-list' };
+    const extra: { [k: string]: string } = { 'data-o': order };
     if (placeholder) extra.placeholder = placeholder;
-    const input = this.input(path, 'text', val, extra);
-    const list = this.e('ul', { id: uid + '-list', role: 'listbox', class: 'combo-list', 'aria-label': what }) as HTMLUListElement;
-    list.hidden = true;
-    let active = -1;
-    let all = false;
-    const options = (): HTMLElement[] => Array.from(list.querySelectorAll('[role="option"]')) as HTMLElement[];
-    const render = (): void => {
-      while (list.firstChild) list.removeChild(list.firstChild);
-      const q = all ? '' : input.value.trim().toLowerCase();
-      const shown = choices.filter((c) => !q || c.value.toLowerCase().indexOf(q) >= 0);
-      let group = '';
-      shown.forEach((c, k) => {
-        if (c.group && c.group !== group) {
-          group = c.group;
-          list.appendChild(this.e('li', { class: 'combo-group', role: 'presentation' }, [group]));
-        }
-        const li = this.e('li', { role: 'option', id: `${uid}-o${k}`, 'data-value': c.value, 'aria-selected': 'false', class: 'combo-opt' }, [this.e('span', {}, [c.value]), c.note ? this.e('span', { class: 'combo-count' }, [` ${c.note}`]) : null]);
-        li.addEventListener('mousedown', (ev) => {
-          ev.preventDefault();
-          pick(c.value);
-        });
-        list.appendChild(li);
-      });
-      if (!shown.length) list.appendChild(this.e('li', { class: 'combo-empty', role: 'presentation' }, [`Not a known one: press Enter to use “${input.value.trim()}”`]));
-      active = -1;
-      input.removeAttribute('aria-activedescendant');
-    };
-    const open = (on: boolean): void => {
-      list.hidden = !on;
-      input.setAttribute('aria-expanded', on ? 'true' : 'false');
-      if (on) render();
-    };
-    const move = (d: number): void => {
-      const os = options();
-      if (!os.length) return;
-      active = (active + d + os.length) % os.length;
-      os.forEach((o, k) => o.setAttribute('aria-selected', k === active ? 'true' : 'false'));
-      input.setAttribute('aria-activedescendant', os[active].id);
-      if (typeof os[active].scrollIntoView === 'function') os[active].scrollIntoView({ block: 'nearest' });
-    };
-    const pick = (v: string): void => {
-      input.value = v;
-      open(false);
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    input.addEventListener('input', () => {
-      all = false;
-      open(true);
-    });
-    input.addEventListener('blur', () => open(false));
-    input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-        ev.preventDefault();
-        if (list.hidden) {
-          all = true;
-          open(true);
-        }
-        move(ev.key === 'ArrowDown' ? 1 : -1);
-      } else if (ev.key === 'Enter' && !list.hidden && active >= 0) {
-        ev.preventDefault();
-        pick(options()[active].getAttribute('data-value') as string);
-      } else if (ev.key === 'Escape' && !list.hidden) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        open(false);
-      }
-    });
-    // ▾: every choice, whatever is typed (for the pointer; the keyboard has ↓)
-    const btn = this.e('button', { type: 'button', class: 'combo-btn', tabindex: '-1', 'aria-hidden': 'true', title: `Show the ${what}` }, ['▾']);
-    btn.addEventListener('mousedown', (ev) => {
-      ev.preventDefault();
-      input.focus();
-      all = true;
-      open(list.hidden);
-    });
-    return this.field(label, this.e('span', { class: 'ctl combo combo-any' }, [input, btn, list]), path, help);
+    const ctl = comboBox(this.input(path, 'text', val, extra), { what, choices: (typed) => comboMatches(choices, typed), empty: (typed) => `Not a known one: press Enter to use “${typed}”` });
+    return this.field(label, ctl, path, help);
   }
 
   /** The protocols a relation may have, grouped by category, each with what NetAtlas does with it (its support level). */
@@ -2653,21 +2643,17 @@ export class Editor {
     return rows.sort((a, c) => (a.group === c.group ? 0 : a.group < c.group ? -1 : 1));
   }
 
+  /**
+   * A VRF field: a combobox (ui/combo.ts) that offers the VRFs the model uses (sorted, with how often each is used) and
+   * takes a new name as typed. A name that differs from one in use only in case is flagged as a probable typo.
+   */
   private vrfField(path: Path, owner: string, help: string): HTMLElement {
     const model = this.doc.result.model;
     const choices = model ? vrfChoices(model) : [];
     const val = this.doc.text(path) || '';
-    const uid = 'vrf-' + nextUid();
-    const input = this.input(path, 'text', val, {
-      role: 'combobox',
-      'aria-autocomplete': 'list',
-      'aria-expanded': 'false',
-      'aria-controls': uid + '-list',
-      'aria-label': `VRF of ${owner}`,
-      placeholder: '(default table)',
-    });
-    const list = this.e('ul', { id: uid + '-list', role: 'listbox', class: 'combo-list', 'aria-label': 'VRFs of the model' }) as HTMLUListElement;
-    list.hidden = true;
+    const input = this.input(path, 'text', val, { 'aria-label': `VRF of ${owner}`, placeholder: '(default table)' });
+    const all: ComboChoice[] = choices.map((c) => ({ value: c.name, note: `${c.count} use${c.count === 1 ? '' : 's'}` }));
+    const ctl = comboBox(input, { what: 'VRFs of the model', button: false, choices: (typed) => comboMatches(all, typed), empty: (typed) => (typed ? 'A new VRF: press Enter to use it' : 'No VRF is used yet: type a name') });
     const note = this.e('div', { class: 'field-warn combo-note', 'aria-live': 'polite' });
     const variants = (name: string): string[] => (model ? vrfCaseVariants(model, name) : []);
     const showNote = (): void => {
@@ -2675,64 +2661,8 @@ export class Editor {
       note.textContent = v.length ? `“${input.value.trim()}” differs from ${v.map((x) => `“${x}”`).join(', ')} only in case: probably a typo.` : '';
       note.hidden = !v.length;
     };
-    let active = -1;
-    const options = (): HTMLElement[] => Array.from(list.querySelectorAll('[role="option"]')) as HTMLElement[];
-    const render = (): void => {
-      while (list.firstChild) list.removeChild(list.firstChild);
-      const q = input.value.trim().toLowerCase();
-      const shown = choices.filter((c) => !q || c.name.toLowerCase().indexOf(q) >= 0);
-      shown.forEach((c, k) => {
-        const li = this.e('li', { role: 'option', id: `${uid}-o${k}`, 'data-value': c.name, 'aria-selected': 'false', class: 'combo-opt' }, [this.e('span', {}, [c.name]), this.e('span', { class: 'combo-count' }, [` ${c.count} use${c.count === 1 ? '' : 's'}`])]);
-        li.addEventListener('mousedown', (ev) => {
-          ev.preventDefault();
-          pick(c.name);
-        });
-        list.appendChild(li);
-      });
-      if (!shown.length) list.appendChild(this.e('li', { class: 'combo-empty', role: 'presentation' }, [input.value.trim() ? 'A new VRF: press Enter to use it' : 'No VRF is used yet: type a name']));
-      active = -1;
-      input.removeAttribute('aria-activedescendant');
-    };
-    const open = (on: boolean): void => {
-      list.hidden = !on;
-      input.setAttribute('aria-expanded', on ? 'true' : 'false');
-      if (on) render();
-    };
-    const move = (d: number): void => {
-      const os = options();
-      if (!os.length) return;
-      active = (active + d + os.length) % os.length;
-      os.forEach((o, k) => o.setAttribute('aria-selected', k === active ? 'true' : 'false'));
-      input.setAttribute('aria-activedescendant', os[active].id);
-      if (typeof os[active].scrollIntoView === 'function') os[active].scrollIntoView({ block: 'nearest' });
-    };
-    const pick = (name: string): void => {
-      input.value = name;
-      open(false);
-      showNote();
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    input.addEventListener('input', () => {
-      open(true);
-      showNote();
-    });
-    input.addEventListener('focus', () => showNote());
-    input.addEventListener('blur', () => open(false));
-    input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-        ev.preventDefault();
-        if (list.hidden) open(true);
-        move(ev.key === 'ArrowDown' ? 1 : -1);
-      } else if (ev.key === 'Enter' && !list.hidden && active >= 0) {
-        ev.preventDefault();
-        pick(options()[active].getAttribute('data-value') as string);
-      } else if (ev.key === 'Escape' && !list.hidden) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        open(false);
-      }
-    });
-    const ctl = this.e('span', { class: 'ctl combo' }, [input, list]);
+    input.addEventListener('input', showNote);
+    input.addEventListener('focus', showNote);
     const f = this.field('VRF', ctl, path, help);
     f.appendChild(note);
     showNote();
@@ -2995,9 +2925,8 @@ export class Editor {
         if (local) row.appendChild(this.selectEl(gp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(gp.concat('default_action')) || '', 'default…', { 'aria-label': `Default action of filter group ${k + 1} (required for this kind)` }));
         binds.forEach((_b, j) => {
           const bp = gp.concat('bind', j);
-          const sug = this.datalist(bindingSuggestions(d, kindNow));
           const typed = this.doc.text(bp.concat('at')) || '';
-          const at = this.input(bp.concat('at'), 'text', typed, { placeholder: kindNow === 'vlan' ? 'VLAN or range' : 'port, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where`, list: sug.id, maxlength: String(BINDING_MAX), 'data-np-bind': '' });
+          const at = this.input(bp.concat('at'), 'text', typed, { placeholder: kindNow === 'vlan' ? 'VLAN or range' : 'port, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where`, maxlength: String(BINDING_MAX), 'data-np-bind': '' });
           const note = this.e('span', { class: 'help small bind-note', 'data-np-bind-note': '', 'aria-live': 'polite' });
           const show = (): void => {
             const n = bindingNote(d, kindNow, at.value);
@@ -3005,14 +2934,11 @@ export class Editor {
             at.classList.toggle('bind-existing', n.state === 'existing' || n.state === 'any');
             at.classList.toggle('bind-unknown', n.state === 'unknown');
             note.setAttribute('data-state', n.state);
-            // the datalist offers what matches what is typed, a prefix first
-            while (sug.node.firstChild) sug.node.removeChild(sug.node.firstChild);
-            for (const v of matchingSuggestions(bindingSuggestions(d, kindNow), at.value)) sug.node.appendChild(this.e('option', { value: v }));
           };
           at.addEventListener('input', show);
           show();
-          row.appendChild(sug.node);
-          row.appendChild(at);
+          // what matches what is typed, a prefix first
+          row.appendChild(comboBox(at, { what: kindNow === 'vlan' ? 'VLANs of the device' : 'places to bind to', choices: (typed) => matchingSuggestions(bindingSuggestions(d, kindNow), typed).map((v) => ({ value: v })) }));
           if (kindNow !== 'input' && kindNow !== 'output') row.appendChild(this.selectEl(bp.concat('dir'), 'text', '', ['in', 'out', 'both'], this.doc.text(bp.concat('dir')) || '', 'dir…', { 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: direction` }));
           row.appendChild(note);
         });
@@ -3949,13 +3875,14 @@ export class Editor {
         this.e('span', { class: 'card-title' }, [summary]),
         o === 'interface' || doc.get(p.concat('members')) ? this.modeBadge(this.cardL2(devIndex, p)) : null,
         iss.length ? this.badge(errs, iss.length - errs) : null,
-        this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-iface', 'data-p': J(p), title: 'Delete this interface' }, ['×']),
+        this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-iface', 'data-p': J(p), title: 'Delete this interface', 'aria-label': `Delete interface ${id || '(no id)'}` }, ['×']),
       ]),
     );
     card.appendChild(this.ifIdField(p, loop ? 'lo0' : kind === 'tunnel' ? 'tun0' : kind === 'virtual' ? 'Vlan10, bond0' : 'ge-0/0/1'));
     // an opaque port: its stack (to make it a network port again), label, interconnect and description only
     if (o === 'interface' && doc.text(p.concat('stack')) === 'opaque') {
       card.appendChild(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
+      card.appendChild(signalRoleField(kit, p));
       card.appendChild(this.textField(p.concat('label'), 'Label', o));
       card.appendChild(this.sideField(devIndex, p, id || '', false));
       const model = doc.result.model;
@@ -4373,7 +4300,30 @@ export class Editor {
       f.appendChild(m);
     }
     nameField(lab, control, described, invalid);
+    this.tieToRows(f, control, path, iss);
     return f;
+  }
+
+  /**
+   * A field of several rows (addresses, DNS servers): a message about one row describes that row's input too, and only
+   * the inputs with an error of their own are marked wrong (the group is not read again while the focus stays in it).
+   */
+  private tieToRows(f: HTMLElement, control: HTMLElement, path: Path, iss: Issue[]): void {
+    const ctls = controlsIn(control);
+    if (ctls.length < 2) return;
+    const wrong = new Set<HTMLElement>();
+    let all = true;
+    for (const is of iss) {
+      const at = this.doc.issuePath(is);
+      const c = at && at.length > path.length ? ctls.filter((x) => x.getAttribute('data-p') === J(at))[0] : undefined;
+      const n = this.shownIssues.get(is);
+      const m = c && n ? (f.querySelector(`:scope > [data-shown-issue="${n}"]`) as HTMLElement | null) : null;
+      if (c && m) describe(c, [m.id]);
+      if (is.severity !== 'error') continue;
+      if (c) wrong.add(c);
+      else all = false;
+    }
+    if (all) for (const c of ctls) if (!wrong.has(c)) c.removeAttribute('aria-invalid');
   }
 
   private input(p: Path, t: string, value: string, extra: { [k: string]: string } = {}): HTMLInputElement {
@@ -4383,11 +4333,10 @@ export class Editor {
     return i;
   }
 
-  private datalist(values: string[]): { id: string; node: HTMLElement } {
-    const id = 'dl-' + nextUid();
-    const dl = this.e('datalist', { id });
-    for (const v of values) dl.appendChild(this.e('option', { value: v }));
-    return { id, node: dl };
+  /** A text field with suggestions: one click shows them all, any other value may be typed (none to offer: the plain field). */
+  private suggestBox(input: HTMLInputElement, values: string[], what: string): HTMLElement {
+    const all: ComboChoice[] = values.map((v) => ({ value: v }));
+    return all.length ? comboBox(input, { what, choices: (typed) => comboMatches(all, typed) }) : input;
   }
 
   private textField(p: Path, label: string, order: string, kind: 'text' | 'textarea' = 'text', suggestions?: string[], help?: string, placeholder?: string): HTMLElement {
@@ -4403,13 +4352,8 @@ export class Editor {
     } else {
       const extra: { [k: string]: string } = { 'data-o': order };
       if (placeholder) extra.placeholder = placeholder;
-      let dl: { id: string; node: HTMLElement } | null = null;
-      if (suggestions) {
-        dl = this.datalist(suggestions);
-        extra.list = dl.id;
-      }
       const inp = this.input(p, 'text', val, extra);
-      ctl = dl ? this.e('span', { class: 'ctl' }, [inp, dl.node]) : inp;
+      ctl = suggestions ? this.suggestBox(inp, suggestions, `suggestions for ${label.replace(/ \*$/, '')}`) : inp;
     }
     return this.field(label, ctl, p, help);
   }
@@ -5085,7 +5029,7 @@ export class Editor {
     // the other services of the registry it runs (a router's Wireless access among them), then Add service…
     const builtIn = builtInServices(like).map((x) => x.id);
     for (const def of SERVICES) {
-      if (OWN_UI.indexOf(def.id) >= 0 || builtIn.indexOf(def.id) >= 0 || !doc.get(sp.concat(def.id)) || serviceEligibility(def, like) !== null || (def.id === 'nat' && natRulesApply(like))) continue;
+      if (OWN_UI.indexOf(def.id) >= 0 || builtIn.indexOf(def.id) >= 0 || !doc.get(sp.concat(def.id)) || serviceEligibility(def, like) !== null || ownCategory(def.id, like)) continue;
       kids.push(this.serviceCardGeneric(sp.concat(def.id), def, devIndex));
     }
     kids.push(offRows(this.d, { rows: this.offServices(devIndex, like), what: 'services', act: 'service-on', devIndex, device: dev, isOpen: (k) => this.open.has(k) }));
@@ -5245,7 +5189,7 @@ export class Editor {
    */
   private offServices(devIndex: number, like: DeviceLike): OffRow[] {
     const sp: Path = ['devices', devIndex, 'services'];
-    const own = (id: string): boolean => id === 'separation' || (id === 'nat' && natRulesApply(like));
+    const own = (id: string): boolean => id === 'separation' || ownCategory(id, like);
     return SERVICES.filter((x) => !own(x.id) && !this.doc.get(sp.concat(x.id)) && !isBuiltIn(x, like) && serviceEligibility(x, like) === null).map((x) => ({ id: x.id, label: x.label, line: x.help }));
   }
 
@@ -5313,7 +5257,13 @@ export class Editor {
     const derived = this.derivedClients(def.id, devIndex);
     if (derived) card.appendChild(derived);
     // what is seldom changed (modelling defaults, timers): collapsed until opened, open while one of them has an error
-    const adv = def.params.filter((x) => x.advanced && (!x.when || x.when(this.valuesAt(p))));
+    // (what keeps a clock's time stands with its references)
+    const clock = (def.lists || []).some((l) => l.key === 'reference');
+    const adv = def.params.filter((x) => x.advanced && !(clock && CLOCK_KEYS.indexOf(x.key) >= 0) && (!x.when || x.when(this.valuesAt(p))));
+    if (clock) {
+      const g = referenceGroup(this.kitOf(devIndex), p, def.id, def.params.filter((x) => CLOCK_KEYS.indexOf(x.key) >= 0).map((x) => this.svcParamField(p, x, order, devIndex)));
+      if (g) card.appendChild(g);
+    }
     if (adv.length) {
       const ap = p.concat('#advanced');
       const set = adv.filter((x) => doc.get(p.concat(x.key)) !== undefined).length;
@@ -5324,6 +5274,7 @@ export class Editor {
       card.appendChild(box);
     }
     for (const l of def.lists || []) {
+      if (l.key === 'reference') continue; // (its own group, above)
       const lp = p.concat(l.key);
       const ln = doc.get(lp);
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
@@ -5402,6 +5353,10 @@ export class Editor {
         return this.chipsField(p, label, ifaces, prm.help, 'Add an interface');
       case 'interface':
         return this.field(label, this.selectEl(p, 'text', order, ifaces, doc.text(p) || '', 'Select interface'), p, prm.help);
+      case 'opaque_port': {
+        const opaque = doc.interfaceEntries(devIndex).filter((e) => !!e.id && doc.text(e.path.concat('stack')) === 'opaque').map((e) => e.id as string);
+        return this.field(label, this.selectEl(p, 'text', order, opaque, doc.text(p) || '', 'none'), p, prm.help);
+      }
       case 'portlist':
         return prm.options ? this.chipsField(p, label, prm.options.map((o) => o.id), prm.help, 'Add') : this.listField(p, label, order, prm.placeholder || 'tcp/443', prm.help);
       default:
@@ -6178,7 +6133,7 @@ export class Editor {
       if (og.childNodes.length) s.appendChild(og);
     }
     s.value = current;
-    return this.field('Type', s, p, 'Chooses the icon and the default row in the physical view.');
+    return this.field('Type', s, p, 'Decides what the device can do: route, switch, filter, run services. Also its icon.');
   }
 
   /**
@@ -6213,7 +6168,7 @@ export class Editor {
     if (modes.length > 1 || (modes.length && doc.get(mp))) {
       const cur = doc.text(mp) || '';
       const sel = this.e('select', { 'data-p': J(mp), 'data-t': 'dev-model', 'data-key': 'mode', 'data-index': String(devIndex), 'data-o': o }) as HTMLSelectElement;
-      sel.appendChild(this.e('option', { value: '' }, [modes.length ? `${modes[0].label} (not written: the first)` : '(none)']));
+      sel.appendChild(this.e('option', { value: '' }, [modes.length ? `${modes[0].label} (default)` : '(none)']));
       if (cur && !modes.some((m) => m.id === cur)) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a mode of this type)']));
       for (const m of modes) sel.appendChild(this.e('option', { value: m.id }, [m.label]));
       sel.value = cur;
@@ -6684,19 +6639,12 @@ export class Editor {
       'data-p': J(vp),
       'data-t': 'vlan-combo',
       'data-o': entry.kind,
-      role: 'combobox',
-      'aria-autocomplete': 'list',
-      'aria-expanded': 'false',
-      'aria-controls': uid + '-list',
       'aria-label': `Add VLANs to ${id}`,
-      autocomplete: 'off',
       spellcheck: 'false',
       inputmode: 'text',
       placeholder: own.length ? 'add a VLAN or range' : routed ? '(routed)' : '10, or 10, 20, 30-39',
     }) as HTMLInputElement;
     if (routed) input.disabled = true;
-    const list = this.e('ul', { id: uid + '-list', role: 'listbox', class: 'combo-list', 'aria-label': 'VLANs of the model' }) as HTMLUListElement;
-    list.hidden = true;
     const ownIds = l2 ? l2.vlans : [];
     const choices = model
       ? vlanChoices(model)
@@ -6706,64 +6654,30 @@ export class Editor {
             return { id: c.id, name: nets.length ? nets.join(', ') : c.names.length ? `on ${c.names.length} port${c.names.length === 1 ? '' : 's'} or interface${c.names.length === 1 ? '' : 's'}` : '' };
           })
       : [];
-    let active = -1;
-    const options = (): HTMLElement[] => Array.from(list.querySelectorAll('[role="option"]')) as HTMLElement[];
-    const render = (): void => {
-      while (list.firstChild) list.removeChild(list.firstChild);
-      const q = input.value.trim().toLowerCase();
-      const shown = choices.filter((c) => !q || String(c.id).indexOf(q) === 0 || c.name.toLowerCase().indexOf(q) >= 0).slice(0, 50);
-      shown.forEach((c, k) => {
-        const li = this.e('li', { role: 'option', id: `${uid}-o${k}`, 'data-value': String(c.id), 'aria-selected': 'false', class: 'combo-opt' }, [this.e('span', {}, [`VLAN ${c.id}`]), c.name ? this.e('span', { class: 'combo-count' }, [` ${c.name}`]) : null]);
-        li.addEventListener('mousedown', (ev) => {
-          ev.preventDefault();
-          pick(String(c.id));
-        });
-        list.appendChild(li);
-      });
-      if (!shown.length) list.appendChild(this.e('li', { class: 'combo-empty', role: 'presentation' }, [input.value.trim() ? 'A VLAN ID or range: press Enter to add it' : 'Type a VLAN ID (1–4094) or a range such as 100-199']));
-      active = -1;
-      input.removeAttribute('aria-activedescendant');
-    };
-    const open = (on: boolean): void => {
-      list.hidden = !on;
-      input.setAttribute('aria-expanded', on ? 'true' : 'false');
-      if (on) render();
-    };
-    const move = (d: number): void => {
-      const os = options();
-      if (!os.length) return;
-      active = (active + d + os.length) % os.length;
-      os.forEach((o, k) => o.setAttribute('aria-selected', k === active ? 'true' : 'false'));
-      input.setAttribute('aria-activedescendant', os[active].id);
-      if (typeof os[active].scrollIntoView === 'function') os[active].scrollIntoView({ block: 'nearest' });
-    };
     // a pick (or what is typed) is added through the change handler: one undo step, the field keeps the focus
-    const pick = (value: string): void => {
-      input.value = value;
-      open(false);
+    const add = (): void => {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    input.addEventListener('input', () => {
-      if (/[,;]\s*$/.test(input.value)) {
-        pick(input.value.replace(/[,;]\s*$/, ''));
-        return;
-      }
-      open(true);
+    const ctl = comboBox(input, {
+      what: 'VLANs of the model',
+      button: false,
+      choices: (typed) => {
+        const q = typed.toLowerCase();
+        return choices.filter((c) => !q || String(c.id).indexOf(q) === 0 || c.name.toLowerCase().indexOf(q) >= 0).map((c) => ({ value: String(c.id), text: `VLAN ${c.id}`, note: c.name }));
+      },
+      empty: (typed) => (typed ? 'A VLAN ID or range: press Enter to add it' : 'Type a VLAN ID (1–4094) or a range such as 100-199'),
     });
-    input.addEventListener('blur', () => open(false));
+    ctl.classList.add('vlan-combo');
+    ctl.insertBefore(chips, input);
+    input.addEventListener('input', () => {
+      if (!/[,;]\s*$/.test(input.value)) return;
+      input.value = input.value.replace(/[,;]\s*$/, '');
+      add();
+    });
     input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      if (ev.key === 'Enter' && !ev.defaultPrevented) {
         ev.preventDefault();
-        if (list.hidden) open(true);
-        move(ev.key === 'ArrowDown' ? 1 : -1);
-      } else if (ev.key === 'Enter') {
-        ev.preventDefault();
-        if (!list.hidden && active >= 0) pick(options()[active].getAttribute('data-value') as string);
-        else if (input.value.trim()) pick(input.value);
-      } else if (ev.key === 'Escape' && !list.hidden) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        open(false);
+        if (input.value.trim()) add();
       } else if (ev.key === 'Backspace' && !input.value && own.length) {
         // the last VLAN goes (one undo step)
         ev.preventDefault();
@@ -6774,7 +6688,6 @@ export class Editor {
     const switchPort = capabilities({ type: type }).switchFeatures && !routed;
     const label = `VLANs${switchPort ? ' *' : ''}`;
     const help = routed ? 'A routed port has no VLANs.' : 'One VLAN: access (untagged). Several: a trunk, tagged except its native VLAN.';
-    const ctl = this.e('span', { class: 'ctl combo vlan-combo' }, [chips, input, list]);
     // (the field describes the combobox by its hint)
     const f = this.field(label, ctl, vp, help);
     // the mode badge beside the label (its words say it)
@@ -6995,7 +6908,8 @@ export class Editor {
       const dev = this.devName(devIndex);
       const cands = model ? nextHopCandidates(model, dev, vrfKey('')).filter((c) => (c.address.indexOf(':') >= 0) === own) : [];
       const f = this.field(label, ctl, e ? p : ['devices', String(devIndex), 'routes', '#gateway'], `The router it sends everything to that is not in its own networks. Written as a static route to ${prefix}.`);
-      sec.appendChild(this.withDatalist(f, ctl, cands.map((c) => c.address)));
+      this.suggestBox(ctl, cands.map((c) => c.address), 'routers in its networks');
+      sec.appendChild(f);
       if (!e) continue;
       const node = doc.get(e.path);
       const plain = !!node && node.kind === 'map' && Array.from(node.entries.keys()).every((k) => k === 'prefix' || k === 'via' || (k === 'name' && /^default( gateway| route)?$/i.test(e.name)));
@@ -7006,15 +6920,6 @@ export class Editor {
     for (const e of entries) if (!asField.has(e.index)) sec.appendChild(this.routeCard(devIndex, e));
     sec.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-route', 'data-index': String(devIndex), title: 'Add a static route: a network it reaches through another router' }, ['+ Static route'])]));
     return sec;
-  }
-
-  /** A field's text control with suggestions from a datalist. */
-  private withDatalist(f: HTMLElement, ctl: HTMLInputElement, values: string[]): HTMLElement {
-    if (!values.length) return f;
-    const dl = this.datalist(values);
-    ctl.setAttribute('list', dl.id);
-    f.appendChild(dl.node);
-    return f;
   }
 
   /** The default gateway typed: its route is added, its next hop changed or, emptied, the route removed; one undo step. */
@@ -7405,6 +7310,68 @@ export class Editor {
 
   // ------------------------------------------------------------- events
 
+  /** Delete an entity after asking: the Edit tab's and the Objects list's Delete, and the Delete key on the diagram. */
+  async deleteEntity(kind: EntityKind, index: number): Promise<void> {
+    const doc = this.doc;
+    const ent = doc.entities(kind)[index];
+    if (!ent) return;
+    const id = ent.id;
+    const refs = id ? doc.references(kind, id) : [];
+    // a host: the guests that run on it are named
+    const guests = kind === 'device' && id ? doc.guestsOfHost(id) : [];
+    // the saved expectations and failure domains that name it are listed before anything is deleted
+    const users = doc.analysisUsers(refs);
+    // a device goes with its cables, a group's members to its parent, unless the object alone is asked for
+    const cables = kind === 'device' && id ? doc.cablesAt(id) : { links: [], interconnects: [] };
+    const n = cables.links.length + cables.interconnects.length;
+    const members = kind === 'group' && id ? refs.filter((p) => p[0] === 'devices' || p[0] === 'groups').length : 0;
+    const together = n ? `Delete with its ${n} cable${n > 1 ? 's' : ''}` : members ? 'Move members to the parent' : '';
+    const left = (all: boolean): string => {
+      const e = doc.errorsAfterDelete(kind, index, all).length;
+      return e ? `${e} error${e > 1 ? 's' : ''}` : 'no errors';
+    };
+    const invalid = `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid`;
+    const answer = await this.host.dialog({
+      help: 'edit', title: `Delete ${kind} “${id || '(no id)'}”?`,
+      body: [
+        together
+          ? `${together}: leaves ${left(true)}. Delete alone: ${invalid}, leaving ${left(false)} to fix or remove.`
+          : refs.length
+            ? `${invalid}; deleting leaves ${left(false)} to fix or remove.`
+            : 'Nothing refers to it.',
+        ...(users.length
+          ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
+          : []),
+        ...(guests.length
+          ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]
+          : []),
+        ' You can undo this with Ctrl+Z.',
+      ],
+      buttons: together
+        ? [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete', value: 'delete', kind: 'danger' },
+            { label: together, value: 'delete-together', kind: 'primary' },
+          ]
+        : [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete', value: 'delete', kind: 'danger' },
+          ],
+    });
+    if (answer !== 'delete' && answer !== 'delete-together') return;
+    doc.deleteEntity(kind, index, answer === 'delete-together');
+    this.sel = null;
+    this.host.selected(null);
+    this.host.changed('Deleted.');
+  }
+
+  /** A typed value that can't be taken: it stays in the field, marked, and the toast says why. Nothing is written. */
+  private refuseInField(field: HTMLElement, why: string): boolean {
+    field.setAttribute('aria-invalid', 'true');
+    this.host.toast(why);
+    return true;
+  }
+
   /** Delegated "change" handling for inspector and outline inputs. Returns true if handled. */
   onChange(target: HTMLElement): boolean {
     const t = target.getAttribute('data-t');
@@ -7529,6 +7496,9 @@ export class Editor {
       case 'int':
         doc.setInteger(p, trimmed);
         break;
+      case 'num':
+        doc.setDecimal(p, trimmed);
+        break;
       case 'pg-vlans':
         // a port group's VLANs, written as a port's (merged ranges; a native VLAN that no longer fits goes)
         doc.setPortVlans(p.slice(0, -1), trimmed);
@@ -7545,6 +7515,9 @@ export class Editor {
           this.host.toast('The ID cannot be empty.');
           break;
         }
+        // (refused before anything is rewritten: another object's id would take this one's references)
+        const why = doc.idProblem(kind, p[1] as number, trimmed);
+        if (why) return this.refuseInField(target, why);
         const n = doc.renameEntity(kind, p[1] as number, trimmed);
         note = n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined;
         break;
@@ -7583,6 +7556,8 @@ export class Editor {
           this.host.toast('The interface ID cannot be empty.');
           break;
         }
+        const why = doc.ifaceIdProblem(p.slice(0, -1), trimmed);
+        if (why) return this.refuseInField(target, why);
         const n = doc.renameInterface(p.slice(0, -1), trimmed);
         note = n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined;
         break;
@@ -8075,6 +8050,9 @@ export class Editor {
         this.collapsed = new Set(kind === ('close' as string) ? ENTITY_KINDS : []);
         this.refocusOutline('[data-act="fold-all"]', () => this.host.changed('filter'));
         return true;
+      case 'show-in':
+        if (this.host.showInView) this.host.showInView(btn.getAttribute('data-ref') || '');
+        return true;
       case 'add-entity': {
         this.collapsed.delete(kind);
         // a link or a relation is complete only with its ends: the draft form, as Connect has; nothing is written yet
@@ -8114,40 +8092,12 @@ export class Editor {
         }
         this.leaveDraft(kind);
         // (a copy: its proposed id is what to change first)
-        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.`, btn, { sel: { kind, index: i }, first: 'id' });
+        const left = doc.leftOut.length ? ` Left out, as the copy can’t share them: ${doc.leftOut.join(', ')}.` : '';
+        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.${left}`, btn, { sel: { kind, index: i }, first: 'id' });
         return true;
       }
       case 'del-entity': {
-        const ent = doc.entities(kind)[index];
-        const refs = ent && ent.id ? doc.references(kind, ent.id) : [];
-        // a host: the guests that run on it are named
-        const guests = kind === 'device' && ent && ent.id ? doc.guestsOfHost(ent.id) : [];
-        // the saved expectations and failure domains that name it are listed before anything is deleted
-        const users = doc.analysisUsers(refs);
-        const answer = await this.host.dialog({
-          help: 'edit', title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
-          body: [
-            refs.length
-              ? `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid and will be listed as errors so you can fix or remove them.`
-              : 'Nothing refers to it.',
-            ...(users.length
-              ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
-              : []),
-            ...(guests.length
-              ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]
-              : []),
-            ' You can undo this with Ctrl+Z.',
-          ],
-          buttons: [
-            { label: 'Cancel', value: 'cancel' },
-            { label: 'Delete', value: 'delete', kind: 'danger' },
-          ],
-        });
-        if (answer !== 'delete') return true;
-        doc.deleteEntity(kind, index);
-        this.sel = null;
-        this.host.selected(null);
-        this.host.changed('Deleted.');
+        await this.deleteEntity(kind, index);
         return true;
       }
       case 'add-opaque':
@@ -8277,6 +8227,11 @@ export class Editor {
         const k = btn.getAttribute('data-kind');
         if (k === 'int') doc.setInteger(p, v);
         else if (k === 'ifid') {
+          const why = doc.ifaceIdProblem(p.slice(0, -1), v);
+          if (why) {
+            this.host.toast(why);
+            return true;
+          }
           const n = doc.renameInterface(p.slice(0, -1), v);
           this.host.changed(n ? `Renamed; ${n} reference${n > 1 ? 's' : ''} updated.` : undefined);
           return true;
@@ -8575,7 +8530,7 @@ const DEFAULT_ROUTE = /^(0\.0\.0\.0\/0|::\/0)$/;
 const TEST_TRAFFIC = ['test_interval', 'test_type', 'app_timeout', 'test_targets'];
 
 /** The device types' own hands on the form (ui/form-kit.ts), in turn. */
-const FORM_MODULES: readonly FormModule[] = [NETWORK_FORM, SECURITY_FORM, EQUIPMENT_FORM];
+const FORM_MODULES: readonly FormModule[] = [NETWORK_FORM, SECURITY_FORM, EQUIPMENT_FORM, GNSS_FORM];
 
 /** The form controls in `root`, itself included. */
 function controlsIn(root: HTMLElement): HTMLElement[] {
@@ -8636,6 +8591,19 @@ export function nameControls(root: HTMLElement): void {
     const what = (c.getAttribute('placeholder') || c.getAttribute('title') || '').trim();
     const name = own && what && what !== own ? `${own}: ${what}` : own || what;
     if (name) c.setAttribute('aria-label', name);
+  }
+  // the "×" of a row or a card: what it removes, not only "Remove"
+  const xs = root.querySelectorAll('button:not([aria-label])');
+  for (let i = 0; i < xs.length; i++) {
+    const b = xs[i] as HTMLElement;
+    if ((b.textContent || '').trim() !== '×') continue;
+    const row = b.closest('.list-row');
+    const own = row ? (row.querySelector('input, select') as HTMLInputElement | null) : null;
+    const head = b.closest('summary');
+    const title = head ? head.querySelector('.card-title') : null;
+    const what = (own ? own.value : title ? title.textContent || '' : '').trim();
+    const verb = b.title || 'Remove';
+    b.setAttribute('aria-label', what && verb.indexOf(what) < 0 ? `${verb}: ${what}` : verb);
   }
 }
 

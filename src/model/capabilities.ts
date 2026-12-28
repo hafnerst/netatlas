@@ -148,6 +148,8 @@ const NONE: Capabilities = {
 /** What a resolver needs to know of a device. */
 export interface DeviceLike {
   type: string;
+  /** its kind (a sensor that is a GNSS antenna has `antenna:`) */
+  kind?: string;
   layer3?: boolean;
   /** an unmanaged switch (`unmanaged: true`) */
   unmanaged?: boolean;

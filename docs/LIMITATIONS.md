@@ -100,16 +100,17 @@ other's back:
   control and illustrative data on non-IP interconnects. A diagnosis says
   such a failure's cause is not established.
 * Static analysis and simulation still differ where one has state the
-  other has not: a stateful firewall passes a packet as the reply of a
-  session the other direction opened (also for IP protocols without
-  ports, tracked by address pair), which the static policy check, deciding
-  each direction by its rules, does not know; a tunnel whose keepalives a
+  other has not. Trace path lets a stateful firewall pass the answer to the
+  request it traces, but knows no session that other traffic opened, and no
+  session timer: in the simulation a packet can also pass as the reply of
+  such a session (for IP protocols without ports, tracked by address pair).
+  A tunnel whose keepalives a
   policy denies goes down at run time (no route over it), which the static
   trace, following the configuration, does not foresee.
 
 **Not supported.** Runtime behaviour that no static analysis establishes
 (that an application accepts a connection, authenticates, answers or
-completes; a TCP session; a stateful return decision) is reported as such,
+completes; a TCP session; when a session times out) is reported as such,
 never claimed. Opening an analysis result never starts the simulation or
 sends traffic.
 
@@ -536,10 +537,11 @@ it.
 
 **Simplifications.**
 
-* **Static analysis decides one direction.** The path tracer evaluates the
-  rows for the service given (without one, a decision that depends on it
-  is said, not guessed); a stateful return decision is the simulation's,
-  never claimed statically. The rows decide the packets of relations and
+* **Static analysis decides a request and its answer.** The path tracer
+  evaluates the rows for the service given (without one, a decision that
+  depends on it is said, not guessed). On the way back a stateful policy
+  passes the answer to a request it passed, and a stateless one decides it
+  by its own rows; session timers are the simulation's. The rows decide the packets of relations and
   tunnels through the device too, in the simulation as in the path tracer
   — and IP protocols without ports by their protocol number (GRE, ESP,
   IGMP …) or IPV4 / IPV6 rows; a stateful policy tracks them by their
@@ -620,8 +622,9 @@ it.
   (no port exhaustion, no hairpin NAT); a NAT row with an empty or invalid
   field, or a NAT service without `enabled`, is not simulated, and the log
   says so. A DNAT row's `network-interface` is not checked. The path tracer
-  names a container's published ports without checking the port numbers;
-  it traces a NAT row's port forward on from the NAT device as a second
+  takes a container for reachable from outside its host only on the ports
+  it publishes (its own port numbers count too, as a question about the
+  container names them); without a service that is left open. It traces a NAT row's port forward on from the NAT device as a second
   leg, whose first hop's policy the simulation decides.
 * **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
   UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
@@ -787,7 +790,46 @@ a snapshot adds the synchronization the simulation observed.
 **Not supported.** One-step clocks, peer delay, gPTP / IEEE 802.1AS,
 telecom or power profiles, IPv6 or Layer 2 PTP transport (a clock can be
 configured and exported with them, but it is then no clock of the simulation
-and a timing check calls it unsupported), management messages, TSN, holdover quality; NTP and PTP never discipline each other.
+and a timing check calls it unsupported), management messages, TSN, holdover quality. An NTP server takes its time from the PTP clock of the same device only where its `reference` says so; nothing else ties the two together.
+
+## Time and position by satellite
+
+**Implemented.** GNSS receivers and antennas, the ports and cables that carry
+their signals, what a PTP or NTP clock takes its time from (`reference`), how
+long it keeps it (`holdover`), and which devices take their position from a
+receiver, over a serial port or by NMEA over IP. The analysis follows each of
+them to the antenna and its power, and says what a failure takes away.
+
+**Simplifications.**
+
+* **No satellites and no signals.** A receiver has its time and position when
+  the way to an antenna is whole and powered. Sky view, satellites in view,
+  signal levels, cable delay and accuracy are not modeled; the
+  constellations and bands of a receiver and its antenna are not compared.
+  A receiver without an antenna in the model is taken as given.
+* **Holdover is a state and a time.** For the stated `holdover` a clock counts
+  as within its specification, after it as degraded. The `oscillator` is
+  documentation: no drift is computed, and nothing checks that it can keep the
+  stated time.
+* **The military signal is configuration only.** No cryptography is simulated: not
+  the key, its loading or its validity, nor whether the receiver may use the
+  signal. `key_expires` is compared with the model's own date (`as_of`), and
+  not at all without one.
+* **Resistance is stated, never verified.** `anti_jam` and `anti_spoof` say what
+  the receiver is meant to resist. An analysis that counts on them says "as
+  stated": it is no evidence that a real receiver would keep its time or its
+  position. A receiver that states nothing loses them when it is jammed or
+  spoofed.
+* **Position data over IP is not protected.** NMEA 0183 has no authentication,
+  integrity protection or encryption: whoever reaches a UDP consumer's port can
+  send it a false position, and whoever is on the path can read or change a
+  real one. NetAtlas shows whether the data arrives, not whether it can be
+  trusted, and no check warns about it. Limit the sources with the
+  communication matrix, or carry the data through a VPN. Broadcast and
+  multicast senders are not modeled.
+* **A position can be sensitive.** A receiver's fixed `position` is in the model
+  file, a link to the model, the device export and a comparison of two models.
+  NetAtlas doesn't treat it as a secret: leave it out if the file will be shared.
 
 ## Applications and services
 
@@ -980,6 +1022,15 @@ and device actions) from the user.
   from them), so where route convergence dominates, a smaller scope gains
   little: the routes are computed again for each routing message's
   estimate, which grows with the domain.
+* **Satellite time and position are simulated as states.** The simulation
+  asks the same rule as Analyze which clock has its stated reference and
+  which device has a position, and adds when a holdover runs out. No signal,
+  drift, time step or position offset is computed: a spoofed or jammed
+  receiver is one without a usable signal. A PTP clock announces its new
+  class and the election runs; an NTP client learns a new stratum with the
+  next response (up to 64 s later). Whether position data over IP arrives is
+  the static path check on the simulated state, not the delivery of its
+  messages. GNSS faults are set by experiments only, not by Network events.
 * **Saved experiments run on scenario time.** A run starts from the
   experiment's defined start (freshly booted, settled, or a cold start) and
   is repeatable; at one time, actions apply in the order written. A step
@@ -1042,8 +1093,8 @@ parameters, CPU limits, full TCP-stack fidelity.
 turn off together, compared with the same configured architecture without
 them (paths lost, rerouted and kept, devices lost besides, static routes
 blackholed); **Weak spots**, the single-component failures (each cable,
-device and LAG alone) with the devices each one cuts off and the relations
-it takes down; **How long until it notices**, the failover time measured in
+device and LAG alone) with the devices each one cuts off, the relations
+it takes down and the paths it ends between devices that stay up; **How long until it notices**, the failover time measured in
 the protocol simulation. In the design report: the weak spots, the stated
 capacity, and the saved requirements (availability, isolation,
 dependencies, timing) evaluated statically. Experiments observe the saved
@@ -1068,9 +1119,15 @@ application's configured dependencies.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
-  ordered pairs of addressed devices, each traced device to device: at most
-  600, the pairs among the first 25 addressed devices by id, the same every
-  time (the answer says how many it left out). It does not establish
+  ordered pairs of addressed devices, each traced there and back: a path
+  counts only when the answer returns too, from the address the route gives
+  the source to the address a sender takes for the destination, which it
+  keeps under the failure. At most 600 are traced, the pairs among the first
+  25 addressed devices by id, the same every
+  time (the answer says how many it left out). No service is asked: a path
+  across a policy that decides by the service counts, and the answer says
+  how many do. A path over a cable that is not drawn, or through a tunnel
+  whose end gets its address at runtime, is counted apart. It does not establish
   that protocols converge, transient packet loss, how likely the outage is
   or the availability of the production network. *Unavailable together* is
   an assumption you make, not shared fate the model knows: objects drawn
@@ -1157,13 +1214,19 @@ with the simulation).
   group may join data connections of different technologies (a USB–GPIB
   adapter). Nothing is converted on any other type, and what an adapter
   does to the data (framing, rates, protocol) is not modelled.
-* **No coupling with the IP side.** An opaque port's device being powered
-  off stops its data; nothing else of the IP simulation affects or is
-  affected by an interconnect. Its failure is a failure of the connection
-  only: no electrical fault (a shorted bus taking everything down) is
-  inferred.
-* **Not in Analyze.** The path trace, what breaks, the weak spots, the
-  failover time, requirements and experiments cover the IP side only.
+* **No coupling with the IP side, except for satellite time and position.**
+  An opaque port's device being powered off stops its data; nothing else of
+  the IP simulation affects or is affected by an interconnect. The exception
+  is an interconnect on the way from an antenna to a clock or a device that
+  takes its position from a receiver
+  ([Time and position by satellite](#time-and-position-by-satellite)). A
+  failure is one of the connection only: no electrical fault (a shorted bus
+  taking everything down) is inferred.
+* **Not in Analyze, with the same exception.** The path trace, what breaks,
+  the weak spots, the failover time, requirements and experiments cover the
+  IP side only. What breaks, the weak spots, the failover time and
+  experiments also follow satellite time and position over non-IP
+  interconnects; no other interconnect has an effect there.
 
 ## Cable parts
 
@@ -1211,9 +1274,9 @@ CSV) and the design report; three warnings (`part-fibre-mismatch`,
 
 ## Equipment, signals and power
 
-**Implemented.** Twelve equipment device types (Controller, Drive, Actuator,
-Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection
-box, Component) with kinds, and interconnects of class `signal` and `power`
+**Implemented.** Thirteen equipment device types (Controller, Drive, Actuator,
+Sensor, Detector, GNSS receiver, Instrument, Source, Power, I/O module,
+Adapter, Connection box, Component) with kinds, and interconnects of class `signal` and `power`
 beside `data`, with their roles (output, input, monitor; supply, load),
 structural warnings, transit by class, and the derived *Powered by*,
 *Supplies* and signal inputs and outputs, in the details panel, the design
@@ -1221,9 +1284,9 @@ report and the cable plan.
 
 **Simplifications.**
 
-* **No power-failure analysis.** Switching off a supply, a PDU or a breakout
-  box does not show in Analyze's weak spots and what-if or the
-  simulation. *Powered by* is read from the model, not computed from a
+* **Almost no power-failure analysis.** Switching off a supply, a PDU or a breakout
+  box shows only where a GNSS receiver or antenna hangs on it (a clock's stated
+  `reference`, a position); no other device goes down with its power. *Powered by* is read from the model, not computed from a
   failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
   supplies, loads, inputs or outputs, and a way names at most 16
@@ -1237,7 +1300,7 @@ report and the cable plan.
 * **Equipment is a host on the IP side.** With a network interface it acts
   like a server or storage host (an address, DHCP, ping): it forwards and
   routes nothing, and does not send test traffic. The Analyze tasks cover
-  its IP side only.
+  its IP side only, apart from satellite time and position.
 * **Types are a fixed list.** There are no user-defined types: a device that
   fits none is a Component with a kind name.
 
@@ -1341,7 +1404,7 @@ file leaves out (`not_represented`).
   applications, OpenVPN's parameters, router advertisements and free `attrs`
   are in `not_represented`, not in the file. Read that list and `not_stated`
   before you use the file.
-* **Texts are data.** Interface descriptions, VLAN names, relation texts and
+* **Texts are data.** Interface and signal port descriptions, VLAN names, relation texts and
   a rule's texts (`description`, `source`, `Comment`, a free host name) with a
   line break, a control or direction character, or what looks like a secret
   are left out and listed. A banner that looks like it holds a secret only
@@ -1401,6 +1464,13 @@ dependencies, to each device's configuration export and to the findings.
   grows with the square of the largest connected component (stress layout
   up to 300 nodes, a force layout above). Above 400 devices the exchange
   passes of Auto-arrange are skipped.
+* **Zoomed out below 60 %** the screen shows only the name and icon of each
+  box; addresses, port names and cable labels are hidden until you zoom in.
+  The names have one size where the boxes allow it: a box without the room
+  has a slightly smaller name, and a long name is cut with "…". Exports are
+  not affected.
+* **Lists of suggestions** draw at most 100 choices at once; type to narrow
+  them.
 * **Labels** keep clear of nodes, group titles and each other, not of lines
   (a halo keeps them readable); a label without a free place takes the
   nearest one with a dashed leader, or overlaps least (reported). Text

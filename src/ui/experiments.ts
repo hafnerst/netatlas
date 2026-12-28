@@ -18,10 +18,12 @@
  * model, which keeps a step that is not fully configured. Nothing runs until
  * Run.
  */
+import { hasGnssReceiver, isGnssAntenna } from '../model/gnss';
 import { ExpRunResult, OUTCOME_TEXT, ObsResult, RunCompare } from '../analysis/sim/experiment';
 import { exportFooter, resultInfo } from '../analysis/result';
 import { DURATION_FIELDS, EXP_ACTIONS, EXP_MAX_DURATION, EXP_OBSERVE, ExpAction, ExpObservation, ExpScope, Experiment, FIELD_CHOICES, FIELD_LABEL, StepField, TargetKind, actionDef, actionText, durText, observationText, observeDef, scopeText, stepTimes, whenText } from '../model/experiments';
 import { Model, deviceInterfaces } from '../model/types';
+import { ComboChoice, comboBox, comboMatches } from './combo';
 import { el } from './dom';
 import { durationControl } from './duration-input';
 
@@ -103,6 +105,7 @@ export function targetRefs(model: Model, kind: TargetKind, t: string, e?: Experi
   if (sl > 0 && model.index.devices.has(t.slice(0, sl))) return ['device:' + t.slice(0, sl)];
   if (model.index.links.has(t)) return ['link:' + t];
   if (model.index.relations.has(t)) return ['relation:' + t];
+  if (model.index.interconnects.has(t)) return ['interconnect:' + t];
   const d = model.failureDomains.find((x) => x.id === t);
   if (d) return d.members.map((m) => (model.index.devices.has(m) ? 'device:' + m : model.index.links.has(m) ? 'link:' + m : model.index.relations.has(m) ? 'relation:' + m : 'group:' + m));
   return [];
@@ -412,13 +415,13 @@ export function experimentsRight(doc: Document, v: ExpWsView, act: ExpWsActions)
       row(id, lab, cs, missing.has(f) ? `${FIELD_LABEL[f]} is required` : undefined);
       continue;
     }
-    const i = el(doc, 'input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', placeholder: f === 'service' ? 'tcp/443, udp/53, icmp' : f === 'group' ? '239.1.1.1' : f === 'interval' ? '1s' : f === 'to' ? 'device, interface, address, application' : f === 'port' ? '5000' : f === 'size' ? '1000' : '1', list: f === 'to' ? 'ex-ends' : null }) as HTMLInputElement;
+    const i = el(doc, 'input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', placeholder: f === 'service' ? 'tcp/443, udp/53, icmp' : f === 'group' ? '239.1.1.1' : f === 'interval' ? '1s' : f === 'to' ? 'device, interface, address, application' : f === 'port' ? '5000' : f === 'size' ? '1000' : '1' }) as HTMLInputElement;
     i.value = val === undefined ? '' : String(val);
     i.disabled = !!v.locked;
     i.addEventListener('change', () => act.set(P(...base, f), f === 'count' || f === 'port' || f === 'size' || f === 'min' ? 'int' : 'text', i.value.trim()));
     row(id, lab, i, missing.has(f) ? `${FIELD_LABEL[f]} is required` : undefined);
+    if (f === 'to') offerEnds(i, v.model);
   }
-  if (fields.indexOf('to') >= 0) g.appendChild(endsList(doc, v.model));
   // an observation: what it expects, over which window
   if (list === 'observe') {
     const o = step as ExpObservation;
@@ -466,15 +469,19 @@ export function experimentsRight(doc: Document, v: ExpWsView, act: ExpWsActions)
   return box;
 }
 
-/** The ends a communication can name (a datalist). */
-function endsList(doc: Document, model: Model): HTMLElement {
-  const list = el(doc, 'datalist', { id: 'ex-ends' });
-  for (const d of model.devices) {
-    list.appendChild(el(doc, 'option', { value: d.id }));
-    for (const i of deviceInterfaces(d)) if (i.addresses.length) list.appendChild(el(doc, 'option', { value: d.id + ':' + i.id }));
-    for (const a of d.applications || []) list.appendChild(el(doc, 'option', { value: `${d.id}/${a.id}` }));
-  }
-  return list;
+/** Make a field of the form offer the ends a communication can name. */
+function offerEnds(input: HTMLInputElement, model: Model): void {
+  const ends = (): ComboChoice[] => {
+    const list: ComboChoice[] = [];
+    for (const d of model.devices) {
+      list.push({ value: d.id, note: 'Device' });
+      for (const i of deviceInterfaces(d)) if (i.addresses.length) list.push({ value: d.id + ':' + i.id, note: 'Interface' });
+      for (const a of d.applications || []) list.push({ value: `${d.id}/${a.id}`, note: 'Application' });
+    }
+    return list;
+  };
+  let all: ComboChoice[] | null = null;
+  comboBox(input, { what: 'devices, interfaces and applications', choices: (typed) => comboMatches(all || (all = ends()), typed) });
 }
 
 /** The target control a kind needs: a device, then an interface or an application; a cable; what can fail; a step; expectations; a source. */
@@ -520,6 +527,11 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
     row('ex-target', 'Device', select('ex-target', devices, t, 'Target device', (val) => act.set(path, 'text', val)), msg);
     return;
   }
+  if (kind === 'gnss') {
+    const own = m.devices.filter((d) => isGnssAntenna(d) || hasGnssReceiver(d)).map((d) => [d.id, d.id] as [string, string]);
+    row('ex-target', 'Receiver or antenna', select('ex-target', own, t, 'GNSS receiver or antenna', (val) => act.set(path, 'text', val)), msg || (!own.length ? 'the model has no GNSS receiver or antenna' : undefined));
+    return;
+  }
   if (kind === 'link') {
     row('ex-target', 'Cable', select('ex-target', m.links.map((l) => [l.id, `${l.id} (${l.a.device} – ${l.b.device})`] as [string, string]), t, 'Target cable', (val) => act.set(path, 'text', val)), msg);
     return;
@@ -529,6 +541,7 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
       ['Devices', devices],
       ['Cables', m.links.map((l) => [l.id, `${l.id} (${l.a.device} – ${l.b.device})`] as [string, string])],
       ['Relations', m.relations.map((r) => [r.id, `${r.id} (${r.protocol})`] as [string, string])],
+      ['Interconnects', m.interconnects.map((x) => [x.id, x.id] as [string, string])],
       ['Failure domains', m.failureDomains.map((x) => [x.id, `${x.label} (${x.members.length} members)`] as [string, string])],
     ]);
     row('ex-target', 'Target', s, msg);
@@ -565,11 +578,12 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
     return;
   }
   // a source: a device, interface, application or address
-  const i = el(doc, 'input', { type: 'text', id: 'ex-target', list: 'ex-ends', autocomplete: 'off', spellcheck: 'false', placeholder: 'device, interface, application or address' }) as HTMLInputElement;
+  const i = el(doc, 'input', { type: 'text', id: 'ex-target', autocomplete: 'off', spellcheck: 'false', placeholder: 'device, interface, application or address' }) as HTMLInputElement;
   i.value = t;
   i.disabled = !!v.locked;
   i.addEventListener('change', () => act.set(path, 'text', i.value.trim()));
   row('ex-target', 'From', i, msg);
+  offerEnds(i, m);
   function g(control: HTMLElement, m2?: string): void {
     row('ex-target', 'Target', control, m2);
   }
@@ -603,7 +617,8 @@ export function experimentsDock(doc: Document, v: ExpWsView, act: ExpWsActions):
     sp.value = String(v.running.speed);
     sp.addEventListener('change', () => act.speed(Number(sp.value)));
     bar.appendChild(sp);
-    b('ex-skip', 'Skip to result', '', () => act.skip());
+    // (a run plays in scenario time: minutes of it take minutes, so the way past it is as plain as Run)
+    b('ex-skip', 'Skip to result', '', () => act.skip(), true);
   }
   b('ex-stop', 'Stop', running ? '' : 'Nothing is running', () => act.stop());
   b('ex-reset', 'Reset results', runs.length && !running ? '' : 'No results to reset', () => act.reset());

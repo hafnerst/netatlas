@@ -52,5 +52,7 @@ export interface TaskHost {
   appVersion(): string;
   select(ref: string | null, reveal: boolean): void;
   toast(text: string): void;
+  /** leave Analyze and open an object's form at a field (none: the form) */
+  openInEdit(ref: string, field?: string): void;
   copyText(text: string, done: string, orSave?: () => void): Promise<void>;
 }

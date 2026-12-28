@@ -92,7 +92,7 @@ export function showDialog(doc: Document, opts: DialogOpts): Promise<string> {
     const want = initialFocusValue(opts.buttons);
     const marked = opts.buttons.some((b) => b.kind === 'primary' || b.kind === 'danger');
     const primary = want === null ? null : (Array.prototype.find.call(btns.children, (c: Element) => c.getAttribute('data-value') === want) as HTMLElement | undefined) || null;
-    const target = opts.focus ? (bodyEl.querySelector(opts.focus) as HTMLElement | null) : null;
+    const target = opts.focus ? (dlg.querySelector(opts.focus) as HTMLElement | null) : null;
     if (target) target.focus();
     else if (marked && !bodyEl.querySelector('input')) (primary || title).focus();
     else {

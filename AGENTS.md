@@ -23,7 +23,9 @@ Keep it that way:
 * No runtime or application-library dependencies. The only package is the
   TypeScript compiler. No cloud services, telemetry or external assets: the
   page may load nothing.
-* Deterministic: results never depend on file order, time or machine.
+* Deterministic: results never depend on file order, time or machine. A
+  check about a date compares with the model's `as_of`, never with the
+  machine's clock, and a document prints only dates the model writes.
 * The model format `netatlas: 1` is independent of the application version.
   Change the format only when the task authorizes it, and then update
   validation, the schema, the editor, the examples, the fixtures and
@@ -98,7 +100,8 @@ policy, results, the support catalog) instead of writing parallel ones.
   `test/snapshots/documents.json` pins the HTML of every public example: a
   change to the tree or a writer keeps it unchanged. Rewrite it
   (`UPDATE_SNAPSHOTS=1`) only for a deliberate HTML change, and check which
-  hashes moved.
+  hashes moved; for a deliberate change, also compare the HTML with the
+  base's, not only the list of moved hashes.
   An optional node goes in with a conditional spread: a `null` in a
   `body` array writes an empty line and moves every pinned hash. A new
   model key moves the fingerprint, so the report hashes of the examples
@@ -123,7 +126,9 @@ policy, results, the support catalog) instead of writing parallel ones.
   `tier` if it is equipment-like, `node scripts/capability-matrix.mjs
   --write`, and the type lists in `test/device-types.test.mjs`,
   `test/routes.test.mjs` (`ROUTE_DEVICE_TYPES`) and
-  `test/type-filter.test.mjs`. A public example: `CATALOG` in
+  `test/type-filter.test.mjs`, `STARRED` in
+  `test/equipment-icons.test.mjs` and the self-test section
+  `edit-forms`. A public example: `CATALOG` in
   `scripts/gen-examples.mjs`, `EXAMPLES.length` in
   `src/app/selftest/toolbar.ts`, the list and `INTERNAL_EXAMPLES.length`
   in `test/menu.test.mjs`, the file counts in `test/interfaces.test.mjs`,
@@ -131,13 +136,22 @@ policy, results, the support catalog) instead of writing parallel ones.
   `examples/README.md` and README; write its YAML as the writer does
   (`stringifyYaml(parseYaml(text)) === text`), comments indented like
   their neighbours. A change to a public example can also move the
-  DEVICE-CONFIG.md examples and row counts pinned in self-test sections. A
-  File-menu entry: the ids, order and count in `test/menu.test.mjs` and
+  DEVICE-CONFIG.md examples and row counts pinned in self-test sections,
+  and break a browser test that presses the first matching button: name the
+  row it means. A key that names another object or an interface: a row in
+  `RULES` (`src/editor/references.ts`), or a rename leaves it behind;
+  `test/rename.test.mjs` notices only if an example uses the key. A menu
+  entry that moves: the manual's "**Menu → Entry**" paths in `ui/help.ts`
+  (`test/help-groups.test.mjs`). A kind of diagram node: its box and its
+  name in `applyFar` (`ui/far-view.ts`), or it is an empty box when zoomed
+  out. A File-menu entry: the ids, order and count in `test/menu.test.mjs` and
   `src/app/selftest/toolbar.ts`, and the labels in `test/save.test.mjs`;
   the page's ids are unique (`menu.test.mjs`). A consistency check: a case
   in `test/examples/consistency-checks.yaml`, a row in FORMAT.md and an
   entry in `src/analysis/findings.ts` (no test fails without the last); the
-  public examples must stay finding-free (`menu.test.mjs`); the case
+  public examples must stay finding-free (`menu.test.mjs`); no test
+  notices a missing row in FORMAT.md's table of checks or of simulation
+  attributes, so add it by hand; the case
   raises no validation warning (`validate.test`, `interfaces.test`), and a
   new device in it moves `default-arrange.json`. A removed key
   that is only ignored: `severity: 'warn'` in `FORMER`, a "warning,
@@ -167,7 +181,14 @@ policy, results, the support catalog) instead of writing parallel ones.
   `model/form-parts.ts`; a type's own content goes in
   `ui/form-network|security|equipment.ts` through `FormKit`, never as a
   type check in `inspector.ts`. A form part asks `Editor.capsAt` /
-  `likeAt`, never `capabilities({type})`. A service's source interface
+  `likeAt`, never `capabilities({type})`. A service that is a type's
+  main function but not built in gets its own category through
+  `ownCategory` (`model/form-parts.ts`), which keeps it out of the
+  Services cards; a service's simulation fields are added in
+  `Inspector.serviceSimOwners`, never in its card (the self-test
+  `edit-forms` fails on a simulation field elsewhere). A block that is an
+  error when empty is removed with its last value (`ModelDoc.pruneGnss`),
+  or clearing its fields leaves an error. A service's source interface
   and VRF come only from `model/service-sources.ts`; where a syslog
   message goes only from `syslogTarget` (the entry: a plain host is UDP
   514) and `syslogListener` (the collector), and an entry never follows
@@ -178,6 +199,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   `mlagOf`), never a formula of its own. Compare a relation's protocol
   with `protocolBase`, never by its written name (`ebgp` is `bgp`).
 * **The device export** (`analysis/device-config*.ts`, DEVICE-CONFIG.md):
+  * A service with its own reader (`custom: true`, or a branch of its own
+    in `validation/services.ts` such as `gnss`) is not in `appServices`:
+    the export leaves it out silently unless it is written or reported
+    by hand.
   * A new setting is `optional: true` unless every device must state it,
     or it enters every export's `not_stated`; its `requires` names a
     toggle. A service parameter that only the simulation reads is
@@ -206,7 +231,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   `undecidedBy: 'not-evaluated'`: passed and marked in the simulation,
   indeterminate statically, never skipped. "No modeled policy on the path"
   (`analysis/communication.ts`) claims enforcement: a ruleset that nothing
-  evaluates turns that layer indeterminate.
+  evaluates turns that layer indeterminate. A cell offers only the
+  suggestions its column's reference check accepts (`cellSuggestions` in
+  `model/rule-suggest.ts`, paired with `refProblems` in
+  `test/ruleset-suggest.test.mjs`).
 * **Derived results are sorted.** Every list a derived result holds
   (sources, ids) is sorted by value, or interface order leaks into reports
   and tooltips. A comparison treats lists that come from a mapping's key
@@ -216,7 +244,8 @@ policy, results, the support catalog) instead of writing parallel ones.
   message shown at every cell of a group bounds the names it lists, or its
   size grows with the square of the group.
 * **`ModelDoc.change()` does not nest:** a bulk operation writes inside one
-  `change()` with the low-level helpers (`replaceRows`).
+  `change()` with the low-level helpers (`replaceRows`). It is atomic: a
+  throw inside it restores the model and records no undo step.
 
 ## The interface
 
@@ -228,7 +257,26 @@ policy, results, the support catalog) instead of writing parallel ones.
   groups into the Arrange, Filters, "⋯" and "☰" overflows as the window
   narrows, so ids and commands stay. A check that clicks a header menu must
   open it through its overflow at small sizes (see `openTop` in
-  `src/app/viewport-check.ts`).
+  `src/app/viewport-check.ts`). A new header button can cost a step:
+  `test/viewport.test.mjs` pins the filters in the header at 1366 px.
+* **A command that replaces the screen** (New, Open, Close) names where the
+  focus goes with `App.keepFocus(ids)`, or it falls to `<body>`.
+* **The far view** (`ui/far-view.ts`, below 60 % zoom) changes the texts of
+  a drawn scene without a redraw. What is placed around texts is placed
+  again when it changes (`SimController.placeAgain`, which calls
+  `forgetPlaces`), and a check that measures texts keeps `.far-text` apart
+  from the hidden ordinary ones.
+  The names of one picture share one size (`farSize`): size a new kind of
+  box from the same `nameRoom`, never by itself.
+* **A field with suggestions** is a `comboBox` (`ui/combo.ts`), never a
+  `<datalist>`: Chrome opens that only on a second click and filters it by
+  the field's value (`test/suggest-one-click-browser.test.mjs`). Only the
+  ruleset grid's cells (`ui/suggest.ts`) and an empty documentation link
+  (`ui/doc-links.ts`) have their own list.
+* **A press after an edit.** Leaving an edited field redraws the form, and
+  the press on the next field is lost with the old one:
+  `Inspector.pressAfterEdit` gives it to the new form. A new way to redraw
+  on commit goes through it.
 * **Hidden regions refuse the focus silently.** In a small window the Edit
   workspace shows one region at a time (`ui/region-tabs.ts`): a path that
   focuses inside the Objects list, the diagram or the Inspector calls
@@ -275,7 +323,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   (`parentOf` in `settings-card.ts`). After adding a `requires`, check in
   the browser that the row is there; no unit test notices.
   `[data-cfg-group]` exists in the device's card and in every port's card,
-  ports first: a query scopes to `[data-group="config"]`.
+  ports first: a query scopes to `[data-group="config"]`. A setting whose
+  `requires` names a feature of another card (a port's `qos.trust` under
+  the device's `qos.enabled`) has no row, and its group is left out,
+  while that feature is off: look at the card with it off and on.
 * **Folds.** A form part that must open from a diagram click, a problem
   badge or a new entry is (or sits inside) a `<details>`. Code that
   focuses a field from outside goes through `App.focusInForm`, which opens
@@ -305,7 +356,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   `visibility: hidden` still costs style and paint in every row. A grid
   that rebuilds its cells on click never gets `dblclick` in Chrome: start
   edits from `click` with `detail >= 2`. An editor's field order is not the
-  model's key order: write in the contract's order (`columnIds`).
+  model's key order: write in the contract's order (`columnIds`). An
+  edit saved on blur must not redraw rows that did not change: the redraw
+  falls between the mousedown and the click and loses the click. Test
+  cell-to-cell clicks after a typed change, with real input events.
 * **Automatic connections** (`auto:` refs) are handled in
   `diagram/session.ts` and `ui/auto-controller.ts`, never in
   `model/queries.ts`. They are never written and
@@ -330,12 +384,27 @@ policy, results, the support catalog) instead of writing parallel ones.
   Esc on `keydown` in its body: Chrome lets a page refuse `cancel` only
   once per user activation, so `confirmCancel` alone does not hold. A `<details>` opened from code fires `toggle`, which the
   Inspector remembers as the person's choice: mark it `data-auto-open`.
+  What explains a disabled button or reports a result stays outside the
+  scrolling `.modal-body` (before `.modal-btns`); test it with
+  `elementFromPoint`. After a dialog closes, `document.activeElement` can
+  still be inside it: code that restores the focus checks
+  `closest('dialog')`, not only `body`.
 
 ## Static analysis and simulation agree
 
 Analyze and Trace path must decide a protocol fact exactly as the simulation
 does. Write each rule once and import it on both sides:
 
+* **Whether a path works** is decided only in `analysis/pair-way.ts`: there
+  and back, between the addresses a sender really uses. What breaks, Weak
+  spots and Failover time read it. `test/static-vs-ping.test.mjs` compares
+  the static verdict with a ping for every public example: fix a new
+  difference, or name it in `KNOWN` with its reason.
+* **A stop reason of the trace** needs its remedy in `analysis/remedy.ts`
+  (the text, and the object and field to open).
+* **A cable end without a port** is bridged at a device with `l2Transit`
+  and dead at a router or an endpoint: no text says in general that such a
+  cable carries nothing.
 * **Routing:** the rules live in `analysis/routing.ts` (`adjacencyRefusal`,
   `defaultCost`, `DEFAULT_MAX_PATHS` …), and `sim/` imports them. Tables
   from `ribOf` are rebuilt on each read, so compare entries with `entryKey`,
@@ -355,6 +424,21 @@ does. Write each rule once and import it on both sides:
 * **Settings reach the simulation** only as configured values through
   `analysis/settings-params.ts` (`SimParams.setConfigured`); the export
   reads the same effective values. Never read `settings` in the engine.
+  Simulation attributes belong to a device, a VLAN, a relation or a
+  service (`ParamLevel` in `sim/params.ts`), never to an interface: what
+  one port has is a device setting, and it wins over the attribute. A
+  setting that changes the spanning tree goes into both the engine's
+  `stpConfig` and `settingsStpConfig`; `test/settings-sim.test.mjs`
+  compares the two trees.
+* **Clock references and positions** are decided only in
+  `analysis/reference.ts` (`referenceState`, `positionState`); the
+  simulation adds time (`sim/gnss.ts`). A new way to break a chain goes
+  into `ReferenceLoss`; pass a new one per state, since results are kept
+  by its identity. Things that can feed each other in a ring are decided
+  together as a fixed point, never by recursion along the path, which is
+  exponential on a crafted model. A scope that follows a chain over
+  non-IP interconnects keeps every end of a point-to-point one, or the
+  cut-down model disagrees with the full one.
 * **Management-only requests:** what a Security gateway or an IDS/IPS asks
   the servers its settings name is decided by `managementRefusal` /
   `managementEnds` (`analysis/service-clients.ts`) on both sides.
@@ -370,14 +454,18 @@ does. Write each rule once and import it on both sides:
 * **`simulate()` in `failure.ts` runs once per weak-spot candidate.** Put a
   per-result extra behind an on-demand function cached per result
   (`blackholedUnder`), and time `singlePointsOfFailure` over the examples
-  before and after.
+  before and after. The page counts in slices (`WeakSpotsJob`), never all
+  at once.
 * **Reading the simulation's log** for "the network changed", count only
   control protocols, cables and route recomputations (`isChange` in
   `sim/failover-time.ts`): application and test traffic log state and route
   lines all the time. A ping probe needs the way back too and several pings
   in flight: one timed-out ping hides a restoration behind its timeout.
 * **Tests:** when adding either side of a decision, add a test that pairs
-  the static verdict with the simulated one.
+  the static verdict with the simulated one. A simulated network boots
+  first, so a ping in its first seconds times out: run it on before
+  sending. `Simulation.fail()` takes `link:<id>`; a bare id returns `false`
+  and nothing fails, so assert its result.
 * **A cable's data channels are decided once:** `splitRefusal`
   (`model/cable-parts.ts`) is read by `hopRule`, so the route search, the
   simulation and validation agree that a split joins trunk and leg, never
@@ -419,7 +507,10 @@ Never pick one side of the bundle.
   `src/app/selftest/<section>.ts`, run in the order of `SECTIONS` in
   `src/app/selftest.ts`. Add a check to the section of the UI it tests.
   The runner resets before every section (`resetFor`: model closed, Dark
-  theme, no remembered simulation settings, then the section's example). A
+  theme, no remembered simulation settings, Addressing folded, then the
+  section's example). Interface state that outlives a model, such as a
+  fold, is reset there too: a section that passes alone can fail in the
+  full run. A
   section sets up everything else its checks need at its start, and never
   relies on the section before it: a model load (`App.openDoc`) keeps the
   view, the workspace and the Objects list's folding and filter.
@@ -427,7 +518,8 @@ Never pick one side of the bundle.
 * The self-test runs with Chrome's virtual time. A UI timer that re-arms
   itself from its own run spends the whole budget in real CPU, so the run
   hits its real-time timeout even after the checks have finished. Never let a
-  timer re-arm itself.
+  timer re-arm itself without an end: a job done in slices stops when it is
+  finished or its view is gone.
 * Some unit tests read source files and pin exact lines, e.g.
   `test/menu.test.mjs` reads `src/ui/app.ts` and `src/styles.css`. Before refactoring UI code,
   grep `test/` for `readFileSync(` on the files you change. When code moves
@@ -442,6 +534,11 @@ Never pick one side of the bundle.
   the items while they exist, and assert that the collection is not empty.
   A loop over the examples gets a count assertion too: a case that no
   example has makes it pass on nothing.
+* Counts in docs/TESTING.md written as "(N)" or "(N tests: …)" are not
+  guarded by `testing-doc.test.mjs`: recount them at a release. Count the
+  file's tests, not the runner's total, which includes subtests. The text
+  of a cable `split` is drawn in a small box: over about 11 characters it
+  is cut, and `addresses.test` and `readability.test` fail.
 * A browser test that clicks inside the Edit form opens every fold around
   the target first, and a geometry check in a small window asserts that the
   Inspector is shown (`regionTabs.reveal('inspector')`). A self-test query
@@ -478,7 +575,9 @@ Never pick one side of the bundle.
   task, so the pacer's work budget never ends: a frame that runs before
   the pause can simulate to the 600 s cap (minutes of CPU on a loaded
   runner). A self-test that starts a simulation pauses it before its
-  first `await`.
+  first `await`. A slice of a background job is bounded by a count as well
+  as by time, or it does the whole job at once there
+  (`WeakSpotsJob.step`).
 * **draw.io output:** containers (group frames) go on the bottom layer, or
   their fill hides the lines of the layers below. An image in a style is
   `image=data:image/svg+xml,<base64>` without `;base64` (whose `;` would
@@ -499,7 +598,9 @@ Never pick one side of the bundle.
 * **Manual pictures** are embedded in the build (help assets): retake them
   after a build, then build again before committing, or `check:dist`
   fails. A shot of an element below the window throws (empty clip):
-  scroll it into view first.
+  scroll it into view first. A shot waits for a result that is still being
+  counted, and one that explains labels is taken at 60 % zoom or more (below
+  it the far view hides them). Look at every retaken picture.
 * A self-test check that reads a downloaded text awaits the download's
   `ready`, never a number of ticks.
 * A browser test with a local HTTP server opens its page with
@@ -584,7 +685,10 @@ fix the code, reply in the thread, then resolve it.
   writes hold no macros; an import reads an `.xlsm`'s cells and never
   unpacks its code parts (`codePart` in `model/xlsx-read.ts`): a part of an
   untrusted archive that must not be read is removed from the directory
-  before any relationship is followed.
+  before any relationship is followed. An import key that leaves out host
+  names must still tell apart rows whose hosts are their only difference
+  (masquerade, NO_NAT): test the import without the id column for each
+  kind of row.
 * **Caps.** A cap on input is also a cap on what is kept per input: undo
   snapshots need a memory budget measured at the caps. An export that the
   app imports again is tested at the model's limits, not on samples.
@@ -598,6 +702,8 @@ fix the code, reply in the thread, then resolve it.
 * **A field beside a secret gets the secret pasted into it**: a choice
   next to one (`secret_form`), a key id, a column named "key" that holds a
   number. Its error message and the comparison never quote refused text.
+  A new block that holds a secret needs a rule in `secretUnder`
+  (`analysis/model-diff.ts`) that shows only the values its fields take.
 * **Model text the device export writes** passes `textProblems` (no line
   breaks, control, invisible or bidi characters) and `literalSecretIn`;
   otherwise it is left out and listed in `not_represented`. A rule's free

@@ -77,10 +77,12 @@ test('the management interface removed: the services are lost, with the evaluato
   assert.equal(config(d, 'msrv').status, 'unchanged');
 });
 
-test('only the cable removed: no change, and the note names the cable', () => {
+test('only the cable removed: the services are not established any more, and the note names the cable', () => {
   const d = diff(NET, NO_CABLE);
-  assert.equal(d.counts.changes, 0);
-  assert.equal(d.dependencies.unchanged.available, 2);
+  assert.deepEqual(d.dependencies.changes.map((c) => [c.label, c.before.word, c.after.word]), [
+    ['gw → msrv syslog', 'reachable', 'not determinable'],
+    ['gw → msrv AAA', 'reachable', 'not determinable'],
+  ]);
   assert.deepEqual(d.dependencies.undrawn.map((n) => [n.label, n.iface, n.links]), [
     ['gw → msrv AAA', 'gw:mgmt0', ['lm']],
     ['gw → msrv syslog', 'gw:mgmt0', ['lm']],
@@ -88,7 +90,7 @@ test('only the cable removed: no change, and the note names the cable', () => {
   assert.match(d.dependencies.undrawn[0].text, /not drawn/);
   // the other way round nothing is newly undrawn
   assert.deepEqual(diff(NO_CABLE, NET).dependencies.undrawn, []);
-  assert.match(diffText(compareTexts(NET, NO_CABLE)), /cable lm: removed.*\n(?: {4}.*\n)* {4}note: gw → msrv AAA still counts as reachable/);
+  assert.match(diffText(compareTexts(NET, NO_CABLE)), /cable lm: removed.*\n(?: {4}.*\n)* {4}note: gw → msrv AAA is not established any more/);
 });
 
 test('two rows swapped are moved, a row changed or added is that, never unchanged', () => {

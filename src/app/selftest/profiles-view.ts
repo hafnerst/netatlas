@@ -1,4 +1,4 @@
-// Self-test section "profiles-view": Find → Configuration profiles… over edge-router (device profiles Hardening and Core router, the port
+// Self-test section "profiles-view": Edit → Profiles… over edge-router (device profiles Hardening and Core router, the port
 // profile WAN port). Used-by is listed, a starter profile is copied in as one step, Duplicate and Delete are one step each and Undo
 // restores the YAML byte for byte, Apply… previews what changes before anything does and writes one step, and Edit settings shows
 // the profile's own values.

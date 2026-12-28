@@ -17,13 +17,13 @@ const Failure = load('analysis/failure.js');
 const S = load('analysis/sim/simulation.js');
 const { defaultTier } = load('layout/input.js');
 
-const EQUIPMENT = ['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box', 'component'];
+const EQUIPMENT = ['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box', 'component', 'gnss_receiver'];
 
 const one = (type, extra = '') => `netatlas: 1\ndevices:\n  - id: d1\n    type: ${type}\n${extra}    interfaces: [{id: x1, stack: opaque}]\n`;
 const warningsOf = (text) => validate.loadModel(text).warnings.map((w) => w.message);
 const errorsOf = (text) => validate.loadModel(text).errors.map((e) => e.message);
 
-test('the twelve equipment types: registry, group, icon ids, every kind validates', () => {
+test('the thirteen equipment types: registry, group, icon ids, every kind validates', () => {
   assert.deepEqual(DT.EQUIPMENT_TYPE_IDS, EQUIPMENT);
   assert.deepEqual(
     DT.TYPE_GROUPS.map((g) => g.id),
@@ -53,7 +53,7 @@ test('the twelve equipment types: registry, group, icon ids, every kind validate
       assert.deepEqual(warningsOf(one(id, extra)), [], `${id} / ${k.id}: no warning for a device with opaque ports only`);
     }
   }
-  assert.equal(starred, 40);
+  assert.equal(starred, 41);
   // no network type changed its group's meaning: the equipment types are only these
   assert.deepEqual(DT.DEVICE_TYPES.filter((t) => t.group === 'equipment').map((t) => t.id), EQUIPMENT);
   // display names and labels in sentences
@@ -96,7 +96,9 @@ test('an unknown kind suggests the close one; an unknown type names the closest 
   assert.deepEqual(errorsOf('netatlas: 1\ndevices:\n  - {id: p, type: endpoint, kind: plc}\n  - {id: h, type: endpoint, kind: hmi}\n'), []);
 });
 
-test('capabilities: equipment is a host on the IP side, with opaque transit; services as for storage', () => {
+test('capabilities: equipment is a host on the IP side, with opaque transit; services as for storage (a GNSS receiver also serves NTP and its own function)', () => {
+  const order = Reg.SERVICES.map((s) => s.id);
+  const byRegistry = (a, b) => order.indexOf(a) - order.indexOf(b);
   for (const type of EQUIPMENT) {
     const c = Cap.capabilities({ type });
     assert.equal(c.host, true, type);
@@ -109,7 +111,7 @@ test('capabilities: equipment is a host on the IP side, with opaque transit; ser
     assert.equal(c.testTraffic, false, type);
     assert.equal(Cap.deviceRoutingRole({ type }), 'host');
     const ok = Reg.eligibleServices({ type }).map((s) => s.id);
-    assert.deepEqual(ok, Reg.eligibleServices({ type: 'storage' }).map((s) => s.id).filter((s) => s !== 'storage'), type);
+    assert.deepEqual(ok, Reg.eligibleServices({ type: 'storage' }).map((s) => s.id).filter((s) => s !== 'storage').concat(type === 'gnss_receiver' ? ['ntp', 'gnss'] : []).sort(byRegistry), type);
   }
   // a service it may not run says who may, the equipment types as one entry
   const dhcp = Reg.serviceDef('dhcp');

@@ -24,6 +24,8 @@ export interface ProtocolPickerOpts {
   onChange?: (shown: Set<string>) => void;
   /** a heading level for the title ("h2" in a panel, "h3" in the dialog) */
   heading?: 'h2' | 'h3';
+  /** one line ("Protocol traffic shown (17 of 17)") that opens the list, closed at first */
+  folds?: boolean;
 }
 
 export interface ProtocolPicker {
@@ -49,7 +51,9 @@ export function protocolPicker(doc: Document, o: ProtocolPickerOpts): ProtocolPi
   const none = el(doc, 'button', { type: 'button', class: 'mini', id: o.id + '-none' }, ['Clear']) as HTMLButtonElement;
   // (what is shown, never what runs: every protocol of the model runs whatever is ticked here)
   const hint = 'What is drawn and listed. Every protocol of the model runs whatever is ticked: clearing one hides its traffic, it does not stop it.';
-  const head = el(doc, 'div', { class: 'pp-head' }, [el(doc, o.heading || 'h3', { class: 'pp-title', id: titleId, title: hint }, ['Protocol traffic shown ', count]), el(doc, 'span', { class: 'pp-tools' }, [all, none])]);
+  const toggle = el(doc, 'button', { type: 'button', class: 'sp-toggle snd-toggle', id: o.id + '-toggle', 'aria-expanded': 'false', 'aria-controls': o.id + '-list' }, [el(doc, 'span', { class: 'psec-caret', 'aria-hidden': 'true' }, ['▸']), 'Protocol traffic shown ', count]);
+  const tools = el(doc, 'span', { class: 'pp-tools' }, [all, none]);
+  const head = el(doc, 'div', { class: 'pp-head' }, [el(doc, o.heading || 'h3', { class: 'pp-title', id: titleId, title: hint }, o.folds ? [toggle] : ['Protocol traffic shown ', count]), tools]);
   const hintEl = el(doc, 'p', { class: 'sr-only', id: o.id + '-hint' }, [hint]);
   const list = el(doc, 'div', { class: 'pp-list', role: 'group', 'aria-labelledby': titleId, 'aria-describedby': o.id + '-hint', id: o.id + '-list' });
   const groups: Array<{ g: SimEntryGroup; ids: string[]; count: HTMLElement; all: HTMLButtonElement; none: HTMLButtonElement }> = [];
@@ -84,6 +88,16 @@ export function protocolPicker(doc: Document, o: ProtocolPickerOpts): ProtocolPi
     groups.push({ g, ids: es.map((e) => e.id), count: gc, all: ga, none: gn });
   }
   const root = el(doc, 'section', { class: 'pp', id: o.id, 'aria-labelledby': titleId }, [head, hintEl, list]);
+
+  if (o.folds) {
+    const show = (open: boolean): void => {
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      root.classList.toggle('is-folded', !open);
+      list.hidden = tools.hidden = !open;
+    };
+    toggle.addEventListener('click', () => show(toggle.getAttribute('aria-expanded') !== 'true'));
+    show(false);
+  }
 
   const sync = (): void => {
     for (const [id, cb] of boxes) cb.checked = sel.has(id);

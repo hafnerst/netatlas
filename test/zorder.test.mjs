@@ -74,11 +74,12 @@ for (const dark of [false, true]) {
       await page.eval(`netatlas.startProtocolSimulation(), netatlas.simController().setPlaying(false), netatlas.simController().runTo(15000), true`);
       await page.settle(200);
       // the indicator: the border (a computed inset shadow) and the label, readable
-      const ind = await page.eval(`(() => { const s = getComputedStyle(document.getElementById('canvas-wrap'), '::after'); const b = document.getElementById('sim-badge'); return { shadow: s.boxShadow, pe: s.pointerEvents, label: b.hidden ? '' : b.textContent.trim(), labelVisible: b.getBoundingClientRect().width > 0 }; })()`);
+      const ind = await page.eval(`(() => { const s = getComputedStyle(document.getElementById('canvas-wrap'), '::after'); const b = document.getElementById('mb-sim'); return { shadow: s.boxShadow, pe: s.pointerEvents, label: b.hidden ? '' : b.querySelector('.mb-short').textContent.trim(), badge: !!document.querySelector('.sim-badge'), labelVisible: b.getBoundingClientRect().width > 0 }; })()`);
       assert.match(ind.shadow, /inset/);
       assert.match(ind.shadow, /2px/);
       assert.equal(ind.pe, 'none');
-      assert.equal(ind.label, 'Simulation running'); // ux-general: the mark is an inline icon, no longer a font glyph in the text
+      assert.match(ind.label, /^Simulation/);
+      assert.equal(ind.badge, false, 'said once: the banner, no label in the corner');
       assert.equal(ind.labelVisible, true);
       // the border never catches a click: at the diagram's very edge the diagram (or what is drawn there) is hit
       // (at the bottom edge the simulation panel's splitter reaches over it: a panel, above the overlays)
@@ -86,7 +87,7 @@ for (const dark of [false, true]) {
       assert.deepEqual(edge, [true, true], 'the diagram itself under the border');
       // every main menu and the filters' panels
       const over = [];
-      for (const [btn, menu] of [['menu-btn', 'main-menu'], ['export-btn', 'export-menu'], ['find-btn', 'find-menu'], ['analyze-btn', 'analyze-menu'], ['simulate-btn', 'simulate-menu'], ['help-btn', 'help-menu'], ['devices-btn', 'devices-panel'], ['types-btn', 'types-panel'], ['more-filters-btn', 'more-filters']]) {
+      for (const [btn, menu] of [['menu-btn', 'main-menu'], ['export-btn', 'export-menu'], ['find-btn', 'find-menu'], ['analyze-btn', 'analyze-menu'], ['simulate-btn', 'simulate-menu'], ['help-btn', 'help-menu'], ['edit-btn', 'edit-menu'], ['devices-btn', 'devices-panel'], ['types-btn', 'types-panel'], ['more-filters-btn', 'more-filters']]) {
         // (a filter's button shows only when the toolbar has room for it, or only when it hasn't)
         if (!(await page.eval(`document.getElementById(${JSON.stringify(btn)}).getClientRects().length > 0`))) continue;
         await page.click('#' + btn);

@@ -25,11 +25,12 @@ import { readVlanRanges, vlanTextOf } from './vlans';
 import { UNMANAGED_PORT_KEYS } from '../model/unmanaged';
 import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
-import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, endpointHint, get, isNull, kindOf, scalarText, suggest } from './reader';
+import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, get, isNull, kindOf, noDevice, scalarText, suggest } from './reader';
 import { isVm } from '../model/virtual';
 import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
+import { checkReferences, readAntenna, readDate, readSignalRole } from './gnss';
 import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
 import { ipConfigured } from '../model/ipv6';
@@ -83,7 +84,7 @@ const EP_KEYS = SCHEMA.endpoint;
 const PROTO_KEYS = SCHEMA.protocol;
 const ATTRS_HINT = ' (custom data belongs under "attrs:")';
 /** the keys an opaque port may have (the rest of an interface's belong to a network stack) */
-const OPAQUE_KEYS = ['id', 'label', 'stack', 'side', 'description', 'attrs'];
+const OPAQUE_KEYS = ['id', 'label', 'stack', 'signal_role', 'side', 'description', 'attrs'];
 
 // ------------------------------------------------------------ main entry
 
@@ -102,6 +103,15 @@ export function loadModel(
     throw e;
   }
   return validate(root, modelLimits);
+}
+
+/**
+ * YAML that is no NetAtlas model at all (a Kubernetes manifest, a playbook): neither the format's version nor any of its
+ * sections. '' for anything that may be a model with mistakes.
+ */
+export function notAModel(root: YMap): string {
+  if (!root.entries.size || root.entries.has('netatlas') || TOP_KEYS.some((k) => root.entries.has(k))) return '';
+  return `this is YAML, but not a NetAtlas model: it has no "netatlas: ${FORMAT_VERSION}" line and none of a model's sections (devices, links, networks …)`;
 }
 
 export function validate(root: YNode | null, modelLimits: Partial<ModelLimits> = {}): LoadResult {
@@ -127,7 +137,6 @@ function build(root: YNode | null, c: Ctx): Model | null {
   }
   const top = r.map(root, '(document)');
   if (!top) return null;
-  r.keys(top, TOP_KEYS, '', '', {}, 'top');
 
   const verNode = get(top, 'netatlas');
   if (isNull(verNode)) {
@@ -135,6 +144,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
   } else if (!(verNode!.kind === 'scalar' && verNode!.value === FORMAT_VERSION)) {
     c.error(verNode!, 'netatlas', `unsupported format version — the only supported model format is "netatlas: ${FORMAT_VERSION}"`);
   }
+  // (after the version: a file that lacks it is better told so first)
+  r.keys(top, TOP_KEYS, '', '', {}, 'top');
   const title = r.field(top, 'title', '', L.maxLabel) || 'Untitled network';
   const description = r.field(top, 'description', '', L.maxDescription);
   const docBaseNode = get(top, 'doc_base');
@@ -146,6 +157,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       docBase = undefined;
     } else docBase = docBase.trim();
   }
+  const asOf = readDate(r, c, get(top, 'as_of'), 'as_of');
   // the attrs keys drawn on device boxes and cable labels: names, in their order (a key no object has draws nothing)
   let showAttrs: string[] | undefined;
   const showNode = get(top, 'show_attrs');
@@ -413,6 +425,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const mnodes: DeviceModelNodes = { device: id, map: m, path: dpath };
     modelNodes.push({ dev, nodes: mnodes });
     readDeviceModel(r, c, m, dpath, dev, mnodes);
+    readAntenna(r, c, m, dpath, dev);
     // a switch's IGMP / MLD snooping per VLAN (its own configuration, not a simulation attribute)
     dev.snooping = readSnooping(r, c, m, dpath, dev);
     // its services by the registry (which it may run, its built-in functions, the ones without a reader of their own), then the appliance functions
@@ -507,10 +520,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
         const op: OpaquePort = { id: iid, device: id, label: r.field(im, 'label', ipath, L.maxLabel), description: r.field(im, 'description', ipath, L.maxDescription), attrs: r.attrs(get(im, 'attrs'), ipath + '.attrs'), line: im.line };
         const opSide = readSide(c, im, ipath);
         if (opSide) op.side = opSide;
+        const opRole = readSignalRole(r, c, im, ipath);
+        if (opRole) op.signalRole = opRole;
         opaquePorts.set(key, op);
         dev.opaquePorts.push(op);
         return null;
       }
+      if (where === 'interface' && !isNull(get(im, 'signal_role'))) c.error(get(im, 'signal_role') as YNode, `${ipath}.signal_role`, 'only an opaque port carries a timing or navigation signal: write stack: opaque, or delete "signal_role"');
       let type: InterfaceKind = 'physical';
       if (where === 'interface' && isGuestType(dev.type) && !dev.cloudInstance) {
         // a guest has no ports: it reaches the network through its host
@@ -613,7 +629,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         dhcp,
         addresses: addrs,
         vrf: r.field(im, 'vrf', ipath, 100),
-        mac: r.field(im, 'mac', ipath, 40),
+        mac: readMac(r, c, im, ipath),
         mtu: r.int(get(im, 'mtu'), ipath + '.mtu', 68, 65535, 'MTU'),
         adminState: readAdminState(r, c, im, ipath),
         vlans: [],
@@ -865,7 +881,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const dev = deviceMap.get(device);
     const devNode = n.kind === 'map' ? (get(n, 'device') as YNode) : n;
     if (!dev) {
-      c.error(devNode, path, `unknown device "${device}"${endpointHint(device, deviceMap) || suggest(device, deviceMap.keys())}`);
+      c.error(devNode, path, noDevice(device, deviceMap, extended ? 'this relation' : 'this cable'));
       return null;
     }
     if (iface !== undefined && opaquePorts.has(ifaceKey(device, iface))) {
@@ -1330,6 +1346,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     title,
     description,
     docBase,
+    ...(asOf !== undefined ? { asOf } : {}),
     showAttrs,
     groups,
     devices,
@@ -1375,6 +1392,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkServices(c, model, svcBlocks, linkNodes);
   checkApplications(c, model, svcBlocks.map((b) => b.apps).filter((x): x is AppNodes => !!x));
   checkPtp(c, model, svcBlocks);
+  checkReferences(c, model, svcBlocks);
   // Derived VLANs are never chosen for the user: conflicting networks are reported.
   derive(model).addresses.forEach((assocs, key) => {
     assocs.forEach((a, j) => {
@@ -1790,6 +1808,15 @@ function directionField(r: Reader, c: Ctx, m: YMap, path: string, way: string): 
   if ((DIRECTIONS as readonly string[]).indexOf(d) >= 0) return d as Direction;
   c.error(get(m, 'direction') as YNode, path + '.direction', `unknown direction "${d}": use "bidirectional" (the default) or "unidirectional" (${way})${suggest(d, DIRECTIONS)}`);
   return 'bidirectional';
+}
+
+/** An interface's MAC address, kept as written; text that is none is a warning (six pairs, or Cisco's three groups of four digits). */
+function readMac(r: Reader, c: Ctx, im: YMap, ipath: string): string | undefined {
+  const mac = r.field(im, 'mac', ipath, 40);
+  if (mac !== undefined && !/^([0-9a-f]{2}(:[0-9a-f]{2}){5}|[0-9a-f]{2}(-[0-9a-f]{2}){5}|[0-9a-f]{4}(\.[0-9a-f]{4}){2})$/i.test(mac.trim())) {
+    c.warn(get(im, 'mac') as YNode, ipath + '.mac', `"${mac}" is not a MAC address: write six pairs of hex digits, such as 02:00:00:00:00:01; it is shown as written`);
+  }
+  return mac;
 }
 
 /** "a loopback", "a tunnel interface of eth0" … for messages. */
@@ -2259,7 +2286,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       const port = colon < 0 ? '' : ref.slice(colon + 1);
       const dev = deviceMap.get(device);
       if (!dev) {
-        c.error(pn, epath + '.port', `unknown device "${device}"${endpointHint(device, deviceMap) || suggest(device, deviceMap.keys())}`);
+        c.error(pn, epath + '.port', noDevice(device, deviceMap, 'this endpoint'));
         return;
       }
       if (!port) {

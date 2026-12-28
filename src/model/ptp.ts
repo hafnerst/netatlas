@@ -176,6 +176,16 @@ function cmpPort(a: string, b: string): number {
   return cmpId(a.slice(0, i), b.slice(0, j)) || Number(a.slice(i + 1)) - Number(b.slice(j + 1));
 }
 
+/** Two grandmasters by what is configured of them, in the standard's order (lower wins); 0: only their identities tell them apart. */
+export function compareGm(a: GmAttrs, b: GmAttrs): number {
+  const order: Array<keyof GmAttrs> = ['priority1', 'clockClass', 'clockAccuracy', 'variance', 'priority2'];
+  for (const k of order) if (a[k] !== b[k]) return (a[k] as number) < (b[k] as number) ? A_BETTER : B_BETTER;
+  return 0;
+}
+
+/** The worst clock class of a clock that never takes its time from another (§9.3.3: a better class is a master or passive, never a slave). */
+export const NEVER_SLAVE_CLASS = 127;
+
 /**
  * 1588-2008 §9.3.4 (Figures 27 and 28): another grandmaster is compared by
  * its attributes (priority1, clock class, accuracy, variance, priority2,
@@ -189,8 +199,8 @@ export function compareDatasets(a: PtpDataset | null, b: PtpDataset | null): num
   const x = a as PtpDataset;
   const y = b as PtpDataset;
   if (x.gm.identity !== y.gm.identity) {
-    const order: Array<keyof GmAttrs> = ['priority1', 'clockClass', 'clockAccuracy', 'variance', 'priority2'];
-    for (const k of order) if (x.gm[k] !== y.gm[k]) return (x.gm[k] as number) < (y.gm[k] as number) ? A_BETTER : B_BETTER;
+    const by = compareGm(x.gm, y.gm);
+    if (by) return by;
     return cmpId(x.gm.identity, y.gm.identity) < 0 ? A_BETTER : B_BETTER;
   }
   // the same grandmaster: by topology (Figure 28)
@@ -216,7 +226,7 @@ export type Recommended = 'M1' | 'M2' | 'M3' | 'S1' | 'P1' | 'P2' | 'LISTENING';
 export function stateDecision(d0: PtpDataset, erbest: PtpDataset | null, ebest: PtpDataset | null, thisIsEbestPort: boolean, slaveOnly: boolean, listening: boolean): Recommended {
   if (slaveOnly) return ebest && thisIsEbestPort ? 'S1' : ebest ? 'P2' : 'LISTENING';
   if (!erbest && listening) return 'LISTENING';
-  if (d0.gm.clockClass <= 127) return compareDatasets(d0, erbest) > 0 ? 'M1' : 'P1';
+  if (d0.gm.clockClass <= NEVER_SLAVE_CLASS) return compareDatasets(d0, erbest) > 0 ? 'M1' : 'P1';
   if (compareDatasets(d0, ebest) > 0) return 'M2';
   if (thisIsEbestPort) return 'S1';
   if (compareDatasets(ebest, erbest) === A_BETTER_TOPO) return 'P2';

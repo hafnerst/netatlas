@@ -35,16 +35,18 @@ import type { Finding } from '../analysis/checks';
 import { impliedConnections } from '../analysis/implied';
 import { evaluateExpectations } from '../analysis/expectations';
 import { singlePointsOfFailure } from '../analysis/failure';
+import { positionConsumers, positionState, receiverState, referenceState, referencesOf } from '../analysis/reference';
 import { CLASS_TEXT, presentFinding } from '../analysis/findings';
 import { verdictText } from '../analysis/result';
 import { configuredParams } from '../analysis/settings-params';
-import { formatValue, ifaceRef, paramDef } from '../analysis/sim/params';
+import { durationText, formatValue, ifaceRef, paramDef } from '../analysis/sim/params';
 import { appSummary } from '../model/applications';
 import { portL2, vlanIds, vlanRangesText } from '../model/derive';
 import { capabilities } from '../model/capabilities';
 import { NO_DEVICE_TYPE, deviceTypeLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { docHref } from '../model/doc-link';
 import { fingerprintId } from '../model/fingerprint';
+import { ANTENNA_POWER, ANTENNA_TYPES, ANTI_JAM, Choice, GNSS_CONSTELLATIONS, GNSS_MODES, OSCILLATORS, SECURE_MODES, SECURE_SIGNALS, hasGnssReceiver, isGnssAntenna, referenceLabel } from '../model/gnss';
 import * as H from '../model/html-doc';
 import { pdfDocument } from '../model/pdf-doc';
 import type { VectorPicture } from '../model/vector-picture';
@@ -668,6 +670,68 @@ function autoConnectionsPart(model: Model): H.DocPart | null {
   return { id: 'svc-auto', title: 'Automatic connections (from settings and services)', body: [H.para('Connections that settings and services imply and no relation of the model describes, by the device that asks.'), H.table({ columns: ['Device', 'Connects to', 'Protocol', 'Port', 'From settings'], rows, empty: '' })] };
 }
 
+/**
+ * Time and position by satellite: the receivers with their antennas, each clock with its references, each device that takes
+ * its position from another. Null when the model has none of them (its report then has no such part). What a receiver
+ * states of resisting jamming and spoofing is printed as stated; of its key only that it is set (secretShown).
+ */
+function timePositionPart(model: Model): H.DocPart | null {
+  const devs = devicesSorted(model);
+  const name = (l: ReadonlyArray<Choice>, id: string | undefined): string => (id === undefined ? '' : (l.find((x) => x.id === id) || { label: id }).label);
+  const lines = (l: Array<string | null | undefined | false>): H.Inline => H.join(l.filter((x): x is string => !!x), H.br());
+  const receivers: H.Inline[][] = [];
+  for (const d of devs) {
+    if (!hasGnssReceiver(d)) continue;
+    const g = d.gnss;
+    const s = g ? g.secure : undefined;
+    const st = receiverState(model, d.id);
+    receivers.push([
+      d.id,
+      g && g.mode ? name(GNSS_MODES, g.mode) : '',
+      lines([g && g.constellations.map((c) => name(GNSS_CONSTELLATIONS, c)).join(', '), g && g.bands.join(', ')]),
+      lines([g && g.surveyIn !== undefined && `survey-in ${durationText(g.surveyIn)}`, g && g.position && `${g.position.lat}°, ${g.position.lon}°${g.position.heightM !== undefined ? `, ${g.position.heightM} m` : ''}`]),
+      s ? lines([[name(SECURE_MODES, s.mode), name(SECURE_SIGNALS, s.signal)].filter((x) => x).join(', '), s.key !== undefined ? `key ${secretShown(s.key)}` : 'no key stated', s.keyExpires && `key expires ${s.keyExpires}`, s.antiJam && `against jamming: ${name(ANTI_JAM, s.antiJam)}`, s.antiSpoof === true && 'rejects spoofed signals (as stated)']) : '',
+      lines([st.text, ...st.stated.map((x) => `as stated: ${x}`)]),
+    ]);
+  }
+  const antennas = devs.filter((d) => isGnssAntenna(d)).map((d): H.Inline[] => {
+    const a = d.antenna;
+    return [d.id, name(ANTENNA_TYPES, a && a.type), a && a.bands ? a.bands.join(', ') : '', a && a.gainDb !== undefined ? `${a.gainDb} dB` : '', a && a.lna ? `amplifier; power: ${name(ANTENNA_POWER, a.poweredBy || 'external')}` : a && a.lna === false ? 'no amplifier' : ''];
+  });
+  const clocks: H.Inline[][] = [];
+  for (const d of devs)
+    for (const service of ['ptp', 'ntp'] as const) {
+      const refs = referencesOf(model, d.id, service);
+      const st = refs.length ? referenceState(model, d.id, service) : null;
+      if (!st) continue;
+      const v = ((d.appServices as NonNullable<typeof d.appServices>).get(service) as { values: { [k: string]: unknown } }).values;
+      clocks.push([
+        d.id,
+        service.toUpperCase(),
+        lines(refs.map((r, k) => `${k + 1}. ${referenceLabel(r.kind)}${r.via !== undefined ? ` at ${r.via}` : ''}`)),
+        typeof v.oscillator === 'string' ? name(OSCILLATORS, v.oscillator) : '',
+        typeof v.holdover === 'number' ? durationText(v.holdover) : 'not stated',
+        lines([st.text, ...st.stated.map((x) => `as stated: ${x}`)]),
+      ]);
+    }
+  const consumers = positionConsumers(model).map((id): H.Inline[] => {
+    const st = positionState(model, id);
+    return [id, lines(st ? st.inputs.map((x) => `${x.kind === 'port' ? 'port' : 'relation'} ${x.id}${x.source !== undefined ? ` from ${x.source}` : ''}`) : []), st ? lines([st.text, ...st.stated.map((x) => `as stated: ${x}`)]) : ''];
+  });
+  if (!receivers.length && !antennas.length && !clocks.length && !consumers.length) return null;
+  return {
+    id: 'svc-time-position',
+    title: 'Time and position sources',
+    body: [
+      H.para('Followed from each clock and each consumer to the receiver, its antenna and their power, with everything of the model on. Holdover, oscillators and the protection against jamming and spoofing are what the model states: nothing of them is measured or verified.'),
+      H.table({ caption: 'Clocks and their references, in order of preference', columns: ['Device', 'Service', 'References', 'Oscillator', 'Holdover', 'State'], rows: clocks, empty: 'No clock states a reference.' }),
+      H.table({ caption: 'GNSS receivers', columns: ['Device', 'Mode', 'Systems and bands', 'Place', 'Military signal (configuration only)', 'State'], rows: receivers, empty: 'The model has no GNSS receiver.' }),
+      H.table({ caption: 'GNSS antennas', columns: ['Device', 'Type', 'Bands', 'Gain', 'Amplifier and power'], rows: antennas, empty: 'The model has no GNSS antenna.' }),
+      H.table({ caption: 'Devices that take their position from another', columns: ['Device', 'Sources', 'State'], rows: consumers, empty: 'No device takes its position from another.' }),
+    ],
+  };
+}
+
 function servicesSection(model: Model, auto: boolean): H.DocSection {
   const parts: H.DocPart[] = [];
   const devs = devicesSorted(model);
@@ -685,6 +749,7 @@ function servicesSection(model: Model, auto: boolean): H.DocSection {
   for (const d of devs)
     if (d.appServices)
       for (const [id, inst] of byKey(Array.from(d.appServices), (e) => e[0])) {
+        if (id === 'gnss') continue; // (its own part, below)
         if (!reg.has(id)) reg.set(id, []);
         const def = serviceDef(id);
         const lists = Object.keys(inst.lists)
@@ -705,6 +770,8 @@ function servicesSection(model: Model, auto: boolean): H.DocSection {
   parts.push({ id: 'svc-registry', title: 'Network services (NTP, PTP, AAA, syslog, NAT, load balancing …)', body: H.table({ columns: ['Service', 'Device', 'Settings', 'Lists'], rows: regRows, empty: 'No device runs such a service.' }) });
   const implied = auto ? autoConnectionsPart(model) : null;
   if (implied) parts.push(implied);
+  const sources = timePositionPart(model);
+  if (sources) parts.push(sources);
   const apps: H.Inline[][] = [];
   for (const d of devs) for (const a of byKey(d.applications || [], (x) => x.id)) apps.push([d.id, appSummary(a), a.description || '']);
   parts.push({ id: 'svc-apps', title: 'Applications (including MQTT)', body: H.table({ columns: ['Device', 'Application', 'Description'], rows: apps, empty: 'No application is configured.' }) });
@@ -900,7 +967,7 @@ function demandsSection(model: Model): H.DocSection {
 // ------------------------------------------------------------------ 11 resilience
 
 function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOfFailure>): H.DocSection {
-  const rows = spofRows(model, spofs).map((r) => [r.element, r.type, r.cuts, r.relations]);
+  const rows = spofRows(model, spofs).map((r) => [r.element, r.type, r.cuts, r.relations, r.paths ? String(r.paths) : '']);
   const doms = byKey(model.failureDomains, (d) => d.id).map((d) => {
     const k = FAILURE_DOMAIN_KINDS.find((x) => x.id === d.kind);
     return [d.label && d.label !== d.id ? [d.label, ' ', H.span('muted', `(${d.id})`)] : d.id, k ? k.label : d.kind, d.members.slice().sort(cmp).join(', '), d.description || ''];
@@ -911,8 +978,8 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the weak spots of Analyze). The services and requirements each one breaks are not evaluated.'),
-      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down'], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
+      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services and requirements each one breaks are not evaluated.'),
+      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
       H.heading('Saved experiments'),

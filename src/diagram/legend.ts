@@ -28,6 +28,8 @@ export interface LegendItem {
   /** SVG content in a SWATCH_W × swatchH box */
   swatch: VNode[];
   swatchH?: number;
+  /** the sample is a short text (a service's badge, a port's VLANs): these share one column as wide as the longest */
+  code?: string;
   label: string;
   /** set for protocol entries of the logical view: protocol id, number of relations, defined in the file */
   protocol?: string;
@@ -273,6 +275,7 @@ const MISMATCH_ITEM: LegendItem = { swatch: [h('text', { class: 'net-warn', x: 2
 /** a port's VLANs, as its label's second line */
 const TAG_ITEM: LegendItem = {
   swatch: [h('text', { class: 'port-tag', x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9 }, 'A · T · N')],
+  code: 'A · T · N',
   label: 'Port VLANs: A 10 access port · T 10,20 trunk · N its native (untagged) VLAN · R · T a routed port’s tagged subinterfaces',
 };
 /** a trunk port: larger, with a thick frame */
@@ -458,8 +461,8 @@ function netServiceItems(model: Model): LegendItem[] {
   // the badges the model's devices carry, each named once ("DHCP DHCP server", "WIFI Wireless access", "SEP Domain separation")
   const used = SERVICES.filter((s) => model.devices.some((d) => deviceServices(d).indexOf(s) >= 0));
   if (!used.length) return [];
-  const out: LegendItem[] = [{ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, 'A · B +n')], swatchH: 22, label: `A device's services under its type (at most ${MAX_BADGES}, then how many more; all in its tooltip)` }];
-  for (const s of used) out.push({ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, s.badge)], swatchH: 22, label: s.label });
+  const out: LegendItem[] = [{ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, 'A · B +n')], swatchH: 22, code: 'A · B +n', label: `A device's services under its type (at most ${MAX_BADGES}, then how many more; all in its tooltip)` }];
+  for (const s of used) out.push({ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, s.badge)], swatchH: 22, code: s.badge, label: s.label });
   return out;
 }
 

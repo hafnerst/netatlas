@@ -111,7 +111,7 @@ export function renderProfilePicker(host: Pick<ConfigCardHost, 'doc' | 'readOnly
     add.addEventListener('change', () => { if (add.value) pick.set(pick.current.concat(add.value)); });
     box.appendChild(add);
   } else if (!pick.available.length) box.appendChild(el(d, 'p', { class: 'help small' }, [`No ${pick.kind === 'config' ? 'device' : 'port'} profile in this model yet.`]));
-  // where the profiles and the model-wide views are made (R2-3 b): the commands of Find → Device configuration
+  // where the profiles and the model-wide views are made (R2-3 b): the commands of Edit → Device configuration
   box.appendChild(el(d, 'p', { class: 'cfg-links', 'data-cfg-links': '' }, [
     el(d, 'button', { type: 'button', class: 'link', 'data-command': 'edit.profiles' }, ['Profiles…']), ' · ',
     el(d, 'button', { type: 'button', class: 'link', 'data-command': 'edit.coverage' }, ['Coverage…']), ' · ',

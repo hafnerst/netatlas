@@ -11,7 +11,7 @@
  */
 import { Capabilities, DeviceLike, capabilities, deviceRoutingRole, layer3Option, natRulesApply, unmanagedOption } from './capabilities';
 import type { RoutingRole } from './capabilities';
-import { hasPurpose, modesOf, purposeDef, typeDef } from './device-types';
+import { hasPurpose, isGnssAntennaKind, isGnssReceiverType, modesOf, purposeDef, typeDef } from './device-types';
 import { SvcDef, builtInServices, eligibleServices, serviceDef, serviceEligibility } from './service-registry';
 import { SNOOPING_KEY, hasSnooping } from './snooping';
 import { isVendorKey } from './unmanaged';
@@ -51,6 +51,8 @@ export type PartKey =
   | 'inspection'
   | 'vpn'
   | 'separation'
+  | 'gnss'
+  | 'antenna'
   | 'ifaces'
   | 'opaque-transit'
   | 'routing'
@@ -84,7 +86,7 @@ export interface DeviceForm {
   routes: RoutingRole | null;
   /** may it run routing protocols? Else none is offered, not even as an Off line */
   protocols: boolean;
-  /** the optional services: those on, and those it can run and doesn't (each an Off line); never NAT (its own category) nor a built-in one */
+  /** the optional services: those on, and those it can run and doesn't (each an Off line); never one with a category of its own (`ownCategory`) nor a built-in one */
   services: { on: SvcDef[]; off: SvcDef[] };
   /** its DNS names and the resolvers it asks, and the category that holds them */
   dns: { names: Shown; resolvers: Shown; at: 'netservices' | 'routing' | 'ifaces' };
@@ -130,6 +132,11 @@ export function policyTitle(d: DeviceLike): string {
 /** The main function's category and title, by its service id. */
 const MAIN_TITLE: { readonly [id: string]: string } = { wireless: 'Wi-Fi networks', load_balancing: 'Load balancing', inspection: 'Inspection', vpn: 'VPN', separation: 'Domain separation' };
 
+/** Has an optional service a category of its own on this device, instead of a card under Services: its NAT rules, a receiver's reception? */
+export function ownCategory(service: string, d: DeviceLike): boolean {
+  return (service === 'nat' && natRulesApply(d)) || (service === 'gnss' && isGnssReceiverType(d.type));
+}
+
 /** What Port placement holds: it stands at the top of the interfaces' category. */
 const PLACEMENT_KEYS = ['port_sides', 'logical_side', 'tier'];
 
@@ -149,7 +156,7 @@ export function deviceForm(f: FormFacts): DeviceForm {
 
   // ---- services
   const builtIn = builtInServices(d).map((s) => s.id);
-  const listable = unmanaged ? [] : eligibleServices(d).filter((s) => s.id !== 'nat' && builtIn.indexOf(s.id) < 0);
+  const listable = unmanaged ? [] : eligibleServices(d).filter((s) => s.id !== 'nat' && !ownCategory(s.id, d) && builtIn.indexOf(s.id) < 0);
   const on = listable.filter((s) => f.services.indexOf(s.id) >= 0);
   const off = ip ? listable.filter((s) => f.services.indexOf(s.id) < 0) : [];
   const services = orWritten(off.length > 0 || (ip && on.length > 0), on.length > 0);
@@ -182,6 +189,8 @@ export function deviceForm(f: FormFacts): DeviceForm {
   add('identity', 'Identity', 'yes');
   if (c.canBeGuest) add('guest', c.canBeGuest === 'vm' ? 'Virtual machine' : 'Container', 'yes');
   for (const id of builtIn) if (MAIN_TITLE[id]) add(id as PartKey, MAIN_TITLE[id], 'yes', { main: true, builtIn: true });
+  if (ownCategory('gnss', d)) add('gnss', 'GNSS reception', 'yes', { main: true });
+  if (isGnssAntennaKind(d.type, d.kind)) add('antenna', 'Antenna', 'yes', { main: true });
   if (c.firewallPolicy) add('policy', policyTitle(d), policy, { main: true });
   add('ifaces', interfacesTitle(d), orWritten(!undecided, f.networkPorts + f.opaquePorts + f.logical > 0 || PLACEMENT_KEYS.some(written)));
   // (two opaque ports make a group; an external network is one hop already)
@@ -227,6 +236,7 @@ const DEVICE_KEYS: ReadonlyArray<{ key: string; label: string; fits: (c: Capabil
   { key: 'port_pairs', label: 'Port pairs', fits: (c) => c.needsPortPairs },
   { key: 'management', label: 'Management interfaces', fits: (c) => c.managementInterfaces },
   { key: 'opaque_transit', label: 'Opaque transit', fits: (c) => c.opaqueTransit },
+  { key: 'antenna', label: 'Antenna (a GNSS antenna’s)', fits: (_c, d) => isGnssAntennaKind(d.type, d.kind) },
   { key: SNOOPING_KEY, label: 'IGMP / MLD snooping', fits: (_c, d) => hasSnooping(d) },
   { key: 'dns_names', label: 'DNS names', fits: (c) => !c.vlanUnaware },
   { key: 'dns_servers', label: 'DNS servers', fits: (c) => !c.vlanUnaware },

@@ -374,7 +374,7 @@ test('the return path: traced from the destination back to the source address; a
   const m = model(chain.replace("routes: [{prefix: 10.1.0.0/24, via: 10.23.0.1}]", "routes: [{prefix: 10.1.0.0/24, via: 10.43.0.1}]").replace("routes: [{prefix: 10.2.0.0/24, via: 10.43.0.2}]", "routes: [{prefix: 10.2.0.0/24, via: 10.43.0.2}, {prefix: 10.1.0.0/24, via: 10.14.0.1}]"));
   const t = trace(m, 'h1', 'h2');
   const rq = T.returnRequest(t);
-  assert.deepEqual(rq, { from: 'h2:e0', to: '10.1.0.10' });
+  assert.deepEqual(rq, { from: 'h2:e0', to: '10.1.0.10', answer: { passed: ['h1', 'h2', 'r1', 'r2', 'r3'], nat: [], tunnels: [] } });
   const back = T.tracePath(m, rq);
   assert.deepEqual(devs(back.paths[0]), ['h2', 'r3', 'r4', 'r1', 'h1']);
   assert.equal(T.isAsymmetric(t, back), true);

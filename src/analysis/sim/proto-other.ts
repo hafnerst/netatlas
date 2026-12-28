@@ -7,7 +7,7 @@
  * every aggregate's members, STP, LLDP and CDP, gratuitous ARP at boot,
  * PIM with IGMP, and the model's traffic demands.
  */
-import { passivePair } from '../lacp';
+import { passivePair, runsLacp } from '../lacp';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { simProfile } from '../../model/sim-profiles';
 import { bpsText, representativeText } from '../../model/speed';
@@ -1406,7 +1406,7 @@ export function installLacp(P: ProtocolSim): void {
       if (i.type !== 'virtual' || !i.members.length) continue;
       for (const port of i.members.slice().sort(cmp)) {
         const e = P.e.net.ends.get(portKey(d.id, port));
-        if (!e) continue;
+        if (!e || !runsLacp(P.m, i, port)) continue;
         const o = otherEnd(P.e.net, e);
         const rel = P.m.relations.find((r) => P.e.base(r) === 'lacp' && relationDevices(r).indexOf(d.id) >= 0 && relationDevices(r).indexOf(o.device) >= 0);
         mems.push({ dev: d.id, agg: i.id, port, peer: o.device, peerPort: o.port, state: 'Detached', heard: -1, gen: 0, rel, txGen: 0 });

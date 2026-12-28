@@ -35,7 +35,7 @@ import { capabilities } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { FilterGroup, LOCAL_KINDS, NetPolicy, PolicyRule, policyRuleText } from '../model/net-policy';
 import { protocolBase } from '../model/protocols';
-import { P_TYPE_NUMBER, portsHold } from '../model/ruleset';
+import { P_TYPE_NUMBER, PortsCell, portsHold } from '../model/ruleset';
 import { simProfile } from '../model/sim-profiles';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { IPSEC_PLACE, VpnValues, vpnParamSets } from '../model/vpn-params';
@@ -56,6 +56,8 @@ export interface PolicyFlow {
   ext?: Array<{ nh: number; rh?: number }>;
   sport?: number;
   dport?: number;
+  /** the destination port is the client's own (an answer): one of the dynamic ports, which one is not known */
+  toClient?: boolean;
   /** the device's interfaces it comes in at and leaves by (none: not known, e.g. routed multicast's way out) */
   inIface?: string;
   outIface?: string;
@@ -94,6 +96,17 @@ export interface PolicyDecision {
    * `permit` then says nothing
    */
   undecidedBy?: PolicyUnknown;
+}
+
+/** The dynamic ports a client sends from (RFC 6335 §6; the simulation's senders pick theirs there). */
+const CLIENT_PORTS = [49152, 65535] as const;
+
+/** Does a parsed ports cell hold the client's port, whichever of the dynamic ones it is: all of them, none, or some (null)? */
+function holdsClientPort(c: PortsCell): boolean | null {
+  if ('problem' in c) return false;
+  if (c.any) return true;
+  if (c.ranges.some((r) => r.from <= CLIENT_PORTS[0] && r.to >= CLIENT_PORTS[1])) return true;
+  return c.ranges.some((r) => r.to >= CLIENT_PORTS[0] && r.from <= CLIENT_PORTS[1]) ? null : false;
 }
 
 /** What an undecided policy decision lacks. */
@@ -140,7 +153,7 @@ export function policyStateful(dev: Device, fwStateful: boolean): boolean {
   return capabilities(dev).firewallPolicy ? fwStateful : false;
 }
 
-const svcWhat = (f: PolicyFlow): string => (f.proto === 'icmp' ? 'ICMP' : f.proto === 'other' ? (f.num !== undefined ? `IP protocol ${f.num}` : 'the traffic') : `${f.proto}/${f.dport || 0}`);
+const svcWhat = (f: PolicyFlow): string => (f.toClient && f.sport !== undefined ? `the answer from ${f.proto}/${f.sport}` : f.proto === 'icmp' && (f.icmpType === 0 || f.icmpType === 129) ? 'the ICMP echo reply' : f.proto === 'icmp' ? 'ICMP' : f.proto === 'other' ? (f.num !== undefined ? `IP protocol ${f.num}` : 'the traffic') : `${f.proto}/${f.dport || 0}`);
 
 /** Does a place (an interface, a zone, ANY) hold an interface? undefined interface: only ANY does. */
 function placeHolds(pol: NetPolicy, place: string, iface: string | undefined): boolean {
@@ -331,7 +344,11 @@ function orientMatches(dev: Device, pol: NetPolicy, r: PolicyRule, f: PolicyFlow
         if (typeof r.icmpCode === 'number' && r.icmpCode !== code) return false;
       }
       if (want === 'tcp' || want === 'udp' || r.ptype === 'SCTP') {
-        if (dport && !('any' in dport && dport.any) && (f.dport === undefined || !portsHold(dport, f.dport))) return false;
+        if (dport && f.toClient) {
+          const h = holdsClientPort(dport);
+          if (h === false) return false;
+          if (h === null) unknown.push('source-port');
+        } else if (dport && !('any' in dport && dport.any) && (f.dport === undefined || !portsHold(dport, f.dport))) return false;
         if (sport && !('any' in sport && sport.any)) {
           // (a TCP or UDP flow without a source port — a trace: the client picks it at run time — leaves the row undecided)
           if (f.sport === undefined) unknown.push('source-port');

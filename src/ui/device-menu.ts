@@ -11,6 +11,8 @@ import { el } from './dom';
 
 /** What the menu needs from the application. */
 export interface DeviceMenuHost {
+  /** is the model edited here (the Edit workspace)? Elsewhere the menu holds only what changes nothing */
+  edits(): boolean;
   /** the view on screen */
   view(): 'physical' | 'logical';
   /** the device's current edges (Physical) and own-port side ('' = automatic, Logical) */
@@ -96,7 +98,8 @@ export class DeviceMenu {
       b.addEventListener('click', act);
       m.appendChild(b);
     };
-    item('Connect from here', 'menuitem', () => {
+    const edits = this.host.edits();
+    if (edits) item('Connect from here', 'menuitem', () => {
       const d = this.device;
       this.close(false);
       this.host.connect(d);
@@ -111,7 +114,7 @@ export class DeviceMenu {
       this.close(false);
       this.host.deviceView(d);
     });
-    if (st) {
+    if (st && edits) {
       m.appendChild(el(this.doc, 'div', { class: 'doc-menu-title dev-menu-head', role: 'separator' }, [this.host.view() === 'logical' ? 'Own port on' : 'Ports on']));
       if (this.host.view() === 'logical') {
         const sides: Array<[string, LogicalSide | null]> = [['Automatic', null], ['Left', 'left'], ['Right', 'right']];
@@ -125,7 +128,7 @@ export class DeviceMenu {
       this.close(false);
       this.host.exportConfig(d);
     });
-    item('Edit…', 'menuitem', () => {
+    if (edits) item('Edit…', 'menuitem', () => {
       const d = this.device;
       this.close(false);
       this.host.edit(d);

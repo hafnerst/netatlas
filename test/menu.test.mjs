@@ -125,7 +125,7 @@ test('examples: the File menu offers the curated public catalog; the internal ex
   const { EXAMPLES } = load('generated/examples.js');
   const { INTERNAL_EXAMPLES, FIXTURES } = load('generated/test-examples.js');
   // one representative example per architecture family, in the File menu's order
-  assert.deepEqual(EXAMPLES.map((e) => e.name), ['enterprise-wan.yaml', 'enterprise-campus.yaml', 'datacenter-evpn.yaml', 'virtualization.yaml', 'private-house.yaml', 'dmz-services.yaml', 'hybrid-cloud.yaml', 'ot-network.yaml', 'timing-ptp.yaml', 'cross-domain.yaml', 'vme-rack.yaml', 'lab-setup.yaml', 'edge-router.yaml']);
+  assert.deepEqual(EXAMPLES.map((e) => e.name), ['enterprise-wan.yaml', 'enterprise-campus.yaml', 'datacenter-evpn.yaml', 'virtualization.yaml', 'private-house.yaml', 'dmz-services.yaml', 'hybrid-cloud.yaml', 'ot-network.yaml', 'timing-ptp.yaml', 'gnss-timing-position.yaml', 'cross-domain.yaml', 'vme-rack.yaml', 'lab-setup.yaml', 'edge-router.yaml']);
   assert.deepEqual(readdirSync(join(root, 'examples')).filter((f) => /\.ya?ml$/.test(f)).sort(), EXAMPLES.map((e) => e.name).sort(), 'examples/ holds exactly the public catalog');
   assert.deepEqual(INTERNAL_EXAMPLES.map((e) => e.name), readdirSync(join(root, 'test', 'examples')).filter((f) => /\.ya?ml$/.test(f)).sort());
   assert.equal(INTERNAL_EXAMPLES.length, 24);
@@ -211,17 +211,23 @@ test('Find menu: next to Export, with Find in diagram… (/) and Filter object l
   assert.match(header, /<span id="view-title" class="tool-group-title">View<\/span>/, 'the View group of Physical / Logical keeps its name');
   const view = /<div id="find-menu" class="dropdown menu" role="menu" aria-label="Find" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = [...view.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*disabled><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…'], ['btn-keep-auto', 'Keep all automatic connections…'], ['btn-profiles', 'Profiles…'], ['btn-coverage', 'Coverage…'], ['btn-compare', 'Compare devices…'], ['btn-roles', 'Roles and users…']], 'disabled until a model is open');
-  // the device configuration's windows (R2-3): under their own heading, between separators, each a dialog naming its command
-  assert.deepEqual([...view.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Device configuration']);
-  assert.match(view, /<div class="menu-sep" role="separator"><\/div>\s*<div class="menu-title" role="presentation">Device configuration<\/div>\s*<button id="btn-profiles"[\s\S]*?<button id="btn-roles"[^>]*>[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-palette"/);
-  for (const [id, cmd] of [['btn-profiles', 'edit.profiles'], ['btn-coverage', 'edit.coverage'], ['btn-compare', 'edit.compare'], ['btn-roles', 'edit.roles']]) assert.match(view, new RegExp(`<button id="${id}" type="button" role="menuitem" aria-haspopup="dialog" data-command="${cmd.replace('.', '\\.')}"`));
+  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…']], 'disabled until a model is open');
+  // what edits is in the Edit menu, the last one, beside Undo and Redo (U12): the device configuration's windows under their
+  // own heading, each a dialog naming its command, then the automatic connections; Find holds none of them
+  const edit = /<div id="edit-menu" class="dropdown menu" role="menu" aria-label="Edit" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
+  assert.deepEqual([...edit.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*disabled><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]), [['btn-profiles', 'Profiles…'], ['btn-coverage', 'Coverage…'], ['btn-compare', 'Compare devices…'], ['btn-roles', 'Roles and users…'], ['btn-keep-auto', 'Keep all automatic connections…']]);
+  assert.doesNotMatch(view, /data-command="edit\./);
+  const place = ['id="help-btn"', 'id="edit-btn"', 'id="btn-undo"'].map((x) => header.indexOf(x));
+  assert.ok(place[0] >= 0 && place[0] < place[1] && place[1] < place[2], JSON.stringify(place));
+  assert.deepEqual([...edit.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Device configuration']);
+  assert.match(edit, /<div class="menu-title" role="presentation">Device configuration<\/div>\s*<button id="btn-profiles"[\s\S]*?<button id="btn-roles"[^>]*>[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-keep-auto"/);
+  for (const [id, cmd] of [['btn-profiles', 'edit.profiles'], ['btn-coverage', 'edit.coverage'], ['btn-compare', 'edit.compare'], ['btn-roles', 'edit.roles']]) assert.match(edit, new RegExp(`<button id="${id}" type="button" role="menuitem" aria-haspopup="dialog" data-command="${cmd.replace('.', '\\.')}"`));
   // the labels say what each one works on: Find searches the diagram, the filter narrows the object list (not the diagram)
   assert.ok(!/Filter outline…|>Find…</.test(html), 'the old labels are gone');
   assert.match(html, /<div id="find-bar" class="find-bar" role="search" aria-label="Find in diagram" hidden>/);
   assert.deepEqual([...view.matchAll(/class="mi-hint">([^<]*)</g)].map((m) => m[1]), ['/', 'Ctrl+K'], 'and the command palette, with its shortcut');
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
-  assert.match(app, /\['export-btn', 'export-menu'\],\s*\['find-btn', 'find-menu'\],\s*\['analyze-btn', 'analyze-menu'\],\s*\['simulate-btn', 'simulate-menu'\],\s*\['help-btn', 'help-menu'\],/);
+  assert.match(app, /\['export-btn', 'export-menu'\],\s*\['find-btn', 'find-menu'\],\s*\['analyze-btn', 'analyze-menu'\],\s*\['simulate-btn', 'simulate-menu'\],\s*\['help-btn', 'help-menu'\],\s*\['edit-btn', 'edit-menu'\],/);
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'find\.diagram',[\s\S]{0,80}keys: \{ combos: \[\{ key: '\/' \}\] \},[\s\S]{0,300}run: \(app\) => void app\.openFind\(\),/);
   // the old places are gone: no search box in the toolbar, no filter box always at the top of the outline
@@ -332,7 +338,8 @@ test('start screen: name, one sentence, three ways to begin; no link row, no lon
   assert.match(start, /<button id="open-empty" type="button" class="start-card start-drop">[\s\S]*?drop one here/);
   assert.match(start, /<label class="start-title" for="start-example">Load example<\/label>[\s\S]*?<select id="start-example"[^>]*><option value="">Choose an example…<\/option><\/select>\s*<button id="start-load" type="button" disabled>Load<\/button>/);
   // every action is a native, focusable control
-  assert.equal((start.match(/<button /g) || []).length, 3);
+  assert.equal((start.match(/<button /g) || []).length, 4, 'New model, Open model…, Load, and the way to the first chapter of the manual');
+  assert.match(start, /<button id="start-help" type="button" data-command="help\.start">/);
   assert.doesNotMatch(start, /tabindex|<a |linkish|example-buttons|onclick/);
   // short: the visible text besides the example names
   const text = start.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -468,7 +475,7 @@ test('Help menu: right after Simulate, with Getting started, User Manual, Keyboa
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'help\.manual'[^\n]*run: \(app\) => void app\.openHelp\('manual'\)/);
-  assert.match(cmds, /id: 'help\.start'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'open'\)/);
+  assert.match(cmds, /id: 'help\.start'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'first-network'\)/);
   assert.match(cmds, /id: 'help\.keys'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'keys'\)/);
   assert.match(cmds, /id: 'help\.about'[^\n]*run: \(app\) => void app\.openHelp\('about'\)/);
   assert.match(cmds, /id: 'help\.license'[^\n]*run: \(app\) => void app\.openHelp\('license'\)/);

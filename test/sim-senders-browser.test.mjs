@@ -25,7 +25,7 @@ async function load(page) {
 }
 const SUM = (id) => `document.getElementById('${id}-toggle').textContent.replace('▸', '')`;
 
-test('the defaults and the Start dialog: Protocols, then Senders (open), then the parameters (collapsed); the diagram’s selection preselected, else every device; quick actions, grouping, filter and counts', { skip, timeout: 180000 }, async () => {
+test('the defaults and the Start dialog: Protocols, then Senders, then the parameters, one line each until opened; the diagram’s selection preselected, else every device; quick actions, grouping, filter and counts', { skip, timeout: 180000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await load(page);
@@ -35,7 +35,8 @@ test('the defaults and the Start dialog: Protocols, then Senders (open), then th
     const d = await page.eval(`(() => { const b = document.querySelector('#modal .modal-body'); return { order: Array.from(b.children).map((c) => c.className.split(' ')[0]), snd: document.getElementById('sim-pd-senders-toggle').getAttribute('aria-expanded'), params: Array.from(document.querySelectorAll('#modal .psec-toggle')).every((x) => x.getAttribute('aria-expanded') === 'false'), sum: ${SUM('sim-pd-senders')}, boxes: Array.from(document.querySelectorAll('#sim-pd-senders input[data-sender]')).every((x) => x.checked) }; })()`);
     // (after the execution scope, which comes first since execution scopes: src/ui/scope-ui.ts)
     assert.deepEqual(d.order.slice(1, 5), ['sim-pd-scope', 'pp', 'snd', 'psecs']);
-    assert.equal(d.snd, 'true', 'open in the dialog');
+    assert.equal(d.snd, 'false', 'one line in the dialog until opened');
+    await page.click('#sim-pd-senders-toggle');
     assert.equal(d.params, true);
     assert.equal(d.sum, 'Senders (all 22)');
     assert.equal(d.boxes, true);

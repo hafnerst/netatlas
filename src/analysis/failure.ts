@@ -39,15 +39,17 @@
  * Deterministic: the result depends on the set of failed objects and the
  * model, never on the order of either.
  */
-import { lacpNeverForms } from './lacp';
+import { configuredWay, pairWay } from './pair-way';
+import { lacpHeld, lacpNeverForms } from './lacp';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Model, Relation, Route, deviceInterfaces, ifaceKey, relationDevices, Device, FailureDomain } from '../model/types';
 import { networkMembers, subinterfaceParent } from '../model/derive';
 import { clusterMembers, hostOf, isGuest, portGroupAttachments, portGroupOf, uplinkPorts, vethNetwork, vnicHost, vnicPortGroup, vswitchRef, isVm } from '../model/virtual';
 import { prefixText } from './ipmath';
 import { RoutingCtx, connectedOf, resolveEntry, routeRef, routeText, staticEntry } from './routing';
+import { referenceInterconnects } from './reference';
 import { StaticRouteVerdict, blackholedRoutes, selectedFor } from './static-route';
-import { pathRefs, portsOf, tracePath, tunnelRelation } from './trace';
+import { portsOf, tunnelRelation } from './trace';
 import { capabilities } from '../model/capabilities';
 
 export type FailState = 'down' | 'degraded' | 'up';
@@ -55,7 +57,7 @@ export type FailState = 'down' | 'degraded' | 'up';
 /** What a route does under the failure: fails, takes over (a floating route now used), or stays as it was. */
 export type RouteState = 'down' | 'takeover' | 'up';
 
-/** Objects that can be failed: a device, a cable, an interface (port), a relation. */
+/** Objects that can be failed: a device, a cable, an interface (port), a relation, an interconnect (an antenna's or a timing cable, a power line). */
 export function failableRef(model: Model, ref: string): boolean {
   const i = ref.indexOf(':');
   const kind = ref.slice(0, i);
@@ -64,6 +66,7 @@ export function failableRef(model: Model, ref: string): boolean {
   if (kind === 'link') return model.index.links.has(id);
   if (kind === 'relation') return model.index.relations.has(id);
   if (kind === 'iface') return model.index.interfaces.has(id);
+  if (kind === 'interconnect') return model.index.interconnects.has(id);
   return false;
 }
 
@@ -124,11 +127,13 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   const fIf = new Set<string>();
   const fLink = new Set<string>();
   const fRel = new Set<string>();
+  const fIc = new Set<string>();
   for (const r of failed) {
     const id = r.slice(r.indexOf(':') + 1);
     if (r.indexOf('device:') === 0) fDev.add(id);
     else if (r.indexOf('link:') === 0) fLink.add(id);
     else if (r.indexOf('relation:') === 0) fRel.add(id);
+    else if (r.indexOf('interconnect:') === 0) fIc.add(id);
     else fIf.add(id);
   }
   const why = new Map<string, string>();
@@ -197,11 +202,12 @@ export function simulate(model: Model, refs: string[]): FailureResult {
         const lid = model.index.ifaceLink.get(key);
         if (lid && links.get(lid) === 'down') changed = set(ifaces, key, 'down', ref, `its cable ${lid} is down`) || changed;
       } else if (i.type === 'virtual' && i.members.length) {
-        if (lacpNeverForms(model, i)) {
-          changed = set(ifaces, key, 'down', ref, 'LACP passive on both ends: the aggregate never forms') || changed;
+        const never = lacpNeverForms(model, i);
+        if (never) {
+          changed = set(ifaces, key, 'down', ref, `${never}: the aggregate never forms`) || changed;
           continue;
         }
-        const up = i.members.filter((m) => ifState(i.device, m) !== 'down').length;
+        const up = i.members.filter((m) => ifState(i.device, m) !== 'down' && !lacpHeld(model).has(ifaceKey(i.device, m))).length;
         const min = i.minLinks !== undefined ? i.minLinks : 1;
         if (up < min) changed = set(ifaces, key, 'down', ref, `${up} of ${i.members.length} member ports up, ${min} needed${i.minLinks !== undefined ? ' (min_links)' : ''}`) || changed;
         else if (up < i.members.length) changed = set(ifaces, key, 'degraded', ref, `${up} of ${i.members.length} member ports up`) || changed;
@@ -298,6 +304,8 @@ export function simulate(model: Model, refs: string[]): FailureResult {
     up: (device, iface) => !fDev.has(device) && ifState(device, iface) !== 'down',
     relUp: (id) => relations.get(id) !== 'down',
     linkUp: (id) => links.get(id) !== 'down',
+    // (what a clock's reference and a position's source lose: analysis/reference.ts)
+    lost: { devices: fDev, interconnects: fIc },
   };
   if (guests.moved.size) ctx.hostOf = (g) => guests.moved.get(g);
   const routes = routeStates(model, ctx, why);
@@ -484,26 +492,10 @@ export interface LostPair {
   partial: boolean;
 }
 
-/** per model and ordered pair: does it reach, and what its paths touch */
-const reachCache = new WeakMap<Model, Map<string, { ok: boolean; partial: boolean; refs: Set<string> }>>();
-
-/** Does `from` reach `to`: on all equal-cost paths (ok), some of them (partial), or none? */
-function reaches(model: Model, from: string, to: string, ctx?: RoutingCtx): { ok: boolean; partial: boolean; detail: string; refs: Set<string> } {
-  const t = tracePath(model, { from, to }, ctx);
-  const refs = new Set<string>();
-  for (const p of t.paths) pathRefs(p).forEach((r) => refs.add(r));
-  if (t.error || !t.paths.length) return { ok: false, partial: false, detail: t.error || 'no path', refs };
-  const reached = t.paths.filter((p) => p.end.kind === 'reached').length;
-  const bad = t.paths.find((p) => p.end.kind !== 'reached');
-  const e = bad ? bad.end : t.paths[0].end;
-  const detail = e.kind === 'stopped' ? `stops at ${e.device}: ${e.detail}` : e.kind === 'reached' ? '' : e.kind === 'exits' ? `leaves the model at ${e.device}` : `delivered by ${e.device}`;
-  return { ok: reached === t.paths.length, partial: reached > 0 && reached < t.paths.length, detail, refs };
-}
-
 /**
  * The ordered device pairs of a scope (the whole architecture by default)
- * that reached each other without the failure and don't with it (traced
- * device to device; a failed device's own pairs are not counted), with the
+ * that reached each other without the failure and don't with it (there and
+ * back, pair-way.ts; a failed device's own pairs are not counted), with the
  * coverage: how many pairs the scope has, how many were checked, which
  * devices a limit left out. Sorted by source and destination. A failure only
  * takes routes away, so a pair whose paths touched nothing affected keeps
@@ -517,7 +509,7 @@ export function lostReachability(model: Model, res: FailureResult, scope: ReachS
 // ------------------------------------------------------------ single points of failure
 
 export interface Spof {
-  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough';
+  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough' | 'interconnect';
   /** the object (link, device or aggregate interface) */
   ref: string;
   /** what the simulation fails for it */
@@ -528,6 +520,8 @@ export interface Spof {
   relations: string[];
   /** guests (VMs, containers) that go down or lose every network interface with it, sorted */
   guests: string[];
+  /** the paths lost between devices that stay up (ordered pairs, there and back; of at most SPOF_PAIRS) */
+  paths: number;
   /** a virtual switch: why it is one ("one uplink", "its uplinks all go to tor1") */
   note?: string;
 }
@@ -620,7 +614,8 @@ export interface SpofCandidate {
  * The candidates the single-point analysis evaluates: every cable, every
  * device, every LAG (its member cables at once), and for virtualization the
  * virtual switches whose uplinks are one port or all go to one device, and
- * the passthrough ports. Nothing else is a candidate (a relation, an
+ * the passthrough ports, and the interconnects a clock's stated reference or a
+ * position hangs on (an antenna's cable, its power line). Nothing else is a candidate (a relation, an
  * interface alone, a combination: those are what-if conditions).
  */
 export function spofCandidates(model: Model): SpofCandidate[] {
@@ -642,11 +637,15 @@ export function spofCandidates(model: Model): SpofCandidate[] {
     }
   }
   cands.push(...virtualCandidates(model));
+  for (const id of referenceInterconnects(model)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
   return cands;
 }
 
-/** The structural impact of one candidate (null: none), with the failure it was computed from. */
-export function structuralImpact(model: Model, c: SpofCandidate, res: FailureResult = simulate(model, c.fail)): Spof | null {
+/**
+ * What one candidate takes down (null: nothing), with the failure it was computed from. `count`: also the paths lost
+ * between devices that stay up, which costs a trace per path it touches (false: `paths` stays 0).
+ */
+export function structuralImpact(model: Model, c: SpofCandidate, res: FailureResult = simulate(model, c.fail), count = false): Spof | null {
   const before = baseComponents(model);
   const compOf = new Map<string, number>();
   before.forEach((g, i) => g.forEach((d) => compOf.set(d, i)));
@@ -684,13 +683,48 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
       })
       .map((d) => d.id)
       .sort(cmp);
-    if (isolated.length || relations.length || guests.length) {
-      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests };
+    const paths = count ? lostPaths(model, res, after) : 0;
+    if (isolated.length || relations.length || guests.length || paths) {
+      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, paths };
       if (c.note !== undefined) s.note = c.note;
       return s;
     }
   }
   return null;
+}
+
+/** At most this many ordered pairs are traced for one candidate. */
+export const SPOF_PAIRS = 600;
+
+const pairCache = new WeakMap<Model, Array<[string, string]>>();
+function spofPairs(model: Model): Array<[string, string]> {
+  let p = pairCache.get(model);
+  if (!p) pairCache.set(model, (p = scopePairs(model, { kind: 'entire' }, [], SPOF_PAIRS).pairs));
+  return p;
+}
+
+/**
+ * How many ordered pairs lose their way, both devices up and the destination's address too (a port that goes down with
+ * the device at its other end takes its address along: that is the end's loss, not one between others). `groups`: what
+ * the cables still join, so that a pair in two groups needs no trace.
+ */
+function lostPaths(model: Model, res: FailureResult, groups: string[][]): number {
+  const at = new Map<string, number>();
+  groups.forEach((g, i) => g.forEach((d) => at.set(d, i)));
+  const hit = failureRefs(res);
+  // (a guest reaches the network through its host, which the groups do not say)
+  const guest = (d: string): boolean => isGuest(model.index.devices.get(d) as Device);
+  const check: Array<[string, string]> = [];
+  let n = 0;
+  for (const [a, b] of spofPairs(model)) {
+    if (res.devices.get(a) === 'down' || res.devices.get(b) === 'down') continue;
+    const was = configuredWay(model, a, b);
+    if (!(was.state === 'ok' || was.state === 'partial') || (was.iface !== undefined && res.ifaces.get(ifaceKey(b, was.iface)) === 'down')) continue;
+    if (!Array.from(was.refs).some((r) => hit.has(r))) continue;
+    if (at.get(a) !== at.get(b) && !guest(a) && !guest(b)) n++;
+    else check.push([a, b]);
+  }
+  return n + lostPairs(model, res, check).filter((p) => !p.partial).length;
 }
 
 const baseCache = new WeakMap<Model, string[][]>();
@@ -707,27 +741,72 @@ export function structuralWeight(s: Spof): number {
   return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length;
 }
 
-const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4 };
+const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4, interconnect: 5 };
 
-/** Most structural impact first, then devices before LAGs … cables, then by ref. */
+/** Most structural impact first, then most paths lost, then devices before LAGs … cables, then by ref. */
 export function compareSpofs(a: Spof, b: Spof): number {
-  return structuralWeight(b) - structuralWeight(a) || KIND_RANK[a.kind] - KIND_RANK[b.kind] || cmp(a.ref, b.ref);
+  return structuralWeight(b) - structuralWeight(a) || b.paths - a.paths || KIND_RANK[a.kind] - KIND_RANK[b.kind] || cmp(a.ref, b.ref);
 }
 
 /**
  * The cables, devices and LAGs whose failure alone would partition the
  * physical network (devices that were connected by cables no longer are,
- * leaving out the failed device itself) or bring down relations whose
- * endpoints are still up (no redundant underlay): the structural single
- * points of failure. Most impact first.
+ * leaving out the failed device itself), bring down relations whose
+ * endpoints are still up (no redundant underlay), or end the last way
+ * between two devices that stay up (the only router between two VLANs:
+ * the cables are whole, the routing is not). Most impact first.
  */
 export function singlePointsOfFailure(model: Model): Spof[] {
-  const out: Spof[] = [];
-  for (const c of spofCandidates(model)) {
-    const s = structuralImpact(model, c);
-    if (s) out.push(s);
+  const job = new WeakSpotsJob(model);
+  while (!job.step(Infinity, () => 0));
+  return job.spots;
+}
+
+/**
+ * The same in slices, for a page that stays responsive: `spots` holds the structural ones at once, and each step counts
+ * the lost paths of more candidates; a candidate that only loses paths joins the list then. When `done`, the result is
+ * the one `singlePointsOfFailure` returns.
+ */
+export class WeakSpotsJob {
+  spots: Spof[];
+  done = false;
+  /** 0 … 1 */
+  fraction = 0;
+  private readonly cands: SpofCandidate[];
+  private readonly found = new Map<string, Spof>();
+  private next = 0;
+
+  constructor(private readonly model: Model) {
+    this.cands = spofCandidates(model);
+    this.spots = [];
+    for (const c of this.cands) this.put(c, structuralImpact(model, c));
+    this.sort();
   }
-  return out.sort(compareSpofs);
+
+  /**
+   * Count for about `budget` ms of the page's time and at most `most` candidates, one at least; true when all are counted.
+   * (The count bounds a slice where the clock stands still inside a task, as under a browser's virtual time.)
+   */
+  step(budget = 30, clock: () => number = () => Date.now(), most = 4): boolean {
+    const end = clock() + budget;
+    for (let n = 0; this.next < this.cands.length; ) {
+      const c = this.cands[this.next++];
+      this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true));
+      if (++n >= most || clock() >= end) break;
+    }
+    this.fraction = this.cands.length ? this.next / this.cands.length : 1;
+    this.done = this.next >= this.cands.length;
+    if (this.done) this.sort();
+    return this.done;
+  }
+
+  private put(c: SpofCandidate, s: Spof | null): void {
+    if (s) this.found.set(c.kind + ' ' + c.ref, s);
+  }
+
+  private sort(): void {
+    this.spots = Array.from(this.found.values()).sort(compareSpofs);
+  }
 }
 
 // ------------------------------------------------------------ failure conditions
@@ -766,6 +845,7 @@ export function failureCondition(model: Model, entries: string[]): { refs: strin
     else if (model.index.links.has(e)) refs.add('link:' + e);
     else if (model.index.relations.has(e)) refs.add('relation:' + e);
     else if (model.index.interfaces.has(e)) refs.add('iface:' + e);
+    else if (model.index.interconnects.has(e)) refs.add('interconnect:' + e);
     else if (failableRef(model, e)) refs.add(e);
     else unknown.push(e);
   }
@@ -813,23 +893,16 @@ export function scopePairs(model: Model, scope: ReachScope, relevant: string[] =
 
 /** The pairs of a list that reached each other without the failure and don't (or only partly) with it. */
 export function lostPairs(model: Model, res: FailureResult, pairs: Array<[string, string]>): LostPair[] {
-  let before = reachCache.get(model);
-  if (!before) reachCache.set(model, (before = new Map()));
   const out: LostPair[] = [];
   const hit = failureRefs(res);
   for (const [a, b] of pairs) {
     if (res.devices.get(a) === 'down' || res.devices.get(b) === 'down') continue;
-    const k = a + '\n' + b;
-    let was = before.get(k);
-    if (was === undefined) {
-      const r = reaches(model, a, b);
-      before.set(k, (was = { ok: r.ok, partial: r.partial, refs: r.refs }));
-    }
-    if (!(was.ok || was.partial) || !Array.from(was.refs).some((r) => hit.has(r))) continue;
-    const now = reaches(model, a, b, res.ctx);
-    if (now.ok) continue;
-    if (!now.partial) out.push({ from: a, to: b, detail: now.detail, partial: false });
-    else if (was.ok) out.push({ from: a, to: b, detail: now.detail, partial: true });
+    const was = configuredWay(model, a, b);
+    if (!(was.state === 'ok' || was.state === 'partial') || !Array.from(was.refs).some((r) => hit.has(r))) continue;
+    const now = pairWay(model, a, b, res.ctx, was);
+    if (now.state === 'ok') continue;
+    if (now.state !== 'partial') out.push({ from: a, to: b, detail: now.detail, partial: false });
+    else if (was.state === 'ok') out.push({ from: a, to: b, detail: now.detail, partial: true });
   }
   return out;
 }
@@ -894,6 +967,7 @@ export function refLabel(model: Model, ref: string): string {
   const id = ref.slice(ref.indexOf(':') + 1);
   if (ref.indexOf('device:') === 0) return id;
   if (ref.indexOf('link:') === 0) return 'cable ' + id;
+  if (ref.indexOf('interconnect:') === 0) return 'interconnect ' + id;
   if (ref.indexOf('iface:') === 0) return id;
   if (ref.indexOf('relation:') === 0) {
     const r = model.index.relations.get(id);

@@ -42,7 +42,8 @@ test('the Start dialog with the keyboard: protocols first (groups, counts, Selec
     await page.key('Enter', 'Enter', 13);
     await page.settle(150);
     const d0 = await page.eval(`(() => { const d = document.getElementById('modal'); const body = d.querySelector('.modal-body'); return {
-      open: d.open, active: document.activeElement.id,
+      open: d.open, active: document.activeElement.getAttribute('data-value'),
+      folds: ['sim-pd-protos-toggle', 'sim-pd-senders-toggle', 'sim-pd-toggle'].map((id) => document.getElementById(id)).map((b) => b.textContent + '|' + b.getAttribute('aria-expanded')),
       order: Array.from(body.children).map((c) => c.className.split(' ')[0]),
       groups: Array.from(d.querySelectorAll('.pp-group')).map((g) => g.querySelector('.pp-gname').textContent),
       boxes: Array.from(d.querySelectorAll('input[data-sim-proto]')).every((b) => b.checked),
@@ -52,7 +53,10 @@ test('the Start dialog with the keyboard: protocols first (groups, counts, Selec
       scroll: [body.scrollHeight, body.clientHeight], list: d.querySelector('.pp-list').scrollHeight > d.querySelector('.pp-list').clientHeight,
       start: d.querySelector('[data-value="start"]').className, last: d.querySelector('.modal-btns').lastElementChild.getAttribute('data-value') }; })()`);
     assert.equal(d0.open, true);
-    assert.equal(d0.active, 'sim-pd-protos-p-arp', 'the keyboard starts on the first protocol');
+    assert.equal(d0.active, 'start', 'the keyboard starts on Start');
+    assert.deepEqual(d0.folds, ['▸Protocol traffic shown (18 of 18)|false', '▸Senders (all 22)|false', '▸Layer 1–4 parameters (defaults)|false'], 'one line each');
+    await page.eval(`(() => { for (const id of ['sim-pd-protos-toggle', 'sim-pd-toggle']) document.getElementById(id).click(); document.getElementById('sim-pd-protos-p-arp').focus(); return true; })()`);
+    await page.settle(60);
     // (the execution scope, what runs, comes before the protocols since execution scopes: src/ui/scope-ui.ts)
     assert.deepEqual(d0.order.slice(0, 5), ['muted', 'sim-pd-scope', 'pp', 'snd', 'psecs'], 'the execution scope, then the protocols, then the senders, the parameters below');
     assert.deepEqual(d0.groups, ['Layer 2 (4 of 4)', 'Routing (3 of 3)', 'Redundancy (1 of 1)', 'Tunnels and overlays (2 of 2)', 'Multicast (3 of 3)', 'Traffic (4 of 4)', 'Custom (1 of 1)']);
@@ -82,7 +86,8 @@ test('the Start dialog with the keyboard: protocols first (groups, counts, Selec
     // open again: the protocols open at the top again, every one checked (nothing was started, nothing remembered)
     await page.eval(`netatlas.openStartDialog(), true`);
     await page.settle(120);
-    assert.equal(await page.eval(`document.querySelector('#modal .pp-count').textContent + ' ' + document.activeElement.id`), '(18 of 18) sim-pd-protos-p-arp');
+    assert.equal(await page.eval(`document.querySelector('#modal .pp-count').textContent + ' ' + document.activeElement.getAttribute('data-value')`), '(18 of 18) start');
+    await page.click('#sim-pd-protos-toggle');
     // untick Traffic again, then Enter on a checkbox starts
     await page.eval(`document.querySelector('#modal [data-group-none="Traffic"]').click(), document.getElementById('sim-pd-protos-p-arp').focus(), true`);
     await page.key('Enter', 'Enter', 13);
@@ -301,7 +306,7 @@ test('the pacing on screen: every dot travels its way at the readable pace; a do
       await new Promise((r) => setTimeout(r, 100));
       skipped = await page.eval(`document.getElementById('sim-skipped').textContent`);
     }
-    assert.match(skipped, /^⏩ [\d.]+ (ms|s|min) skipped$/);
+    assert.match(skipped, /^[\d.]+ (ms|s|min) skipped$/);
     await page.eval(`netatlas.exitSimulation(), true`);
   } finally {
     await page.close();

@@ -42,6 +42,9 @@ input (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Report these:
   that gets opened;
 * a model that makes the page hang or exhaust memory despite the documented
   input limits;
+* a secret that a device export, a model comparison or a message shows: a
+  password, a key or a passphrase the model holds in a field for secrets (the
+  model file itself, and a link to it, hold what was written);
 * a release asset that does not match its source, its `SHA256SUMS` or its
   provenance attestation;
 * a workflow in `.github/workflows` that exposes a token, runs untrusted code

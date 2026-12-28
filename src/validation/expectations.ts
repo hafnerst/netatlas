@@ -95,12 +95,13 @@ export function readFailureDomains(r: Reader, c: Ctx, top: YMap, model: Model): 
 }
 
 /** What a failure condition's entry names: a failable object, a failure domain, or nothing (null). */
-export function failureEntryKind(model: Model, domains: FailureDomain[], id: string): 'device' | 'link' | 'relation' | 'iface' | 'domain' | null {
+export function failureEntryKind(model: Model, domains: FailureDomain[], id: string): 'device' | 'link' | 'relation' | 'iface' | 'interconnect' | 'domain' | null {
   if (domains.some((d) => d.id === id)) return 'domain';
   if (model.index.devices.has(id)) return 'device';
   if (model.index.links.has(id)) return 'link';
   if (model.index.relations.has(id)) return 'relation';
   if (model.index.interfaces.has(id)) return 'iface';
+  if (model.index.interconnects.has(id)) return 'interconnect';
   return null;
 }
 

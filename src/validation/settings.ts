@@ -515,7 +515,9 @@ function readIfaceSettings(r: Reader, c: Ctx, m: YMap, path: string, model: Mode
  */
 export function readDeviceSettings(r: Reader, c: Ctx, top: YMap, model: Model): void {
   const roleKnown = (id: string): boolean => !!roleOf(id, model.roles);
-  r.list(get(top, 'devices'), 'devices').forEach((n, i) => {
+  // (a "devices" that is no list was reported when the model was read)
+  const list = get(top, 'devices');
+  (list && list.kind === 'seq' ? list.items : []).forEach((n, i) => {
     if (n.kind !== 'map') return;
     const idn = get(n, 'id');
     const id = idn && idn.kind === 'scalar' && idn.value !== null ? String(idn.value) : '';

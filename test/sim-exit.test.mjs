@@ -40,7 +40,7 @@ const STATE = `(() => {
     dataSim: document.body.getAttribute('data-sim'),
     mode: document.body.getAttribute('data-mode') || '',
     dock: vis('#sim-dock'), setup: vis('#sim-setup'), actions: vis('#sim-actions'),
-    banner: vis('#mb-sim'), badge: vis('.sim-badge'),
+    banner: vis('#mb-sim'),
     tables: document.querySelectorAll('.sim-table-panel').length,
     dots: document.querySelectorAll('#canvas .layer-sim, #canvas .layer-sim-labels').length,
     lock: netatlas.editLock(),
@@ -64,7 +64,7 @@ function assertBack(s, tab, sel, how) {
   if (tab === 'edit') assert.ok(s.editable > 0, 'the Edit form takes input: ' + at);
   assert.equal(s.dataSim, null, at);
   assert.ok(!/simulation/.test(s.mode), 'no simulation mode (border, label): ' + at);
-  assert.ok(!s.dock && !s.setup && !s.actions && !s.banner && !s.badge, 'no panel, setup, actions, banner or label: ' + at);
+  assert.ok(!s.dock && !s.setup && !s.actions && !s.banner, 'no panel, setup, actions or banner: ' + at);
   assert.equal(s.tables, 0, 'no device table or packet inspector: ' + at);
   assert.equal(s.dots, 0, 'no dots: ' + at);
 }
@@ -154,7 +154,7 @@ test('closing or replacing the model during a simulation: the simulation ends wi
     assert.equal(closed.sim, false);
     assert.equal(closed.notice, 0);
     assert.equal(closed.dataSim, null);
-    assert.ok(!closed.dock && !closed.banner && !closed.badge && closed.tables === 0, JSON.stringify(closed));
+    assert.ok(!closed.dock && !closed.banner && closed.tables === 0, JSON.stringify(closed));
     await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(ex)}), netatlas.select('device:core1'), netatlas.showTab('edit'), true`);
     await page.settle(150);
     assertBack(await page.eval(STATE), 'edit', 'device:core1', 'closed, then opened again');

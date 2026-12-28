@@ -127,13 +127,19 @@ const SERVICE_IDS: Array<[string, string]> = [
   ['PTP (general messages)', 'ptp-general'],
 ];
 
-/** The services of a device a communication check can name, in a fixed order (DNS, DHCP, then the registry's). */
-export function namedServices(d: Device | undefined): NamedService[] {
+/** The DNS and DHCP servers of a device (`services: dns / dhcp`): their ports, and the only address a DNS server listens on. */
+export function netServiceListeners(d: Device | undefined): NamedService[] {
+  const ns = d && d.netServices;
   const out: NamedService[] = [];
-  if (!d) return out;
-  const ns = d.netServices;
   if (ns && ns.dns) out.push(ns.dns.listen ? { id: 'dns', label: 'DNS server', proto: 'udp', port: 53, address: ns.dns.listen } : { id: 'dns', label: 'DNS server', proto: 'udp', port: 53 });
   if (ns && ns.dhcp) out.push({ id: 'dhcp', label: 'DHCP server', proto: 'udp', port: 67 });
+  return out;
+}
+
+/** The services of a device a communication check can name, in a fixed order (DNS, DHCP, then the registry's). */
+export function namedServices(d: Device | undefined): NamedService[] {
+  const out: NamedService[] = netServiceListeners(d);
+  if (!d) return out;
   const seen = new Set<string>();
   for (const l of serviceListeners(d)) {
     const m = SERVICE_IDS.find(([owner]) => owner === l.owner);
@@ -198,10 +204,12 @@ export function deviceListening(m: Model, dev: string, own: ParamValue | undefin
   const rules = relationServerPorts(m, dev);
   // the ports of the services it runs (NTP, AAA, syslog, a proxy's listener, storage, an application …)
   for (const x of serviceListening(md)) if (!rules.some((y) => y.proto === x.proto && y.from === x.from)) rules.push(x);
+  // its DNS and DHCP servers (services: dns / dhcp), as a communication check's listener layer takes them
+  for (const x of netServiceListeners(md)) if (!rules.some((y) => y.proto === x.proto && y.from === x.port)) rules.push({ proto: x.proto, from: x.port, to: x.port });
   // a container serves the ports it publishes
   if (md && isContainer(md)) for (const i of md.logical) for (const p of i.publish || []) if (!rules.some((x) => x.proto === p.protocol && x.from === p.port)) rules.push({ proto: p.protocol, from: p.port, to: p.port });
   rules.sort((a, b) => cmp(a.proto, b.proto) || a.from - b.from);
-  return { rules, written: false, text: rules.length ? `listening on the ports of the relations it serves${md && isContainer(md) ? ' and the ports it publishes' : ''}: ${rules.map((r) => r.proto + '/' + r.from).join(', ')}` : 'serving no relation: no port open' };
+  return { rules, written: false, text: rules.length ? `listening on the ports of the relations and services it serves${md && isContainer(md) ? ' and the ports it publishes' : ''}: ${rules.map((r) => r.proto + '/' + r.from).join(', ')}` : 'serving no relation: no port open' };
 }
 
 /** The interfaces a port is bound to, when only bound applications listen on it (else null: all addresses). */

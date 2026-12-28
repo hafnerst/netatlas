@@ -11,17 +11,24 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'as_of', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
   group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
-  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'unmanaged', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'vrfs', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users'],
+  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'unmanaged', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'antenna', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'vrfs', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users'],
   /** a device's services (its `services:`): a DHCP server, a DNS server, the Hypervisor and the Container engine; a VPN gateway's VPN gateway, a Security gateway's Domain separation */
-  netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
+  netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'gnss', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
   wirelessNetwork: ['id', 'ssid', 'vlan', 'untagged', 'radio', 'security', 'passphrase', 'forwarding'],
-  ntp: ['stratum', 'upstreams', 'allowed_networks', 'listen', 'nts'],
+  ntp: ['stratum', 'upstreams', 'oscillator', 'holdover', 'allowed_networks', 'listen', 'nts', 'reference'],
+  /** what disciplines a clock: an entry of `reference` of the PTP and the NTP service */
+  clockReference: ['kind', 'via'],
+  /** a GNSS receiver's reception (`services.gnss`), its fixed position, its military signal; a GNSS antenna (`antenna`) */
+  gnss: ['constellations', 'bands', 'mode', 'survey_in', 'position', 'rollover', 'secure'],
+  gnssPosition: ['lat', 'lon', 'height_m'],
+  gnssSecure: ['mode', 'signal', 'key', 'key_expires', 'anti_jam', 'anti_spoof'],
+  antenna: ['type', 'gain_db', 'lna', 'powered_by', 'bands'],
   aaa: ['protocol', 'secret', 'clients'],
   syslog: ['port', 'transport', 'senders'],
   monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
@@ -31,7 +38,7 @@ export const SCHEMA = {
   wireless_controller: [],
   storage: ['protocols'],
   mqtt_broker: ['port', 'retry_interval'],
-  ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'transport', 'delay_mechanism', 'clock_step', 'clock_offset', 'drift', 'timestamping'],
+  ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'oscillator', 'holdover', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'transport', 'delay_mechanism', 'clock_step', 'clock_offset', 'drift', 'timestamping', 'reference'],
   /** an application instance: an entry of `services.applications` (the order of model/applications.ts APP_PARAMS) */
   application: ['id', 'name', 'profile', 'port', 'peer', 'broker', 'client_id', 'publish', 'subscribe', 'qos', 'interval', 'count', 'start', 'payload_size', 'request_size', 'response_size', 'response_delay', 'timeout', 'retries', 'ip_version', 'keepalive', 'retry_interval', 'bind', 'description'],
   inspection: ['block'],
@@ -81,7 +88,7 @@ export const SCHEMA = {
   dnsZone: ['name', 'records', 'simulation'],
   dnsRecord: ['name', 'type', 'value'],
   /** a physical interface (a port): an entry of a device's `interfaces` */
-  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  interface: ['id', 'label', 'admin_state', 'stack', 'signal_role', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
   configProfile: ['id', 'label', 'description', 'settings', 'users'],
   portProfile: ['id', 'label', 'description', 'settings'],

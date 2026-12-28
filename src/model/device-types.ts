@@ -257,6 +257,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
       { id: 'current', label: 'Current sensor' },
       { id: 'voltage', label: 'Voltage sensor' },
       { id: 'light', label: 'Light sensor' },
+      { id: 'gnss_antenna', label: 'GNSS antenna', icon: 'eq_sensor_gnss_antenna' },
       OTHER,
     ],
   },
@@ -397,6 +398,20 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
       OTHER,
     ],
   },
+  {
+    id: 'gnss_receiver',
+    label: 'GNSS receiver',
+    plural: 'GNSS receivers',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_gnss_receiver',
+    tier: 8,
+    kinds: [
+      { id: 'timing', label: 'Timing receiver / time server' },
+      { id: 'navigation', label: 'Navigation receiver' },
+      OTHER,
+    ],
+  },
 ];
 
 export const DEVICE_TYPE_IDS: ReadonlyArray<string> = DEVICE_TYPES.map((t) => t.id);
@@ -405,6 +420,16 @@ export const DEVICE_TYPE_IDS: ReadonlyArray<string> = DEVICE_TYPES.map((t) => t.
 export function isEquipmentType(type: string): boolean {
   const t = typeDef(type);
   return !!t && t.behaviour === 'equipment';
+}
+
+/** Is this the type of a satellite receiver (it may run `services.gnss`)? */
+export function isGnssReceiverType(type: string): boolean {
+  return type === 'gnss_receiver';
+}
+
+/** Is this type and kind a GNSS antenna (it may have `antenna:`)? */
+export function isGnssAntennaKind(type: string, kind: string | undefined): boolean {
+  return type === 'sensor' && kind === 'gnss_antenna';
 }
 
 /** The equipment types, in the registry's order. */
@@ -449,6 +474,11 @@ export const TYPE_HINTS: { readonly [written: string]: ReadonlyArray<{ type: str
   laser: [{ type: 'source', kind: 'laser' }],
   limit_switch: [{ type: 'sensor', kind: 'limit_switch' }],
   encoder: [{ type: 'sensor', kind: 'position' }],
+  gps: [{ type: 'gnss_receiver' }],
+  gnss: [{ type: 'gnss_receiver' }],
+  gps_receiver: [{ type: 'gnss_receiver' }],
+  gps_antenna: [{ type: 'sensor', kind: 'gnss_antenna' }],
+  gnss_antenna: [{ type: 'sensor', kind: 'gnss_antenna' }],
   io: [{ type: 'io_module' }],
   converter: [{ type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
 };

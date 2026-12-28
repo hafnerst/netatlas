@@ -56,7 +56,7 @@ test('the table as CSV (quoted where needed) and as text', () => {
   const rows = W.spofRows(wan, F.singlePointsOfFailure(wan));
   const csv = W.spofCsv(rows);
   const lines = csv.trim().split('\n');
-  assert.equal(lines[0], 'element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context');
+  assert.equal(lines[0], 'element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,paths_lost,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context');
   assert.equal(lines.length, rows.length + 1);
   assert.match(csv, /^hq-fw,Device,"hq-acc1, hq-core1, hq-core2, hq-log/m);
   const text = W.spofText(wan, rows);

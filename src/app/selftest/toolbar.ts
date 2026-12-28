@@ -54,7 +54,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         labels.join('|') === 'New model|Open model…|Save model|Save model as…|Copy link to this model|Copy view-only link|Allow editing|Compare with model…|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
         entries.length === 10 + EXAMPLES.length && (q('#btn-allow-edit') as HTMLButtonElement).disabled && ['#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-compare-model', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
         q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-copy-link') && q('#btn-copy-link')!.nextElementSibling === q('#btn-copy-view-link') && q('#btn-copy-view-link')!.nextElementSibling === q('#btn-allow-edit') && q('#btn-allow-edit')!.nextElementSibling === q('#btn-compare-model') && q('#btn-compare-model')!.nextElementSibling === q('#btn-close') &&
-        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 13 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
+        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 14 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
       entries.join(' | '),
     );
     menuBtn!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -143,7 +143,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         'start screen: three ways to begin — New model, Open model… (also the drop target), Load example from a picker',
         /^New model/.test((newBtn.textContent || '').trim()) && /^Open model…/.test((openBtn.textContent || '').trim()) && /Choose a YAML file, or drop one here/.test(openBtn.textContent || '') && /drop one here/.test(openBtn.textContent || '') && openBtn.classList.contains('start-drop') &&
           doc.defaultView!.getComputedStyle(openBtn).borderTopStyle === 'dashed' && (q('#empty label[for="start-example"]') as HTMLElement).textContent === 'Load example' && options[0] === 'Choose an example…' && options.length === 1 + EXAMPLES.length &&
-          options.indexOf('Private house — three floors, Wi-Fi on VLANs') === 5 && loadBtn.disabled && doc.querySelectorAll('#empty .start-card').length === 3 && [newBtn, openBtn, pick].every(shownNow),
+          options.indexOf('Private house — three floors, Wi-Fi on VLANs (start here)') === 5 && options.filter((o) => /start here/.test(o)).length === 1 && loadBtn.disabled && doc.querySelectorAll('#empty .start-card').length === 3 && [newBtn, openBtn, pick].every(shownNow),
         options.join(' | '),
       );
       check(
@@ -159,7 +159,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       pick.focus();
       check(
         'start screen: all actions are keyboard-accessible (buttons and a select, in reading order, with visible names)',
-        order.map((e) => e.id).join() === 'new-empty,open-empty,start-example,start-load' && focusable && doc.activeElement === pick && newBtn.tagName === 'BUTTON' && openBtn.tagName === 'BUTTON' && pick.tagName === 'SELECT' &&
+        order.map((e) => e.id).join() === 'new-empty,open-empty,start-example,start-load,start-help' && focusable && doc.activeElement === pick && newBtn.tagName === 'BUTTON' && openBtn.tagName === 'BUTTON' && pick.tagName === 'SELECT' &&
           !!pick.labels && pick.labels.length === 1 && loadBtn.textContent === 'Load',
         order.map((e) => e.id).join(),
       );

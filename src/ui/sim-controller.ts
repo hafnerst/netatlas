@@ -61,7 +61,7 @@ import { FailureResult, refLabel, simulate } from '../analysis/failure';
 import { CONV_LIMIT, FRAME_MAX, PACE_SCALES, PACE_SPEEDS, PaceMode, Pacer, conversationKey, flightKey, scaleText } from '../analysis/sim/pacing';
 import { ParamValue, Resolved, formatValue, sourceText } from '../analysis/sim/params';
 import { DeviceStateView, OpaqueSpec, QuerierInfo, SimProtocolEntry, Simulation, SnoopRole, TestKind, TravelScale, fmtSec, hasLifecycle, travelScale } from '../analysis/sim/simulation';
-import { StatusPlacer } from './status-place';
+import { StatusPlacer, forgetPlaces } from './status-place';
 import { SNOOP_FONT, SNOOP_GAP, SNOOP_ROW, snoopBlock } from '../layout/sizes';
 import { textWidth } from '../layout/text';
 
@@ -1126,6 +1126,15 @@ export class SimController implements SimulationMode {
   /** The VMs on another host than their own now (restarted by their HA cluster). */
   placement(): Map<string, string> {
     return new Map(this.sim.vmHost);
+  }
+
+  /** Place the status indicators again (the boxes' texts changed: the far view). */
+  placeAgain(): void {
+    if (this.stopped) return;
+    const scene = this.host.scene();
+    if (scene) forgetPlaces(scene);
+    this.powerKey = '';
+    this.drawPower();
   }
 
   /** Draw the dots now, and (when `ui`) the panels and the tables; what is down changed: the marks. */
@@ -2278,7 +2287,7 @@ export class SimController implements SimulationMode {
     (d.getElementById('sim-pace-scale-wrap') as HTMLElement).hidden = this.pacer.mode !== 'proportional';
     const sk = d.getElementById('sim-skipped') as HTMLElement;
     const s = this.pacer.skipped;
-    const st = s && this.pacer.clock - s.at < 1500 * this.pacer.speed ? `⏩ ${fmtSec(s.ms)} skipped` : '';
+    const st = s && this.pacer.clock - s.at < 1500 * this.pacer.speed ? `${fmtSec(s.ms)} skipped` : '';
     if (sk.textContent !== st) sk.textContent = st;
     const fw = d.getElementById('sim-follow') as HTMLElement;
     const f = this.pacer.follow;
@@ -2512,7 +2521,7 @@ export class SimController implements SimulationMode {
       const more = i + 1 < shown.length && logTime(shown[i + 1].t) === tt;
       const grouped = same || more;
       prev = tt;
-      const time = same ? [el(doc, 'span', { 'aria-hidden': 'true', class: 'sim-ditto', title: `${tt} s (the same moment)` }, ['〃']), el(doc, 'span', { class: 'sr-only' }, [`${tt} (the same moment)`])] : [tt];
+      const time = same ? [el(doc, 'span', { 'aria-hidden': 'true', class: 'sim-ditto', title: `${tt} s (the same moment)` }, ['"']), el(doc, 'span', { class: 'sr-only' }, [`${tt} (the same moment)`])] : [tt];
       tb.appendChild(
         el(doc, 'tr', { 'data-kind': e.kind, 'data-protocol': e.protocol, class: grouped ? (same ? 'sim-t-same' : 'sim-t-first') + (more ? '' : ' sim-t-end') : '' }, [
           el(doc, 'td', { class: 'mono' }, time),

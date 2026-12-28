@@ -75,9 +75,15 @@ devices:
     group: providers
     protocols:
       bgp: {asn: 1299}
+    services:
+      dhcp:                             # leases the LTE modems their addresses
+        scopes:
+          - {network: net-lte, range: 100.64.0.100-100.64.0.199, gateway: 100.64.0.1, dns: [203.0.113.53]}
     interfaces:
-      - {id: xe-2/0/0}
+      - {id: xe-2/0/0, vlans: 64}
       - {id: xe-2/0/7}
+    logical_interfaces:
+      - {id: irb.64, type: virtual, vlan: 64, ip: 100.64.0.1/24, description: LTE access}
 
   - id: hq-rtr1
     label: hq-rtr1
@@ -116,6 +122,7 @@ devices:
     routes:
       # the Hamburg tunnel endpoint stays on the ISP-2 uplink (else OSPF would learn it over the backup tunnel)
       - {prefix: 192.0.2.34/32, interface: ge-0/0/0, name: Hamburg tunnel endpoint}
+      - {prefix: 100.64.0.0/24, interface: ge-0/0/0, name: Hamburg LTE modem (its lease)}
   - id: hq-fw
     label: hq-fw
     type: firewall
@@ -282,7 +289,7 @@ devices:
       - {id: wan1, ipv4: dhcp, description: LTE backup modem}   # address assigned by the carrier
       - {id: lan0, ip: 10.30.0.1/24}
     logical_interfaces:
-      - {id: Tunnel11, type: tunnel, ip: 172.16.11.2/30, source: wan0, destination: 203.0.113.2}
+      - {id: Tunnel11, type: tunnel, ip: 172.16.11.2/30, mtu: 1400, source: wan0, destination: 203.0.113.2}
       - {id: wg0, type: tunnel, ip: 172.16.99.2/30, source: wan1, destination: 203.0.113.2}
     routes:
       # the tunnel endpoint at HQ stays on the internet uplink (else OSPF would learn it over the backup tunnel itself)
@@ -371,6 +378,9 @@ networks:
   - id: net-muc-lan
     label: Munich LAN
     cidr: 10.20.0.0/24
+  - id: net-lte
+    label: LTE access (ISP-2)
+    cidr: 100.64.0.0/24
   - id: net-ham-lan
     label: Hamburg LAN
     cidr: 10.30.0.0/24

@@ -110,7 +110,7 @@ devices:
     type: router
     interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: a, ip: 10.0.1.1/30}, {id: b, ip: 10.0.2.1/30}]
     routes: [{prefix: 10.9.0.0/24, via: 10.0.1.2}, {prefix: 10.9.0.0/24, via: 10.0.2.2}, {prefix: 0.0.0.0/0, via: 10.0.1.2}]
-  - {id: r2, type: router, interfaces: [{id: a, ip: 10.0.1.2/30}, {id: c, ip: 10.9.0.1/24}, {id: w, ip: 198.51.100.2/30}], routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}]}
+  - {id: r2, type: router, interfaces: [{id: a, ip: 10.0.1.2/30}, {id: c, ip: 10.9.0.1/24}, {id: w, ip: 198.51.100.2/30}], routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}, {prefix: 10.1.0.0/24, via: 10.0.1.1}]}
   - {id: r3, type: router, interfaces: [{id: b, ip: 10.0.2.2/30}]}
   - {id: srv, type: server, interfaces: [{id: e0, ip: 10.9.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
 links:
@@ -195,7 +195,7 @@ test('communication: an application to its peer application takes the listener�
   assert.equal(c.serviceSource, 'the listener srv/api');
   assert.equal(c.to.text, 'srv:eth0 · 10.2.0.10 (its peer srv/api)');
   const lay = Object.fromEntries(c.layers.map((l) => [l.id, l.verdict]));
-  assert.deepEqual(lay, { address: 'satisfied', path: 'satisfied', policy: 'satisfied', listener: 'satisfied', runtime: 'unsupported' });
+  assert.deepEqual(lay, { address: 'satisfied', path: 'satisfied', policy: 'satisfied', listener: 'satisfied', return: 'satisfied', runtime: 'unsupported' });
   assert.match(c.layers.find((l) => l.id === 'policy').text, /Permitted by fw/);
   assert.match(c.layers.find((l) => l.id === 'runtime').text, /Not established by static analysis/);
   const CI = load('analysis/comm-identity.js');
@@ -252,12 +252,12 @@ test('communication: an MQTT client’s leg ends at the broker; each subscriber 
   assert.ok(c.legs.some((g) => /hmi\/dashboard/.test(g.label)));
 });
 
-test('communication: the reverse direction is reverse routing and symmetry; a session is not verified, and the port is not reused', () => {
+test('communication: the reverse direction is reverse routing and symmetry; a session is not verified, and the port is no destination port', () => {
   const m = model(corp);
   const c = C.checkCommunication(m, { from: 'pc', to: 'srv:eth0', service: 'tcp/443', back: true });
   assert.equal(c.reverse.symmetry, 'symmetric');
   assert.equal(c.reverse.trace.request.service, undefined, 'no destination port in reverse');
-  assert.ok(c.reverse.lines.some((l) => /a TCP session and a stateful firewall’s return decision are not evaluated/.test(l)));
+  assert.ok(c.reverse.lines.some((l) => /Session timers are not evaluated/.test(l)));
 });
 
 test('communication: static, DHCP and SLAAC sources — runtime addresses are indeterminate in the configured model, used from a snapshot', () => {
@@ -458,8 +458,9 @@ test('what if: baseline against failure — unavailable, alternative, and nothin
   assert.equal(by['app:pc/api'], 'unchanged');
   assert.match(w.deps.find((d) => d.dep.key === 'dns:pc').text, /pc can’t resolve host names/);
   // two resolvers: the failure of one leaves the other (an alternative)
-  const two = model(corp.replace('dns_servers: [10.2.0.53]', 'dns_servers: [10.2.0.53, 10.2.0.54]').replace("    interfaces: [{id: eth0, ip: 10.2.0.53/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]\n    services:\n      dns: {zones: [{name: corp.test}]}", "    interfaces: [{id: eth0, ip: 10.2.0.53/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]\n    services:\n      dns: {zones: [{name: corp.test}]}\n  - id: dns2\n    type: server\n    interfaces: [{id: eth0, ip: 10.2.0.54/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]\n    services:\n      dns: {zones: [{name: corp.test}]}"));
+  const two = model(corp.replace('dns_servers: [10.2.0.53]', 'dns_servers: [10.2.0.53, 10.2.0.54]').replace("    interfaces: [{id: eth0, ip: 10.2.0.53/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]\n    services:\n      dns: {zones: [{name: corp.test}]}", "    interfaces: [{id: eth0, ip: 10.2.0.53/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]\n    services:\n      dns: {zones: [{name: corp.test}]}\n  - id: dns2\n    type: server\n    interfaces: [{id: eth0, ip: 10.2.0.54/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]\n    services:\n      dns: {zones: [{name: corp.test}]}").replace('{id: p4, vlans: 1}]', '{id: p4, vlans: 1}, {id: p5, vlans: 1}]').replace('b: "sw:p4"}', 'b: "sw:p4"}\n  - {id: l-dns2, a: "dns2:eth0", b: "sw:p5"}'));
   const w2 = W.whatIf(two, ['dns']);
+  assert.equal(two.links.length, m.links.length + 1);
   assert.equal(w2.deps.find((d) => d.dep.key === 'dns:pc').change, 'alternative');
   assert.match(w2.deps.find((d) => d.dep.key === 'dns:pc').text, /^still available: dns2/);
   assert.ok(w2.info.limits.some((l) => /Convergence and recovery times/.test(l)));
@@ -529,7 +530,7 @@ test('single points of failure: structural candidates and the service impact of 
   assert.equal(r.impact, 0);
   assert.equal(r.service, 2);
   assert.match(r.serviceText, /Name resolution: pc/);
-  assert.match(US.spofCsv(rows, 'ctx'), /^element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context\n/);
+  assert.match(US.spofCsv(rows, 'ctx'), /^element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,paths_lost,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context\n/);
 });
 
 // ------------------------------------------------------------ saved expectations

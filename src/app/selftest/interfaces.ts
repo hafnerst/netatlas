@@ -83,10 +83,33 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const cancelledBySwitch = !app.connecting && !q('#conn-line');
     app.setView('physical');
     check('switching views clears an unfinished connection safely', cancelledBySwitch && !app.connecting);
+    // a left click completes it as well; on an incompatible endpoint it says why and selects nothing
+    rightClick(el('iface:access:Et3'));
+    const said = /click a highlighted endpoint/.test(toastText()) && !/right-click/.test(toastText()) && !/right-click/i.test(q('#connect-text')!.textContent || '');
+    leftClick(el('iface:access:Et1'));
+    const leftRefused = app.connecting && /Not connected: port “access:Et1” already has a cable/.test(toastText()) && app.session!.state.selected === null;
+    leftClick(el('device:nms'));
+    await tick();
+    check(
+      'left-clicking a highlighted endpoint completes the connection (a draft link opens, the message is gone); an incompatible one is refused with the reason, the first endpoint kept',
+      said && leftRefused && !app.connecting && !!q('#draft-id') && (q('#toast') as HTMLElement).hidden && app.session!.state.selected === null,
+      `${said} ${leftRefused} ${app.connecting} ${!!q('#draft-id')} ${toastText()}`,
+    );
+    (q('#draft-id') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
     // second right-click on a compatible endpoint: a new link in the Edit tab, not yet in the model
     rightClick(el('iface:access:Et3'));
     rightClick(el('device:nms'));
     await tick();
+    // (the whole-device end gets a port unless that is switched off)
+    const portsBox = q('#draft-ports') as HTMLInputElement | null;
+    const offered = !!portsBox && portsBox.checked && /Create a port on nms/.test((portsBox.closest('.draft-ports') as HTMLElement).textContent || '') && /New: nms:\S+/.test(q('#draft-ports-names')!.textContent || '');
+    if (portsBox) {
+      portsBox.checked = false;
+      portsBox.dispatchEvent(new Event('input', { bubbles: true }));
+      portsBox.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    check('the new link offers a port on its whole-device end, ticked, with the port’s name', offered, q('#draft-ports-names') ? q('#draft-ports-names')!.textContent || '' : 'no box');
     const idIn = q('#draft-id') as HTMLInputElement | null;
     const draftText = (q('#side-body') as HTMLElement).textContent || '';
     const create = q('#draft-create') as HTMLButtonElement | null;
@@ -120,7 +143,7 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     await tick();
     const pick = q('#connect-pick') as HTMLSelectElement;
     const options = Array.prototype.map.call(pick.options, (o: HTMLOptionElement) => o.value) as string[];
-    const kb = app.connecting && doc.activeElement === pick && options.indexOf('device:nms') >= 0 && options.indexOf('iface:access:Et1') < 0 && options.indexOf('iface:access:Et4') < 0;
+    const kb = app.connecting && /press Enter/.test(toastText()) && doc.activeElement === pick && options.indexOf('device:nms') >= 0 && options.indexOf('iface:access:Et1') < 0 && options.indexOf('iface:access:Et4') < 0;
     pick.value = 'device:nms';
     pick.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await tick();

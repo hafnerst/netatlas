@@ -87,7 +87,7 @@ test('a physical interface has no type; a logical interface has one of loopback,
   for (const t of ['physical', 'loopback', 'virtual', 'tunnel', 'svi']) {
     const m = messages(`netatlas: 1\ndevices:\n  - id: a\n    interfaces:\n      - {id: e0, type: ${t}}\n`);
     assert.equal(m.length, 1, t);
-    assert.match(m[0], /^unknown key "type" \(known: id, label, admin_state, stack, vlans, native, voice_vlan, routed, ipv4, ip, ipv6, ipv6_ra, vrf, mac, mtu, tcp_mss, dhcp_relay, protocols, multicast, side, logical_side, description, attrs, profiles, settings\)/, t);
+    assert.match(m[0], /^unknown key "type" \(known: id, label, admin_state, stack, signal_role, vlans, native, voice_vlan, routed, ipv4, ip, ipv6, ipv6_ra, vrf, mac, mtu, tcp_mss, dhcp_relay, protocols, multicast, side, logical_side, description, attrs, profiles, settings\)/, t);
   }
   const logical = (body) => messages(`netatlas: 1\ndevices:\n  - id: a\n    logical_interfaces:\n      - {id: x0${body}}\n`);
   assert.deepEqual(logical(', type: virtual'), []);
@@ -544,8 +544,8 @@ test('export -> reload: the format round-trips (both categories, members, VLAN, 
 
 test('every example (and generated fixture) uses the format and draws in both views', () => {
   const files = exampleNames.map((f) => [f, example(f)]).concat(fixtureNames.map((f) => [f, fixture(f)]));
-  // the 13 public examples, the 24 internal ones (test/examples/) and the 3 generated fixtures
-  assert.equal(files.length, 13 + 24 + 3);
+  // the 14 public examples, the 24 internal ones (test/examples/) and the 3 generated fixtures
+  assert.equal(files.length, 14 + 24 + 3);
   for (const [f, text] of files) {
     const r = validate.loadModel(text);
     assert.deepEqual(r.errors.concat(r.warnings).map((e) => `${e.line}: ${e.message}`), [], f);

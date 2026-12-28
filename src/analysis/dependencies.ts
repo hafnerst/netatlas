@@ -27,6 +27,14 @@
  *   NTP, PTP      a device's timing source path, one per method it is
  *                 configured for (analysis/timing.ts): a PTP source path,
  *                 an NTP source chain to a modeled reference;
+ *   reference     a PTP or NTP time source that states what disciplines
+ *                 it: one of its references (reference.ts). It is
+ *                 unavailable as soon as none is usable, also while the
+ *                 clock holds its time: the text says for how long;
+ *   position      a device that receives navigation data on a port or by
+ *                 an NMEA relation: a receiver with satellites behind one
+ *                 of them (reference.ts); over IP the communication check
+ *                 of the relation has to pass too;
  *   syslog, AAA   the senders of a syslog collector, the clients of an AAA
  *                 server: the services' own lists and the devices whose
  *                 settings name them (service-clients.ts), each once.
@@ -40,8 +48,9 @@
  * claimed. Pure and deterministic.
  */
 import { appProfile } from '../model/applications';
-import { Model, deviceInterfaces } from '../model/types';
+import { Model, Relation, deviceInterfaces } from '../model/types';
 import { linkNetworks } from '../model/derive';
+import { referenceLabel } from '../model/gnss';
 import { CommCheck, CommRequest, LAYER_LABEL, checkCommunication } from './communication';
 import { addressOwner, resolversOf } from './names';
 import { Verdict } from './result';
@@ -50,10 +59,12 @@ import { segmentInfo, segmentOf } from './scope';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { formatAddr, inPrefix } from './ipmath';
 import { ClientService, aaaProtocol, collectorAt, managementEnds, ntpUpstreams, serviceClients } from './service-clients';
-import { timingSource } from './timing';
+import { clockReference, timingSource } from './timing';
+import { PositionState, isPositionConsumer, positionState, referencesOf } from './reference';
+import { profileTransport, relationProfile } from './relation-profile';
 import { Hop, pathRefs } from './trace';
 
-export type DepKind = 'application' | 'mqtt' | 'dns' | 'dhcp' | 'timing' | 'syslog' | 'aaa';
+export type DepKind = 'application' | 'mqtt' | 'dns' | 'dhcp' | 'timing' | 'reference' | 'position' | 'syslog' | 'aaa';
 
 export const DEP_LABEL: { [k in DepKind]: string } = {
   application: 'Application peer',
@@ -61,6 +72,8 @@ export const DEP_LABEL: { [k in DepKind]: string } = {
   dns: 'Name resolution',
   dhcp: 'DHCP',
   timing: 'Timing source',
+  reference: 'Clock reference',
+  position: 'Position source',
   syslog: 'Syslog collector',
   aaa: 'AAA server',
 };
@@ -90,7 +103,7 @@ export interface ServiceDependency {
   consequence: string;
   /** DHCP: the address family (4: DHCP, 6: DHCPv6) */
   family?: 4 | 6;
-  /** timing: the method (each configured method is a dependency of its own) */
+  /** timing and reference: the method or service (each is a dependency of its own) */
   method?: 'ptp' | 'ntp';
 }
 
@@ -151,6 +164,23 @@ export function serviceDependencies(model: Model): ServiceDependency[] {
     // (each method it is configured for is a dependency of its own: NTP is never hidden behind PTP, no precedence between them is inferred)
     if (ptpOrdinary) out.push({ key: `timing-ptp:${d.id}`, kind: 'timing', method: 'ptp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by PTP`, options: [{ text: 'a compatible PTP source' }], consequence: `${d.id} has no compatible PTP source path: its clock is not disciplined by PTP (holdover is not modeled)` });
     if (ntpUp) out.push({ key: `timing-ntp:${d.id}`, kind: 'timing', method: 'ntp', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its time by NTP`, options: [{ text: 'its NTP upstreams' }], consequence: `${d.id} has no valid NTP source chain: its clock is not disciplined by NTP` });
+    // what disciplines a time source, and where a position comes from (reference.ts)
+    for (const method of ['ptp', 'ntp'] as const) {
+      if (!referencesOf(model, d.id, method).some((r) => r.kind !== 'free_running')) continue;
+      const st = clockReference(model, d.id, method);
+      if (!st) continue;
+      const name = method.toUpperCase();
+      const options = st.inputs.map((x): DepOption => {
+        const text = `${referenceLabel(x.kind)}${x.via !== undefined ? ` at ${x.via}` : ''}`;
+        return x.source !== undefined && x.source !== d.id ? { provider: x.source, text: `${text} (${x.source})` } : { text };
+      });
+      out.push({ key: `reference-${method}:${d.id}`, kind: 'reference', method, consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} (${name}) is disciplined by ${options.map((o) => o.text).join(' or ')}`, options, consequence: `${d.id} loses what disciplines its ${name} time` });
+    }
+    const pos = positionState(model, d.id);
+    if (pos) {
+      const options = pos.inputs.map((x): DepOption => (x.source !== undefined ? { provider: x.source, text: `${x.source} (${x.id})` } : { text: x.id }));
+      out.push({ key: `position:${d.id}`, kind: 'position', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its position from ${options.map((o) => o.text).join(' or ')}`, options, consequence: `${d.id} has no position` });
+    }
     // syslog senders, AAA clients (service-clients.ts)
     for (const { client: s } of serviceClients(model, d.id, 'syslog')) {
       out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'syslog', d.id), text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
@@ -159,7 +189,7 @@ export function serviceDependencies(model: Model): ServiceDependency[] {
       out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'aaa', d.id), text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
     }
   }
-  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'syslog', 'aaa'];
+  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'syslog', 'aaa'];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || cmp(a.consumer, b.consumer) || cmp(a.key, b.key));
 }
 
@@ -254,12 +284,24 @@ function undrawnOf(c: CommCheck): Array<{ iface: string; text: string }> {
 export function evaluateDependency(model: Model, dep: ServiceDependency, ctx: RoutingCtx = {}, devDown: (d: string) => boolean = () => false): DepState {
   const refs = new Set<string>();
   if (devDown(dep.consumer)) return { verdict: 'indeterminate', text: `${dep.consumer} itself is down`, refs, consumerDown: true };
-  const outcomes: Array<{ v: Verdict; text: string }> = [];
+  const outcomes: Array<{ v: Verdict; text: string; undrawn?: Array<{ iface: string; text: string }> }> = [];
   if (dep.kind === 'timing') {
     const t = timingSource(model, dep.consumer, ctx, dep.method || 'either');
     if (t) t.refs.forEach((r) => refs.add(r));
     for (const d of t ? t.chain : []) refs.add('device:' + d);
     return { verdict: t ? t.verdict : 'unsupported', via: t && t.verdict === 'satisfied' ? 0 : undefined, text: t ? t.text : 'no timing configuration', refs, way: t ? t.chain.join('<') : undefined };
+  }
+  if (dep.kind === 'reference') {
+    const st = clockReference(model, dep.consumer, dep.method || 'ptp', ctx);
+    if (!st) return { verdict: 'unsupported', text: 'no reference is stated', refs };
+    st.refs.forEach((r) => refs.add(r));
+    return st.mode === 'locked' ? { verdict: 'satisfied', via: st.using, text: st.text, refs, way: String(st.using) } : { verdict: 'violated', text: st.text, refs };
+  }
+  if (dep.kind === 'position') {
+    const { state: st, unsure } = positionUnder(model, dep.consumer, ctx, refs);
+    if (!st) return { verdict: 'unsupported', text: 'it needs no position', refs };
+    st.refs.forEach((r) => refs.add(r));
+    return st.fix ? { verdict: 'satisfied', via: st.using, text: st.text, refs, way: String(st.using) } : { verdict: unsure ? 'indeterminate' : 'violated', text: unsure ? `${st.text} (${unsure})` : st.text, refs };
   }
   for (let k = 0; k < dep.options.length; k++) {
     const o = dep.options[k];
@@ -287,15 +329,40 @@ export function evaluateDependency(model: Model, dep: ServiceDependency, ctx: Ro
     for (const l of c.layers) for (const r of l.refs) refs.add(r);
     if (c.verdict === 'satisfied') {
       const st: DepState = { verdict: 'satisfied', via: k, text: `${o.text}: ${c.headline}`, refs, way: `${k}|${c.trace && c.trace.paths[0] ? c.trace.paths[0].hops.map((h) => h.device + (h.l2.length ? '(' + h.l2.join(',') + ')' : '')).join('>') : ''}` };
-      const undrawn = undrawnOf(c);
-      if (undrawn.length) st.undrawn = undrawn;
       return st;
     }
-    outcomes.push({ v: c.verdict, text: `${o.text}: ${c.headline}` });
+    const undrawn = undrawnOf(c);
+    outcomes.push({ v: c.verdict, text: `${o.text}: ${c.headline}`, ...(undrawn.length ? { undrawn } : {}) });
   }
-  const pick = (v: Verdict): { v: Verdict; text: string } | undefined => outcomes.find((x) => x.v === v);
+  const pick = (v: Verdict): (typeof outcomes)[number] | undefined => outcomes.find((x) => x.v === v);
   const best = pick('partial') || pick('indeterminate') || pick('beyond') || pick('unsupported') || outcomes[0];
-  return { verdict: best ? best.v : 'indeterminate', text: outcomes.map((x) => x.text).join('; '), refs };
+  return { verdict: best ? best.v : 'indeterminate', text: outcomes.map((x) => x.text).join('; '), refs, ...(best && best.undrawn ? { undrawn: best.undrawn } : {}) };
+}
+
+/**
+ * A consumer's position in one state of the model (reference.ts), its NMEA relations checked as communications: TCP from
+ * the consumer to the source, UDP from the source to the consumer. `unsure`: why one of them can't be determined.
+ */
+export function positionUnder(model: Model, dev: string, ctx: RoutingCtx = {}, refs: Set<string> = new Set()): { state: PositionState | null; unsure: string } {
+  let unsure = '';
+  if (!isPositionConsumer(model, dev)) return { state: null, unsure };
+  const reach = (r: Relation, consumer: string, source: string): boolean => {
+    if (ctx.relUp && !ctx.relUp(r.id)) return false;
+    const prof = relationProfile(model, r);
+    const t = profileTransport(prof.proto);
+    const end = (d: string): string => {
+      const e = r.endpoints.find((x) => x.device === d);
+      return e && e.iface !== undefined ? `${d}:${e.iface}` : d;
+    };
+    const [from, to] = prof.fromServer ? [end(source), end(consumer)] : [end(consumer), end(source)];
+    const c = checkCommunication(model, { from, to, service: `${t.proto}/${t.ports[0]}`, ...(t.proto === 'udp' ? { oneWay: true } : {}) }, null, 'Service dependencies', 1, ctx);
+    if (c.trace) for (const p of c.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
+    for (const l of c.layers) for (const x of l.refs) refs.add(x);
+    if (c.verdict === 'indeterminate' || c.verdict === 'beyond' || c.verdict === 'unsupported') unsure = unsure || `${r.id}: ${c.headline}`;
+    return c.verdict === 'satisfied' || c.verdict === 'partial';
+  };
+  const state = positionState(model, dev, ctx.lost, { reach });
+  return { state, unsure };
 }
 
 /**
@@ -356,7 +423,7 @@ function dhcpReach(model: Model, dep: ServiceDependency, o: DepOption, ctx: Rout
         continue;
       }
       // the relay's unicast to the server: path, policy, the server's listener
-      const fwd = checkCommunication(model, { from: k, to: target, service: 'udp/67' }, null, 'Service dependencies', 1, ctx);
+      const fwd = checkCommunication(model, { from: k, to: target, service: 'udp/67', oneWay: true }, null, 'Service dependencies', 1, ctx);
       if (fwd.trace) for (const p of fwd.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
       for (const l of fwd.layers) for (const r of l.refs) refs.add(r);
       if (fwd.verdict !== 'satisfied') {
@@ -367,7 +434,7 @@ function dhcpReach(model: Model, dep: ServiceDependency, o: DepOption, ctx: Rout
         continue;
       }
       // the answer back to the relay (giaddr, UDP 67): path and policy (a relay is no listener of its own)
-      const back = checkCommunication(model, { from: srv, to: formatAddr(giaddr), service: 'udp/67' }, null, 'Service dependencies', 1, ctx);
+      const back = checkCommunication(model, { from: srv, to: formatAddr(giaddr), service: 'udp/67', oneWay: true }, null, 'Service dependencies', 1, ctx);
       if (back.trace) for (const p of back.trace.paths) pathRefs(p).forEach((x) => refs.add(x));
       const bad = back.layers.find((l) => l.id === 'policy' && l.verdict !== 'satisfied') || back.layers.find((l) => (l.id === 'path' || l.id === 'address') && l.verdict !== 'satisfied');
       if (bad) {
@@ -422,7 +489,8 @@ export function compareDependencies(model: Model, deps: ServiceDependency[], bas
   for (const d of deps) {
     const before = baseline.get(d.key) || evaluateDependency(model, d);
     // (a timing path runs over segments whose every cable is not in its evidence: always evaluated again)
-    const touched = d.kind === 'timing' || devDown(d.consumer) || Array.from(before.refs).some((r) => hit.has(r)) || d.options.some((o) => !!o.provider && hit.has('device:' + o.provider));
+    const chain = d.kind === 'timing' || d.kind === 'reference' || d.kind === 'position';
+    const touched = chain || devDown(d.consumer) || Array.from(before.refs).some((r) => hit.has(r)) || d.options.some((o) => !!o.provider && hit.has('device:' + o.provider));
     if (!touched) {
       out.push({ dep: d, before, after: before, change: before.verdict === 'satisfied' ? 'unchanged' : before.verdict === 'violated' ? 'not-before' : 'indeterminate', text: before.verdict === 'satisfied' || before.verdict === 'violated' ? before.text : 'not determinable, before the failure too: ' + before.text });
       continue;
@@ -431,6 +499,8 @@ export function compareDependencies(model: Model, deps: ServiceDependency[], bas
     let change: DepChangeKind;
     if (after.consumerDown) change = 'consumer-down';
     else if (before.verdict === 'violated') change = 'not-before';
+    // (a time source already without its reference, and nothing about it changed)
+    else if (chain && before.verdict === 'partial' && after.verdict === 'partial' && before.text === after.text) change = 'unchanged';
     // (not determinable before, but a provider that is gone makes it unavailable whatever the rest was)
     else if (before.verdict !== 'satisfied') change = after.verdict === 'violated' ? 'unavailable' : 'indeterminate';
     else if (after.verdict === 'satisfied') change = after.via !== before.via || after.way !== before.way ? 'alternative' : 'unchanged';

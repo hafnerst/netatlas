@@ -7,6 +7,9 @@
  */
 import { EXAMPLES, Example } from '../generated/examples';
 
+/** The example the start screen marks as the one to begin with: a home network, which everybody knows from daily use. */
+export const FIRST_EXAMPLE = 'private-house.yaml';
+
 const internal: Example[] = [];
 
 /** Make internal examples loadable by name (the test build only). */

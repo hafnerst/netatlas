@@ -23,7 +23,7 @@ export async function experiments(ctx: SelfTestContext): Promise<void> {
     (q('#ex-run') as HTMLElement).click();
     await tick();
     const pb = app.experimentPlayback();
-    check('Run plays the experiment in the diagram: the shared simulation controller with the experiment’s simulation, only its traffic shown, no in-diagram events; editing paused; Pause, the speed and Skip to result offered', !!pb && !!pb.experiment && app.simulationOn() && pb.sim === app.experimentRunner()!.simulation && !!app.editLock() && !!q('#ex-pause') && !!q('#ex-speed') && !!q('#ex-skip') && !pb.diagramClick('device:a', 10, 10) && app.workspace() === 'experiments');
+    check('Run plays the experiment in the diagram: the shared simulation controller with the experiment’s simulation, only its traffic shown, no in-diagram events; editing paused; Pause, the speed and Skip to result (the primary button) offered', !!pb && !!pb.experiment && app.simulationOn() && pb.sim === app.experimentRunner()!.simulation && !!app.editLock() && !!q('#ex-pause') && !!q('#ex-speed') && !!q('#ex-skip') && q('#ex-skip')!.classList.contains('primary') && !pb.diagramClick('device:a', 10, 10) && app.workspace() === 'experiments');
     if (pb) {
       // the clock runs as the pacing says: advance it (as frames would), and see the experiment's send on screen
       for (let k = 0; k < 60 && !pb.pacer.items.some((it) => it.f.test !== undefined); k++) pb.advance(100);

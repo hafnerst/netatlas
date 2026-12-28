@@ -543,4 +543,41 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     check('Esc ends the selection of several', app.session!.state.multi.length === 0 && app.session!.state.selected === null && count('.node.selected') === 0);
   }
+  // seen from far away: the names and icons only, as large as the boxes allow; an export has every text
+  {
+    app.loadExampleNamed('enterprise-wan.yaml');
+    app.setView('physical');
+    const zoomTo = (k: number): void => app.zoomBy(k / (parseInt(q('#zoom-level')!.textContent || '100', 10) / 100));
+    zoomTo(0.3);
+    await tick();
+    const names = Array.from(doc.querySelectorAll('#viewport .node.device .far-text')) as SVGTextElement[];
+    const inBox = Array.from(doc.querySelectorAll('#viewport .node.device')).every((n) => {
+      const b = n.querySelector('.dev-box')!.getBoundingClientRect();
+      return Array.from(n.querySelectorAll('.far-text')).every((t) => t.getBoundingClientRect().left >= b.left - 1.5 && t.getBoundingClientRect().right <= b.right + 1.5);
+    });
+    const hidden = doc.defaultView!.getComputedStyle(q('#viewport .node.device .dev-sub') as Element).visibility;
+    const size = Math.min(...names.map((t) => t.getBoundingClientRect().height));
+    const sizes = names.map((t) => Number(t.getAttribute('font-size')));
+    check('… and all names are about the same size', sizes.length > 0 && Math.max(...sizes) <= Math.min(...sizes) * 1.25, sizes.join(' '));
+    const svg = app.exportSvg();
+    check('zoomed out to 30 %: every device box shows its name larger, inside the box; what could not be read is hidden', count('.node.device .far-name') === app.session!.model.devices.length && inBox && hidden === 'hidden' && size > 7, `${names.length} ${inBox} ${hidden} ${size}`);
+    check('… an export made then has every text and none of the enlarged names', svg.indexOf('far-') < 0 && !/visibility:\s*hidden/.test(svg) && /dev-sub/.test(svg));
+    app.loadExampleNamed('interconnects.yaml');
+    app.setView('physical');
+    zoomTo(0.4);
+    await tick();
+    const bars = Array.from(doc.querySelectorAll('#viewport .node.interconnect')) as Element[];
+    check('… and a bus’s bar shows its name too, inside the bar', bars.length >= 3 && bars.every((n) => {
+      const b = n.querySelector('.ic-bar')!.getBoundingClientRect();
+      const t = n.querySelector('.far-text');
+      const r = t && t.getBoundingClientRect();
+      return !!r && !!t!.textContent && r.left >= b.left - 1.5 && r.right <= b.right + 1.5 && r.top >= b.top - 1.5 && r.bottom <= b.bottom + 1.5;
+    }), bars.map((n) => (n.querySelector('.far-text') || n).textContent).join(' | '));
+    app.loadExampleNamed('enterprise-wan.yaml');
+    app.setView('physical');
+    zoomTo(1);
+    await tick();
+    check('zoomed in to 100 % the boxes show everything again', count('.far-name') === 0 && doc.defaultView!.getComputedStyle(q('#viewport .node.device .dev-sub') as Element).visibility === 'visible');
+    app.fit();
+  }
 }
