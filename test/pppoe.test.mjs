@@ -212,3 +212,18 @@ test('without a simulation the default route of a PPPoE client is not known: a p
   const off = checkCommunication(loadModel(example('private-house.yaml').replace('        ipv4: pppoe\n        pppoe: {username: house@provider.example, password: <dsl-login>}\n', '        ip: 198.51.100.2/30\n')).model, { from: 'dsl-router', to: 'web', service: 'icmp' });
   assert.equal(off.verdict, 'violated');
 });
+
+test('a message that waits for the address: the diagnosis names the PPPoE session, not a DHCP lease', () => {
+  const { checkCommunication } = load('analysis/communication.js');
+  const { diagnose } = load('analysis/diagnosis.js');
+  const { model: m } = loadModel(example('private-house.yaml'));
+  const s = new Simulation(m, { params: {} });
+  const run = s.sendPlan({ delivery: 'unicast', from: 'dsl-router', via: 'wan', to: 'web', toIface: 'eth0', toAddr: '203.0.113.80', kind: 'icmp', count: 1, interval: 1 });
+  assert.equal(typeof run, 'object', run);
+  s.runTo(500);
+  const check = checkCommunication(m, { from: 'dsl-router', to: 'web', service: 'icmp' });
+  const context = { model: m, snapshot: null };
+  const d = diagnose({ check, context, runtime: s.runEvidence(run) });
+  assert.equal(d.state, 'waiting', d.summary);
+  assert.match(d.summary, /an address \(PPPoE session\)/);
+});

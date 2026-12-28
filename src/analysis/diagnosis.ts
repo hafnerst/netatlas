@@ -238,8 +238,8 @@ function layerRefs(l: CommLayer): EvidenceRef[] {
 }
 
 /** Waiting for what: a condition's words. */
-function waitWords(cond: string): string {
-  if (cond === 'lease') return 'an address (a DHCP lease or a PPPoE session)';
+function waitWords({ cond, why }: { cond: string; why: string }): string {
+  if (cond === 'lease') return `an address (${/PPPoE session/.test(why) ? 'PPPoE session' : 'DHCP lease'})`;
   if (cond === 'dns') return 'name resolution';
   if (cond === 'neighbor') return 'neighbour resolution';
   if (cond === 'rel') return 'a tunnel or session to come up';
@@ -355,14 +355,14 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
   for (const w of waits) {
     const open = w.until === undefined;
     const unmet = !open && !w.met && !t.ok;
-    links.push({ rel: 'prerequisite', source: 'runtime', text: open ? `it waits for ${waitWords(w.cond)}: ${w.why} (since ${sec(w.since)})` : unmet ? `it still waited for ${waitWords(w.cond)} when it ended (${w.why}, from ${sec(w.since)})` : `it waited ${dur((w.until as number) - w.since)} for ${waitWords(w.cond)}: ${w.why}`, refs: [testRef], t: w.since });
+    links.push({ rel: 'prerequisite', source: 'runtime', text: open ? `it waits for ${waitWords(w)}: ${w.why} (since ${sec(w.since)})` : unmet ? `it still waited for ${waitWords(w)} when it ended (${w.why}, from ${sec(w.since)})` : `it waited ${dur((w.until as number) - w.since)} for ${waitWords(w)}: ${w.why}`, refs: [testRef], t: w.since });
   }
   const base = { key: '', rel: 'related' as LinkKind, head: '', refs: [testRef], links, decisive: [] as OutcomeDrop[], evicted: false };
   const dns = t.dns || [];
   const lostDns = dns.filter((x) => x.outcome === 'lost' || x.outcome === 'refused');
   if (!t.done) {
     const pending = waits.filter((w) => w.until === undefined);
-    return { ...base, state: pending.length ? 'waiting' : 'in-flight', head: pending.length ? `message ${t.msg || 1} waits for ${pending.map((w) => waitWords(w.cond)).join(', ')} — not a failure` : `message ${t.msg || 1} is on its way: no outcome yet` };
+    return { ...base, state: pending.length ? 'waiting' : 'in-flight', head: pending.length ? `message ${t.msg || 1} waits for ${pending.map((w) => waitWords(w)).join(', ')} — not a failure` : `message ${t.msg || 1} is on its way: no outcome yet` };
   }
   if (t.ok) {
     const rec: string[] = [];
@@ -445,7 +445,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
     const refs = [testRef].concat(...att.slice(-3).map((d) => dropRefs(d, exec, own)));
     return out('drops:' + keys.join('|'), 'cause', head, refs, att);
   }
-  if (attempts === 0 && unmet.length) return out(`wait:${unmet.map((w) => w.cond).join(',')}`, 'prerequisite', `${what} before it was sent: it still waited for ${unmet.map((w) => waitWords(w.cond)).join(', ')} (${unmet.map((w) => w.why).join('; ')})`, [testRef]);
+  if (attempts === 0 && unmet.length) return out(`wait:${unmet.map((w) => w.cond).join(',')}`, 'prerequisite', `${what} before it was sent: it still waited for ${unmet.map((w) => waitWords(w)).join(', ')} (${unmet.map((w) => w.why).join('; ')})`, [testRef]);
   for (const d of drops) links.push({ rel: 'contributing', source: 'runtime', text: `recorded in its exchange, not established as what decided it: ${dropDesc(d)}${d.attempt ? '' : ' (not one of its own attempts)'}`, refs: dropRefs(d, exec, own), t: d.t });
   // (were its records still kept when it ended? its outcome says how far back the log reached then)
   const evicted = o && o.logFrom !== undefined ? o.logFrom > t.started : rt.retained.dropped > 0 && rt.retained.first > t.started;
