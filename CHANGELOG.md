@@ -12,7 +12,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
-## [0.1.15] - 2026-12-28
+## [0.1.15] - 2026-12-29
 
 A release about **modelling a network as it is built**. Seven network device
 types that were missing can be picked directly: a proxy (forward or reverse),
