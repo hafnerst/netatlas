@@ -430,7 +430,7 @@ export function compareRun(model: Model, check: CommCheck, run: SendRun | RunRec
   const now = checkCommunication(model, check.request, snap, 'Selected endpoints', 0);
   const layer = (c: CommCheck, id: string) => c.layers.find((l) => l.id === id);
   const at = `t = ${(snap.at / 1000).toFixed(1)} s`;
-  for (const id of ['address', 'name', 'path', 'policy', 'listener', 'return'] as const) {
+  for (const id of ['address', 'name', 'path', 'policy', 'listener', 'return', 'proxy'] as const) {
     const a = layer(check, id);
     const b = layer(now, id);
     // (a layer the configured model could not evaluate is said by the layer that stopped it)
