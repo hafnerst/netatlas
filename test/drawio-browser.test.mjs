@@ -36,7 +36,7 @@ test('Export as draw.io… downloads "<model>.drawio" that parses, with both pag
         return true;
       })()`);
       await page.settle(250);
-      assert.equal(await page.eval(`!!netatlas.session && netatlas.session.model.devices.length`), 12, `the model opened (${theme})`);
+      assert.equal(await page.eval(`!!netatlas.session && netatlas.session.model.devices.length`), 15, `the model opened (${theme})`);
       await page.click('#export-btn');
       await page.settle(100);
       assert.equal(await page.eval(`document.querySelector('#btn-export-drawio').disabled`), false);
@@ -59,8 +59,8 @@ test('Export as draw.io… downloads "<model>.drawio" that parses, with both pag
           viewDevices: new Set(Array.from(r.querySelectorAll('diagram[id="view-guest-vlan"] UserObject[netatlas_ref^="device:"]')).map((o) => o.getAttribute('netatlas_ref'))).size,
           toast: document.querySelector('#toast').textContent };
       })()`);
-      assert.deepEqual({ error: read.error, root: read.root, pages: read.pages, devices: read.devices, legends: read.legends }, { error: false, root: 'mxfile', pages: ['Physical', 'Logical', 'Physical · Guest VLAN'], devices: 12, legends: ['Legend', 'Legend', 'Legend'] });
-      assert.ok(read.viewDevices > 0 && read.viewDevices < 12, `the saved view's page shows its part of the model (${read.viewDevices})`);
+      assert.deepEqual({ error: read.error, root: read.root, pages: read.pages, devices: read.devices, legends: read.legends }, { error: false, root: 'mxfile', pages: ['Physical', 'Logical', 'Physical · Guest VLAN'], devices: 15, legends: ['Legend', 'Legend', 'Legend'] });
+      assert.ok(read.viewDevices > 0 && read.viewDevices < 15, `the saved view's page shows its part of the model (${read.viewDevices})`);
       assert.match(read.toast, /Exported “enterprise-campus\.drawio”: Physical, Logical and 1 saved view for draw\.io\./);
       assert.equal(await page.eval(`document.querySelector('#export-menu').hidden`), true, 'the menu closed');
       files.push(f.text);

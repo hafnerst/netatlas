@@ -1,5 +1,5 @@
 // Self-test section "analyze-view" (src/app/selftest.ts runs it; "#selftest=analyze-view" runs it alone).
-import { deviceTypeLabel } from '../../model/device-types';
+import { deviceTypeLine } from '../../model/device-types';
 import { type SelfTestContext, tick } from './context';
 
 export async function analyzeView(ctx: SelfTestContext): Promise<void> {
@@ -120,7 +120,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
       check('Undo from the keyboard puts it back and the focus stays on that switch', app.offRefs().length === 0 && doc.activeElement === sw(ref2));
       // the switch’s name: name, kind, state
       const d0 = m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))[0];
-      check('a switch reads “name, kind, state”; a cable “cable name, state”', sw('device:' + d0.id).getAttribute('aria-label') === `${d0.id}, ${deviceTypeLabel(d0.type)}, on` && new RegExp('^cable [^,]+, on$').test(sw('link:' + m.links[0].id).getAttribute('aria-label') || ''), sw('device:' + d0.id).getAttribute('aria-label') || '');
+      check('a switch reads “name, kind, state”; a cable “cable name, state”', sw('device:' + d0.id).getAttribute('aria-label') === `${d0.id}, ${deviceTypeLine(d0)}, on` && new RegExp('^cable [^,]+, on$').test(sw('link:' + m.links[0].id).getAttribute('aria-label') || ''), sw('device:' + d0.id).getAttribute('aria-label') || '');
       // the live region: said when it changes, not on a render that changes nothing
       const live = q('#onoff-live') as HTMLElement;
       check('a polite live region exists outside the panes and says nothing while everything was always on', live.getAttribute('aria-live') === 'polite' && !!live.getAttribute('role') && live.parentElement === doc.body);
