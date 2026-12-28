@@ -46,7 +46,7 @@ export const ANALYSIS_SUPPORT: readonly AnalysisSupport[] = [
     id: 'communication',
     name: 'Communication check',
     does: 'Address, name resolution (the model’s DNS zones and forwarders), the path over every evaluated equal-cost path, the modeled policy, the destination’s listener and bind interface, for applications and services; the way back as an answer meets it (reverse routing, policies, translations) and its symmetry.',
-    not: 'that the application accepts the connection, authentication, a TCP session, a stateful return decision, health and completion: runtime behaviour, which the simulation exchanges.',
+    not: 'that the application accepts the connection, authentication, a TCP session, session timers, health and completion: runtime behaviour, which the simulation exchanges.',
   },
   {
     id: 'mtu',

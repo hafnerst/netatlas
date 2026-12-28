@@ -12,7 +12,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
-## [0.1.14] - 2026-12-27
+## [0.1.14] - 2026-12-28
 
 A release about **satellite time and position** and about **quality**. A GPS
 or military GPS (MilGPS) receiver, its antenna and the cables between can be

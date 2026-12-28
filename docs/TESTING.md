@@ -108,7 +108,7 @@ comments and indentation were dropped: 5 188 236 bytes, from 6 911 437;
 96.7 % for 0.1.11: 5 577 544 bytes;
 91.6 % of the 6 MiB budget for 0.1.12: 5 759 842 bytes;
 97.4 % of the 7 MiB budget for 0.1.13: 7 149 242 bytes;
-97.1 % for 0.1.14: 7 128 547 bytes).
+97.1 % for 0.1.14: 7 128 535 bytes).
 The bundle carries no comments (`removeComments` in `tsconfig.json`, so
 `build/js` has none either) and no indentation: `scripts/build.mjs`
 removes the spaces and tabs at the start of a line unless the line starts
