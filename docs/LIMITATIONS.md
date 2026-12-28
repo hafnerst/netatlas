@@ -100,16 +100,17 @@ other's back:
   control and illustrative data on non-IP interconnects. A diagnosis says
   such a failure's cause is not established.
 * Static analysis and simulation still differ where one has state the
-  other has not: a stateful firewall passes a packet as the reply of a
-  session the other direction opened (also for IP protocols without
-  ports, tracked by address pair), which the static policy check, deciding
-  each direction by its rules, does not know; a tunnel whose keepalives a
+  other has not. Trace path lets a stateful firewall pass the answer to the
+  request it traces, but knows no session that other traffic opened, and no
+  session timer: in the simulation a packet can also pass as the reply of
+  such a session (for IP protocols without ports, tracked by address pair).
+  A tunnel whose keepalives a
   policy denies goes down at run time (no route over it), which the static
   trace, following the configuration, does not foresee.
 
 **Not supported.** Runtime behaviour that no static analysis establishes
 (that an application accepts a connection, authenticates, answers or
-completes; a TCP session; a stateful return decision) is reported as such,
+completes; a TCP session; when a session times out) is reported as such,
 never claimed. Opening an analysis result never starts the simulation or
 sends traffic.
 
@@ -536,10 +537,11 @@ it.
 
 **Simplifications.**
 
-* **Static analysis decides one direction.** The path tracer evaluates the
-  rows for the service given (without one, a decision that depends on it
-  is said, not guessed); a stateful return decision is the simulation's,
-  never claimed statically. The rows decide the packets of relations and
+* **Static analysis decides a request and its answer.** The path tracer
+  evaluates the rows for the service given (without one, a decision that
+  depends on it is said, not guessed). On the way back a stateful policy
+  passes the answer to a request it passed, and a stateless one decides it
+  by its own rows; session timers are the simulation's. The rows decide the packets of relations and
   tunnels through the device too, in the simulation as in the path tracer
   — and IP protocols without ports by their protocol number (GRE, ESP,
   IGMP …) or IPV4 / IPV6 rows; a stateful policy tracks them by their
@@ -1462,6 +1464,13 @@ dependencies, to each device's configuration export and to the findings.
   grows with the square of the largest connected component (stress layout
   up to 300 nodes, a force layout above). Above 400 devices the exchange
   passes of Auto-arrange are skipped.
+* **Zoomed out below 60 %** the screen shows only the name and icon of each
+  box; addresses, port names and cable labels are hidden until you zoom in.
+  The names have one size where the boxes allow it: a box without the room
+  has a slightly smaller name, and a long name is cut with "…". Exports are
+  not affected.
+* **Lists of suggestions** draw at most 100 choices at once; type to narrow
+  them.
 * **Labels** keep clear of nodes, group titles and each other, not of lines
   (a halo keeps them readable); a label without a free place takes the
   nearest one with a dashed leader, or overlaps least (reported). Text

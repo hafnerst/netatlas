@@ -266,6 +266,17 @@ policy, results, the support catalog) instead of writing parallel ones.
   again when it changes (`SimController.placeAgain`, which calls
   `forgetPlaces`), and a check that measures texts keeps `.far-text` apart
   from the hidden ordinary ones.
+  The names of one picture share one size (`farSize`): size a new kind of
+  box from the same `nameRoom`, never by itself.
+* **A field with suggestions** is a `comboBox` (`ui/combo.ts`), never a
+  `<datalist>`: Chrome opens that only on a second click and filters it by
+  the field's value (`test/suggest-one-click-browser.test.mjs`). Only the
+  ruleset grid's cells (`ui/suggest.ts`) and an empty documentation link
+  (`ui/doc-links.ts`) have their own list.
+* **A press after an edit.** Leaving an edited field redraws the form, and
+  the press on the next field is lost with the old one:
+  `Inspector.pressAfterEdit` gives it to the new form. A new way to redraw
+  on commit goes through it.
 * **Hidden regions refuse the focus silently.** In a small window the Edit
   workspace shows one region at a time (`ui/region-tabs.ts`): a path that
   focuses inside the Objects list, the diagram or the Inspector calls
@@ -524,7 +535,8 @@ Never pick one side of the bundle.
   A loop over the examples gets a count assertion too: a case that no
   example has makes it pass on nothing.
 * Counts in docs/TESTING.md written as "(N)" or "(N tests: …)" are not
-  guarded by `testing-doc.test.mjs`: recount them at a release. The text
+  guarded by `testing-doc.test.mjs`: recount them at a release. Count the
+  file's tests, not the runner's total, which includes subtests. The text
   of a cable `split` is drawn in a small box: over about 11 characters it
   is cut, and `addresses.test` and `readability.test` fail.
 * A browser test that clicks inside the Edit form opens every fold around
