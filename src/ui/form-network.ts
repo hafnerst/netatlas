@@ -1,11 +1,12 @@
 /**
- * The Edit form's categories of access points, load balancers, clouds and Systems that are an external network (see
+ * The Edit form's categories of access points, wireless controllers, load balancers, proxies, clouds and Systems that are an external network (see
  * ui/form-kit.ts): what differs from the shell's base content. An access point's Wi-Fi networks (a router's Wireless
  * access has the same fields, in its service card), a load balancer's pool, and what a cloud does to the traffic that
  * crosses it. The module only lays out the kit's fields; which parts a device has is decided in model/form-parts.ts.
  */
 import { ownServers } from '../analysis/relation-profile';
-import { SvcDef, serviceDef } from '../model/service-registry';
+import { managedAccessPoints } from '../analysis/service-clients';
+import { SvcDef, builtInServices, serviceDef } from '../model/service-registry';
 import { WIFI_SECURITY } from '../model/types';
 import type { FormKit, FormModule, PartBuilder, PortRule } from './form-kit';
 import { supportNote } from './support-note';
@@ -93,8 +94,8 @@ export function wirelessFields(kit: FormKit): HTMLElement[] {
   const managed = doc.text(kit.base.concat('mode')) === 'controller';
   const kids: HTMLElement[] = [...kit.issues(p, true), ...kit.issues(p.concat('networks'), true)];
   if (managed) {
-    const ctls = doc.entities('device').filter((d) => !!d.id && !!doc.get(['devices', d.index, 'services', 'wireless_controller'])).map((d) => d.id as string);
-    kids.push(kit.field('Controller *', kit.select(p.concat('controller'), 'text', 'wireless', ctls, 'Select controller'), p.concat('controller'), 'A device with the Wireless controller service.'));
+    const ctls = doc.entities('device').filter((d) => !!d.id && (builtInServices({ type: doc.text(['devices', d.index, 'type']) || '' }).some((s) => s.id === 'wireless_controller') || !!doc.get(['devices', d.index, 'services', 'wireless_controller']))).map((d) => d.id as string);
+    kids.push(kit.field('Controller *', kit.select(p.concat('controller'), 'text', 'wireless', ctls, 'Select controller'), p.concat('controller'), 'A Wireless LAN controller, or a device with its service.'));
   }
   networkPaths(kit).forEach((np, k) => kids.push(networkCard(kit, np, k, managed)));
   kids.push(kit.e('div', { class: 'field' }, [kit.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(p.concat('networks')), 'data-what': 'Wi-Fi network' }, ['+ Add Wi-Fi network'])]));
@@ -142,6 +143,31 @@ const loadBalancing: PartBuilder = (kit, part, base) => {
   return { ...c, kids, summary: said.filter((x) => !!x).join(' · ') };
 };
 
+/** A proxy: "reverse · 2 published services", "forward · port 3128 · 4 clients". */
+const proxy: PartBuilder = (kit, part, base) => {
+  const c = base();
+  if (!c || !builtIn(kit, part.key)) return c;
+  const p = kit.base.concat('services', 'proxy');
+  const t = (k: string): string => kit.doc.text(p.concat(k)) || '';
+  const count = (k: string): number => {
+    const n = kit.doc.get(p.concat(k));
+    return n && n.kind === 'seq' ? n.items.length : 0;
+  };
+  const reverse = t('mode') === 'reverse';
+  const said = reverse
+    ? ['reverse proxy', t('listener') ? `port ${t('listener')}` : '', count('published') ? plural(count('published'), 'published service') : '']
+    : t('mode') ? ['forward proxy', t('listener') ? `port ${t('listener')}` : '', count('clients') ? plural(count('clients'), 'client') : 'no clients yet', count('allowed') ? plural(count('allowed'), 'allowed destination') : ''] : ['choose forward or reverse'];
+  return { ...c, summary: said.filter((x) => !!x).join(' · ') };
+};
+
+/** A Wireless LAN controller: the access points that name it. */
+const wirelessController: PartBuilder = (kit, part, base) => {
+  const c = base();
+  const model = kit.doc.result.model;
+  const n = c && model && kit.device ? managedAccessPoints(model, kit.id).length : 0;
+  return c && { ...c, summary: n ? plural(n, 'access point') : 'none names it yet', info: 'Each access point chooses its controller in its own form.' };
+};
+
 /** What a filter on a load balancer sees: a balanced connection ends at it. */
 const policy: PartBuilder = (kit, _part, base) => {
   const c = base();
@@ -158,7 +184,7 @@ const hidePortFields: PortRule = (kit, port) => {
 };
 
 export const NETWORK_FORM: FormModule = {
-  parts: { wireless, load_balancing: loadBalancing, policy },
+  parts: { wireless, wireless_controller: wirelessController, load_balancing: loadBalancing, proxy, policy },
   hidePortFields,
   portKind: (kit, port) => {
     const n = port.kind === 'interface' ? networksOn(kit, port.id) : 0;

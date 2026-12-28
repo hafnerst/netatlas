@@ -4,9 +4,8 @@
 # Three tiers by role: the core (a Layer 3 switch that routes the VLANs),
 # the distribution and two access switches; Auto-arrange puts each in its
 # row. The two access points are controller-managed: their controller, wlc
-# (a System of purpose Host with the Wireless controller service), lists
-# them, and each names it — the simulation keeps a CAPWAP control channel
-# between them. Their Wi-Fi networks are bridged locally: Staff to VLAN 10
+# (a Wireless LAN controller), is named by each of them — the simulation
+# keeps a CAPWAP control channel between them. Their Wi-Fi networks are bridged locally: Staff to VLAN 10
 # (802.1X against the RADIUS server), Guest to VLAN 20; their management
 # addresses are in VLAN 99.
 #
@@ -17,6 +16,11 @@
 #
 # Simulate ▾ → Start simulation…: the clients' leases through the relays,
 # CAPWAP keepalives, RADIUS requests, syslog messages and SNMP polls.
+#
+# Web access: the core has no route to the Internet. The staff's laptops use
+# the forward proxy web-proxy, which has one leg in the server VLAN and one
+# at the Internet: it opens their web connections (tcp/80 and tcp/443), and
+# nothing else leaves the campus.
 #
 # Policy and alternatives: the core's network policy keeps the guests out of
 # the staff, server and management VLANs (they may still ask srv for DNS);
@@ -37,7 +41,8 @@ title: Enterprise campus — three tiers and controller-managed Wi-Fi
 description: |
   Core, distribution and access switches by role; two controller-managed
   access points with Staff and Guest networks on VLANs; a services server
-  with DHCP, DNS, NTP, AAA, syslog and monitoring.
+  with DHCP, DNS, NTP, AAA, syslog and monitoring; a forward proxy for the
+  staff's web access.
 doc_base: file:///srv/netdocs/campus/
 
 groups:
@@ -78,6 +83,7 @@ devices:
       - {id: s1, vlans: 30}
       - {id: s3, vlans: 30}
       - {id: s2, vlans: 99}
+      - {id: s4, vlans: 30}
     logical_interfaces:
       - {id: Vlan10, type: virtual, vlan: 10, ip: 10.20.10.1/24, dhcp_relay: [10.20.30.10, 10.20.30.11]}
       - {id: Vlan20, type: virtual, vlan: 20, ip: 10.20.20.1/24, dhcp_relay: [10.20.30.10]}
@@ -204,15 +210,10 @@ devices:
       - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}
   - id: wlc
     label: wlc (wireless controller)
-    type: system
-    kind: other
-    kind_label: Wireless LAN controller
+    type: wireless_controller
+    kind: hardware
     role: management
-    purpose: host
-    icon: controller
     group: dc
-    services:
-      wireless_controller: {}
     interfaces:
       - {id: eth0, ip: 10.20.99.5/24}
     routes:
@@ -258,11 +259,41 @@ devices:
       - {id: eth0, ip: 10.20.30.11/24}
     routes:
       - {prefix: 0.0.0.0/0, via: 10.20.30.1, name: default gateway}
+  - id: web-proxy
+    type: proxy
+    kind: virtual
+    group: dc
+    services:
+      proxy:
+        mode: forward
+        listener: 3128
+        clients: [laptop1, laptop2]
+        allowed:
+          - {destination: any, port: 80}
+          - {destination: any, port: 443}
+    interfaces:
+      - {id: inside, ip: 10.20.30.20/24}
+      - {id: outside, ip: 203.0.113.10/24}
+    routes:
+      - {prefix: 10.20.0.0/16, via: 10.20.30.1, name: the campus}
+  - id: inet
+    label: Internet
+    type: cloud
+    kind: internet
+    interfaces: [campus, www]
+  - id: www
+    label: www (a web site)
+    type: server
+    services:
+      applications:
+        - {id: site, name: Web site, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 203.0.113.80/24}
   - id: laptop1
     type: endpoint
     kind: pc
     group: bldg-a
-    simulation: {test_traffic: "on", test_targets: "srv.campus.example icmp", test_interval: 10}
+    simulation: {test_traffic: "on", test_targets: "srv.campus.example icmp, www tcp/443", test_interval: 10}
     interfaces:
       - {id: wlan0, ipv4: dhcp}
   - id: laptop2
@@ -283,6 +314,9 @@ links:
   - {id: l-core-srv, a: "core1:s1", b: "srv:eth0", speed: 10G}
   - {id: l-core-srv2, a: "core1:s3", b: "srv2:eth0", speed: 10G}
   - {id: l-core-wlc, a: "core1:s2", b: "wlc:eth0", speed: 1G}
+  - {id: l-core-proxy, a: "core1:s4", b: "web-proxy:inside", speed: 10G}
+  - {id: l-proxy-inet, a: "web-proxy:outside", b: "inet:campus", medium: fiber, speed: 1G}
+  - {id: l-inet-www, a: "inet:www", b: "www:eth0", medium: fiber, speed: 10G}
   - {id: l-dist-acc1, a: "dist1:a1", b: "acc1:up", medium: fiber, speed: 10G}
   - {id: l-dist-acc2, a: "dist1:a2", b: "acc2:up", medium: fiber, speed: 10G}
   - {id: l-acc1-ap1, a: "acc1:ap", b: "ap1:eth0", speed: 1G}
@@ -300,6 +334,7 @@ expectations:
     service: tcp/22
     enforce: policy
   - {id: guest-dns, name: Guests resolve names, expect: available, from: visitor, to: srv, service: udp/53}
+  - {id: staff-web, name: Staff reach web sites through the proxy, expect: available, from: laptop1, to: www, service: tcp/443}
   - {id: staff-dns, name: Staff resolve names, expect: available, from: laptop1, to: srv, service: udp/53}
 
 views:

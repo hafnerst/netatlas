@@ -9,13 +9,14 @@
 # denied (default action). To the firewall itself, from the Internet, only
 # the branch's IPsec is permitted (the input filter group to-fw).
 #
-# A shopper's request to 203.0.113.2:443 is forwarded to rproxy (a server
-# with the Proxy service, reverse mode); the proxy ends the connection and
+# A shopper's request to 203.0.113.2:443 is forwarded to rproxy (a Proxy in
+# reverse mode, which publishes the shop); the proxy ends the connection and
 # opens its own to the load balancer's virtual service, whose Load balancing
 # spreads it over its two backends (the Application service, port 8443).
 # An inline IPS between the firewall and the DMZ switch inspects what passes
 # and blocks Telnet (its Inspection). The NAS serves NFS (the Storage
-# service) to the branch over the VPN. Every service is chosen and written:
+# service) to the branch over the VPN. The branch's fiber ends at a media
+# converter, br-mc, in front of its router's copper port. Every service is chosen and written:
 # nothing is enabled by default.
 #
 # Simulate ▾ → Start simulation…: the shopper's test goes through DNAT, the
@@ -207,15 +208,15 @@ devices:
       - {id: p4, vlans: 1}
       - {id: p5, vlans: 1}
   - id: rproxy
-    type: server
+    type: proxy
+    kind: virtual
     role: dmz
     group: dmz
     services:
       proxy:
         mode: reverse
-        listener: 443
-        upstream: 10.50.0.20
-        upstream_port: 8443
+        published:
+          - {name: Web shop, port: 443, servers: [lb], server_port: 8443}
     interfaces:
       - {id: eth0, ip: 10.50.0.10/24}
     routes:
@@ -257,6 +258,14 @@ devices:
       - {id: eth0, ip: 10.60.0.50/24}
     routes:
       - {prefix: 0.0.0.0/0, via: 10.60.0.1, name: default gateway}
+  - id: br-mc
+    label: br-mc (fiber to copper)
+    type: media_converter
+    kind: copper_fiber
+    group: branch
+    port_pairs:
+      - {a: fiber, b: copper}
+    interfaces: [fiber, copper]
   - id: br-rtr
     type: router
     role: ce
@@ -287,7 +296,8 @@ devices:
 
 links:
   - {id: l-hq, a: "fw:outside", b: "inet:hq", medium: fiber, speed: 1G}
-  - {id: l-branch, a: "inet:branch", b: "br-rtr:wan", medium: fiber, speed: 100M}
+  - {id: l-branch, a: "inet:branch", b: "br-mc:fiber", medium: fiber, speed: 100M}
+  - {id: l-br-mc, a: "br-mc:copper", b: "br-rtr:wan", medium: copper, speed: 100M}
   - {id: l-shopper, a: "inet:shopper", b: "shopper:eth0"}
   - {id: l-fw-ips, a: "fw:dmz", b: "ips:north", speed: 10G}
   - {id: l-ips-sw, a: "ips:south", b: "dmz-sw:p1", speed: 10G}
@@ -307,4 +317,4 @@ relations:
     protocol: ipsec
     label: IKEv2 site-to-site
     endpoints: ["fw:st0", "br-rtr:st0"]
-    over: [l-hq, l-branch]
+    over: [l-hq, l-branch, l-br-mc]

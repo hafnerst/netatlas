@@ -79,11 +79,17 @@ export function readServiceBlock(r: Reader, c: Ctx, n: YNode | undefined, path: 
       }
     }
   }
+  // (a Wireless LAN controller's function has nothing to configure: it runs without being written)
+  const wc = serviceDef('wireless_controller') as SvcDef;
+  if (isBuiltIn(wc, dev) && !(dev.appServices && dev.appServices.has(wc.id))) {
+    if (!dev.appServices) dev.appServices = new Map();
+    dev.appServices.set(wc.id, { id: wc.id, values: {}, lists: {}, line: devNode.line });
+  }
   // the built-in functions whose configuration must be written (the VPN gateway and Domain separation say it themselves)
   for (const def of SERVICES) {
     if (!def.required || !isBuiltIn(def, dev) || def.id === 'vpn' || def.id === 'separation') continue;
     if (m && get(m, def.id) !== undefined) continue;
-    c.error(m || devNode, `${path}.${def.id}`, `${def.label} is built into "${dev.id}" and needs its configuration: ${def.id === 'wireless' ? 'its Wi-Fi networks, each with its SSID, its VLAN (or untagged) and its radio' : 'its required fields'}`, { key: def.id });
+    c.error(m || devNode, `${path}.${def.id}`, `${def.label} is built into "${dev.id}" and needs its configuration: ${def.id === 'wireless' ? 'its Wi-Fi networks, each with its SSID, its VLAN (or untagged) and its radio' : def.id === 'proxy' ? 'whether it is a forward or a reverse proxy, and its listener port or published services' : 'its required fields'}`, { key: def.id });
   }
   return nodes;
 }
@@ -101,6 +107,7 @@ function readGeneric(r: Reader, c: Ctx, def: SvcDef, n: YNode, path: string, nod
     if (!items.length && l.required) c.error(m || n, `${path}.${l.key}`, `${def.label} needs its ${l.label.toLowerCase()}: at least one ${l.item}`, { key: l.key });
     // (an optional list that is not written stays absent)
     if (!items.length && !l.required && isNull(ln)) continue;
+    if (l.when && inst.values.mode !== undefined && !l.when(inst.values)) c.error(ln as YNode, `${path}.${l.key}`, `"${l.key}" does not apply to this ${String(inst.values.mode)} ${def.label.toLowerCase()} — delete it`);
     inst.lists[l.key] = [];
     items.forEach((it, k) => {
       const ip = `${path}.${l.key}[${k}]`;
@@ -110,7 +117,20 @@ function readGeneric(r: Reader, c: Ctx, def: SvcDef, n: YNode, path: string, nod
       inst.lists[l.key].push(readParams(r, c, l.params, im, it, ip, nodes, `${l.item} ${k + 1}`));
     });
   }
+  if (def.id === 'proxy') checkProxy(c, inst, m || n, m ? get(m, 'published') : undefined, path);
   return inst;
+}
+
+/** A reverse proxy publishes something, and each of its ports leads to one service. */
+function checkProxy(c: Ctx, inst: ServiceInstance, at: YNode, list: YNode | undefined, path: string): void {
+  if (inst.values.mode !== 'reverse') return;
+  const items = inst.lists.published || [];
+  if (!items.length && inst.values.upstream === undefined) c.error(at, `${path}.published`, 'A reverse proxy needs what it publishes: at least one published service', { key: 'published' });
+  const ports = new Set<unknown>(inst.values.upstream !== undefined ? [inst.values.listener] : []);
+  items.forEach((x, k) => {
+    if (x.port !== undefined && ports.has(x.port)) c.error(list && list.kind === 'seq' ? list.items[k] : at, `${path}.published[${k}].port`, `port ${String(x.port)} is published twice: each port leads to one service`);
+    ports.add(x.port);
+  });
 }
 
 /** The parameters of a service (or one entry), checked by type; required ones (always, or by the others' values) are errors when missing. */

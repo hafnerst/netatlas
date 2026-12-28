@@ -885,8 +885,13 @@ a load balancer's health check is a TCP connect check (the handshake
 completed, then a RST);
 tests use fixed sizes (a 120-byte request, a 1460-byte
 answer). Load balancers and proxies relay TCP only (UDP to them is answered
-by themselves); a reverse proxy and a load balancer relay one connection
-each way; a forward proxy without a parent is reported as a limitation.
+by themselves); each client connection gets one of its own to a server. A
+forward proxy serves the devices in its `clients`, for TCP 80 and 443 only:
+no proxy auto-configuration, no login, no caching, no TLS inspection. An
+application of the model that connects by itself (its register polling, its
+MQTT session) does not use the proxy. A modem's access line (DSL, cable, GPON,
+LTE) is a cable with its speed and latency: its own protocols and signal levels
+are not modeled.
 Service traffic of relations (DNS, NTP, syslog …) is sent at a fixed
 demonstration interval. An application that starts with the simulation
 starts 3 s after the start or, when its device is not operational then

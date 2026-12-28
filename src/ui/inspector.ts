@@ -1921,6 +1921,8 @@ export class Editor {
       case 'wireless':
         return spec([], '');
       case 'load_balancing':
+      case 'proxy':
+      case 'wireless_controller':
       case 'inspection': {
         const def = serviceDef(part.key) as SvcDef;
         return spec(this.serviceFields(base.concat('services', def.id), def, index), this.serviceSaid(base.concat('services', def.id), def).join(' · ') || 'nothing set', def.help);
@@ -5269,7 +5271,9 @@ export class Editor {
     if (note) card.appendChild(supportNote(this.d, def.support, def.label));
     // a managed network device has one list of NTP servers, in its Configuration: the service's own shows only while it is written
     const oneList = def.id === 'ntp' && !!settingsClass({ type: doc.text(['devices', devIndex, 'type']) || '' });
-    for (const prm of def.params.filter((x) => !x.advanced)) {
+    // (a value that does not apply here shows only while it is written, with its problem)
+    const vals = this.valuesAt(p);
+    for (const prm of def.params.filter((x) => !x.advanced && (!x.when || x.when(vals) || doc.get(p.concat(x.key)) !== undefined))) {
       if (oneList && prm.key === 'upstreams') {
         if (doc.get(p.concat('upstreams')) === undefined) {
           card.appendChild(this.derivedField('Upstream servers', 'ntp-one-list', [this.e('button', { type: 'button', class: 'ref', 'data-act': 'ntp-servers', 'data-index': String(devIndex) }, ['NTP servers'])], 'Set in its Configuration, under Monitoring.'));
@@ -5309,6 +5313,9 @@ export class Editor {
       const lp = p.concat(l.key);
       const ln = doc.get(lp);
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
+      const fits = !l.when || l.when(vals);
+      if (!fits && ln === undefined) continue;
+      for (const x of [...doc.issuesAt(lp)].filter(() => !n)) card.appendChild(this.issueMsg(x));
       for (let j = 0; j < n; j++) {
         const ip = lp.concat(j);
         // a list item (a NAT rule …): folded to a summary row of its values, like a scope or an interface
@@ -5321,7 +5328,7 @@ export class Editor {
         if (this.open.has(sk) || doc.issuesAt(ip, true).length) sub.setAttribute('open', '');
         card.appendChild(sub);
       }
-      card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': l.item }, [`+ Add ${l.item}`])]));
+      if (fits) card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': l.item }, [`+ Add ${l.item}`])]));
     }
     return Array.prototype.slice.call(card.children) as HTMLElement[];
   }

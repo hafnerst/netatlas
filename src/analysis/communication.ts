@@ -272,7 +272,8 @@ function proxiedCheck(model: Model, own: CommCheck, snap: AnalysisSnapshot | nul
     const evaluated = layers.filter((l) => l.id !== 'runtime');
     const out: CommCheck = { ...base, request: own.request, service: own.service, serviceSource: own.serviceSource, to: own.to, layers, legs: own.legs.concat(legs), verdict: allOf(evaluated.map((l) => l.verdict)), headline: '' };
     for (const x of legs) out.remedies = out.remedies.concat(x.check.remedies);
-    out.headline = headlineOf(out, evaluated);
+    // (what fails before the proxy fails towards the proxy, not towards the destination behind it)
+    out.headline = headlineOf({ ...out, to: base.to }, evaluated);
     return out;
   };
   // ---- the client's forward proxy, and that proxy's parents

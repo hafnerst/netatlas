@@ -527,7 +527,20 @@ export const TYPE_HINTS: { readonly [written: string]: ReadonlyArray<{ type: str
   gps_antenna: [{ type: 'sensor', kind: 'gnss_antenna' }],
   gnss_antenna: [{ type: 'sensor', kind: 'gnss_antenna' }],
   io: [{ type: 'io_module' }],
-  converter: [{ type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
+  converter: [{ type: 'media_converter' }, { type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
+  forward_proxy: [{ type: 'proxy' }],
+  reverse_proxy: [{ type: 'proxy' }],
+  web_proxy: [{ type: 'proxy' }],
+  wlc: [{ type: 'wireless_controller' }],
+  wlan_controller: [{ type: 'wireless_controller' }],
+  ont: [{ type: 'modem', kind: 'fiber_ont' }],
+  dsl_modem: [{ type: 'modem', kind: 'dsl' }],
+  cable_modem: [{ type: 'modem', kind: 'cable' }],
+  lte_modem: [{ type: 'modem', kind: 'mobile' }],
+  '5g_modem': [{ type: 'modem', kind: 'mobile' }],
+  network_tap: [{ type: 'tap' }],
+  fiber_converter: [{ type: 'media_converter' }],
+  extender: [{ type: 'repeater' }],
 };
 
 /** The closest types for a value that is not a type ("drive (kind: stepper)"), or [] (case, spaces and hyphens ignored). */

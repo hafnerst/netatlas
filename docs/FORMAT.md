@@ -62,8 +62,13 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 ### Changes since 0.1.14
 
-Everything here is new and optional ([PPPoE](#pppoe)):
+Everything here is new and optional ([PPPoE](#pppoe),
+[Proxies](#proxies)):
 
+* the [device types](#device-types) `proxy`, `wireless_controller`, `modem`,
+  `tap`, `media_converter` and `repeater`;
+* `clients`, `published` and `allowed` in `services.proxy`. A reverse proxy
+  needs a published service, or its `upstream` as before;
 * `ipv4: pppoe` on an interface, with its login under `pppoe`;
 * the service `pppoe` of a router or firewall: the provider's side;
 * the [consistency checks](#consistency-checks) `pppoe-no-server` and
@@ -1259,6 +1264,12 @@ row.
 | Firewall | `firewall` | `ngfw`, `utm`, `cloud_firewall`, `other` | `routed`, `transparent` | routes with its policy; transparent: bridges its data ports with its policy |
 | Access point | `ap` | `indoor`, `outdoor`, `mesh`, `bridge`, `other` | `standalone`, `controller` | bridges its wireless side to its wired side (Wireless access) |
 | Load balancer | `load_balancer` | `hardware`, `virtual`, `other` | | routes; ends client connections and passes them to its pool |
+| Proxy | `proxy` | `hardware`, `virtual`, `other` | | a host; ends client connections and opens its own, as a [forward or reverse proxy](#proxies) |
+| Wireless LAN controller | `wireless_controller` | `hardware`, `virtual`, `other` | | a host; controls the access points that name it (Wireless controller) |
+| Modem | `modem` | `dsl`, `cable`, `fiber_ont` (fiber ONT), `mobile` (LTE / 5G), `other` | | passes traffic between its paired ports: the access line and the router behind it (bridge mode) |
+| Network TAP | `tap` | `passive`, `active`, `other` | | passes traffic between its paired ports and copies it to its monitor ports |
+| Media converter | `media_converter` | `copper_fiber`, `fiber_mode` (multimode to single-mode), `other` | | passes traffic between its paired ports |
+| Repeater | `repeater` | `copper`, `fiber`, `other` | | passes traffic between its paired ports |
 | IDS/IPS | `ids_ips` | `appliance`, `virtual`, `other` | `inline`, `passive` | inline: passes traffic between its paired ports, may drop it; passive: receives copies, forwards nothing |
 | VPN gateway | `vpn_gateway` | `hardware`, `virtual`, `remote_access`, `other` | | ends its VPNs; forwards only to and from them |
 | Security gateway | `security_gateway` | `cross_domain`, `red_black`, `it_ot`, `other` | | transfers between exactly two domains only what its policy permits, the way its implementation does it |
@@ -1331,17 +1342,19 @@ drives, I/O modules, instruments, power, adapters, connection boxes and
 components (8); actuators, sensors, detectors and sources (9). A role or
 `tier` places it elsewhere.
 
-There is no generic gateway and no proxy type any more. What was written as
-one is converted by what it does: a VPN gateway becomes a **VPN gateway**
-(`vpn_gateway`, with its VPN gateway function); a NAT gateway a **router**; a
-public cloud's gateway a **router** of kind `cloud_gateway` in its cloud
-group; a protocol or OT gateway a **System** with its purpose (usually
-`l3_forwarder`), unless it is a cross-domain boundary, which is a
-**Security gateway**; a forward or reverse proxy a **server**, **VM** or
-**container** (the Proxy service comes with the service registry). The
-values `gateway`, `proxy` and `hypervisor` are unknown types whose errors
-say so. There is no hypervisor type either: a hypervisor is a **server with
-the Hypervisor service** (see [Virtualization](#virtualization-hypervisors-vms-and-containers)).
+A modem, network TAP, media converter and repeater have no address and no
+settings: what they do is in their [port pairs](#port-pairs). A modem that
+routes (most home routers) is a **Router** of kind `cpe`.
+
+There is no generic gateway type. What was written as one is converted by
+what it does: a VPN gateway becomes a **VPN gateway** (`vpn_gateway`, with
+its VPN gateway function); a NAT gateway a **router**; a public cloud's
+gateway a **router** of kind `cloud_gateway` in its cloud group; a protocol
+or OT gateway a **System** with its purpose (usually `l3_forwarder`), unless
+it is a cross-domain boundary, which is a **Security gateway**. The values
+`gateway` and `hypervisor` are unknown types whose errors say so. There is
+no hypervisor type either: a hypervisor is a **server with the Hypervisor
+service** (see [Virtualization](#virtualization-hypervisors-vms-and-containers)).
 
 #### Kinds
 
@@ -1405,11 +1418,11 @@ an error, and does nothing):
 | `purpose` | Name | What it does | Icons (`icon`) |
 |---|---|---|---|
 | `host` | Host | sends and receives, forwards nothing (a console server, a controller appliance, a building management system) | `system`, `console`, `controller` |
-| `l2_forwarder` | Layer 2 forwarder | bridges its ports, by VLAN where its ports have VLANs (a media converter, an industrial bridge, a point-to-point radio) | `bridge`, `radio`, `converter` |
+| `l2_forwarder` | Layer 2 forwarder | bridges its ports, by VLAN where its ports have VLANs (an industrial bridge, a point-to-point radio, a converter that switches) | `bridge`, `radio`, `converter` |
 | `l3_forwarder` | Layer 3 forwarder | routes; may run routing protocols (a protocol gateway, a routed WAN optimizer) | `protocol_gateway`, `router` |
 | `inline` | Inline | passes traffic between its paired ports, may delay or drop it, one way if a pair says so (a WAN optimizer, an inline encryptor, a simplified data diode) | `inline`, `diode` |
 | `passive_monitor` | Passive monitor | receives copies, forwards nothing (a sensor, a monitoring probe) | `sensor` |
-| `pass_through` | Pass-through | joins its paired ports physically, without an IP stack (a patch panel, a splice, a passive optical part, a TAP) | `patch`, `tap` |
+| `pass_through` | Pass-through | joins its paired ports physically, without an IP stack (a patch panel, a splice, a passive optical part) | `patch`, `tap` |
 | `external_network` | External network | an opaque transit, crossed as one hop (a private carrier, a partner network) | `cloud` |
 
 Its `kind_label` names what it is ("Industrial protocol gateway"), its
@@ -1446,6 +1459,12 @@ interfaces, cables, VLANs, routes and policy.
 | Access point · Standalone |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Access point · Controller-managed |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Load balancer |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |
+| Proxy | ✓ |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |
+| Wireless LAN controller | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Modem |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
+| Network TAP |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
+| Media converter |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
+| Repeater |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
 | IDS/IPS · Inline |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | IDS/IPS · Passive |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | VPN gateway |  |  | ✓ |  |  |  |  |  |  |  | terminates; only via its VPN |  |  | ✓ |  |
@@ -1490,6 +1509,52 @@ ports without an IP stack; *external transit*: an opaque network crossed as
 one hop; *session break*: ends connections and starts its own (a load
 balancer, a protocol break); *routing protocols*: may run OSPF, BGP and the
 others.
+
+#### Proxies
+
+A proxy never forwards packets. It ends a client's TCP connection and opens
+one of its own. The device type **Proxy** has this built in; a server, VM,
+container or routed firewall can run it as a service with the same keys.
+
+```yaml
+- id: web-proxy                 # forward: the clients reach out through it
+  type: proxy
+  services:
+    proxy:
+      mode: forward
+      listener: 3128
+      clients: [pc1, pc2]       # devices that use it
+      allowed:                  # optional: nothing else is opened
+        - {destination: any, port: 443}
+        - {destination: 203.0.113.0/24}
+      upstream: 10.0.9.5        # optional: a parent proxy
+      upstream_port: 8080
+- id: rproxy                    # reverse: it stands in front of servers
+  type: proxy
+  services:
+    proxy:
+      mode: reverse
+      published:
+        - {name: Web shop, port: 443, servers: [web1, web2], server_port: 8443}
+```
+
+* **Forward.** A connection of one of its `clients` to TCP port 80 or 443
+  goes to the proxy's listener instead. The proxy then connects to the
+  address that was asked for, or to its parent. A client's other ports, and
+  devices that are not in `clients`, go directly. If several proxies name a
+  client, the first by id serves it.
+* **Allowed destinations.** Without `allowed`, a forward proxy opens every
+  destination. With it, only what a row names: an address, a network or
+  `any`, and optionally one port. The proxy answers anything else with an
+  error, and the client's test fails with it.
+* **Reverse.** Each published service leads from one port to its `servers`,
+  one after the other. Servers that are off are left out. `server_port` is
+  the published port when it is not written. The older form, one `listener`
+  with one `upstream` address, still works.
+
+The communication check (Trace path) and the simulation decide this in the
+same way. The check shows both connections: the client's to the proxy, and the
+proxy's own.
 
 #### Port pairs
 
@@ -2563,12 +2628,12 @@ boundary.
 | AAA | `aaa` | AAA |  | Server, Virtual machine, Container |  |
 | Syslog collector | `syslog` | LOG |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
 | Monitoring | `monitoring` | MON |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
-| Proxy | `proxy` | PRX |  | Server, Virtual machine, Container, Firewall | a transparent firewall forwards no IP of its own: make it routed |
+| Proxy | `proxy` | PRX | Proxy (its configuration required) | Server, Virtual machine, Container, Firewall | a transparent firewall forwards no IP of its own: make it routed |
 | Load balancing | `load_balancing` | LB | Load balancer | Server, Virtual machine, Container |  |
 | VPN gateway | `vpn` | VPN | VPN gateway (its configuration required) | Router, Firewall, Server, Virtual machine | a transparent firewall forwards no IP of its own: make it routed |
 | NAT | `nat` | NAT |  | Router, Switch, Firewall, Load balancer, VPN gateway, Virtual machine, System | NAT is a Layer 3 forwarder’s: it routes nothing |
 | Wireless access | `wireless` | WIFI | Access point (its configuration required) | Router |  |
-| Wireless controller | `wireless_controller` | WLC |  | Server, Virtual machine, System | only a System whose purpose is Host runs services |
+| Wireless controller | `wireless_controller` | WLC | Wireless LAN controller | Server, Virtual machine, System | only a System whose purpose is Host runs services |
 | Hypervisor | `hypervisor` | HV |  | Server |  |
 | Container engine | `container_engine` | CTR |  | Server, Virtual machine |  |
 | Storage service | `storage` | STOR |  | Storage, Server, Virtual machine |  |
@@ -2588,10 +2653,10 @@ The parameters of the services without a section of their own:
 | `aaa` | **`protocol`** (`radius`, `tacacs`), **`secret`** (a placeholder), `clients` (devices) | each client's authentication request and the answer; listens on UDP 1812 (TACACS+: TCP 49) |
 | `syslog` | `port` (514, with TLS 6514), `transport` (`udp`, `tcp`, `tls`), `senders` (devices) | its senders' messages (one way), besides its syslog relations; TLS as its TCP connection, without certificates or encryption |
 | `monitoring` | **`targets`** (devices), `icmp_interval`, `snmp_interval` | polls each target by SNMP (and the ICMP probes of the monitoring attributes) |
-| `proxy` | **`mode`** (`forward`, `reverse`), **`listener`** (port), `upstream` (address; **required for a reverse proxy**), `upstream_port` | ends the client's connection at its listener and opens its own to the upstream; the answer goes back on the first connection |
+| `proxy` | **`mode`** (`forward`, `reverse`), `listener` (port; **required for a forward proxy** and with `upstream`), `clients` (devices; forward), `upstream` (address), `upstream_port`, `published` (reverse: `name`, `port`, `servers`, `server_port`), `allowed` (forward: `destination`, `port`) | ends the client's connection and opens its own; the answer goes back on the first connection ([Proxies](#proxies)); listens on its listener and published ports |
 | `load_balancing` | `virtual_address`, `port`, `backends` (devices), `algorithm`, `snat` | its backends (else its service relations' servers) are its pool: health checks, the algorithm, persistence. `virtual_address` and `snat` are not simulated: clients connect to an address of its interfaces, and backends always see the load balancer's own |
 | `nat` | `enabled`; the rules are the device's [`nat_rules`](#rulesets-the-acl--firewall-policy-and-the-nat-rules), which also say its inside and outside | translates by its NAT rules on the way out (SNAT, PAT) and forwards outside ports in (DNAT), the replies translated back; the path tracer notes the translation |
-| `wireless_controller` | none (`wireless_controller: {}`): it manages every access point whose `services.wireless.controller` names it | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
+| `wireless_controller` | none (`wireless_controller: {}`; a Wireless LAN controller needs no entry): it manages every access point whose `services.wireless.controller` names it | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
 | `storage` | **`protocols`** (`nfs`, `smb`, `iscsi`) | listens on TCP 2049, 445, 3260 |
 | `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 5.0 broker: [MQTT](#mqtt-broker-and-clients) |
 | `applications` | a list: [Applications](#applications-servicesapplications) | each listener, client and periodic sender |
