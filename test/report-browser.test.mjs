@@ -48,7 +48,7 @@ test('Export → Design report ▸ HTML… and PDF…, Cable and port plan ▸ H
         return true;
       })()`);
       await page.settle(250);
-      assert.equal(await page.eval(`!!netatlas.session && netatlas.session.model.devices.length`), 12, `the model opened (${theme})`);
+      assert.equal(await page.eval(`!!netatlas.session && netatlas.session.model.devices.length`), 15, `the model opened (${theme})`);
       const before = await page.eval(`document.querySelector('#viewport').innerHTML.length`);
       for (const [sel, name, type, toast] of ITEMS) {
         const n0 = (await page.eval(`window.__saved.length`)) | 0;
