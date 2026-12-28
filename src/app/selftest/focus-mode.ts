@@ -24,8 +24,8 @@ export async function focusMode(ctx: SelfTestContext): Promise<void> {
     const shown = all();
     check(
       'Shift+F focuses on the selection: only it and what is one cable away are drawn; a banner names it, the hops, how many devices are shown and that positions are temporary',
-      !banner.hidden && shown === 5 && shown < total && /Focus: hq-fw/.test(q('#mode-text')!.textContent || '') && /1 hop \(cables\)/.test(q('#mode-text')!.textContent || '') && /5 of 15 devices/.test(q('#mode-text')!.textContent || '') && /temporary and are not saved/.test(q('#mode-text')!.textContent || '') &&
-        (q('#filter-hint') as HTMLElement).hidden && /5 of 15/.test(q('#devices-count')!.textContent || ''),
+      !banner.hidden && shown === 5 && shown < total && /Focus: hq-fw/.test(q('#mode-text')!.textContent || '') && /1 hop \(cables\)/.test(q('#mode-text')!.textContent || '') && /5 of 16 devices/.test(q('#mode-text')!.textContent || '') && /temporary and are not saved/.test(q('#mode-text')!.textContent || '') &&
+        (q('#filter-hint') as HTMLElement).hidden && /5 of 16/.test(q('#devices-count')!.textContent || ''),
       `${shown}/${total} ${q('#mode-text')!.textContent}`,
     );
     check('the banner’s controls: one hop fewer is unavailable at 1, one more and Exit are available; Focus itself is unavailable (already focused)', (q('#focus-fewer') as HTMLButtonElement).disabled && !(q('#focus-more') as HTMLButtonElement).disabled && !(q('#focus-exit') as HTMLButtonElement).disabled && zf.disabled);

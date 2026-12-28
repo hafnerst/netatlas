@@ -33,6 +33,8 @@ export interface Capabilities {
   externalTransit: boolean;
   /** physical continuity between paired ports, without an IP stack (a patch panel, a TAP) */
   passThrough: boolean;
+  /** a pass-through device with electronics of its own: it boots, and it can be powered off (a modem, a media converter; not a patch panel or a TAP) */
+  poweredPassThrough: boolean;
   /** may run guests: VMs (the Hypervisor service) and / or containers (the Container engine) */
   canHostGuests: { vms: boolean; containers: boolean };
   /** is a guest: it needs a host and has no ports of its own */
@@ -116,6 +118,7 @@ const NONE: Capabilities = {
   passiveCopy: false,
   externalTransit: false,
   passThrough: false,
+  poweredPassThrough: false,
   canHostGuests: { vms: false, containers: false },
   canBeGuest: null,
   vpnTermination: false,
@@ -197,6 +200,16 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true, settingsClass: 'appliance' };
     case 'load_balancer':
       return { ...ROUTER, sessionBreak: true, loadBalancing: true, settingsClass: 'appliance_l3' };
+    case 'proxy':
+      // ends its clients' connections and opens its own: no packet is ever forwarded through it
+      return { ...HOST, sessionBreak: true, settingsClass: 'appliance' };
+    case 'wireless_controller':
+      return { ...HOST, settingsClass: 'appliance' };
+    case 'line_device':
+      // a modem, media converter or repeater: a bridge between two ports, frame for frame (a modem that routes is a router, kind CPE)
+      return { passThrough: true, poweredPassThrough: true, l2Transit: true, needsPortPairs: true };
+    case 'pass_through':
+      return { passThrough: true, l2Transit: true, needsPortPairs: true };
     case 'ids_ips':
       return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
     case 'vpn_gateway':

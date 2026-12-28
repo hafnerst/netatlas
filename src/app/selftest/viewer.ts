@@ -267,7 +267,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     const vis = (sel: string): boolean => !!q(sel) && (q(sel) as HTMLElement).offsetParent !== null;
     check(
       'top-right diagram controls: Devices (all selected), Device types (all), Labels, Groups / Locations, in both views; Networks, Routes and Automatic connections only in the logical view; no Underlay, Endpoints or Servers switches',
-      /^Devices: all \(15\)/.test(right[0] || '') && /^Device types: All/.test(right[1] || '') && right[2] === 'Labels' && right[3] === 'Groups / Locations' && right[4] === 'Networks' && right[5] === 'Routes' && right[6] === 'Automatic connections' && right.length === 7 && !vis('#opt-auto') && (q('#opt-auto') as HTMLInputElement).checked && !q('#opt-underlay') &&
+      /^Devices: all \(16\)/.test(right[0] || '') && /^Device types: All/.test(right[1] || '') && right[2] === 'Labels' && right[3] === 'Groups / Locations' && right[4] === 'Networks' && right[5] === 'Routes' && right[6] === 'Automatic connections' && right.length === 7 && !vis('#opt-auto') && (q('#opt-auto') as HTMLInputElement).checked && !q('#opt-underlay') &&
         (q('#opt-labels') as HTMLInputElement).checked && (q('#opt-groups') as HTMLInputElement).checked && vis('#opt-groups') && !vis('#opt-networks') && !vis('#opt-routes') && (q('#opt-routes') as HTMLInputElement).checked && !btn.disabled && hint.hidden && !s().isFiltered() &&
         !q('#opt-type-endpoint') && !q('#opt-type-server') && vis('#types-btn') && !(q('#types-btn') as HTMLButtonElement).disabled,
       right.join(' | '),
@@ -279,7 +279,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     btn.click();
     await tick();
     const boxes = (): HTMLInputElement[] => Array.prototype.slice.call(doc.querySelectorAll('#devices-list input[type="checkbox"]'));
-    check('the Devices panel lists every device, all selected, with Select all and Clear', !(q('#devices-panel') as HTMLElement).hidden && boxes().length === 15 && boxes().every((b) => b.checked) && btn.getAttribute('aria-expanded') === 'true' && !!q('#devices-all') && !!q('#devices-none'));
+    check('the Devices panel lists every device, all selected, with Select all and Clear', !(q('#devices-panel') as HTMLElement).hidden && boxes().length === 16 && boxes().every((b) => b.checked) && btn.getAttribute('aria-expanded') === 'true' && !!q('#devices-all') && !!q('#devices-none'));
     const keep = ['hq-rtr1', 'hq-rtr2', 'hq-fw', 'hq-core1', 'isp1-pe', 'inet'];
     for (const b of boxes()) {
       if (keep.indexOf(b.getAttribute('data-device') || '') >= 0) continue;
@@ -291,7 +291,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     check(
       'deselecting devices shows a filtered physical view of the 6 selected devices, with the temporary-positions hint and the count on the button',
       shownDevices().join() === keep.slice().sort().join() && !hint.hidden && (hint.textContent || '').indexOf('Filtered-view positions are temporary and are not saved in YAML.') >= 0 && hint.getAttribute('role') === 'status' &&
-        /Devices: 6 of 15/.test(btn.textContent || '') && btn.classList.contains('filtered') && /showing 6 of 15 devices/.test(q('#status')!.textContent || '') &&
+        /Devices: 6 of 16/.test(btn.textContent || '') && btn.classList.contains('filtered') && /showing 6 of 16 devices/.test(q('#status')!.textContent || '') &&
         !q('#viewport [data-ref="link:l-hq-isp2"]') && !!q('#viewport [data-ref="link:l-rtr1-fw"]') && !q('#viewport [data-ref="group:branch-muc"]') && !!q('#viewport [data-ref="group:hq-core"]'),
       shownDevices().join(),
     );
@@ -345,7 +345,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     await tick();
     check(
       'Select all restores the complete diagram exactly as it was, hides the hint and gives Auto-arrange its normal meaning back',
-      !s().isFiltered() && hint.hidden && JSON.stringify(Array.from(s().positionsFor('physical'))) === fullPhys && count('g.device') === 15 && /Devices: all \(15\)/.test(btn.textContent || '') && (q('#arrange-group') as HTMLElement).getAttribute('data-filtered') === null && /^The physical view is arranged with Default/.test(shown().desc) && app.exportText() === yaml,
+      !s().isFiltered() && hint.hidden && JSON.stringify(Array.from(s().positionsFor('physical'))) === fullPhys && count('g.device') === 16 && /Devices: all \(16\)/.test(btn.textContent || '') && (q('#arrange-group') as HTMLElement).getAttribute('data-filtered') === null && /^The physical view is arranged with Default/.test(shown().desc) && app.exportText() === yaml,
     );
     (q('#devices-panel') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   }

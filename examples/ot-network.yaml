@@ -7,8 +7,8 @@
 # always says what it does: host, Layer 2 or Layer 3 forwarder, inline,
 # passive monitor, pass-through or external network.
 #
-# Between the gateway and the cell switch sits a network TAP: a System that
-# is pass-through, with no IP stack. Its port pair net-a ↔ net-b carries the
+# Between the gateway and the cell switch sits a network TAP: it passes the
+# cable's traffic through, with no IP stack. Its port pair net-a ↔ net-b carries the
 # original traffic on unchanged; its monitor port mon gets a copy of what
 # passes (port_pairs: copy) and sends nothing back. The copy goes to ids, an
 # IDS/IPS in passive mode: it receives copies and never forwards anything.
@@ -74,11 +74,8 @@ devices:
       - {id: ot0, ip: 10.71.0.1/24}
   - id: tap
     label: tap-1
-    type: system
-    kind: other
-    kind_label: Network TAP
-    purpose: pass_through
-    icon: tap
+    type: tap
+    kind: passive
     group: cell
     port_pairs:
       - {a: net-a, b: net-b, copy: [mon]}

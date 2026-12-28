@@ -26,7 +26,7 @@ interfaces and addresses, cables with their speeds, zones drawn as groups.*
 
 ### Model
 
-* Add devices: [28 types](#what-each-device-type-can-do) in five categories.
+* Add devices: [34 types](#what-each-device-type-can-do) in five categories.
 * Give them interfaces, addresses, VLANs, routes, services and applications.
 * Connect them with cables. A cable can have connectors, adapters and media
   converters, or split into several legs.
@@ -242,12 +242,12 @@ what the model and the simulation define moves over it.
 
 ## What each device type can do
 
-There are 28 device types, in the five categories in which the editor offers
+There are 34 device types, in the five categories in which the editor offers
 them:
 
 | Category | Device types |
 |---|---|
-| [Network](#network) | Router, Switch, Access point, Load balancer, Cloud |
+| [Network](#network) | Router, Switch, Access point, Load balancer, Proxy, Wireless LAN controller, Modem, Network TAP, Media converter, Repeater, Cloud |
 | [Security](#security) | Firewall, IDS/IPS, VPN gateway, Security gateway |
 | [Compute](#compute) | Server, Virtual machine, Container, Storage, Endpoint |
 | [Equipment](#equipment) | Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component, GNSS receiver |
@@ -269,6 +269,12 @@ the network. [docs/FORMAT.md](docs/FORMAT.md#device-types) lists every kind.
 | Switch (`switch`) | Access, distribution, core, leaf | Bridges by VLAN with spanning tree, MAC learning, LACP/MLAG and IGMP/MLD snooping; as **Layer 3** also routes (VLAN interfaces, DHCP); ACL rows on both; **Unmanaged**: forwards every frame, no VLANs or configuration | A Layer 2 switch routes nothing; static path tracing does not apply spanning-tree blocking |
 | Access point (`ap`) | Wi-Fi access | Bridges its Wi-Fi networks (on VLANs) to its wired side; standalone or controller-managed | No radio model (channels, coverage, roaming); WPA is a label; traffic tunneled to a controller is not simulated |
 | Load balancer (`load_balancer`) | Service front end | Routes; ends client connections and passes them to its pool members; TCP health checks | Relays TCP only; one connection each way; no layer 7 rules or TLS offload |
+| Proxy (`proxy`) | Web access of clients, front end of servers | **Forward**: opens its clients' web connections, optionally only to allowed destinations or through a parent proxy; **Reverse**: publishes services and passes each connection to one of their servers | TCP only; no logins, caching or TLS inspection; it forwards no packets |
+| Wireless LAN controller (`wireless_controller`) | Central control of access points | Keeps the control channel to each access point that names it | No radio or firmware management; traffic tunneled to it is not simulated |
+| Modem (`modem`) | DSL, cable, fiber (ONT) or LTE/5G access line | Passes traffic between the line and the router behind it (bridge mode) | The line is a cable with speed and latency; a modem that routes is a Router |
+| Network TAP (`tap`) | Monitoring | Passes traffic between its paired ports and copies it to its monitor ports | Copies in one direction only: nothing comes back from a monitor port |
+| Media converter (`media_converter`) | Copper to fiber, multimode to single-mode | Passes traffic between its paired ports | No address, no settings |
+| Repeater (`repeater`) | Longer cable runs | Passes traffic between its paired ports | No address, no settings; cable lengths are not checked |
 | Cloud (`cloud`) | Internet, carrier, MPLS service, mobile network | An external network crossed as one Layer 3 hop with its latency and loss | Its inside is not modeled |
 
 ### Security
@@ -468,7 +474,7 @@ places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
 |---|---|---|---|
-| [`enterprise-wan.yaml`](examples/enterprise-wan.yaml) (IP) | HQ and two branches: IPsec, GRE and OSPF over internet uplinks, eBGP to two ISPs, VRRP, LACP, a WireGuard backup | Trace path (`T`) from `hq-fw` to `hq-log` (two equal-cost paths). In Analyze (`Shift+A`), turn `hq-core1` off and see what breaks. Start the simulation and watch the tunnels come up | Routing databases are abstracted; timing is modeled, not measured |
+| [`enterprise-wan.yaml`](examples/enterprise-wan.yaml) (IP) | HQ and two branches: IPsec, GRE and OSPF over internet uplinks, eBGP to two ISPs, VRRP, LACP, a WireGuard backup through an LTE modem | Trace path (`T`) from `hq-fw` to `hq-log` (two equal-cost paths). In Analyze (`Shift+A`), turn `hq-core1` off and see what breaks. Start the simulation and watch the tunnels come up | Routing databases are abstracted; timing is modeled, not measured |
 | [`ot-network.yaml`](examples/ot-network.yaml) (IP, industrial) | A PLC, HMI, MQTT broker, protocol gateway, TAP and passive IDS in an OT cell next to the IT side | Trace path from `hmi/poll` to the PLC; turn the broker off in Analyze and see which paths are lost; the saved experiment *Telemetry and polling while the cell cabinet is down* | Modbus TCP and other industrial protocols are application labels over TCP/UDP: their contents are not modeled |
 | [`vme-rack.yaml`](examples/vme-rack.yaml) (non-IP and mixed) | A VME64x crate. Its boards share a VMEbus backplane and an SRIO fabric. It also has MIL-STD-1553, CAN, RS-232, USB and Ethernet | Filter the physical view to IP or non-IP. Start the simulation and watch the illustrative traffic. **Send illustrative data** from the 1553 bus controller. Fail an interconnect and see where data stops | Interconnects carry illustrative data only (no bus protocol, arbitration or timing), and the IP side never uses them |
 

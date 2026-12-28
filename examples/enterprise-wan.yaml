@@ -5,7 +5,8 @@
 #   IPsec (encryption)  ->  GRE (tunnel)  ->  OSPF (routing adjacency)
 # plus eBGP to two ISPs, a WireGuard backup tunnel over LTE, VRRP, LACP,
 # syslog, and a custom protocol (MACsec) defined in the "protocols" section.
-# The Hamburg LTE uplink obtains its address by DHCP ("ipv4: dhcp"), and a
+# The Hamburg LTE uplink runs through a modem in bridge mode, ham-lte: the
+# router behind it obtains its address by DHCP ("ipv4: dhcp"). A
 # few devices have DNS names ("dns_names"), each associated with interfaces.
 #
 # Routing policy: hq-rtr1 originates a default route into OSPF; Hamburg
@@ -286,7 +287,7 @@ devices:
           - {action: deny}
     interfaces:
       - {id: wan0, ip: 192.0.2.34/29}
-      - {id: wan1, ipv4: dhcp, description: LTE backup modem}   # address assigned by the carrier
+      - {id: wan1, ipv4: dhcp, description: to the LTE modem}   # address assigned by the carrier
       - {id: lan0, ip: 10.30.0.1/24}
     logical_interfaces:
       - {id: Tunnel11, type: tunnel, ip: 172.16.11.2/30, mtu: 1400, source: wan0, destination: 203.0.113.2}
@@ -294,6 +295,14 @@ devices:
     routes:
       # the tunnel endpoint at HQ stays on the internet uplink (else OSPF would learn it over the backup tunnel itself)
       - {prefix: 203.0.113.2/32, interface: wan0, name: HQ tunnel endpoint}
+  - id: ham-lte                          # in bridge mode: the lease is ham-rtr's
+    label: ham-lte
+    type: modem
+    kind: mobile
+    group: branch-ham
+    port_pairs:
+      - {a: lte, b: lan}
+    interfaces: [lte, lan]
   - id: ham-sw
     label: ham-sw
     type: switch
@@ -319,7 +328,8 @@ links:
     cable: CID-0815
   - {id: l-muc-inet, a: "muc-rtr:wan0", b: inet, medium: copper, speed: 250M, label: VDSL 250M}
   - {id: l-ham-inet, a: "ham-rtr:wan0", b: inet, medium: fiber, speed: 1G, label: FTTH}
-  - {id: l-ham-lte, a: "ham-rtr:wan1", b: inet, medium: lte, speed: 150M, label: LTE backup}
+  - {id: l-ham-modem, a: "ham-rtr:wan1", b: "ham-lte:lan", medium: copper, speed: 1G}
+  - {id: l-ham-lte, a: "ham-lte:lte", b: inet, medium: lte, speed: 150M, label: LTE backup}
   # HQ (the core/access cables are trunks: each end lists the VLANs it permits)
   - {id: l-rtr1-fw, a: "hq-rtr1:ge-0/0/1", b: hq-fw:eth1, medium: copper, speed: 1G}
   - {id: l-rtr2-fw, a: "hq-rtr2:ge-0/0/1", b: hq-fw:eth2, medium: copper, speed: 1G}
@@ -428,7 +438,7 @@ relations:
     protocol: wireguard
     label: LTE backup
     endpoints: ["hq-rtr2:wg0", "ham-rtr:wg0"]
-    over: [l-ham-lte, l-isp2-inet, l-hq-isp2]
+    over: [l-ham-modem, l-ham-lte, l-isp2-inet, l-hq-isp2]
     attrs: {listen-port: 51820, persistent-keepalive: 25}
   - id: ospf-ham-backup
     protocol: ospf

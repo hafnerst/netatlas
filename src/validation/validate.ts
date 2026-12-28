@@ -1838,17 +1838,16 @@ function deviceType(r: Reader, m: YMap, dpath: string, c: Ctx): string {
   const t = r.field(m, 'type', dpath, 40);
   if (t === undefined) return NO_DEVICE_TYPE;
   if (isDeviceType(t)) return t;
-  // a hypervisor, a gateway or a proxy is no type of its own: say what models it
+  // a hypervisor or a gateway is no type of its own: say what models it
   const hints: { [t: string]: string } = {
     hypervisor: ' (a hypervisor is a server with the Hypervisor service: type: server, and services: hypervisor)',
     gateway: ' (a VPN endpoint is a vpn_gateway, a NAT or cloud gateway a router (kind: cloud_gateway), a protocol gateway a system with purpose: l3_forwarder, a boundary between security domains a security_gateway)',
-    proxy: ' (an application proxy is a server, vm or container; a boundary between security domains is a security_gateway)',
   };
   const renamed = formerNow('deviceType', 'value', t);
   // equipment written by what it is ("stepper_driver", "psu", "scope"): its closest type and kind
   const close = typeHint(t).map((x) => (x.kind ? `"${x.type}" (kind: ${x.kind})` : `"${x.type}"`));
   const nearest = close.length ? ` — did you mean ${close.join(' or ')}?` : '';
-  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 30);
+  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 40);
   c.error(get(m, 'type') as YNode, dpath + '.type', `unknown device type "${t}"${why}`);
   return NO_DEVICE_TYPE;
 }

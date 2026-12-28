@@ -16,6 +16,7 @@ import { Device, Model, TRANSFER_PROFILES, relationDevices } from '../model/type
 import { isContainer } from '../model/virtual';
 import { PortRule, parsePorts, portsMatch } from './ports';
 import { profileTransport, relationProfile } from './relation-profile';
+import { proxyOf, proxyPorts } from './proxy';
 import type { ParamValue } from './sim/params';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -62,8 +63,8 @@ export function serviceListeners(d: Device | undefined): Listener[] {
       const at = syslogListener(log.values);
       add(at.proto, at.port, 'Syslog collector');
     }
-    const px = s.get('proxy');
-    if (px && typeof px.values.listener === 'number') add('tcp', px.values.listener as number, 'Proxy');
+    const px = proxyOf(d);
+    for (const port of px ? proxyPorts(px) : []) add('tcp', port, 'Proxy');
     const lb = s.get('load_balancing');
     if (lb && typeof lb.values.port === 'number') add('tcp', lb.values.port as number, 'Load balancing');
     if (s.has('wireless_controller')) add('udp', 5246, 'Wireless controller');

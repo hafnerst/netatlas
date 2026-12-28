@@ -14,6 +14,16 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+* **Six network device types.**
+  * **Proxy**, as a forward or a reverse proxy. A forward proxy has clients,
+    allowed destinations and an optional parent proxy. A reverse proxy
+    publishes services, each with its servers.
+  * **Wireless LAN controller**, which its access points name.
+  * **Modem** (DSL, cable, fiber ONT, LTE/5G), **Network TAP**, **Media
+    converter** and **Repeater**, which pass traffic between their paired
+    ports.
+* Trace path and the simulation follow a connection through a proxy: they
+  show the client's connection and the proxy's own, and why one fails.
 * **PPPoE access lines.** An interface can get its address by PPPoE
   (`ipv4: pppoe`), as on most DSL lines. The provider's side is a new service
   of routers and firewalls, with its address pool, DNS servers and session
@@ -28,6 +38,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+* Examples use the new types: *Enterprise campus* (its wireless controller, and
+  a forward proxy for web access), *Internet edge* (its reverse proxy, a media
+  converter), *OT cell* (its TAP) and *Enterprise WAN* (an LTE modem).
+* The Proxy service of a server, VM, container or firewall has the same new
+  settings. Fields that do not apply to the chosen mode are hidden.
 * The example *Private house* dials in by PPPoE. The provider's access router
   gives it a new address every 24 hours, and its NAT rules name the interface.
 * The README is easier to read: *What you can do* is a set of short lists, and

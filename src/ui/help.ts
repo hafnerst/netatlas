@@ -238,7 +238,7 @@ const MANUAL: Section[] = [
     id: 'protocols',
     title: 'Run routing protocols on a device',
     steps: [
-      'Select a router, Layer 3 switch, firewall, load balancer, proxy or gateway. Its **Protocols** card lists what it runs.',
+      'Select a router, Layer 3 switch, firewall, load balancer or gateway. Its **Protocols** card lists what it runs.',
       'If its relations use a protocol it doesn’t run, a suggestion such as **+ Enable OSPF · used by ospf-13** enables it with one click. Otherwise choose one under **Enable a protocol…**.',
       'An interface that no OSPF relation ends at (a loopback, a user network) has its **Area** and **Passive** on its own card. A redundancy group\'s timers, preempt delay and tracked interface are under its **More…**.',
       'Fill in what the protocol requires: BGP’s **Local AS number**, OSPF’s **Router ID** (a loopback such as `lo0`, or an IPv4 address), IS-IS’s NET. Until then they are errors, here and in Problems.',
@@ -250,6 +250,17 @@ const MANUAL: Section[] = [
     ],
     notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, a switch (Layer 2 or Layer 3) or a firewall has an **ACL / firewall policy** category too, with its main switch: turning it on writes only that the policy is enabled; then choose the **Default action** (nothing is chosen for you). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. Switched off, it filters nothing and its rows are kept; not stated, its traffic is not evaluated. Every device that routes has a **NAT rules** category of its own, below the policy, with its switch; on and without rules yet, **Add the first NAT rule…** opens the same editor. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided (a DENY_REDIRECT row sends the traffic out of its egress port to the device at the far end of that cable); what is not evaluated (a firewall without a policy, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. On a Layer 2 switch the rows decide the IP traffic it bridges, its ports as ingress and egress, and **Stateful** is a toggle, off by default. A firewall or Layer 2 switch whose policy is on and has no rows yet offers **Propose rows from relations…**: the rows that would permit what the model’s relations carry through it, each to review and tick; the ticked ones are added (a missing default action becomes deny), in one undo step. Nothing is added by itself.'],
     figures: [['protocols', 'r3’s Protocols card: the suggestion to enable OSPF, BGP with its AS number, and Enable a protocol.']],
+  },
+  {
+    id: 'proxy',
+    title: 'Set up a proxy',
+    steps: [
+      'Add a device of the type **Proxy** and open its **Proxy** category in the **Edit** tab. (A server, VM, container or firewall can run a proxy too: switch it on under **Services**.)',
+      'Choose the **Mode**. A **Forward proxy** opens web connections for its **Clients**: enter its **Listener port** and the devices that use it. A **Reverse proxy** stands in front of servers: press **+ Add published service** and enter its port and its **Servers**.',
+      'A forward proxy may be limited: with **+ Add allowed destination** it opens only the addresses and ports you list. An **Upstream address** names a parent proxy.',
+      'Trace path from a client to a web server (`tcp/443`) shows both connections: the client’s to the proxy, and the proxy’s own. The simulation sends them the same way, and says why the proxy refused one.',
+    ],
+    notes: ['Only TCP ports 80 and 443 of the listed clients go through a forward proxy. A proxy forwards no packets: everything else needs a route.'],
   },
   {
     id: 'rulesets',
@@ -1000,7 +1011,7 @@ function supportSection(doc: Document): HTMLElement {
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['first-network', 'open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'auto-connections', 'device-settings', 'protocols', 'switches', 'checks'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'auto-connections', 'device-settings', 'protocols', 'proxy', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'gnss', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'saved-views', 'model-compare', 'experiments', 'trace', 'results', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'pppoe', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },

@@ -95,7 +95,16 @@ test('enterprise-wan: shorter, clearer cabling than with the provider group at t
   assert.ok(now.crossings < before.crossings, `crossings ${now.crossings} vs ${before.crossings}`);
   // measured with the previous release of the layout: length 7385, 16 crossings, 6 bends around devices
   // (the device boxes now also hold their interfaces' addresses, so the rows are a little further apart)
-  assert.ok(now.length < 7385 * 0.65, 'cable length: ' + now.length);
+  // (that network had no LTE modem: the length is compared without it, its cable straight to the router)
+  const plain = example('enterprise-wan.yaml')
+    .replace(/  - id: ham-lte [\s\S]*?(?=  - id: ham-sw)/, '')
+    .replace(/  - \{id: l-ham-modem.*\n/, '')
+    .replace('"ham-lte:lte"', '"ham-rtr:wan1"')
+    .replace('l-ham-modem, ', '');
+  const same = auto(plain);
+  assert.equal(same.devices.length, m.devices.length - 1);
+  const was = cabling(geometry(scene(same).root));
+  assert.ok(was.length < 7385 * 0.65, 'cable length: ' + was.length);
   assert.equal(now.crossings, 0, 'no two cables cross');
   assert.equal(now.bends, 0, 'no cable has to go around a device');
 });
