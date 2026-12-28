@@ -242,7 +242,7 @@ test('a cable ends at its ports (port-accurate), with the drawn route as its way
   }
   assert.ok(checked > 5);
   // a cable that bends: its corners are waypoints
-  const bent = phys.cells.find((c) => c.data && c.data.netatlas_ref === 'link:l-core-srv');
+  const bent = phys.cells.find((c) => c.data && c.data.netatlas_ref === 'link:l-core-srv2');
   assert.ok(kids(kids(bent.cell, 'mxGeometry')[0], 'Array').length === 1);
   // its label ("10G") rides on it
   assert.ok(phys.cells.some((c) => c.cell.attrs.parent === bent.id && c.cell.attrs.value === '10G'));

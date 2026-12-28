@@ -174,3 +174,27 @@ links:
     assert.ok(!ping(), 'nothing passes while it is off');
   });
 }
+
+test('a client depends on its proxy, a proxy on its parent and on the servers it publishes', () => {
+  const D = load('analysis/dependencies.js');
+  const of = (text) => D.serviceDependencies(model(text)).filter((x) => x.kind === 'proxy').map((x) => `${x.consumer} > ${x.options.map((o) => o.provider || '?').join(',')}`);
+  assert.deepEqual(of(NET(FWD + ', upstream: 10.3.0.2, upstream_port: 8080}', PARENT())), ['pc > px', 'px > p2']);
+  assert.deepEqual(of(NET(`{mode: reverse, published: [${SHOP}]}`)), ['px > w1,w2']);
+  const m = model(NET(FWD + '}'));
+  const dep = D.serviceDependencies(m).find((x) => x.kind === 'proxy');
+  assert.equal(D.evaluateDependency(m, dep).verdict, 'satisfied');
+});
+
+test('the scope of a communication through a proxy holds both connections', () => {
+  const X = load('analysis/exec-scope.js');
+  for (const [proxy, to, port] of [[FWD + '}', 'w1', 443], [`{mode: reverse, published: [${SHOP}]}`, 'px', 8443]]) {
+    const m = model(NET(proxy));
+    const scope = X.communicationScope(m, checkCommunication(m, { from: 'pc', to, service: `tcp/${port}` }));
+    for (const id of ['pc', 'r', 'px', 'sw', 'w1']) assert.ok(scope.devices.has(id), `${proxy}: ${id} in ${Array.from(scope.devices)}`);
+    const s = new Simulation(X.scopedModel(m, scope));
+    s.runTo(70000);
+    const t = s.sendTest({ from: 'pc', to, kind: 'tcp', port });
+    s.runTo(s.now + 8000);
+    assert.equal(t.ok, true, t.result);
+  }
+});
