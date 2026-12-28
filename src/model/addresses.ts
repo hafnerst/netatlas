@@ -30,6 +30,7 @@
  * address or prefix, or a MAC address. Free-form attrs are display-only, so
  * this is a display rule; nothing about the model changes.
  */
+import { runtimeIpv4, runtimeIpv4Label } from './pppoe';
 import { ServiceRegistry, usesRouterId } from './services';
 import { interfaceAddresses, interfaceVlanText, interfaceVlans } from './derive';
 import { autoIpv6 } from './ipv6';
@@ -180,8 +181,8 @@ export const LEASE_PLACEHOLDER = 'lease: assigned in a simulation';
 export const IPV6_PLACEHOLDER = 'IPv6 automatic: learned in a simulation (SLAAC/DHCPv6)';
 
 /** A lease as the diagram writes it ("10.1.1.50/24 (DHCP lease)"; a link-local fallback says so). */
-export function leaseText(addr: string, kind: 'dhcp' | 'link-local'): string {
-  return kind === 'link-local' ? `${addr} (link-local)` : `${addr} (DHCP lease)`;
+export function leaseText(addr: string, kind: 'dhcp' | 'link-local' | 'ppp'): string {
+  return `${addr} (${kind === 'link-local' ? 'link-local' : kind === 'ppp' ? 'PPPoE' : 'DHCP lease'})`;
 }
 
 /** One interface's entry: its name line, and the facts under it. */
@@ -204,12 +205,12 @@ function l3Lines(model: Model, i: Interface): Array<[string, LineField]> {
   const vlan = i.type === 'virtual' ? interfaceVlans(model, i).map((v) => 'VLAN ' + v).join(', ') : interfaceVlanText(interfaceAddresses(model, i.device, i.id));
   if (vlan) tags.push(vlan);
   if (i.vrf) tags.push('VRF ' + i.vrf);
-  if (i.dhcp) tags.push('DHCP client');
+  if (runtimeIpv4(i)) tags.push(runtimeIpv4Label(i) + ' client');
   // the tags line stands for the first of them that is written on the interface (a derived VLAN is not)
-  const tagField = i.vlan !== undefined && i.type === 'virtual' ? 'vlan' : i.vrf ? 'vrf' : i.dhcp ? 'dhcp' : '';
+  const tagField = i.vlan !== undefined && i.type === 'virtual' ? 'vlan' : i.vrf ? 'vrf' : runtimeIpv4(i) ? 'dhcp' : '';
   const out: Array<[string, LineField]> = tags.length ? [[tags.join(' · '), { field: tagField, value: '' }]] : [];
   // a DHCP client's address is leased at runtime: its line is reserved here (a simulation writes the lease into it)
-  const lease: Array<[string, LineField]> = i.dhcp ? [[LEASE_PLACEHOLDER, { field: 'lease', value: '' }]] : [];
+  const lease: Array<[string, LineField]> = runtimeIpv4(i) ? [[LEASE_PLACEHOLDER, { field: 'lease', value: '' }]] : [];
   // automatic IPv6: its line is reserved here (a simulation writes its address or its state into it)
   const v6: Array<[string, LineField]> = autoIpv6(i.ipv6) ? [[IPV6_PLACEHOLDER, { field: 'ipv6', value: '' }]] : [];
   const relay: Array<[string, LineField]> = i.dhcpRelay && i.dhcpRelay.length ? [[`DHCP relay → ${i.dhcpRelay.join(', ')}`, { field: 'dhcp_relay', value: '' }]] : [];

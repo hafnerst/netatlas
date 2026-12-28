@@ -31,6 +31,8 @@ export type SimBehaviour =
   | 'garp'
   /** DHCP: simulated from the servers' scopes and the clients (analysis/sim/netsvc.ts), no relation sessions */
   | 'dhcp-server'
+  /** PPPoE: simulated from the server's service and the clients (analysis/sim/pppoe.ts), no relation sessions */
+  | 'pppoe-server'
   | 'stp'
   | 'advert'
   | 'lacp'
@@ -956,6 +958,25 @@ export const SIM_PROFILES: readonly SimProfile[] = [
     failure: 'Without a server the client retries with backoff, then pauses; the lease ends at its expiry.',
     restore: 'The next DHCPDISCOVER or renewal reaches the server.',
   },
+  {
+    id: 'pppoe',
+    label: 'PPPoE',
+    group: 'Services',
+    behaviour: 'pppoe-server',
+    messages: [
+      { name: 'PADI / PADO', does: 'the client’s broadcast for an access concentrator, and its offer' },
+      { name: 'PADR / PADS', does: 'the client’s request for a session, and the session’s number' },
+      { name: 'Login / Address', does: 'PPP in one step: the login, then the address, the gateway and the DNS servers' },
+      { name: 'Echo-Request / Echo-Reply', does: 'LCP echoes every 30 s; three unanswered ones end the session' },
+      { name: 'PADT', does: 'the end of a session (its limit, or a reconnect)' },
+    ],
+    transport: 'Ethernet types 0x8863 (discovery) and 0x8864 (session)',
+    proto: 'PPPoE',
+    timers: [T('hello', 'LCP echo interval', 30, 'common default')],
+    states: ['Discovery', 'Request', 'Login', 'Up'],
+    failure: 'Without a server the client asks again, waiting up to a minute; a lost session takes its address with it.',
+    restore: 'The next PADI reaches the server; the client may get another address.',
+  },
   service('capwap', 'CAPWAP', 'UDP 5246', 'Echo Request', 'Echo Response', 30, 'the control channel between an access point and its wireless controller (RFC 5415 EchoInterval 30 s)', 'RFC 5415 EchoInterval (30 s)'),
   service('https', 'HTTPS', 'TCP 443', 'TLS Application Data (request)', 'TLS Application Data (response)', 30, 'web requests after the TCP and TLS handshakes'),
   service('netflow', 'NetFlow / IPFIX', 'UDP 2055 / 4739', 'Flow export', undefined, 60, 'flow records to the collector (one way)', 'common active timeout (60 s)'),
@@ -1027,6 +1048,7 @@ const BY_BEHAVIOUR: { [b: string]: Support } = {
   session: { level: 'modeled', does: 'A generic session: its profile’s handshake steps in order, its keepalives and its dead interval (WireGuard its own timers: the handshake sent again every 5 s for up to 90 s, a new one after 120 s, keys rejected after 180 s; SSL VPN over a TCP connection of the transport); traffic is encapsulated where the profile has a header.', not: SESSION_NOT },
   data: { level: 'modeled', does: 'Traffic is encapsulated in its header along the relation and decapsulated at the far end.', not: 'a control plane of its own (learning, signalling).' },
   service: { level: 'modeled', does: 'Requests (and their answers) cross the network at a demonstration interval between the relation’s ends: reachability, firewall policy and closed ports apply.', not: 'message contents and the server’s application logic.' },
+  'pppoe-server': { level: 'modeled', does: 'Discovery, the login, the address with its gateway and DNS servers, LCP echoes, the server’s session limit and the client’s reconnect, from the server’s service and the clients’ ipv4: pppoe; the MTU is 1492.', not: 'PPP’s option negotiation message by message, checking the credentials, RADIUS, IPv6 over PPP.' },
   'dhcp-server': { level: 'modeled', does: 'DISCOVER, OFFER, REQUEST and ACK, relays, leases with renewal, rebinding and expiry (an unanswered REQUEST is sent again; with arp_probe on, the client probes the offered address with ARP and declines one that answers) are simulated from the servers’ scopes; DHCPv6 (stateful and stateless) on the server’s own link.', not: 'RELEASE, INFORM, option 82; DHCPv6 relays, prefix delegation, Rapid Commit.' },
 };
 const BY_PROTOCOL: { [id: string]: Support } = {

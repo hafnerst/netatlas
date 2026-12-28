@@ -238,8 +238,8 @@ function layerRefs(l: CommLayer): EvidenceRef[] {
 }
 
 /** Waiting for what: a condition's words. */
-function waitWords(cond: string): string {
-  if (cond === 'lease') return 'an address (DHCP lease)';
+function waitWords({ cond, why }: { cond: string; why: string }): string {
+  if (cond === 'lease') return `an address (${/PPPoE session/.test(why) ? 'PPPoE session' : 'DHCP lease'})`;
   if (cond === 'dns') return 'name resolution';
   if (cond === 'neighbor') return 'neighbour resolution';
   if (cond === 'rel') return 'a tunnel or session to come up';
@@ -355,14 +355,14 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
   for (const w of waits) {
     const open = w.until === undefined;
     const unmet = !open && !w.met && !t.ok;
-    links.push({ rel: 'prerequisite', source: 'runtime', text: open ? `it waits for ${waitWords(w.cond)}: ${w.why} (since ${sec(w.since)})` : unmet ? `it still waited for ${waitWords(w.cond)} when it ended (${w.why}, from ${sec(w.since)})` : `it waited ${dur((w.until as number) - w.since)} for ${waitWords(w.cond)}: ${w.why}`, refs: [testRef], t: w.since });
+    links.push({ rel: 'prerequisite', source: 'runtime', text: open ? `it waits for ${waitWords(w)}: ${w.why} (since ${sec(w.since)})` : unmet ? `it still waited for ${waitWords(w)} when it ended (${w.why}, from ${sec(w.since)})` : `it waited ${dur((w.until as number) - w.since)} for ${waitWords(w)}: ${w.why}`, refs: [testRef], t: w.since });
   }
   const base = { key: '', rel: 'related' as LinkKind, head: '', refs: [testRef], links, decisive: [] as OutcomeDrop[], evicted: false };
   const dns = t.dns || [];
   const lostDns = dns.filter((x) => x.outcome === 'lost' || x.outcome === 'refused');
   if (!t.done) {
     const pending = waits.filter((w) => w.until === undefined);
-    return { ...base, state: pending.length ? 'waiting' : 'in-flight', head: pending.length ? `message ${t.msg || 1} waits for ${pending.map((w) => waitWords(w.cond)).join(', ')} — not a failure` : `message ${t.msg || 1} is on its way: no outcome yet` };
+    return { ...base, state: pending.length ? 'waiting' : 'in-flight', head: pending.length ? `message ${t.msg || 1} waits for ${pending.map((w) => waitWords(w)).join(', ')} — not a failure` : `message ${t.msg || 1} is on its way: no outcome yet` };
   }
   if (t.ok) {
     const rec: string[] = [];
@@ -418,7 +418,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
   }
   if (o && o.kind === 'too-big') return out(`toobig:${o.by || 'self'}:${o.mtu || ''}`, 'cause', `${o.by ? o.by + ' answered ' + (o.icmp || 'Fragmentation Needed') : 'its own interface refused it'}: the packet is larger than the path takes${o.mtu ? ' (' + o.mtu + ' bytes)' : ''} (${sec(end)})`, byRefs(o.by).concat(dec.length ? dropRefs(dec[0], exec, own) : []), dec);
   if (o && o.kind === 'not-sent') return out(`notsent:${o.down || ''}`, 'cause', o.down ? `not sent: ${o.down} was down when it was to be sent (${sec(t.started)})` : `not sent: ${t.result.replace(/^not sent: /, '')}`, o.down ? [testRef, { ref: 'iface:' + o.down, label: o.down }] : [testRef]);
-  if (o && o.kind === 'no-address') return out(`noaddr:${o.down || ''}`, 'prerequisite', `no address: ${o.down ? o.down + ' got no DHCP lease' : 'no lease'} before it was to be sent (${t.result.replace(/^not sent: [^(]*\(?/, '').replace(/\)$/, '')})`, [testRef].concat(o.down ? [{ ref: 'iface:' + o.down, label: o.down }] : [], decision));
+  if (o && o.kind === 'no-address') return out(`noaddr:${o.down || ''}`, 'prerequisite', `no address: ${o.down ? o.down + ' got no ' + (/no PPPoE session/.test(t.result) ? 'PPPoE session' : 'DHCP lease') : 'no lease'} before it was to be sent (${t.result.replace(/^not sent: [^(]*\(?/, '').replace(/\)$/, '')})`, [testRef].concat(o.down ? [{ ref: 'iface:' + o.down, label: o.down }] : [], decision));
   if (o && o.kind === 'name') return out(`name:${t.target}`, 'cause', `the name ${t.target} did not resolve${dns.length ? ` (${dns.map((x) => `${x.server}: ${x.outcome}`).join(', ')})` : ''}`, [testRef]);
   // a timeout, or a connection lost without a RST: what its recorded drops establish
   const attempts = o && o.attempts !== undefined ? o.attempts : own.length;
@@ -445,7 +445,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
     const refs = [testRef].concat(...att.slice(-3).map((d) => dropRefs(d, exec, own)));
     return out('drops:' + keys.join('|'), 'cause', head, refs, att);
   }
-  if (attempts === 0 && unmet.length) return out(`wait:${unmet.map((w) => w.cond).join(',')}`, 'prerequisite', `${what} before it was sent: it still waited for ${unmet.map((w) => waitWords(w.cond)).join(', ')} (${unmet.map((w) => w.why).join('; ')})`, [testRef]);
+  if (attempts === 0 && unmet.length) return out(`wait:${unmet.map((w) => w.cond).join(',')}`, 'prerequisite', `${what} before it was sent: it still waited for ${unmet.map((w) => waitWords(w)).join(', ')} (${unmet.map((w) => w.why).join('; ')})`, [testRef]);
   for (const d of drops) links.push({ rel: 'contributing', source: 'runtime', text: `recorded in its exchange, not established as what decided it: ${dropDesc(d)}${d.attempt ? '' : ' (not one of its own attempts)'}`, refs: dropRefs(d, exec, own), t: d.t });
   // (were its records still kept when it ended? its outcome says how far back the log reached then)
   const evicted = o && o.logFrom !== undefined ? o.logFrom > t.started : rt.retained.dropped > 0 && rt.retained.first > t.started;

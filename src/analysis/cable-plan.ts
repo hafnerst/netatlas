@@ -18,6 +18,7 @@
  * (model/derive.ts portL2), the consistency findings (analysis/checks.ts
  * runChecks), the election of a virtual address (analysis/trace.ts vipHolder).
  */
+import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { Device, IcClass, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
 import { ROLE_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { compareNames } from '../model/order';
@@ -283,7 +284,7 @@ function settingsOf(i: Interface): string[] {
     if (!keys.length) out.push(s.id);
     for (const k of keys) out.push(`${s.id}.${k}=${s.values.get(k)}`);
   }
-  if (i.dhcp) out.push('ipv4=dhcp');
+  if (runtimeIpv4(i)) out.push('ipv4=' + runtimeIpv4Label(i).toLowerCase());
   if (i.vrf !== undefined) out.push(`vrf=${i.vrf}`);
   return out;
 }
@@ -344,7 +345,7 @@ export function buildCablePlan(model: Model): CablePlan {
     const i = p !== undefined ? model.index.interfaces.get(ifaceKey(d, p)) : undefined;
     if (!i) return [];
     const out = i.addresses.slice();
-    if (i.dhcp) out.unshift('dhcp');
+    if (runtimeIpv4(i)) out.unshift(runtimeIpv4Label(i).toLowerCase());
     return out;
   };
 

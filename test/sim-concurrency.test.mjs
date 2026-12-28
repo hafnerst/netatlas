@@ -56,15 +56,20 @@ test('private house from a fresh start: the core (the snooping querier of VLANs 
     }
   };
   // the startup burst (DHCP, ARP …) is on screen meanwhile, each delivery after its dot: the queries keep their simulated time
-  until(frame, () => sim.now >= 2500);
+  // (the PPPoE login holds the simulated time while it plays, so the queries' dots are collected while they are on screen)
+  const seen = new Map();
+  until(frame, () => {
+    for (const it of p.items) if (it.f.protocol === 'igmp') seen.set(it, seen.get(it) || it.drawn);
+    return sim.now >= 2500;
+  });
   // (the core is the snooping querier of VLANs 10, 20 and 30: one query each)
   const q = sim.events().filter((e) => e.protocol === 'igmp' && e.what === 'Query');
   assert.equal(q.length, 3);
   assert.deepEqual(q.map((e) => Math.round(e.t)), [2000, 2000, 2000], 'at its deadline, not behind the scenario');
   assert.ok(q.some((e) => /^IGMPv3 General Query from core \(snooping querier, 192\.168\.20\.1\) in VLAN 20/.test(e.detail)));
   // its hops are taken in for the screen (drawn: a protocol with nothing else on screen gets a place)
-  const hops = p.items.filter((it) => it.f.protocol === 'igmp');
-  assert.ok(hops.length >= 2 && hops.some((it) => it.drawn), hops.map((it) => `${it.f.track.ref}:${it.drawn}`).join(', '));
+  const hops = Array.from(seen);
+  assert.ok(hops.length >= 2 && hops.some(([, drawn]) => drawn), hops.map(([it, drawn]) => `${it.f.track.ref}:${drawn}`).join(', '));
   // the role and the timers, as the table has them
   const role = sim.multicast.querierRoles('core').find((r) => r.vlan === 20);
   assert.deepEqual([role.role, role.startup, Math.round(role.nextAt)], ['starting', '2 of 2', 33250]);

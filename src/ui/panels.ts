@@ -1,4 +1,5 @@
 /** Side-panel content (details, legend, relation list) as HTML VNodes. */
+import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { FarEnd, MAX_ENDS, PortFeed, poweredBy, signalsOf, suppliesOf } from '../model/power-signal';
 import { deviceKindLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { sortedByName } from '../model/order';
@@ -143,7 +144,7 @@ function list(title: string, items: VNode[]): VNode | null {
 
 /** The addresses of an interface as shown in the details: its manual addresses, or that DHCP provides them. */
 function addressText(i: Interface, sep: string): string {
-  return i.dhcp && !i.addresses.length ? 'DHCP' : i.addresses.join(sep);
+  return runtimeIpv4(i) && !i.addresses.length ? runtimeIpv4Label(i) : i.addresses.join(sep);
 }
 
 /** Errors and warnings of the object a header is about (from the editor's validation). */
@@ -455,7 +456,7 @@ export function detailsFor(model: Model, ref: string, status: IssueCount | null 
         ['device', refLink('device:' + i.device, ix.devices.get(i.device)?.label || i.device)],
         ['label', i.label],
         ['type', interfaceKindLabel(i.type)],
-        ['addresses', i.dhcp && !i.addresses.length ? 'obtained by DHCP (not known, so in no network)' : i.addresses.join(', ')],
+        ['addresses', runtimeIpv4(i) && !i.addresses.length ? `obtained by ${runtimeIpv4Label(i)} (not known, so in no network)` : i.addresses.join(', ')],
         ['DNS names', dnsOf(model, i).join(', ') || undefined],
         ['vrf', i.vrf],
         ['mac', i.mac],

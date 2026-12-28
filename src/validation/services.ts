@@ -13,6 +13,7 @@
  * a network of its access point on the radio it ends on, a
  * controller-managed access point's controller runs a Wireless controller.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { formatAddr } from '../analysis/ipmath';
 import { parseValue } from '../analysis/sim/params';
 import { parsePorts } from '../analysis/ports';
@@ -348,7 +349,7 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
     const ntp = d.appServices ? d.appServices.get('ntp') : undefined;
     const nm = sn.map ? get(sn.map, 'ntp') : undefined;
     const ln = nm && nm.kind === 'map' ? get(nm, 'listen') : undefined;
-    if (ntp && ln && Array.isArray(ntp.values.listen) && !deviceInterfaces(d).some((i) => i.dhcp)) {
+    if (ntp && ln && Array.isArray(ntp.values.listen) && !deviceInterfaces(d).some((i) => runtimeIpv4(i))) {
       const own = new Set(deviceInterfaces(d).flatMap((i) => i.addresses.map((a) => a.split('/')[0])).map((t) => parseAddress(t)).filter((a): a is NonNullable<typeof a> => !!a).map((a) => formatAddr(a)));
       for (const a of ntp.values.listen as string[]) if (!own.has(a)) c.error(ln, `${sn.path}.ntp.listen`, `${a} is no address of ${d.id}: it can answer only on its own`);
     }

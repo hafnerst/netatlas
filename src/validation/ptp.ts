@@ -17,6 +17,7 @@
  * written with their units. Nothing is substituted: a function the device
  * can't have is an error, never another function.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { capabilities } from '../model/capabilities';
 import { PTP_PROFILES, PTP_RANGES, PTP_RANGES_ANY, parseClockOffset, parseDrift, ptpMode } from '../model/ptp';
 import { Model, ifaceKey } from '../model/types';
@@ -45,7 +46,7 @@ export function checkPtp(c: Ctx, model: Model, all: ServiceNodes[]): void {
       for (const id of ifs) {
         const i = model.index.interfaces.get(ifaceKey(d.id, id));
         if (!i) continue;
-        if (i.addresses.length || i.dhcp || i.type === 'loopback' || i.type === 'tunnel' || (i.type === 'virtual' && !i.members.length)) c.error(at('interfaces'), path + '.interfaces', `${id} is not a port of the switch: a transparent clock's ports are the ports it forwards between (an ordinary or boundary clock's ports have addresses)`);
+        if (i.addresses.length || runtimeIpv4(i) || i.type === 'loopback' || i.type === 'tunnel' || (i.type === 'virtual' && !i.members.length)) c.error(at('interfaces'), path + '.interfaces', `${id} is not a port of the switch: a transparent clock's ports are the ports it forwards between (an ordinary or boundary clock's ports have addresses)`);
       }
       if (ifs.length && ifs.length < 2) c.error(at('interfaces'), path + '.interfaces', 'a transparent clock corrects between its ports: name at least two');
     } else if (clock === 'ordinary' || clock === 'boundary') {
@@ -59,7 +60,7 @@ export function checkPtp(c: Ctx, model: Model, all: ServiceNodes[]): void {
         if (!i) continue;
         // UDP/IPv4: its PTP port sends from an IPv4 address of its own (configured, or a DHCP lease)
         if (mode.transport === 'udp6' && i.ipv6 === undefined && !i.addresses.some((a) => a.indexOf(':') >= 0)) c.error(at('interfaces'), path + '.interfaces', `${id} has no IPv6 address: its transport is UDP/IPv6 — give it an address, or name an interface that has one`);
-        if (mode.transport === 'udp4' && !i.dhcp && !i.addresses.some((a) => a.indexOf(':') < 0)) c.error(at('interfaces'), path + '.interfaces', `${id} has no IPv4 address: the profile carries PTP over UDP/IPv4 — give it an address, or name an interface that has one`);
+        if (mode.transport === 'udp4' && !runtimeIpv4(i) && !i.addresses.some((a) => a.indexOf(':') < 0)) c.error(at('interfaces'), path + '.interfaces', `${id} has no IPv4 address: the profile carries PTP over UDP/IPv4 — give it an address, or name an interface that has one`);
       }
     }
     const pow = (k: string, ok: readonly number[], what: string): void => {

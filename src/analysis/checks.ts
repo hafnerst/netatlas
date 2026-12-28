@@ -23,6 +23,7 @@ import { REACH_CHECKS } from './checks-reach';
 import { SERVICE_CHECKS } from './checks-services';
 import { MULTICAST_CHECKS } from './checks-multicast';
 import { NETSERVICE_CHECKS } from './checks-netservices';
+import { PPPOE_CHECKS } from './checks-pppoe';
 import { VIRTUAL_CHECKS } from './checks-virtual';
 import { PART_CHECKS } from './checks-parts';
 import { RULESET_CHECKS } from './checks-rulesets';
@@ -419,7 +420,7 @@ const vlanChecks: CheckDef[] = [
 // ------------------------------------------------------------- registry
 
 /** Every check, in the order findings are listed. */
-export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS, SETTINGS_CHECKS, TIME_CHECKS, GNSS_CHECKS, ACCESS_CHECKS, VPN_CHECKS, FABRIC_CHECKS, UNMANAGED_CHECKS, REACH_CHECKS, UNFINISHED_CHECKS);
+export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, PPPOE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS, SETTINGS_CHECKS, TIME_CHECKS, GNSS_CHECKS, ACCESS_CHECKS, VPN_CHECKS, FABRIC_CHECKS, UNMANAGED_CHECKS, REACH_CHECKS, UNFINISHED_CHECKS);
 
 export function checkById(id: string): CheckDef | undefined {
   return CHECKS.find((c) => c.id === id);

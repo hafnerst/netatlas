@@ -12,6 +12,32 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **PPPoE access lines.** An interface can get its address by PPPoE
+  (`ipv4: pppoe`), as on most DSL lines. The provider's side is a new service
+  of routers and firewalls, with its address pool, DNS servers and session
+  limit. In the simulation you see the client dial in and get its address,
+  default route and DNS servers. When the session ends (at its limit, or with
+  the new action **Reconnect**), the address and its NAT translations are gone,
+  and the next session usually has another address.
+* The provider's sessions as a table (**Show PPPoE sessions**).
+* Two consistency checks: `pppoe-no-server` (a client that reaches no server)
+  and `changing-address` (a NAT rule, tunnel, VPN peer or DNS record that
+  names an address of such a pool).
+
+### Changed
+
+* The example *Private house* dials in by PPPoE. The provider's access router
+  gives it a new address every 24 hours, and its NAT rules name the interface.
+* The README is easier to read: *What you can do* is a set of short lists, and
+  long sentences are split.
+
+### Fixed
+
+* Renaming an interface now also renames it in the `translation-ip` of the
+  device's NAT rules.
+
 ## [0.1.14] - 2026-12-28
 
 A release about **satellite time and position** and about **quality**. A GPS

@@ -24,6 +24,7 @@
  * when it is sent; a client application uses its own configuration when it
  * is started. Pure and deterministic.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { appProfile } from '../model/applications';
 import { parseAddress } from '../model/ip';
 import { formatAddr } from './ipmath';
@@ -85,7 +86,7 @@ function runtimeAddressed(model: Model, dev: string, iface: string | undefined, 
   if (iface === undefined) return false;
   const i = model.index.interfaces.get(dev + ':' + iface);
   if (!i) return false;
-  return v === 6 ? autoIpv6(i.ipv6) : v === 4 ? i.dhcp : i.dhcp || autoIpv6(i.ipv6);
+  return v === 6 ? autoIpv6(i.ipv6) : v === 4 ? runtimeIpv4(i) : runtimeIpv4(i) || autoIpv6(i.ipv6);
 }
 
 /**
@@ -98,7 +99,7 @@ function runtimeAddressed(model: Model, dev: string, iface: string | undefined, 
 function endIface(model: Model, dev: string, named: string | undefined, v: 4 | 6 | undefined): { iface?: string; address?: string } {
   const d = model.index.devices.get(dev);
   if (!d) return {};
-  const usable = deviceInterfaces(d).filter((i) => i.type !== 'loopback' && i.type !== 'tunnel' && (i.addresses.length > 0 || i.dhcp || autoIpv6(i.ipv6)));
+  const usable = deviceInterfaces(d).filter((i) => i.type !== 'loopback' && i.type !== 'tunnel' && (i.addresses.length > 0 || runtimeIpv4(i) || autoIpv6(i.ipv6)));
   const i = named !== undefined ? usable.find((x) => x.id === named) : usable.length === 1 ? usable[0] : undefined;
   if (!i) return named !== undefined ? { iface: named } : {};
   const a = i.addresses.map((x) => x.split('/')[0]).find((x) => !v || famOf(x) === v);
@@ -108,7 +109,7 @@ function endIface(model: Model, dev: string, named: string | undefined, v: 4 | 6
 /** A device's one interface of the IP stack that has or takes an address (none: several or none). */
 function onlyIface(model: Model, dev: string): string | undefined {
   const d = model.index.devices.get(dev);
-  const usable = d ? deviceInterfaces(d).filter((i) => i.type !== 'loopback' && i.type !== 'tunnel' && (i.addresses.length > 0 || i.dhcp || autoIpv6(i.ipv6))) : [];
+  const usable = d ? deviceInterfaces(d).filter((i) => i.type !== 'loopback' && i.type !== 'tunnel' && (i.addresses.length > 0 || runtimeIpv4(i) || autoIpv6(i.ipv6))) : [];
   return usable.length === 1 ? usable[0].id : undefined;
 }
 

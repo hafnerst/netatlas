@@ -97,7 +97,7 @@ function carrierOf(model: Model, r: Relation): Carrier {
       (!written && !!also && also.proto === transport.toLowerCase() && t.proto === also.proto && r.protocol.trim().toLowerCase() === base && also.ports.indexOf(port) >= 0) ||
       (!written && (COMPANIONS[base] || []).some((x) => x.transport === transport && x.port === port)),
   };
-  if (prof.behaviour === 'service' || prof.behaviour === 'custom' || prof.behaviour === 'dhcp-server') c.last = devices[devices.length - 1];
+  if (prof.behaviour === 'service' || prof.behaviour === 'custom' || prof.behaviour === 'dhcp-server' || prof.behaviour === 'pppoe-server') c.last = devices[devices.length - 1];
   return c;
 }
 

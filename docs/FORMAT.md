@@ -60,6 +60,18 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.14
+
+Everything here is new and optional ([PPPoE](#pppoe)):
+
+* `ipv4: pppoe` on an interface, with its login under `pppoe`;
+* the service `pppoe` of a router or firewall: the provider's side;
+* the [consistency checks](#consistency-checks) `pppoe-no-server` and
+  `changing-address`.
+
+A file valid for 0.1.14 stays valid. 0.1.14 reports the new keys and the new
+value as errors.
+
 ### Changes since 0.1.13
 
 Everything here is new and optional; no key was removed and none changed its
@@ -1912,7 +1924,8 @@ devices:
 |---|---|
 | `id` | required, unique within the device across both lists. This is the stable identifier and the interface name used in references (`core1:Vlan10`). |
 | `label` | optional display name (defaults to the id) |
-| `ipv4` | the IPv4 method: `static` (the addresses are the ones under `ip`; the same as not written) or `dhcp` (the interface obtains its address by DHCP, so it has no IPv4 address under `ip`). `dhcp` not on a loopback. See [DHCP](#dhcp). |
+| `ipv4` | the IPv4 method: `static` (the addresses are the ones under `ip`; the same as not written) `dhcp` (the interface obtains its address by DHCP) or `pppoe` (the provider assigns it when the interface dials in). With the last two it has no IPv4 address under `ip`; neither is for a loopback. See [DHCP](#dhcp) and [PPPoE](#pppoe). |
+| `pppoe` | the login of an interface with `ipv4: pppoe`: `username`, `password` (a secret reference), `service_name`. See [PPPoE](#pppoe). |
 | `ipv6`, `ipv6_ra` | the IPv6 method, and a router's advertisements. See [IPv6 host configuration](#ipv6-host-configuration-ipv6-ipv6_ra). |
 | `protocols` | the parameters of a routing protocol or first-hop group on this interface. See [Routing services](#routing-services-protocols). |
 | `profiles`, `settings`, `x-<vendor>` | a managed network device's: the port profiles it uses, its own port settings, and vendor lines that are passed through. See [Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles). |
@@ -2328,6 +2341,62 @@ Every physical interface and every virtual or tunnel interface has an explicit D
   it in the same undo step only after confirmation. Turning it off does not
   bring deleted addresses back.
 
+#### PPPoE
+
+Many home lines (DSL, some fibre) are dialled in with PPPoE. The provider
+assigns the address, the default route and the DNS servers for one session,
+and often another address for the next one.
+
+The customer's side is an interface with `ipv4: pppoe`:
+
+```yaml
+    interfaces:
+      - id: wan
+        ipv4: pppoe
+        pppoe: {username: house@provider.example, password: "vault:wan/dsl#password"}
+```
+
+| Key of `pppoe` | Meaning |
+|---|---|
+| `username` | the user name of the login |
+| `password` | a secret reference (such as `vault:wan/dsl#password`), never the password itself |
+| `service_name` | only if the provider asks for one: the service the client looks for |
+
+* All three are optional, and so is the block. The simulation does not check
+  the login.
+* As with DHCP, the address is unknown in the model: no IPv4 address under
+  `ip`, no DNS name on the interface, no network membership.
+* It is for a port or a VLAN subinterface, not for a loopback or a tunnel.
+* Without an `mtu` of its own the interface has an MTU of 1492 in the
+  simulation (PPPoE takes 8 of Ethernet's 1500 bytes).
+* A source NAT rule names the interface (`translation-ip: wan`), so it stays
+  right when the address changes.
+
+The provider's side is the service `pppoe` of a router or firewall:
+
+```yaml
+    services:
+      pppoe:
+        interfaces: [dsl1]                 # where the clients connect
+        pool: 203.0.113.10-203.0.113.50    # the addresses it assigns
+        gateway: 203.0.113.1               # its own address, e.g. a loopback's
+        dns: [203.0.113.53]
+        session_limit: 24h
+```
+
+| Key | Meaning |
+|---|---|
+| `interfaces` | required: the ports or VLAN subinterfaces its clients connect to. They need no address |
+| `pool` | required: the first and the last IPv4 address it assigns. Not its gateway, and no address written at an interface |
+| `gateway` | required: an IPv4 address of the device itself, the clients' default gateway |
+| `dns` | the DNS servers it gives its clients |
+| `session_limit` | it ends each session after this long (up to 366 days). Not written: never |
+| `new_address` | whether the next session gets another address: `true` unless written |
+| `service_name` | it answers only clients that ask for this service, or for any |
+
+A Cloud can't run it: a Cloud is one opaque hop without addresses of its own.
+Model the provider's access router as a router.
+
 #### DHCP relay
 
 A routed interface with an address can relay DHCP to servers in other
@@ -2488,6 +2557,7 @@ boundary.
 | Service | Key | Badge | Built into | Optional on | Conditions |
 |---|---|---|---|---|---|
 | DHCP server | `dhcp` | DHCP |  | Router, Switch, Firewall, Server, Virtual machine, Container | a Layer 2 switch routes nothing: make it a Layer 3 switch first; a transparent firewall forwards no IP of its own: make it routed |
+| PPPoE server | `pppoe` | PPPOE |  | Router, Firewall | a transparent firewall forwards no IP of its own: make it routed |
 | DNS server | `dns` | DNS |  | Router, Firewall, Server, Virtual machine, Container | a transparent firewall forwards no IP of its own: make it routed |
 | NTP | `ntp` | NTP |  | Router, Switch, Firewall, Server, Virtual machine, System, GNSS receiver | only a System whose purpose is Host runs services |
 | AAA | `aaa` | AAA |  | Server, Virtual machine, Container |  |
@@ -5674,8 +5744,11 @@ next to the object and field they concern.
   of the device; a tunnel destination that is neither an address nor a
   device or interface of the model; `members`, `vlan`, `source` or
   `destination` on an interface of another type;
-* `ipv4` that isn't `dhcp` or `static`, `ipv4: dhcp` on an interface
-  that also has IPv4 addresses, and `ipv4: dhcp` on a loopback; an `ipv6`
+* `ipv4` that isn't `dhcp`, `pppoe` or `static`; `ipv4: dhcp` or
+  `ipv4: pppoe` on an interface that also has IPv4 addresses, or on a
+  loopback; `pppoe` without `ipv4: pppoe`, or with a password that is no
+  secret reference; a PPPoE server whose pool holds its gateway or a static
+  address, or whose gateway is no address of its own; an `ipv6`
   method that isn't one, `ipv6: static` without an IPv6 address, router
   advertisements on a device that routes nothing or without prefixes;
 * a DNS name that isn't a valid host name, is listed twice on a device, has
@@ -5870,6 +5943,8 @@ VLANs is routed, not "access in VLAN 1").
 | `address-no-prefix` | info | an interface's address without a prefix length (`10.0.0.1`): it is alone on its subnet. Not a loopback's, nor a container's on its container network | interfaces, logical interfaces: `ip` |
 | `dhcp-no-server` | warning | a DHCP client that no DHCP server of the model reaches: none with a scope of its subnet in its broadcast domain, and no DHCP relay there to one. Nothing is reported in a model without a DHCP server, or for an interface cabled to a cloud | interfaces: `ipv4`, `dhcp_relay`; `services.dhcp`: `scopes`; links and VLANs |
 | `dhcp-relay-no-server` | warning | a `dhcp_relay` address that is no DHCP server of the model | interfaces: `dhcp_relay`; `services.dhcp` |
+| `pppoe-no-server` | warning | a PPPoE client that no PPPoE server of the model reaches: none has an access interface in its broadcast domain, for the service it asks for. Nothing is reported when the model has no PPPoE server, or when the client's cable goes to a Cloud | interfaces: `ipv4`, `pppoe`; `services.pppoe`; the links |
+| `changing-address` | warning | a NAT rule, a tunnel destination, a VPN peer or a DNS record that names an address of a PPPoE pool, when the server gives another address for each session | `services.pppoe`; `nat_rules`; tunnel `destination`; `services.vpn`; `services.dns` |
 | `multicast-no-querier` | warning | an interface that joins a group in a subnet where no multicast router (PIM, its querier not off) has an interface, and no switch on its Layer 2 way is a snooping querier | interfaces: `multicast.join`, `ip`; devices: `protocols.pim`, simulation `igmp_querier`, `snooping_querier`; links |
 | `multicast-no-rp` | warning | routers in PIM sparse mode and any-source groups joined or streamed, but no rendezvous point (no `rp`, no `candidate_rp: yes`, no relation `rp`) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |
 | `multicast-rp-conflict` | warning | routers of one PIM domain whose RP for a joined or streamed any-source group differs (each uses its own static `rp`, else its PIM relations' `rp`, else the domain's candidate RP) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |

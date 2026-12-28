@@ -70,6 +70,8 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
     case 'denied':
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
+    case 'runtime-route':
+      return r(`Trace in a simulation snapshot: it knows the route ${dev.id} got with its PPPoE session`, 'device:' + dev.id);
     case 'other-device':
       return r(`Give ${dest} to one device only, or keep the two in separate VRFs on every router on the way`, 'device:' + dev.id);
   }
