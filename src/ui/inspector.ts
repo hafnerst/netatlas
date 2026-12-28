@@ -3921,7 +3921,7 @@ export class Editor {
     if (l2switch && o === 'interface' && id) card.appendChild(this.outOfBandField(devIndex, id, oob));
     // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
     if (withIp) card.appendChild(this.addressField(p, loop, o, !without.has('dhcp')));
-    if (withIp && (doc.pppoeOn(p) || doc.get(p.concat('pppoe')))) card.appendChild(this.pppoeFields(p));
+    if (withIp && (doc.pppoeOn(p) || doc.get(p.concat('pppoe')))) this.pppoeFields(p).forEach((f) => card.appendChild(f));
     if (withIp && !loop && !dhcp && id) {
       const nf = this.nextFreeField(devIndex, p, id);
       if (nf) card.appendChild(nf);
@@ -4192,13 +4192,14 @@ export class Editor {
   }
 
   /** A PPPoE client's login: who it is, its password (a reference, never the password), and the service it asks for. */
-  private pppoeFields(p: Path): HTMLElement {
+  private pppoeFields(p: Path): HTMLElement[] {
     const at = p.concat('pppoe');
-    const box = this.e('div', { class: 'pppoe-login', 'data-pppoe-login': '' });
-    box.appendChild(this.textField(at.concat('username'), 'PPPoE user name', 'pppoeClient'));
-    box.appendChild(secretField({ d: this.d, text: (x) => this.doc.text(x) || '', field: (l, c, x, h) => this.field(l, c, x, h) }, at.concat('password'), 'pppoeClient', { key: 'password', label: 'PPPoE password', help: 'A reference to the password, never the password itself.', placeholder: 'vault:wan/dsl#password' }));
-    box.appendChild(this.textField(at.concat('service_name'), 'PPPoE service name', 'pppoeClient', 'text', undefined, 'Only if the provider asks for one.'));
-    return box;
+    const out: HTMLElement[] = [];
+    out.push(this.textField(at.concat('username'), 'PPPoE user name', 'pppoeClient'));
+    out.push(secretField({ d: this.d, text: (x) => this.doc.text(x) || '', field: (l, c, x, h) => this.field(l, c, x, h) }, at.concat('password'), 'pppoeClient', { key: 'password', label: 'PPPoE password', help: 'A reference to the password, never the password itself.', placeholder: 'vault:wan/dsl#password' }));
+    out.push(this.textField(at.concat('service_name'), 'PPPoE service name', 'pppoeClient', 'text', undefined, 'Only if the provider asks for one.'));
+    for (const f of out) f.setAttribute('data-pppoe-login', '');
+    return out;
   }
 
   /**
@@ -6933,7 +6934,7 @@ export class Editor {
       const p = e ? e.path.concat('via') : lp;
       const own = prefix === '::/0';
       const label = own ? 'IPv6 default gateway' : 'Default gateway';
-      const ctl = this.input(p, 'default-gw', e ? e.via : '', { 'data-index': String(devIndex), 'data-v': prefix, placeholder: !e && !own && this.byDhcp(devIndex) ? 'from its DHCP lease' : own ? '2001:db8::1' : '10.0.0.1' });
+      const ctl = this.input(p, 'default-gw', e ? e.via : '', { 'data-index': String(devIndex), 'data-v': prefix, placeholder: !e && !own && this.byDhcp(devIndex) ? 'from its DHCP lease' : !e && !own && this.byPppoe(devIndex) ? 'from its PPPoE session' : own ? '2001:db8::1' : '10.0.0.1' });
       const model = doc.result.model;
       const dev = this.devName(devIndex);
       const cands = model ? nextHopCandidates(model, dev, vrfKey('')).filter((c) => (c.address.indexOf(':') >= 0) === own) : [];

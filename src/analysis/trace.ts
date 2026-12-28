@@ -39,6 +39,7 @@ import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
+import { runtimeIpv4Label } from '../model/pppoe';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
@@ -108,7 +109,7 @@ export function traceEndText(e: TraceEnd): string {
 
 // ------------------------------------------------------------ results
 
-export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device';
+export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route';
 
 /** How a path ends. */
 export type PathEnd =
@@ -650,6 +651,13 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
   return paths;
 }
 
+/** The device's port in the VRF that gets its address, and with it the default route, by PPPoE. */
+function pppoePort(model: Model, device: string, vrf: string): string | undefined {
+  const d = model.index.devices.get(device);
+  const i = d && d.interfaces.find((x) => runtimeIpv4Label(x) === 'PPPoE' && (x.vrf || '') === (vrf || '') && x.adminState !== 'down');
+  return i && i.id;
+}
+
 /** No usable route: say why (the routes that would match but can't be used, or a routing adjacency that can't form). */
 function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): Path[] {
   const { model } = w;
@@ -675,6 +683,9 @@ function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): 
     r[0].hops[r[0].hops.length - 1].relations = [m.relation];
     return r;
   }
+  // a PPPoE client's default route comes with its session: the model alone can't say that there is none
+  const ppp = w.dest.version === 4 && !w.ctx.leases ? pppoePort(model, at.device, at.vrf) : undefined;
+  if (ppp) return end('runtime-route', `the default route of ${at.device} comes with the PPPoE session of ${ppp}: a simulation or its snapshot knows it, the model alone doesn’t`);
   return end('no-route', `no route to ${w.destText} in ${vrfName(at.vrf)} of ${at.device}`);
 }
 
@@ -2001,6 +2012,7 @@ export const STOP_LABEL: { [r in StopReason]: string } = {
   'too-long': 'too many hops',
   denied: 'denied by policy',
   'other-device': 'reaches another device with the address',
+  'runtime-route': 'the route comes with the PPPoE session',
 };
 
 /** One kind of end of the evaluated paths, with how many paths end so. */
@@ -2041,7 +2053,9 @@ export function traceOutcome(t: Trace): TraceOutcome {
   t.paths.forEach((p, i) => {
     const e = p.end;
     const unsure = e.kind === 'reached' ? e.unsure : undefined;
-    const kind: OutcomeGroup['kind'] = unsure ? 'unsure' : e.kind;
+    // a route that only the running network knows: nothing is established, so it is no failure either
+    const runtime = e.kind === 'stopped' && e.reason === 'runtime-route';
+    const kind: OutcomeGroup['kind'] = unsure || runtime ? 'unsure' : e.kind;
     const detail = unsure ? unsure.text : e.kind === 'stopped' ? e.detail : undefined;
     const key = (g: OutcomeGroup): boolean => g.kind === kind && g.device === e.device && g.detail === detail && (e.kind !== 'stopped' || g.reason === e.reason);
     const cur = groups.find(key);
@@ -2054,6 +2068,9 @@ export function traceOutcome(t: Trace): TraceOutcome {
     if (e.kind === 'reached' && unsure) {
       g.text = `lead to ${e.device}${e.iface ? ':' + e.iface : ''}, but this is not established: ${unsure.text}`;
       g.detail = unsure.text;
+    } else if (runtime && e.kind === 'stopped') {
+      g.text = `are not decided at ${e.device}: ${e.detail}`;
+      g.detail = e.detail;
     } else if (e.kind === 'reached') g.text = `reach ${e.device}${e.iface ? ':' + e.iface : ''}`;
     else if (e.kind === 'delivered') g.text = `are handed into ${e.network ? 'network ' + e.network : 'the connected network'} by ${e.device}; no modeled device has ${t.dest ? t.dest.address : 'the address'}, so receipt is not established`;
     else if (e.kind === 'exits') g.text = `leave the modeled architecture at ${e.device} towards ${e.gateway}`;

@@ -430,7 +430,7 @@ export class ExperimentRunner {
     for (const w of this.waits) out.push(`Waiting for device boot: ${w.dev} (action ${w.index + 1})`);
     const dhcp = new Set<string>();
     this.sends.forEach((r) => r.tests.forEach((x) => !x.done && waitsForAddress(x.result) && dhcp.add(r.plan.from || '?')));
-    if (dhcp.size) out.push(`Waiting for DHCP: ${Array.from(dhcp).join(', ')}`);
+    if (dhcp.size) out.push(`Waiting for an address: ${Array.from(dhcp).join(', ')}`);
     for (const w of e.waiting()) if (w.origin && this.relevance.spec.devices.has(w.origin)) out.push(`${w.origin}: ${w.label} waits for ${w.why}`);
     for (const p of this.open) {
       const o = p.o;

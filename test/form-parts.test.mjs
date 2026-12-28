@@ -67,7 +67,7 @@ test('services: every one the type can run is offered, no other; NAT and built-i
   assert.equal(off('storage', ''), 'storage ptp applications');
   assert.equal(off('endpoint', ''), 'ptp applications');
   assert.equal(off('container', ''), 'dhcp dns aaa syslog monitoring proxy load_balancing mqtt_broker applications');
-  assert.equal(off('router', ''), 'dhcp dns ntp vpn wireless ptp');
+  assert.equal(off('router', ''), 'dhcp pppoe dns ntp vpn wireless ptp');
   assert.equal(off('gnss_receiver', ''), 'ntp ptp applications', 'its reception has a category of its own');
   assert.equal(off('firewall', 'mode: transparent'), 'ntp ptp');
   assert.equal(off('system', 'purpose: l2_forwarder'), 'ptp');

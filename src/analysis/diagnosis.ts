@@ -239,7 +239,7 @@ function layerRefs(l: CommLayer): EvidenceRef[] {
 
 /** Waiting for what: a condition's words. */
 function waitWords(cond: string): string {
-  if (cond === 'lease') return 'an address (DHCP lease)';
+  if (cond === 'lease') return 'an address (a DHCP lease or a PPPoE session)';
   if (cond === 'dns') return 'name resolution';
   if (cond === 'neighbor') return 'neighbour resolution';
   if (cond === 'rel') return 'a tunnel or session to come up';
@@ -418,7 +418,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
   }
   if (o && o.kind === 'too-big') return out(`toobig:${o.by || 'self'}:${o.mtu || ''}`, 'cause', `${o.by ? o.by + ' answered ' + (o.icmp || 'Fragmentation Needed') : 'its own interface refused it'}: the packet is larger than the path takes${o.mtu ? ' (' + o.mtu + ' bytes)' : ''} (${sec(end)})`, byRefs(o.by).concat(dec.length ? dropRefs(dec[0], exec, own) : []), dec);
   if (o && o.kind === 'not-sent') return out(`notsent:${o.down || ''}`, 'cause', o.down ? `not sent: ${o.down} was down when it was to be sent (${sec(t.started)})` : `not sent: ${t.result.replace(/^not sent: /, '')}`, o.down ? [testRef, { ref: 'iface:' + o.down, label: o.down }] : [testRef]);
-  if (o && o.kind === 'no-address') return out(`noaddr:${o.down || ''}`, 'prerequisite', `no address: ${o.down ? o.down + ' got no DHCP lease' : 'no lease'} before it was to be sent (${t.result.replace(/^not sent: [^(]*\(?/, '').replace(/\)$/, '')})`, [testRef].concat(o.down ? [{ ref: 'iface:' + o.down, label: o.down }] : [], decision));
+  if (o && o.kind === 'no-address') return out(`noaddr:${o.down || ''}`, 'prerequisite', `no address: ${o.down ? o.down + ' got no ' + (/no PPPoE session/.test(t.result) ? 'PPPoE session' : 'DHCP lease') : 'no lease'} before it was to be sent (${t.result.replace(/^not sent: [^(]*\(?/, '').replace(/\)$/, '')})`, [testRef].concat(o.down ? [{ ref: 'iface:' + o.down, label: o.down }] : [], decision));
   if (o && o.kind === 'name') return out(`name:${t.target}`, 'cause', `the name ${t.target} did not resolve${dns.length ? ` (${dns.map((x) => `${x.server}: ${x.outcome}`).join(', ')})` : ''}`, [testRef]);
   // a timeout, or a connection lost without a RST: what its recorded drops establish
   const attempts = o && o.attempts !== undefined ? o.attempts : own.length;

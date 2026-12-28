@@ -225,12 +225,13 @@ devices:
     interfaces:
       - {id: e0, ip: 10.80.0.1/24}
       - {id: e1, ip: 10.81.0.1/24, dhcp_relay: [10.80.0.99]}               # dhcp-relay-no-server: 10.80.0.99 is no DHCP server
+      - {id: wan, ipv4: pppoe, pppoe: {username: site7, password: "vault:wan/dsl"}}
   # dhcp-no-server: dhcp-pc's segment (10.81.0.0/24) has no DHCP server, and the relay there points to none
   - id: dhcp-pc
     type: endpoint
     interfaces:
       - {id: eth0, ipv4: dhcp}
-  # PPPoE: ppp-gw's line ends at ppp-isp, which serves another port (pppoe-no-server); ppp-hq's tunnel goes
+  # PPPoE: dhcp-r's line ends at ppp-isp, which serves another port (pppoe-no-server); vpn-fw's tunnel tun9 goes
   # to an address of the provider's pool, which changes with each session (changing-address)
   - id: ppp-isp
     type: router
@@ -238,16 +239,6 @@ devices:
       pppoe: {interfaces: [dsl1], pool: 192.0.2.128-192.0.2.159, gateway: 192.0.2.65}
     interfaces: [{id: dsl0}, {id: dsl1}]
     logical_interfaces: [{id: lo0, type: loopback, ip: 192.0.2.65/32}]
-  - id: ppp-gw
-    type: router
-    interfaces:
-      - {id: lan, ip: 10.82.0.1/24}
-      - {id: wan, ipv4: pppoe, pppoe: {username: site7, password: "vault:wan/dsl"}}
-  - id: ppp-hq
-    type: router
-    interfaces: [{id: e0, ip: 10.82.0.53/24}]
-    logical_interfaces:
-      - {id: tun0, type: tunnel, source: e0, destination: 192.0.2.130, ip: 10.82.254.1/30}
   # virtualization: hv-a's uplink ends on sw3:q1, which carries VLAN 10 only (vswitch-uplink-vlan: port group pg20);
   # vm-a1 has an address in the voice network (VLAN 20) on port group pg10 (vnic-network-vlan); vm-a2 can't restart
   # on hv-b, which has no pg20 (ha-restart-portgroup); hv-a's VMs have more vCPUs and memory than it (hypervisor-overcommit);
@@ -431,6 +422,7 @@ devices:
       - {id: lan, ip: 10.71.1.1/24}
     logical_interfaces:
       - {id: tun1, type: tunnel, source: 198.51.100.2, destination: 192.0.2.71, ip: 10.71.254.1/30}
+      - {id: tun9, type: tunnel, source: 198.51.100.2, destination: 192.0.2.130, ip: 10.71.254.9/30}
     services:
       nat: {enabled: true}
       vpn:
@@ -640,8 +632,7 @@ devices:
   - {id: sk-pc, type: endpoint, group: sketch, interfaces: [{id: e0, ip: 10.98.0.1}]}
 
 links:
-  - {id: l-ppp, a: "ppp-gw:wan", b: "ppp-isp:dsl0"}
-  - {id: l-ppp-hq, a: "ppp-gw:lan", b: "ppp-hq:e0"}
+  - {id: l-ppp, a: "dhcp-r:wan", b: "ppp-isp:dsl0"}
   - {id: l-sk, a: sk-pc, b: "sk-box:e0"}
   - {id: l-gn, a: "gn-gm1:eth0", b: "gn-gm2:eth0"}
   - {id: l-um3-1, a: "um-sw:p1", b: "um3:p1"}

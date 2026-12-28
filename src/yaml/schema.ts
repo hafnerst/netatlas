@@ -29,6 +29,7 @@ export const SCHEMA = {
   gnssPosition: ['lat', 'lon', 'height_m'],
   gnssSecure: ['mode', 'signal', 'key', 'key_expires', 'anti_jam', 'anti_spoof'],
   antenna: ['type', 'gain_db', 'lna', 'powered_by', 'bands'],
+  pppoe: ['interfaces', 'pool', 'gateway', 'dns', 'session_limit', 'new_address', 'service_name'],
   aaa: ['protocol', 'secret', 'clients'],
   syslog: ['port', 'transport', 'senders'],
   monitoring: ['targets', 'icmp_interval', 'snmp_interval'],

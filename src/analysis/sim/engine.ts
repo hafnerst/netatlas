@@ -77,6 +77,7 @@
  * it boots for its boot time and starts afresh. Everything else reacts as
  * its timers say.
  */
+import { leaseWord } from './lease-wait';
 import { PPPOE_MTU, runtimeIpv4 } from '../../model/pppoe';
 import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
@@ -1294,6 +1295,12 @@ export class Engine {
     if (ls.some((l) => l.addrs.some((a) => a.addr.version === 4))) return null;
     const c = ls.find((l) => !this.addressReady(dev, l.id));
     return c ? c.id : null;
+  }
+
+  /** What waitsForLease waits for: "DHCP lease" or "PPPoE session". */
+  leaseWordFor(dev: string): string {
+    const i = this.model.index.interfaces.get(`${dev}:${this.waitsForLease(dev)}`);
+    return leaseWord(!!i && !!i.pppoe);
   }
 
   /** the far ends known by a PPPoE session, by "device:interface", then address: their MAC address (PPP has no ARP) */

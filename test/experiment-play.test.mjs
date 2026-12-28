@@ -140,15 +140,15 @@ test('cold start: guests after their host; passive and external objects have no 
   assert.ok(by.get('vm').at > by.get('host').at, `the VM (${by.get('vm').at}) after its host (${by.get('host').at})`);
   assert.match(by.get('early').actual, /web1 is off \(down with its host hv1\)/);
   // an external network: no lifecycle — not powered off, and a device observation can't read one
-  const w = withExp('private-house.yaml', `  - id: x
+  const w = withExp('enterprise-wan.yaml', `  - id: x
     name: X
     duration: 30s
     start: cold
     observe:
-      - {of: device, target: isp, expect: operational}
+      - {of: device, target: inet, expect: operational}
 `);
-  const isp = w.devices.find((d) => d.id === 'isp');
-  assert.ok(isp, 'the example has its provider');
+  const inet = w.devices.find((d) => d.id === 'inet');
+  assert.equal(inet && inet.type, 'cloud', 'the example has the Internet as a Cloud');
   const rx = run(w, 'x');
   assert.equal(rx.observations[0].outcome, 'unsupported', rx.observations[0].actual);
   assert.match(rx.observations[0].actual, /has no power lifecycle of its own/);

@@ -35,8 +35,8 @@ interfaces and addresses, cables with their speeds, zones drawn as groups.*
   serial lines and buses. Signal and power connections work the same way.
 * Place devices in locations, from a site down to a rack.
 * Configure network and security devices: management, users, logging, SNMP,
-  Layer 2, Layer 3 and security. Profiles share settings between devices.
-  Passwords and keys are never stored, only references to them.
+  Layer 2, Layer 3 and security. Profiles share settings between devices. Write
+  a reference to a password or key, never the secret itself.
 * Edit ACL, firewall and NAT rules in a table, or in a spreadsheet.
 * Export the configuration of one device as YAML.
 * Link any object to its own documentation.
@@ -99,8 +99,8 @@ It is meant for anyone who designs, documents, reviews or teaches networks:
 ![The logical view of a campus: the core switch with its VLAN interfaces, the Staff, Guest, Servers and Management networks with each member's address, the server room and building as groups, and the automatic connections (syslog, NTP, RADIUS, SNMP, CAPWAP, DHCP relay) as dashed lines](docs/img/readme-logical.png)
 
 *The logical view of `enterprise-campus.yaml`, arranged with **Compact**:
-networks with their members, a Layer 3 switch's VLAN interfaces, routes and next
-hops, and dashed the connections that settings and services imply.*
+networks with their members, VLAN interfaces, routes and next hops. The dashed
+lines are connections that settings and services imply.*
 
 ## IP and non-IP architectures
 
@@ -142,16 +142,16 @@ A port can be written as a **non-IP port** (`stack: opaque`): it has no MAC,
 VLAN or IP address and never takes a cable. Non-IP ports are joined by
 **interconnects**:
 
-- **Point to point** (exactly two ports: a USB link, an RS-232 line, a PCIe
-  or SRIO lane) or a **shared medium** (one bus with several attachments:
-  a VME backplane, a CAN bus, a MIL-STD-1553 bus).
+- **Point to point** (exactly two ports: a USB link, an RS-232 line, a PCIe or
+  SRIO lane) or a **shared medium** (one bus with several attachments: a VME
+  backplane, a CAN bus, a MIL-STD-1553 bus).
 - A **technology** and version, an optional application protocol and a
-  connector, all as text. The editor suggests common ones (USB, RS-232,
-  RS-422, RS-485, CAN, I²C, SPI, VME, PCIe, SRIO, MIL-STD-1553, ARINC 429;
-  Modbus RTU, CANopen, J1939 and others), but nothing about a technology is
-  checked or simulated.
-- **Access and roles** per attachment: peers, or controller and target
-  (also *controller and target*, and *monitor*, which only receives).
+  connector, all as text. The editor suggests common ones (USB, RS-232, RS-422,
+  RS-485, CAN, I²C, SPI, VME, PCIe, SRIO, MIL-STD-1553, ARINC 429; Modbus RTU,
+  CANopen, J1939 and others). Nothing about a technology is checked or
+  simulated.
+- **Access and roles** per attachment: peers, or controller and target (also
+  *controller and target*, and *monitor*, which only receives).
 - **Direction** per attachment: sends, receives, or both.
 - **Transit** only where it is written (`opaque_transit`). A System or an
   equipment device can pass data, a signal or power on between non-IP ports that
@@ -228,9 +228,10 @@ it. Satellites, signal levels and accuracy are not modeled
 "IP" and "non-IP" describe ports and connections, not devices. One device can
 have network interfaces and non-IP ports side by side; only VMs and containers
 have no ports of their own. In [`vme-rack.yaml`](examples/vme-rack.yaml), the
-CPU board `cpu1` is a server with an Ethernet port over the backplane (its IP
-side, reached from the operators' LAN) and a VMEbus and an SRIO port (its non-IP
-side). The bus controller `mil` has an Ethernet port and a MIL-STD-1553 port.
+CPU board `cpu1` is a server with two sides. Its IP side is an Ethernet port
+over the backplane, reached from the operators' LAN. Its non-IP side is a VMEbus
+and an SRIO port. The bus controller `mil` has an Ethernet port and a
+MIL-STD-1553 port.
 
 Having both kinds of port on one device does **not** make it a protocol
 converter, a gateway or an application relay. Nothing passes between its IP side
@@ -253,13 +254,12 @@ them:
 | [General](#general) | System |
 
 The capabilities come from one resolver (`src/model/capabilities.ts`). The
-[capability matrix in docs/FORMAT.md](docs/FORMAT.md#capabilities) is
-generated from it and has every mode and combination. A capability is what
-a device can do; what actually passes still depends on its interfaces,
-cables, VLANs, routes and policy. A type's **kind** (a CPE router, an IP
-camera, a servo drive …) names it more closely and may change its icon, but
-never what it does on the network;
-[docs/FORMAT.md](docs/FORMAT.md#device-types) lists every kind.
+[capability matrix in docs/FORMAT.md](docs/FORMAT.md#capabilities) is generated
+from it and has every mode and combination. A capability is what a device can
+do; what actually passes still depends on its interfaces, cables, VLANs, routes
+and policy. A type's **kind** (a CPE router, an IP camera, a servo drive …)
+names it more closely. It may change the icon, but never what the device does on
+the network. [docs/FORMAT.md](docs/FORMAT.md#device-types) lists every kind.
 
 ### Network
 
@@ -430,19 +430,18 @@ tools.
 1. **Get the file.** Download
    [`dist/netatlas.html`](https://github.com/hafnerst/netatlas/blob/main/dist/netatlas.html)
    from the default branch `main` (the latest release), or the same file at a
-   [release](https://github.com/hafnerst/netatlas/releases) tag. Releases made
-   with the release workflow (after 0.1.3) also attach it as a download, with a
-   `SHA256SUMS` file to check it (`sha256sum -c SHA256SUMS`) and a small
-   provenance file. Use this built file, not `src/index.html`. How to check a
-   copy against its source is in
+   [release](https://github.com/hafnerst/netatlas/releases) tag. Releases after
+   0.1.3 also attach it as a download. A `SHA256SUMS` file lets you check it
+   (`sha256sum -c SHA256SUMS`), and a small provenance file says how it was
+   built. Use this built file, not `src/index.html`. How to check a copy against
+   its source is in
    [CONTRIBUTING.md](CONTRIBUTING.md#is-the-checked-in-html-current).
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
-3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the fourteen built-in examples. New to
-   NetAtlas? **New here? First steps** on the start screen opens a manual
-   chapter that builds a small network step by step; *Private house* is a
-   good example to begin with.
+3. **Start a model**: **New model**, **Open model…** for a YAML file, or **Load
+   example** for one of the fourteen built-in examples. New to NetAtlas? **New
+   here? First steps** on the start screen opens a manual chapter that builds a
+   small network step by step; *Private house* is a good example to begin with.
 4. **Explore, analyze or simulate**: switch between **Physical** and **Logical**
    in the toolbar. Select an object to edit it. Press `V` for the **Device
    view** of a device. Use the **Analyze** and **Simulate** menus.
@@ -510,9 +509,9 @@ of a file. A full address of the same server
 (`https://server/path/models/lab.yaml`) is accepted if it is inside the folder.
 The model's own query (`lab.yaml?token=…`) is kept.
 
-**The landing page.** Without `model` (or with a value it can't use, which it
-names in a notice), `netatlas-open.html` shows a small card: choose a model,
-Physical or Logical, View only or Edit, and press **Open model**. What the
+**The landing page.** Without `model`, `netatlas-open.html` shows a small card.
+Choose a model, Physical or Logical, View only or Edit, and press **Open
+model**. The card also appears for a value it can't use, with a notice. What the
 address gives is preselected: `netatlas-open.html?view=logical&mode=edit` opens
 the card with Logical and Edit chosen. Back returns to the card. The models come
 from a list file, `models.json` next to the redirecter (or
@@ -602,12 +601,12 @@ direction, interfaces and filter group. A NAT rule without an original address
 is matched by its hosts. If a row fits several rules, you decide. The columns
 may be in any order; a workbook's header is row 1, or row 2 under NetAtlas's
 column groups. A column named `id` (as the editor calls it) is read as the rows'
-ids too: rows are matched by it first, without noticing changes made in NetAtlas
-since (the review shows every changed cell). An import deletes a rule that is
-not in the file only when you choose so; **Replace all** is a separate,
-confirmed choice. A file with an error, or a formula in a cell, imports nothing.
-**Import…** reads `.csv`, `.xlsx` and `.xlsm` files; the macros of an `.xlsm`
-are ignored (never opened or run), and only its cells are read.
+ids too. Rows are matched by it first. Changes made in NetAtlas since the export
+are not noticed then, but the review shows every changed cell. An import deletes
+a rule that is not in the file only when you choose so; **Replace all** is a
+separate, confirmed choice. A file with an error, or a formula in a cell,
+imports nothing. **Import…** reads `.csv`, `.xlsx` and `.xlsm` files; the macros
+of an `.xlsm` are ignored (never opened or run), and only its cells are read.
 
 ## Documentation and limitations
 

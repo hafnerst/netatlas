@@ -2,7 +2,7 @@
 // device export and the editor. The private house uses it (test/house.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './helpers.mjs';
+import { example, load, model } from './helpers.mjs';
 
 const { loadModel } = load('validation/validate.js');
 const { Simulation } = load('analysis/sim/simulation.js');
@@ -200,4 +200,15 @@ test('the device export: the method and the login, its password as the reference
   const m = ok();
   const text = deviceConfigYaml(buildDeviceConfig(m, 'gw').config);
   assert.match(text, /ipv4: pppoe\n\s+pppoe:\n\s+username: home\n\s+password: "?<dsl>/);
+});
+
+test('without a simulation the default route of a PPPoE client is not known: a path over it is not determined, never “no route”', () => {
+  const { checkCommunication } = load('analysis/communication.js');
+  const m = model(example('private-house.yaml'));
+  const c = checkCommunication(m, { from: 'dsl-router', to: 'web', service: 'icmp' });
+  assert.equal(c.verdict, 'indeterminate', c.headline);
+  assert.match(c.layers.map((l) => l.text).join(' '), /the default route of dsl-router comes with the PPPoE session of wan/);
+  // without PPPoE on the port there is no such route: unreachable, as for any router
+  const off = checkCommunication(model(example('private-house.yaml').replace('        ipv4: pppoe\n        pppoe: {username: house@provider.example, password: <dsl-login>}\n', '')), { from: 'dsl-router', to: 'web', service: 'icmp' });
+  assert.equal(off.verdict, 'violated');
 });

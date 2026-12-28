@@ -22185,6 +22185,7 @@ const net_1 = __req("analysis/net");
 const cable_parts_1 = __req("model/cable-parts");
 const capabilities_1 = __req("model/capabilities");
 const ip_1 = __req("model/ip");
+const pppoe_1 = __req("model/pppoe");
 const protocols_1 = __req("model/protocols");
 const types_1 = __req("model/types");
 const derive_1 = __req("model/derive");
@@ -22559,6 +22560,11 @@ paths.push(p);
 });
 return paths;
 }
+function pppoePort(model, device, vrf) {
+const d = model.index.devices.get(device);
+const i = d && d.interfaces.find((x) => (0, pppoe_1.runtimeIpv4Label)(x) === 'PPPoE' && (x.vrf || '') === (vrf || '') && x.adminState !== 'down');
+return i && i.id;
+}
 function noRoute(w, at, hop, before, decision) {
 const { model } = w;
 const end = (reason, detail) => {
@@ -22584,6 +22590,9 @@ const r = end('no-adjacency', `no route to ${w.destText} in ${(0, routing_1.vrfN
 r[0].hops[r[0].hops.length - 1].relations = [m.relation];
 return r;
 }
+const ppp = w.dest.version === 4 && !w.ctx.leases ? pppoePort(model, at.device, at.vrf) : undefined;
+if (ppp)
+return end('runtime-route', `the default route of ${at.device} comes with the PPPoE session of ${ppp}: a simulation or its snapshot knows it, the model alone doesn’t`);
 return end('no-route', `no route to ${w.destText} in ${(0, routing_1.vrfName)(at.vrf)} of ${at.device}`);
 }
 function routingVrf(model, m) {
@@ -23825,13 +23834,15 @@ down: 'down',
 'too-long': 'too many hops',
 denied: 'denied by policy',
 'other-device': 'reaches another device with the address',
+'runtime-route': 'the route comes with the PPPoE session',
 };
 function traceOutcome(t) {
 const groups = [];
 t.paths.forEach((p, i) => {
 const e = p.end;
 const unsure = e.kind === 'reached' ? e.unsure : undefined;
-const kind = unsure ? 'unsure' : e.kind;
+const runtime = e.kind === 'stopped' && e.reason === 'runtime-route';
+const kind = unsure || runtime ? 'unsure' : e.kind;
 const detail = unsure ? unsure.text : e.kind === 'stopped' ? e.detail : undefined;
 const key = (g) => g.kind === kind && g.device === e.device && g.detail === detail && (e.kind !== 'stopped' || g.reason === e.reason);
 const cur = groups.find(key);
@@ -23844,6 +23855,10 @@ const g = { kind, count: 1, device: e.device, text: '', paths: [i] };
 if (e.kind === 'reached' && unsure) {
 g.text = `lead to ${e.device}${e.iface ? ':' + e.iface : ''}, but this is not established: ${unsure.text}`;
 g.detail = unsure.text;
+}
+else if (runtime && e.kind === 'stopped') {
+g.text = `are not decided at ${e.device}: ${e.detail}`;
+g.detail = e.detail;
 }
 else if (e.kind === 'reached')
 g.text = `reach ${e.device}${e.iface ? ':' + e.iface : ''}`;
@@ -30714,6 +30729,7 @@ gnss: ['constellations', 'bands', 'mode', 'survey_in', 'position', 'rollover', '
 gnssPosition: ['lat', 'lon', 'height_m'],
 gnssSecure: ['mode', 'signal', 'key', 'key_expires', 'anti_jam', 'anti_spoof'],
 antenna: ['type', 'gain_db', 'lna', 'powered_by', 'bands'],
+pppoe: ['interfaces', 'pool', 'gateway', 'dns', 'session_limit', 'new_address', 'service_name'],
 aaa: ['protocol', 'secret', 'clients'],
 syslog: ['port', 'transport', 'senders'],
 monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
@@ -48552,6 +48568,8 @@ case 'down':
 return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
 case 'denied':
 return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
+case 'runtime-route':
+return r(`Trace in a simulation snapshot: it knows the route ${dev.id} got with its PPPoE session`, 'device:' + dev.id);
 case 'other-device':
 return r(`Give ${dest} to one device only, or keep the two in separate VRFs on every router on the way`, 'device:' + dev.id);
 }
@@ -56290,7 +56308,7 @@ steps: [
 'On the **left**: the experiments (each with its duration, start and number of steps; **New experiment** adds one), and the selected one’s **name**, **duration**, **start** and **scope**. A duration is a number and its unit side by side (**sec**, **min**, **hours**); another unit converts the number and keeps the duration (60 sec → 1 min), and only a number you enter is written. **Start**: a **Freshly booted network**, one **Settled first** for a while, or **Cold start — boot all devices**: every device with a power lifecycle is off when the run starts and boots as it normally does (its boot time; a VM after its host); boot time is experiment time. **Scope**: the entire model, **Targets and their dependencies** (what the steps name, with their DHCP and DNS providers and the network they need), a group, a VLAN, a failure domain or a device’s dependency slice. Then the sequence: **Actions** and **Observations** as readable entries, each marked **✓** configured or **⚠** with what is missing.',
 'On the **right**: the selected step. What it does or observes; **When**: after the start, or after an earlier action is *submitted* (a time never promises that a prerequisite has happened); its **target** and fields, each said when required and missing. An action that lasts — a failure, a shut interface, a power-off, flapping, a stream, an application — has **For**: it is undone after that long; an instantaneous one (a join, a send) has none. An observation states what it **expects** and its **Window**, with what each verdict means and what it reads in the simulation.',
 'What an observation can read: a delivery (a send’s, an application’s, a receiver’s multicast datagrams with **At least**, an MQTT subscriber’s publications on a **Topic**), a device’s state (operational, booting, on, off), an interface or a cable, an **address acquired** (DHCPv4, SLAAC or DHCPv6), a **neighbor resolved** (ARP or neighbor table), a **route available**, a **protocol session established** (OSPF, BGP …, with a peer), a router’s multicast membership, a **timing state** (PTP or NTP synchronized: a protocol state, not an accuracy), a communication, and the saved requirements. A state is satisfied as soon as it holds in its window — *already so* when the window opened, or *reached at* the moment the result names; traffic is counted until the window ends (what was sent is not what arrived).',
-'At the **bottom**: before a run, a short summary (start, duration, actions, observations, scope), what is still missing, and what it will do in order. **Run** plays it in the diagram with the simulation’s own dots, labels and packet inspector — only the experiment’s traffic is shown: its actions’ messages and what they need on the way (a host’s DHCP, its address resolution, router discovery, a receiver’s IGMP, the protocol it observes); the rest of the network runs, hidden. The device states show **Powered off → Booting → Operational**, the action in progress is outlined, and short lines say what the run waits for (*Booting: tv (up at t = 30 s)*, *Waiting for DHCP*, *Resolving neighbor*, *Waiting for receiver delivery*). **Pause**, the speed and **Skip to result** (the rest at once, the same result); **Stop**, **Reset results**, **Compare with the previous run**, **Copy result**.',
+'At the **bottom**: before a run, a short summary (start, duration, actions, observations, scope), what is still missing, and what it will do in order. **Run** plays it in the diagram with the simulation’s own dots, labels and packet inspector — only the experiment’s traffic is shown: its actions’ messages and what they need on the way (a host’s DHCP, its address resolution, router discovery, a receiver’s IGMP, the protocol it observes); the rest of the network runs, hidden. The device states show **Powered off → Booting → Operational**, the action in progress is outlined, and short lines say what the run waits for (*Booting: tv (up at t = 30 s)*, *Waiting for an address*, *Resolving neighbor*, *Waiting for receiver delivery*). **Pause**, the speed and **Skip to result** (the rest at once, the same result); **Stop**, **Reset results**, **Compare with the previous run**, **Copy result**.',
 'After a run: each action **submitted**, **waiting** (its device was still coming up: booting, or a guest waiting for its host — not its links: a message sent before a cable has come up finds no route, as on a real device), **timed out**, **undone** or **refused** (with why) at its time; each observation’s verdict — **Satisfied**, **Violated**, **Indeterminate**, **Unsupported** — with what was found, when, and what it read; the events and the comparison. In the path trace, **Use in experiment…** adds an experiment that sends the traced communication and observes its delivery.',
 ],
 figures: [['experiments', 'A cold start of the private house playing in the Experiments workspace: the sequence and its start on the left, only the experiment’s traffic in the diagram, the progress, what it waits for and the verdicts so far at the bottom.']],
@@ -56865,7 +56883,7 @@ exports.MANUAL_GROUPS = [
 { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'auto-connections', 'device-settings', 'protocols', 'switches', 'checks'] },
 { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'gnss', 'vpn-gateway', 'separation'] },
 { title: 'Analyze', ids: ['windows', 'saved-views', 'model-compare', 'experiments', 'trace', 'results', 'addressing'] },
-{ title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
+{ title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'pppoe', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
 ];
 function manualTopicIds() {
 return MANUAL.map((s) => s.id);
@@ -59693,7 +59711,7 @@ out.push(`Waiting for device boot: ${w.dev} (action ${w.index + 1})`);
 const dhcp = new Set();
 this.sends.forEach((r) => r.tests.forEach((x) => !x.done && (0, lease_wait_1.waitsForAddress)(x.result) && dhcp.add(r.plan.from || '?')));
 if (dhcp.size)
-out.push(`Waiting for DHCP: ${Array.from(dhcp).join(', ')}`);
+out.push(`Waiting for an address: ${Array.from(dhcp).join(', ')}`);
 for (const w of e.waiting())
 if (w.origin && this.relevance.spec.devices.has(w.origin))
 out.push(`${w.origin}: ${w.label} waits for ${w.why}`);
@@ -60265,10 +60283,13 @@ return { observations: obs, diverge, modelChanged: before.fingerprint !== after.
 __defs["analysis/sim/lease-wait"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.leaseWord = void 0;
 exports.leaseWaitText = leaseWaitText;
 exports.waitsForAddress = waitsForAddress;
+const leaseWord = (pppoe) => (pppoe ? 'PPPoE session' : 'DHCP lease');
+exports.leaseWord = leaseWord;
 function leaseWaitText(pppoe, dev, iface) {
-return `a ${pppoe ? 'PPPoE session' : 'DHCP lease'} on ${dev}:${iface}`;
+return `a ${(0, exports.leaseWord)(pppoe)} on ${dev}:${iface}`;
 }
 function waitsForAddress(result) {
 return /^waiting for a (DHCP lease|PPPoE session) on /.test(result);
@@ -63027,6 +63048,8 @@ if (end.kind === 'reached' || end.kind === 'delivered')
 return { outcome: 'reached', at: end.device, detail: '', permittedBy, via };
 if (end.kind === 'exits')
 return { outcome: 'beyond', at: end.device, detail: end.gateway, permittedBy, via };
+if (end.reason === 'runtime-route')
+return { outcome: 'undecided', at: end.device, detail: end.detail, permittedBy, via };
 return { outcome: end.reason === 'denied' ? 'denied' : 'stopped', at: end.device, detail: end.reason === 'denied' ? end.detail : `${trace_1.STOP_LABEL[end.reason]}${end.detail ? ': ' + end.detail : ''}`, permittedBy, via };
 });
 out.enforcement = { kind, boundary: b, paths: paths.map((p) => ({ outcome: p.outcome, at: p.at, detail: p.detail, permittedBy: p.permittedBy })) };
@@ -63039,6 +63062,8 @@ const label = kind === 'policy' ? 'Denied by policy' : `Denied at ${b}`;
 const verdicts = paths.map((p) => {
 if (p.outcome === 'reached')
 return { v: 'violated', why: `a path reaches ${p.at}` };
+if (p.outcome === 'undecided')
+return { v: 'indeterminate', why: p.detail };
 if (p.outcome === 'beyond')
 return { v: 'indeterminate', why: `a path leaves the model at ${p.at}: what happens beyond is not modeled` };
 if (p.outcome === 'denied') {
@@ -63772,6 +63797,10 @@ if (!this.shut(dev, iface))
 return this.keepAction({ id: ++this.actSeq, kind: 'shut', at: this.now, target, error: `${target} can't be shut` });
 return this.keepAction({ id: ++this.actSeq, kind: 'shut', at: this.now, target, shut: { dev, iface } });
 }
+leaseWordOf(dev, iface) {
+const i = this.model.index.interfaces.get(dev + ':' + iface);
+return (0, lease_wait_1.leaseWord)(!!i && !!i.pppoe);
+}
 pppoeStatus(dev, iface) {
 return this.pppoe.clientStatus(dev, iface);
 }
@@ -64398,9 +64427,9 @@ if (!dd)
 return `${dev} is not a destination of ${p.from}`;
 const o = dd.options.find((x) => x.iface === iface && x.addr === p.toAddr);
 if (!o)
-return `${dev}:${iface} has no address ${p.toAddr === 'dhcp' ? 'from DHCP' : p.toAddr}`;
+return `${dev}:${iface} has no address ${p.toAddr === 'dhcp' ? 'assigned at runtime' : p.toAddr}`;
 if (!o.ok)
-return `${dev}:${iface} has no DHCP lease now`;
+return `${dev}:${iface} has no ${this.leaseWordOf(dev, iface)} now`;
 let dst;
 if (o.addr === 'dhcp') {
 const l = e.leases.get(dev + ':' + iface);
@@ -64533,16 +64562,16 @@ continue;
 const options = [];
 for (const l of Array.from(sd.l3.values()).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
 const mi = this.model.index.interfaces.get(d.id + ':' + l.id);
-if (mi && mi.dhcp) {
+if (mi && (0, pppoe_2.runtimeIpv4)(mi)) {
 const lease = e.leases.get(d.id + ':' + l.id);
-options.push({ value: `${l.id}|dhcp`, iface: l.id, addr: 'dhcp', label: lease ? `${l.id} - ${(0, ipmath_1.formatAddr)(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : 'link-local'})` : `${l.id} - No DHCP lease`, ok: !!lease });
+options.push({ value: `${l.id}|dhcp`, iface: l.id, addr: 'dhcp', label: lease ? `${l.id} - ${(0, ipmath_1.formatAddr)(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : lease.kind === 'ppp' ? 'PPPoE' : 'link-local'})` : `${l.id} - No ${this.leaseWordOf(d.id, l.id)}`, ok: !!lease });
 continue;
 }
 for (const a of l.addrs)
 options.push({ value: `${l.id}|${(0, ipmath_1.formatAddr)(a.addr)}`, iface: l.id, addr: (0, ipmath_1.formatAddr)(a.addr), label: `${l.id} - ${(0, ipmath_1.formatAddr)(a.addr)}`, ok: true });
 }
 const ok = options.some((o) => o.ok);
-out.push({ id: d.id, ok, short: ok ? '' : options.length ? 'No DHCP lease' : 'No IP address', options });
+out.push({ id: d.id, ok, short: ok ? '' : options.length ? `No ${this.leaseWordOf(d.id, options[0].iface)}` : 'No IP address', options });
 }
 return out;
 }
@@ -64561,7 +64590,7 @@ const ifaces = [];
 const l3s = Array.from(sd.l3.values()).sort((a, b) => Number(a.kind === 'loopback') - Number(b.kind === 'loopback') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 for (const l of l3s) {
 const mi = this.model.index.interfaces.get(d.id + ':' + l.id);
-const dhcp = !!mi && !!mi.dhcp;
+const dhcp = !!mi && (0, pppoe_2.runtimeIpv4)(mi);
 const at = this.attachment(d.id, l.id);
 const v6 = this.ipv6.status(d.id, l.id);
 if (!dhcp) {
@@ -64586,6 +64615,12 @@ parts.push('DNS ' + lease.dns.map(ipmath_1.formatAddr).join(', '));
 parts.push(`lease ${(0, params_1.durationText)(lease.expires - lease.bound)}`);
 status = parts.join(', ');
 }
+else if (lease && lease.kind === 'ppp') {
+ready = true;
+status = [`PPPoE: ${lease.addr.text}`].concat(lease.gateway ? ['gateway ' + (0, ipmath_1.formatAddr)(lease.gateway)] : [], lease.dns.length ? ['DNS ' + lease.dns.map(ipmath_1.formatAddr).join(', ')] : []).join(', ');
+}
+else if (this.leaseWordOf(d.id, l.id) === 'PPPoE session')
+status = e.isL3Up(d.id, l.id) ? 'PPPoE: no session yet (it dials in): a test waits for it' : 'PPPoE: no session, its link is not up (it dials in when the link comes up)';
 else if (!e.isL3Up(d.id, l.id))
 status = 'DHCP: no lease, its link is not up (it asks when the link comes up)';
 else if (cs && cs.failed)
@@ -64596,7 +64631,7 @@ status = `link-local ${lease.addr.text} (no DHCP server answered: only its own s
 }
 else
 status = `DHCP: no lease yet (${cs ? DHCP_STATE[cs.state] || cs.state : 'not started'}): a test waits for it`;
-const label = lease ? `${l.id} - ${(0, ipmath_1.formatAddr)(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : 'link-local'})` : `${l.id} - No DHCP lease`;
+const label = lease ? `${l.id} - ${(0, ipmath_1.formatAddr)(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : lease.kind === 'ppp' ? 'PPPoE' : 'link-local'})` : `${l.id} - No ${this.leaseWordOf(d.id, l.id)}`;
 ifaces.push({ id: l.id, dhcp: true, ready, usable: true, label, bcast: lease ? bcastOf([lease.addr]) : undefined, status: status + (v6 ? ' · IPv6: ' + v6 : '') + (at ? ' · ' + at : '') });
 }
 const usable = ifaces.filter((i) => i.usable);
@@ -64640,7 +64675,7 @@ return { caption: `PPPoE sessions of ${dev}`, cols: ['Session', 'Address', 'MAC 
 dnsCacheGrid(dev) {
 const rows = this.netsvc.cacheRows(dev).map((r) => [r.name, r.type, r.value, r.server, (0, engine_1.fmtSec)(Math.max(0, r.expires - this.now))]);
 const servers = this.netsvc.dnsServers(dev).map((a) => (0, ipmath_1.formatAddr)(a));
-return { caption: `DNS cache of ${dev}`, cols: ['Name', 'Type', 'Address', 'From server', 'Expires in'], rows, empty: 'Empty: nothing resolved yet.', timers: [], notes: [`DNS servers: ${servers.length ? servers.join(', ') : 'none'} (${Array.from(this.engine.leases.values()).some((l) => l.dev === dev && l.dns.length) ? 'from its DHCP lease' : 'configured'}); resolver: timeout 5 s, 2 attempts per server`] };
+return { caption: `DNS cache of ${dev}`, cols: ['Name', 'Type', 'Address', 'From server', 'Expires in'], rows, empty: 'Empty: nothing resolved yet.', timers: [], notes: [`DNS servers: ${servers.length ? servers.join(', ') : 'none'} (${Array.from(this.engine.leases.values()).some((l) => l.dev === dev && l.dns.length) ? `from its ${(0, lease_wait_1.leaseWord)(Array.from(this.engine.leases.values()).some((l) => l.dev === dev && l.dns.length > 0 && l.kind === 'ppp'))}` : 'configured'}); resolver: timeout 5 s, 2 attempts per server`] };
 }
 dnsZoneGrid(dev) {
 const rows = this.netsvc.zoneRows(dev).map((r) => [r.zone, r.name, r.type, r.value, r.ttl, r.source]);
@@ -65117,6 +65152,7 @@ exports.hashIndex = hashIndex;
 exports.isVirtual = isVirtual;
 exports.fmtDur = fmtDur;
 exports.fmtSec = fmtSec;
+const lease_wait_1 = __req("analysis/sim/lease-wait");
 const pppoe_1 = __req("model/pppoe");
 const settings_params_1 = __req("analysis/settings-params");
 const ip_1 = __req("model/ip");
@@ -65990,6 +66026,10 @@ if (ls.some((l) => l.addrs.some((a) => a.addr.version === 4)))
 return null;
 const c = ls.find((l) => !this.addressReady(dev, l.id));
 return c ? c.id : null;
+}
+leaseWordFor(dev) {
+const i = this.model.index.interfaces.get(`${dev}:${this.waitsForLease(dev)}`);
+return (0, lease_wait_1.leaseWord)(!!i && !!i.pppoe);
 }
 pppNeighbor(dev, iface, ip, mac) {
 const k = dev + ':' + iface;
@@ -71938,7 +71978,7 @@ if (!sides) {
 const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
 if (lease) {
 this.deferred.push({ r, profile, a, b });
-this.e.note('wait', profile.id, a, b, 'waiting', '', `${r.id}: ${profile.label} between ${a} and ${b} waits for ${lease}'s DHCP lease (${lease}:${this.e.waitsForLease(lease)})`, 0);
+this.e.note('wait', profile.id, a, b, 'waiting', '', `${r.id}: ${profile.label} between ${a} and ${b} waits for ${lease}'s ${this.e.leaseWordFor(lease)} (${lease}:${this.e.waitsForLease(lease)})`, 0);
 return [];
 }
 if (profile.behaviour === 'custom' && this.m.links.some((l) => (l.a.device === a && l.b.device === b) || (l.a.device === b && l.b.device === a)))
@@ -79882,14 +79922,14 @@ return `${dev} is not in the simulation`;
 if (bind !== undefined) {
 const l = sd.l3.get(bind);
 const x = l ? l.addrs.find((y) => y.addr.version === v) : undefined;
-return x ? x.addr : `it listens on ${dev}:${bind} only, which has no IPv${v} address${this.e.waitsForLease(dev) ? ' yet (waiting for its DHCP lease)' : ''}`;
+return x ? x.addr : `it listens on ${dev}:${bind} only, which has no IPv${v} address${this.e.waitsForLease(dev) ? ` yet (waiting for its ${this.e.leaseWordFor(dev)})` : ''}`;
 }
 const ls = (0, endpoint_order_1.ordered)(Array.from(sd.l3.values()), (l) => (0, endpoint_order_1.reachRank)((0, endpoint_order_1.runtimeKind)(l, this.P.m.index.interfaces.get(dev + ':' + l.id))), (l) => l.id);
 for (const l of ls)
 for (const x of l.addrs)
 if (x.addr.version === v)
 return x.addr;
-return `${dev} has no IPv${v} address${this.e.waitsForLease(dev) && v === 4 ? ' yet (waiting for its DHCP lease)' : ''}`;
+return `${dev} has no IPv${v} address${this.e.waitsForLease(dev) && v === 4 ? ` yet (waiting for its ${this.e.leaseWordFor(dev)})` : ''}`;
 }
 problem(dev, id) {
 const a = this.app(dev, id);
@@ -79905,7 +79945,7 @@ return `${dev} is powered off`;
 if (this.runs.some((r) => r.dev === dev && r.app.id === id && this.active(r)))
 return `${dev}/${id} is running already`;
 const peer = this.peerNow(dev, a);
-if (typeof peer === 'string' && !/waiting for its DHCP lease/.test(peer))
+if (typeof peer === 'string' && !/waiting for its (DHCP lease|PPPoE session)/.test(peer))
 return peer;
 return null;
 }
@@ -94076,7 +94116,7 @@ return [{ ref: 'layer:' + l.id, label: communication_1.LAYER_LABEL[l.id] }].conc
 }
 function waitWords(cond) {
 if (cond === 'lease')
-return 'an address (DHCP lease)';
+return 'an address (a DHCP lease or a PPPoE session)';
 if (cond === 'dns')
 return 'name resolution';
 if (cond === 'neighbor')
@@ -94250,7 +94290,7 @@ return out(`toobig:${o.by || 'self'}:${o.mtu || ''}`, 'cause', `${o.by ? o.by + 
 if (o && o.kind === 'not-sent')
 return out(`notsent:${o.down || ''}`, 'cause', o.down ? `not sent: ${o.down} was down when it was to be sent (${sec(t.started)})` : `not sent: ${t.result.replace(/^not sent: /, '')}`, o.down ? [testRef, { ref: 'iface:' + o.down, label: o.down }] : [testRef]);
 if (o && o.kind === 'no-address')
-return out(`noaddr:${o.down || ''}`, 'prerequisite', `no address: ${o.down ? o.down + ' got no DHCP lease' : 'no lease'} before it was to be sent (${t.result.replace(/^not sent: [^(]*\(?/, '').replace(/\)$/, '')})`, [testRef].concat(o.down ? [{ ref: 'iface:' + o.down, label: o.down }] : [], decision));
+return out(`noaddr:${o.down || ''}`, 'prerequisite', `no address: ${o.down ? o.down + ' got no ' + (/no PPPoE session/.test(t.result) ? 'PPPoE session' : 'DHCP lease') : 'no lease'} before it was to be sent (${t.result.replace(/^not sent: [^(]*\(?/, '').replace(/\)$/, '')})`, [testRef].concat(o.down ? [{ ref: 'iface:' + o.down, label: o.down }] : [], decision));
 if (o && o.kind === 'name')
 return out(`name:${t.target}`, 'cause', `the name ${t.target} did not resolve${dns.length ? ` (${dns.map((x) => `${x.server}: ${x.outcome}`).join(', ')})` : ''}`, [testRef]);
 const attempts = o && o.attempts !== undefined ? o.attempts : own.length;
@@ -114595,7 +114635,7 @@ card.appendChild(this.outOfBandField(devIndex, id, oob));
 if (withIp)
 card.appendChild(this.addressField(p, loop, o, !without.has('dhcp')));
 if (withIp && (doc.pppoeOn(p) || doc.get(p.concat('pppoe'))))
-card.appendChild(this.pppoeFields(p));
+this.pppoeFields(p).forEach((f) => card.appendChild(f));
 if (withIp && !loop && !dhcp && id) {
 const nf = this.nextFreeField(devIndex, p, id);
 if (nf)
@@ -114847,11 +114887,13 @@ return f;
 }
 pppoeFields(p) {
 const at = p.concat('pppoe');
-const box = this.e('div', { class: 'pppoe-login', 'data-pppoe-login': '' });
-box.appendChild(this.textField(at.concat('username'), 'PPPoE user name', 'pppoeClient'));
-box.appendChild((0, vpn_card_1.secretField)({ d: this.d, text: (x) => this.doc.text(x) || '', field: (l, c, x, h) => this.field(l, c, x, h) }, at.concat('password'), 'pppoeClient', { key: 'password', label: 'PPPoE password', help: 'A reference to the password, never the password itself.', placeholder: 'vault:wan/dsl#password' }));
-box.appendChild(this.textField(at.concat('service_name'), 'PPPoE service name', 'pppoeClient', 'text', undefined, 'Only if the provider asks for one.'));
-return box;
+const out = [];
+out.push(this.textField(at.concat('username'), 'PPPoE user name', 'pppoeClient'));
+out.push((0, vpn_card_1.secretField)({ d: this.d, text: (x) => this.doc.text(x) || '', field: (l, c, x, h) => this.field(l, c, x, h) }, at.concat('password'), 'pppoeClient', { key: 'password', label: 'PPPoE password', help: 'A reference to the password, never the password itself.', placeholder: 'vault:wan/dsl#password' }));
+out.push(this.textField(at.concat('service_name'), 'PPPoE service name', 'pppoeClient', 'text', undefined, 'Only if the provider asks for one.'));
+for (const f of out)
+f.setAttribute('data-pppoe-login', '');
+return out;
 }
 nextFreeField(devIndex, p, ifaceId) {
 const model = this.doc.result.model;
@@ -117389,7 +117431,7 @@ continue;
 const p = e ? e.path.concat('via') : lp;
 const own = prefix === '::/0';
 const label = own ? 'IPv6 default gateway' : 'Default gateway';
-const ctl = this.input(p, 'default-gw', e ? e.via : '', { 'data-index': String(devIndex), 'data-v': prefix, placeholder: !e && !own && this.byDhcp(devIndex) ? 'from its DHCP lease' : own ? '2001:db8::1' : '10.0.0.1' });
+const ctl = this.input(p, 'default-gw', e ? e.via : '', { 'data-index': String(devIndex), 'data-v': prefix, placeholder: !e && !own && this.byDhcp(devIndex) ? 'from its DHCP lease' : !e && !own && this.byPppoe(devIndex) ? 'from its PPPoE session' : own ? '2001:db8::1' : '10.0.0.1' });
 const model = doc.result.model;
 const dev = this.devName(devIndex);
 const cands = model ? (0, routing_1.nextHopCandidates)(model, dev, (0, routing_1.vrfKey)('')).filter((c) => (c.address.indexOf(':') >= 0) === own) : [];

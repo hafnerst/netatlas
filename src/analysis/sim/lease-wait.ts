@@ -1,7 +1,10 @@
 /** What a Send test says while it waits for its source's address: a DHCP lease, or a PPPoE session. */
 
+/** What gives an interface its address at runtime. */
+export const leaseWord = (pppoe: boolean): string => (pppoe ? 'PPPoE session' : 'DHCP lease');
+
 export function leaseWaitText(pppoe: boolean, dev: string, iface: string): string {
-  return `a ${pppoe ? 'PPPoE session' : 'DHCP lease'} on ${dev}:${iface}`;
+  return `a ${leaseWord(pppoe)} on ${dev}:${iface}`;
 }
 
 /** Does a test's result say that it waits for one (nothing of it is sent yet)? */
