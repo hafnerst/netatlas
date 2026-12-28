@@ -3833,6 +3833,30 @@ export class ModelDoc {
     return plan;
   }
 
+  /** What "+ Panel ports…" would create on a patch panel: the pairs' numbers, from the highest one it has on; or why not. */
+  planPanelPorts(devIndex: number, count: number): { ok: true; first: number; last: number } | { ok: false; error: string } {
+    if (!Number.isInteger(count) || count < 1) return { ok: false, error: 'Enter the number of ports: a whole number from 1.' };
+    const ids = this.interfaceIds(devIndex);
+    if (ids.length + 2 * count > MAX_DEVICE_INTERFACES) return { ok: false, error: `Each port has a front and a back: the device would have ${ids.length + 2 * count} interfaces; the limit is ${MAX_DEVICE_INTERFACES}.` };
+    const top = ids.reduce((n, id) => Math.max(n, Number((/^(?:front|back)-(\d{1,6})$/.exec(id) || [])[1] || 0)), 0);
+    return { ok: true, first: top + 1, last: top + count };
+  }
+
+  /** Add `count` ports to a patch panel in one undoable step: a front and a back interface each ("front-1", "back-1"), joined by a port pair. */
+  addPanelPorts(devIndex: number, count: number): ReturnType<ModelDoc['planPanelPorts']> {
+    const plan = this.planPanelPorts(devIndex, count);
+    if (!plan.ok) return plan;
+    this.change(`Add ${count} panel port${count === 1 ? '' : 's'}`, () => {
+      const list = this.ensureSeq(['devices', devIndex, 'interfaces'], false, KEY_ORDER.device);
+      const pairs = this.ensureSeq(['devices', devIndex, 'port_pairs'], false, KEY_ORDER.device);
+      for (let n = plan.first; n <= plan.last; n++) {
+        for (const side of ['front', 'back']) list.items.push(mapNode([['id', strNode(`${side}-${n}`)]], true));
+        pairs.items.push(mapNode([['a', strNode(`front-${n}`)], ['b', strNode(`back-${n}`)]], true));
+      }
+    });
+    return plan;
+  }
+
   /**
    * Add a logical interface of the given type (loopback, virtual or tunnel);
    * returns its index in the device's `logical_interfaces` list. Only the id

@@ -183,6 +183,7 @@ const GLYPHS: { [name: string]: Array<[string, { [k: string]: string | number }]
 };
 GLYPHS.eq_controller_plc = GLYPHS.plc;
 GLYPHS.media_converter = GLYPHS.converter;
+GLYPHS.patch_panel = GLYPHS.patch;
 GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 
 /** Glyph name for a device type; devices without a valid type get the generic glyph; a Layer 3 switch its own variant. */

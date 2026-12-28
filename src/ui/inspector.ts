@@ -3431,6 +3431,7 @@ export class Editor {
         this.e('span', { class: 'ctl row' }, [
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
+          this.capsAt(devIndex).panelPorts ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-panel-ports', 'data-index': String(devIndex), title: 'Add numbered ports, each with a front and a back that are joined' }, ['+ Panel ports…']) : null,
           form.ports.several ? this.e('button', { type: 'button', class: 'mini', 'data-command': 'edit.bulk-ports' }, ['Edit several ports…']) : null,
         ]),
       ]),
@@ -3770,6 +3771,40 @@ export class Editor {
    * would be created while typing, and create the ports only when the whole
    * range is valid. Cancel, or an invalid range, changes nothing.
    */
+  private async addPanelPorts(devIndex: number): Promise<void> {
+    const doc = this.doc;
+    const outlet = doc.text(['devices', devIndex, 'kind']) === 'wall_outlet';
+    const count = this.e('input', { type: 'number', id: 'panel-count', min: '1', max: '256', step: '1', value: outlet ? '2' : '24' }) as HTMLInputElement;
+    const preview = this.e('div', { id: 'panel-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
+    let create: HTMLButtonElement | null = null;
+    const refresh = (): void => {
+      const plan = doc.planPanelPorts(devIndex, count.value.trim() ? Number(count.value) : NaN);
+      preview.setAttribute('data-state', plan.ok ? 'ok' : 'error');
+      preview.textContent = plan.ok ? `Creates front-${plan.first} to front-${plan.last} and back-${plan.first} to back-${plan.last}, each front joined to its back.` : plan.error;
+      if (create) create.disabled = !plan.ok;
+    };
+    const answer = await this.host.dialog({
+      help: 'edit', title: 'Add panel ports',
+      body: [this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['Number of ports ', count])]), preview, this.e('p', { class: 'muted small' }, ['Cable the front to the equipment and the back to the fixed cabling. You can undo this with Ctrl+Z.'])],
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create ports', value: 'create', kind: 'primary' }],
+      ready: (dialog) => {
+        create = dialog.querySelector('[data-value="create"]') as HTMLButtonElement | null;
+        count.addEventListener('input', refresh);
+        count.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && create && !create.disabled) {
+            e.preventDefault();
+            create.click();
+          }
+        });
+        refresh();
+      },
+      focus: '#panel-count',
+    });
+    if (answer !== 'create') return;
+    const done = doc.addPanelPorts(devIndex, Number(count.value));
+    if (done.ok) this.host.changed(`Ports ${done.first} to ${done.last} added to ${this.devName(devIndex)}: each front is joined to its back.`);
+  }
+
   private async addPortRange(devIndex: number): Promise<void> {
     const doc = this.doc;
     const from = this.e('input', { type: 'text', id: 'range-from', spellcheck: 'false', autocomplete: 'off', placeholder: 'ge 1/1' }) as HTMLInputElement;
@@ -8165,6 +8200,9 @@ export class Editor {
       }
       case 'add-range':
         await this.addPortRange(index);
+        return true;
+      case 'add-panel-ports':
+        await this.addPanelPorts(index);
         return true;
       case 'add-logical': {
         const type = (btn.getAttribute('data-kind') || 'virtual') as 'loopback' | 'virtual' | 'tunnel' | 'vnic' | 'veth';

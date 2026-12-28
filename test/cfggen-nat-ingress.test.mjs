@@ -55,7 +55,7 @@ function both(m, to, kind = 'tcp', from = 'pc') {
     ok: t.ok,
     result: t.result,
     ev,
-    legs: tr.legs || [],
+    path: tr.paths[0],
     sim: ev.some((e) => e.what === 'PAT' || e.what === 'SNAT') ? 'nat' : ev.some((e) => e.what === 'NO_NAT') ? 'exempt' : 'none',
     trace: notes.some((n) => /^(PAT|SNAT): /.test(n)) ? 'nat' : notes.some((n) => /NO_NAT/.test(n)) ? 'exempt' : 'none',
     notes,
@@ -124,8 +124,8 @@ test('DNAT with p-type ANY forwards the whole address, for every protocol, and t
     const r = both(m, '203.0.113.1', kind, 'inet');
     assert.equal(r.ok, true, `${kind}: ${r.result}`);
     assert.ok(r.ev.some((e) => e.what === 'DNAT' && /every protocol/.test(e.detail)), kind);
-    assert.equal(r.legs.length, 1, kind);
-    assert.equal(r.legs[0].trace.paths[0].end.device, 'pc');
+    assert.equal(r.path.hops.filter((h) => h.forward).length, 1, kind);
+    assert.deepEqual([r.path.end.kind, r.path.end.device], ['reached', 'pc'], kind);
   }
 });
 

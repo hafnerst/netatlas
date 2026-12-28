@@ -1,4 +1,4 @@
-// Device types: the format allows exactly the 34 types below (or no type): 21 of networks, 13 of equipment.
+// Device types: the format allows exactly the 35 types below (or no type): 22 of networks, 13 of equipment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,6 +23,7 @@ const SPEC = [
   ['Network TAP', 'tap'],
   ['Media converter', 'media_converter'],
   ['Repeater', 'repeater'],
+  ['Patch panel', 'patch_panel'],
   ['IDS/IPS', 'ids_ips'],
   ['VPN gateway', 'vpn_gateway'],
   ['Security gateway', 'security_gateway'],
@@ -47,7 +48,7 @@ const SPEC = [
   ['Component', 'component'],
   ['GNSS receiver', 'gnss_receiver'],
 ];
-const NETWORK = SPEC.slice(0, 21);
+const NETWORK = SPEC.slice(0, 22);
 
 // (a switch says what its port carries: its VLANs; a VM and a container are guests of a host that runs them, without ports of their own)
 const HOSTS = {
@@ -62,6 +63,7 @@ const NEEDS = {
   tap: PAIR,
   media_converter: PAIR,
   repeater: PAIR,
+  patch_panel: PAIR,
   ids_ips: '    interfaces: [eth0, eth1]\n    port_pairs: [{a: eth0, b: eth1}]\n',
   vpn_gateway: '    services: {vpn: {operation: remote_access, technology: ipsec, listener: eth0, pool: 10.250.0.0/24, protected: [10.0.0.0/8]}}\n    interfaces: [{id: eth0, ip: 192.0.2.1/24}]\n',
   security_gateway:
@@ -73,7 +75,7 @@ const NEEDS = {
 const withType = (type) =>
   `netatlas: 1\ndevices:\n  - id: d1\n${type === undefined ? '' : `    type: ${type}\n`}` + (HOSTS[type] || NEEDS[type] || `    interfaces: [${type === 'switch' ? '{id: eth0, vlans: 1}' : 'eth0'}]\n`);
 
-test('the device types are exactly the specified 34, in order, with their display names', () => {
+test('the device types are exactly the specified 35, in order, with their display names', () => {
   assert.deepEqual(types.DEVICE_TYPES.map((t) => [t.label, t.id]), SPEC);
   for (const [label, id] of SPEC) assert.equal(types.deviceTypeLabel(id), label);
 });
@@ -91,7 +93,7 @@ test('every type is accepted and has its own icon and a default tier', () => {
     assert.equal(icons.iconName(id), id, `${id} has a glyph of its own`);
     glyphs.add(id);
   }
-  assert.equal(glyphs.size, 21);
+  assert.equal(glyphs.size, 22);
   // tiers keep the physical view's top-to-bottom order
   assert.ok(defaultTier('cloud') < defaultTier('router') && defaultTier('router') < defaultTier('firewall'));
   assert.ok(defaultTier('firewall') < defaultTier('switch') && defaultTier('switch') < defaultTier('ap') && defaultTier('ap') < defaultTier('server'));
@@ -138,7 +140,7 @@ test('any other value is an error at the type, with a suggestion', () => {
   }
   // without a close match the allowed values are listed
   const far = validate.loadModel(withType('mainframe')).errors[0].message;
-  assert.match(far, /\(known: router, switch, firewall, ap, load_balancer, proxy, wireless_controller, modem, tap, media_converter, repeater, ids_ips, vpn_gateway, security_gateway, server, vm, container, storage, endpoint, cloud, system, controller, drive, actuator, sensor, detector, instrument, source, power, io_module, adapter, connection_box, component, gnss_receiver\)/);
+  assert.match(far, /\(known: router, switch, firewall, ap, load_balancer, proxy, wireless_controller, modem, tap, media_converter, repeater, patch_panel, ids_ips, vpn_gateway, security_gateway, server, vm, container, storage, endpoint, cloud, system, controller, drive, actuator, sensor, detector, instrument, source, power, io_module, adapter, connection_box, component, gnss_receiver\)/);
   // the removed types say what they became
   assert.match(validate.loadModel(withType('gateway')).errors[0].message, /unknown device type "gateway" \(.*vpn_gateway.*\)/);
   // what a type is called elsewhere names it

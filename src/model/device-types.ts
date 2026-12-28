@@ -33,6 +33,7 @@ export type BaseBehaviour =
   | 'wireless_controller'
   | 'line_device'
   | 'pass_through'
+  | 'patch_panel'
   | 'ids_ips'
   | 'vpn_gateway'
   | 'security_gateway'
@@ -174,6 +175,13 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     plural: 'Repeaters',
     group: 'network', behaviour: 'line_device',
     kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
+  },
+  {
+    id: 'patch_panel',
+    label: 'Patch panel',
+    plural: 'Patch panels',
+    group: 'network', behaviour: 'patch_panel',
+    kinds: [{ id: 'copper', label: 'Copper' }, { id: 'fiber', label: 'Fibre' }, { id: 'wall_outlet', label: 'Wall outlet' }, { id: 'splice_box', label: 'Splice box' }, OTHER],
   },
   {
     id: 'ids_ips',
@@ -541,6 +549,9 @@ export const TYPE_HINTS: { readonly [written: string]: ReadonlyArray<{ type: str
   network_tap: [{ type: 'tap' }],
   fiber_converter: [{ type: 'media_converter' }],
   extender: [{ type: 'repeater' }],
+  patchpanel: [{ type: 'patch_panel' }],
+  wall_outlet: [{ type: 'patch_panel', kind: 'wall_outlet' }],
+  splice_box: [{ type: 'patch_panel', kind: 'splice_box' }],
 };
 
 /** The closest types for a value that is not a type ("drive (kind: stepper)"), or [] (case, spaces and hyphens ignored). */

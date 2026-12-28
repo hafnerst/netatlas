@@ -305,9 +305,12 @@ function proxiedCheck(model: Model, own: CommCheck, snap: AnalysisSnapshot | nul
     return join(base, 'indeterminate', `More than ${PROXY_LEGS} proxies in a row: not followed further`, first, legs);
   }
   // ---- a reverse proxy at the destination
-  const at = own.to && own.to.device;
+  // (behind a port forward: the inside end and the port asked there)
+  const inside = own.trace && own.trace.inside;
+  const at = inside ? inside.device : own.to && own.to.device;
+  const portAt = inside && inside.service ? inside.service.port : port;
   const rev = at ? proxyOf(model.index.devices.get(at)) : null;
-  const pub = rev && rev.mode === 'reverse' ? rev.published.find((x) => x.port === port) : undefined;
+  const pub = rev && rev.mode === 'reverse' ? rev.published.find((x) => x.port === portAt) : undefined;
   if (!at || !pub) return null;
   const targets = pub.address ? [formatAddr(pub.address)] : pub.servers;
   const legs = targets.map((x) => ({ label: `The proxy ${at} → ${x}, over its own connection`, check: leg(at, x, pub.serverPort) }));
@@ -656,7 +659,10 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
 }
 
 /** The listener layer: does the reached device take the port on the address the traffic arrives at? */
-function listenerLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService): CommLayer {
+function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceService): CommLayer {
+  // (behind a port forward: the inside address and port)
+  const svc = (t.inside && t.inside.service) || asked;
+  const at = t.inside ? t.inside.address : t.dest ? t.dest.address : '';
   const port = svc.port as number;
   const proto = svc.proto as 'tcp' | 'udp';
   const reached = t.paths.map((p) => p.end).filter((e) => e.kind === 'reached');
@@ -666,11 +672,11 @@ function listenerLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceServic
   }
   const e = reached[0] as { kind: 'reached'; device: string; iface?: string };
   const d = model.index.devices.get(e.device);
-  const arrives = `${e.device}${e.iface ? ':' + e.iface : ''}${t.dest ? ' (' + t.dest.address + ')' : ''}`;
+  const arrives = `${e.device}${e.iface ? ':' + e.iface : ''}${at ? ' (' + at + ')' : ''}`;
   // the DNS and DHCP servers take their ports as services
   const ns = namedServices(d).find((s) => (s.id === 'dns' || s.id === 'dhcp') && s.proto === proto && s.port === port);
   if (ns) {
-    if (ns.address && t.dest && ns.address !== t.dest.address) return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${t.dest.address}`, detail: [], refs: ['device:' + e.device] };
+    if (ns.address && at && ns.address !== at) return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${at}`, detail: [], refs: ['device:' + e.device] };
     return { id: 'listener', verdict: 'satisfied', text: `The ${ns.label} of ${e.device} takes ${proto.toUpperCase()} ${port}`, detail: ['A configured listener establishes that the configuration is consistent, not that the service answers.'], refs: ['device:' + e.device] };
   }
   const L = deviceListening(model, e.device, writtenListening(d));
@@ -737,7 +743,7 @@ function returnLayer(model: Model, t: Trace, o: TraceOutcome, rev: CommCheck['re
   void model;
   if (!rev || !t.dest || !t.dest.device || !o.groups.some((g) => g.kind === 'reached')) return null;
   const to = t.source ? t.source.device : 'the source';
-  const from = t.dest.device;
+  const from = (t.inside && t.inside.device) || t.dest.device;
   if (!needed) return { id: 'return', verdict: 'satisfied', text: 'No answer is needed: the traffic goes one way', detail: rev.lines.slice(), refs: [] };
   const b = rev.outcome;
   const detail = rev.lines.concat(b.groups.filter((g) => g.detail).map((g) => `${g.device}: ${g.detail}`));
@@ -776,7 +782,7 @@ function headlineOf(c: CommCheck, layers: CommLayer[]): string {
     if (bad.id === 'policy') return `Blocked by policy: ${bad.text.replace(/^Denied( on some paths)? at /, 'at ')}`;
     if (bad.id === 'listener') return `Reachable, but ${bad.text.charAt(0).toLowerCase()}${bad.text.slice(1)}`;
     if (bad.id === 'path') return `Unreachable: ${bad.text}`;
-    if (bad.id === 'return') return `Reaches ${c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
+    if (bad.id === 'return') return `Reaches ${c.trace && c.trace.inside && c.trace.inside.device ? c.trace.inside.device : c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
     if (bad.id === 'name') return `Name resolution fails: ${bad.text}`;
     return bad.text;
   }

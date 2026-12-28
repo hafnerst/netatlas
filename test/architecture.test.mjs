@@ -147,7 +147,7 @@ test("Simulation's engine and sub-simulators stay private, and nothing outside a
 // Behavior follows from capabilities (src/model/capabilities.ts), not from type names: outside the
 // registries (device types, services), the resolver, the icon lookup (presentation) and the self-test (which names example
 // devices), no module compares a device's type with a type id. See FORMAT.md, "Capabilities".
-const TYPE_IDS = ['router', 'switch', 'firewall', 'ap', 'load_balancer', 'proxy', 'wireless_controller', 'modem', 'tap', 'media_converter', 'repeater', 'ids_ips', 'vpn_gateway', 'security_gateway', 'server', 'vm', 'container', 'storage', 'endpoint', 'cloud', 'system'];
+const TYPE_IDS = ['router', 'switch', 'firewall', 'ap', 'load_balancer', 'proxy', 'wireless_controller', 'modem', 'tap', 'media_converter', 'repeater', 'patch_panel', 'ids_ips', 'vpn_gateway', 'security_gateway', 'server', 'vm', 'container', 'storage', 'endpoint', 'cloud', 'system'];
 const TYPE_CHECK_EXEMPT = ['model/device-types', 'model/capabilities', 'model/service-registry', 'diagram/icons', 'app/selftest', 'app/viewport-check'];
 
 test('no semantic type checks outside the registry and the capability resolver', () => {

@@ -204,9 +204,10 @@ networks:
   const out = T.tracePath(m, { from: 'pc', to: '203.0.113.50', service: 'tcp/443' });
   assert.ok(out.paths[0].hops.some((h) => h.notes.some((n) => /^PAT: source 192\.168\.1\.10 → 203\.0\.113\.1 \(gw's NAT, lan → wan: nat-1\)/.test(n))), T.traceText(out));
   const fwd = T.tracePath(m, { from: 'inet', to: '203.0.113.1', service: 'tcp/8443' });
-  assert.ok(fwd.legs && fwd.legs.length === 1, T.traceText(fwd));
-  assert.match(fwd.legs[0].note, /^DNAT at gw \(nat-2\): 203\.0\.113\.1:8443 → 192\.168\.1\.10:443/);
-  assert.equal(fwd.legs[0].trace.paths[0].end.device, 'pc');
+  assert.equal(fwd.legs, undefined, T.traceText(fwd));
+  assert.deepEqual(fwd.paths[0].hops.map((h) => h.device), ['inet', 'gw', 'pc']);
+  assert.match(fwd.paths[0].hops[1].notes.join('\n'), /^DNAT at gw \(nat-2\): 203\.0\.113\.1:8443 → 192\.168\.1\.10:443/);
+  assert.deepEqual([fwd.paths[0].end.kind, fwd.paths[0].end.device], ['reached', 'pc']);
   const s = new S.Simulation(m);
   s.runTo(3000);
   const a = s.sendTest({ from: 'pc', to: '203.0.113.50', kind: 'tcp', port: 443 });

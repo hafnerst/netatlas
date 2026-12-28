@@ -632,8 +632,8 @@ it.
   says so. A DNAT row's `network-interface` is not checked. The path tracer
   takes a container for reachable from outside its host only on the ports
   it publishes (its own port numbers count too, as a question about the
-  container names them); without a service that is left open. It traces a NAT row's port forward on from the NAT device as a second
-  leg, whose first hop's policy the simulation decides.
+  container names them); without a service that is left open. It follows a NAT row's port forward to the inside server, decided by
+  the device's forwarding rules, as the simulation does.
 * **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
   UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
   communication check apply the block list of an inline (or pass-through)

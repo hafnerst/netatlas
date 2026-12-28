@@ -66,7 +66,7 @@ Everything here is new and optional ([PPPoE](#pppoe),
 [Proxies](#proxies)):
 
 * the [device types](#device-types) `proxy`, `wireless_controller`, `modem`,
-  `tap`, `media_converter` and `repeater`;
+  `tap`, `media_converter`, `repeater` and `patch_panel`;
 * `clients`, `published` and `allowed` in `services.proxy`. A reverse proxy
   needs a published service, or its `upstream` as before;
 * `ipv4: pppoe` on an interface, with its login under `pppoe`;
@@ -1198,7 +1198,9 @@ the simulation says so. `p-type: TCP,UDP`
 translates both with one row (`UDP,TCP` is read as the same; in a `{…}`
 mapping it is quoted, `"TCP,UDP"`), and `p-type: ANY` every protocol: its port
 fields stay empty, and a DNAT row then forwards the whole address. Trace path notes
-the source translation and traces a port forward on from the NAT device.
+the source translation. It follows a port forward to the inside server: the row
+comes before the device's own input rules, its forwarding rules decide the
+translated traffic, and the answer has to pass the device again.
 
 * **Masquerade.** A SNAT row's `translation-ip` may name an interface of the
   device instead of an address: the row translates what leaves there to the
@@ -1270,6 +1272,7 @@ row.
 | Network TAP | `tap` | `passive`, `active`, `other` | | passes traffic between its paired ports and copies it to its monitor ports |
 | Media converter | `media_converter` | `copper_fiber`, `fiber_mode` (multimode to single-mode), `other` | | passes traffic between its paired ports |
 | Repeater | `repeater` | `copper`, `fiber`, `other` | | passes traffic between its paired ports |
+| Patch panel | `patch_panel` | `copper`, `fiber`, `wall_outlet`, `splice_box`, `other` | | joins the front and the back of each port, without power |
 | IDS/IPS | `ids_ips` | `appliance`, `virtual`, `other` | `inline`, `passive` | inline: passes traffic between its paired ports, may drop it; passive: receives copies, forwards nothing |
 | VPN gateway | `vpn_gateway` | `hardware`, `virtual`, `remote_access`, `other` | | ends its VPNs; forwards only to and from them |
 | Security gateway | `security_gateway` | `cross_domain`, `red_black`, `it_ot`, `other` | | transfers between exactly two domains only what its policy permits, the way its implementation does it |
@@ -1342,8 +1345,10 @@ drives, I/O modules, instruments, power, adapters, connection boxes and
 components (8); actuators, sensors, detectors and sources (9). A role or
 `tier` places it elsewhere.
 
-A modem, network TAP, media converter and repeater have no address and no
-settings: what they do is in their [port pairs](#port-pairs). A modem that
+A modem, network TAP, media converter, repeater and patch panel have no
+address and no settings: what they do is in their [port pairs](#port-pairs).
+A patch panel's ports are a front and a back each, joined by a pair: the
+editor's **+ Panel ports…** creates them (`front-1` and `back-1`, …). A modem that
 routes (most home routers) is a **Router** of kind `cpe`.
 
 There is no generic gateway type. What was written as one is converted by
@@ -1465,6 +1470,7 @@ interfaces, cables, VLANs, routes and policy.
 | Network TAP |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
 | Media converter |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
 | Repeater |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
+| Patch panel |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
 | IDS/IPS · Inline |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | IDS/IPS · Passive |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | VPN gateway |  |  | ✓ |  |  |  |  |  |  |  | terminates; only via its VPN |  |  | ✓ |  |

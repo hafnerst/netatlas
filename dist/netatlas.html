@@ -13373,6 +13373,7 @@ passiveCopy: false,
 externalTransit: false,
 passThrough: false,
 poweredPassThrough: false,
+panelPorts: false,
 canHostGuests: { vms: false, containers: false },
 canBeGuest: null,
 vpnTermination: false,
@@ -13440,6 +13441,8 @@ case 'line_device':
 return { passThrough: true, poweredPassThrough: true, l2Transit: true, needsPortPairs: true };
 case 'pass_through':
 return { passThrough: true, l2Transit: true, needsPortPairs: true };
+case 'patch_panel':
+return { passThrough: true, panelPorts: true, l2Transit: true, needsPortPairs: true };
 case 'ids_ips':
 return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
 case 'vpn_gateway':
@@ -13668,6 +13671,13 @@ label: 'Repeater',
 plural: 'Repeaters',
 group: 'network', behaviour: 'line_device',
 kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
+},
+{
+id: 'patch_panel',
+label: 'Patch panel',
+plural: 'Patch panels',
+group: 'network', behaviour: 'patch_panel',
+kinds: [{ id: 'copper', label: 'Copper' }, { id: 'fiber', label: 'Fibre' }, { id: 'wall_outlet', label: 'Wall outlet' }, { id: 'splice_box', label: 'Splice box' }, OTHER],
 },
 {
 id: 'ids_ips',
@@ -14018,6 +14028,9 @@ lte_modem: [{ type: 'modem', kind: 'mobile' }],
 network_tap: [{ type: 'tap' }],
 fiber_converter: [{ type: 'media_converter' }],
 extender: [{ type: 'repeater' }],
+patchpanel: [{ type: 'patch_panel' }],
+wall_outlet: [{ type: 'patch_panel', kind: 'wall_outlet' }],
+splice_box: [{ type: 'patch_panel', kind: 'splice_box' }],
 };
 function typeHint(written) {
 const k = written.trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -19457,6 +19470,30 @@ list.items.push((0, parse_1.mapNode)(entries, true));
 });
 return plan;
 }
+planPanelPorts(devIndex, count) {
+if (!Number.isInteger(count) || count < 1)
+return { ok: false, error: 'Enter the number of ports: a whole number from 1.' };
+const ids = this.interfaceIds(devIndex);
+if (ids.length + 2 * count > MAX_DEVICE_INTERFACES)
+return { ok: false, error: `Each port has a front and a back: the device would have ${ids.length + 2 * count} interfaces; the limit is ${MAX_DEVICE_INTERFACES}.` };
+const top = ids.reduce((n, id) => Math.max(n, Number((/^(?:front|back)-(\d{1,6})$/.exec(id) || [])[1] || 0)), 0);
+return { ok: true, first: top + 1, last: top + count };
+}
+addPanelPorts(devIndex, count) {
+const plan = this.planPanelPorts(devIndex, count);
+if (!plan.ok)
+return plan;
+this.change(`Add ${count} panel port${count === 1 ? '' : 's'}`, () => {
+const list = this.ensureSeq(['devices', devIndex, 'interfaces'], false, exports.KEY_ORDER.device);
+const pairs = this.ensureSeq(['devices', devIndex, 'port_pairs'], false, exports.KEY_ORDER.device);
+for (let n = plan.first; n <= plan.last; n++) {
+for (const side of ['front', 'back'])
+list.items.push((0, parse_1.mapNode)([['id', (0, parse_1.strNode)(`${side}-${n}`)]], true));
+pairs.items.push((0, parse_1.mapNode)([['a', (0, parse_1.strNode)(`front-${n}`)], ['b', (0, parse_1.strNode)(`back-${n}`)]], true));
+}
+});
+return plan;
+}
 addLogical(devIndex, type, fields = [], base) {
 const f = fields.filter(([k]) => k !== 'type');
 f.splice(f.length && f[0][0] === 'id' ? 1 : 0, 0, ['type', (0, parse_1.strNode)(type)]);
@@ -22224,6 +22261,7 @@ exports.parseTraceEnd = parseTraceEnd;
 exports.traceEndText = traceEndText;
 exports.parseService = parseService;
 exports.tracePath = tracePath;
+exports.forwardsOf = forwardsOf;
 exports.returnRequest = returnRequest;
 exports.nextHopAnswer = nextHopAnswer;
 exports.vipActives = vipActives;
@@ -22414,7 +22452,25 @@ w.svc = asked;
 }
 out.paths = walk(w, { device: srcDev, vrf }, [], new Set());
 out.truncated = w.truncated;
-if (dst.kind === 'address' && !w.destDev && destDev !== undefined && !dnat) {
+const taken = out.paths.map((p) => ({ p, f: forwardsOf(p).slice(-1)[0] })).find((x) => !!x.f);
+if (taken) {
+const f = taken.f;
+const own = holders(model, (0, ip_1.parseAddress)(f.to), ctx, null);
+out.inside = { address: f.to };
+if (taken.p.end.kind === 'reached') {
+out.inside.device = taken.p.end.device;
+if (taken.p.end.iface !== undefined)
+out.inside.iface = taken.p.end.iface;
+}
+else if (own.length === 1) {
+out.inside.device = own[0].device;
+out.inside.iface = own[0].iface;
+}
+if (svc)
+out.inside.service = f.toPort !== undefined ? { ...svc, port: f.toPort } : svc;
+out.dest.device = forwardsOf(taken.p)[0].device;
+}
+if (dst.kind === 'address' && !w.destDev && destDev !== undefined && !dnat && !taken) {
 const ends = Array.from(new Set(out.paths.map((p) => (p.end.kind === 'reached' ? `${p.end.device}|${p.end.iface || ''}` : ''))));
 const reached = ends.length === 1 && out.paths.every((p) => p.end.kind === 'reached') ? ends[0].split('|') : null;
 if (reached) {
@@ -22432,26 +22488,10 @@ delete out.dest.iface;
 if (req.answer)
 return out;
 const main = out.paths[0];
-if (main && main.end.kind === 'reached') {
-const nat = (0, nat_1.natOf)(model, main.end.device);
-const cameIn = main.hops[main.hops.length - 1].ingress;
-const r = nat && cameIn !== undefined ? (0, nat_1.dnatFor)(nat, cameIn, walkDest, svc ? svc.proto : '', svc ? svc.port : undefined) : null;
-if (r && r.translationIp) {
-const port = svc && svc.proto !== 'icmp' ? svc.port : undefined;
-const toPort = r.translationPort !== undefined ? r.translationPort : port;
-const note = `DNAT at ${main.end.device} (${r.id}): ${(0, ipmath_1.formatAddr)(walkDest)}${port !== undefined ? ':' + port : ''} → ${(0, ipmath_1.formatAddr)(r.translationIp)}${port !== undefined ? ':' + toPort : ''}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
-main.hops[main.hops.length - 1].notes.push(note);
-main.hops[main.hops.length - 1].nat = 'dnat';
-if (depthOf(req) < 2) {
-const leg2 = tracePath(model, { from: main.end.device, to: (0, ipmath_1.formatAddr)(r.translationIp), ...(svc ? { service: port !== undefined ? `${svc.proto}/${toPort}` : svc.proto } : {}), _depth: depthOf(req) + 1 }, ctx);
-out.legs = [{ note, trace: leg2 }];
-}
-return out;
-}
-}
-if (main && main.end.kind === 'reached' && main.end.iface !== undefined && svc && svc.proto !== 'icmp' && srcAddr) {
+const askedAt = out.inside && out.inside.service ? out.inside.service : svc;
+if (main && main.end.kind === 'reached' && main.end.iface !== undefined && askedAt && askedAt.proto !== 'icmp' && srcAddr) {
 const g = model.index.devices.get(main.end.device);
-const at = g ? (0, separation_1.profileAt)(g, main.end.iface, svc.proto, svc.port) : undefined;
+const at = g ? (0, separation_1.profileAt)(g, main.end.iface, askedAt.proto, askedAt.port) : undefined;
 if (g && at) {
 const d = (0, separation_1.decideBreak)(g, main.end.iface, srcAddr, at.profile);
 const last = main.hops[main.hops.length - 1];
@@ -22470,6 +22510,9 @@ out.legs = [{ note, trace: leg2 }];
 }
 }
 return out;
+}
+function forwardsOf(p) {
+return p.hops.map((h) => h.forward).filter((f) => !!f);
 }
 function depthOf(req) {
 return req._depth || 0;
@@ -22509,9 +22552,15 @@ below(h.underlay.hops);
 for (const p of t.paths)
 if (p.end.kind === 'reached')
 below(p.hops);
-const answer = { passed: Array.from(passed).sort(cmpStr), nat, tunnels };
+const answer = { passed: Array.from(passed).sort(cmpStr), nat, tunnels, forwards: main ? forwardsOf(main) : [] };
 if (t.request.service)
 answer.service = t.request.service;
+const inside = answer.forwards.length ? t.inside : undefined;
+if (inside && inside.device !== undefined) {
+if (inside.service && inside.service.port !== undefined)
+answer.service = `${inside.service.proto}/${inside.service.port}`;
+return { from: inside.iface !== undefined ? inside.device + ':' + inside.iface : inside.device, to: t.source.address, answer };
+}
 return { from: t.dest.iface !== undefined ? t.dest.device + ':' + t.dest.iface : t.dest.device, to: t.source.address, answer };
 }
 function unsureOf(hops) {
@@ -22529,7 +22578,34 @@ function reachedEnd(hops, device, iface) {
 const u = unsureOf(hops);
 return { kind: 'reached', device, ...(iface !== undefined ? { iface } : {}), ...(u ? { unsure: u } : {}) };
 }
+function forwardOf(w, at) {
+if (at.ingress === undefined || w.answer || w.outer || w.outerAnswer || (w.forwarded || []).indexOf(at.device) >= 0)
+return null;
+const nat = (0, nat_1.natOf)(w.model, at.device);
+const svc = w.svc;
+const r = nat ? (0, nat_1.dnatFor)(nat, at.ingress, w.dest, svc ? svc.proto : '', svc ? svc.port : undefined) : null;
+if (!r || !r.translationIp)
+return null;
+const out = { device: at.device, vrf: at.vrf, rule: r.id, address: w.destText, to: (0, ipmath_1.formatAddr)(r.translationIp) };
+if (svc && svc.port !== undefined) {
+out.port = svc.port;
+out.toPort = r.translationPort !== undefined ? r.translationPort : svc.port;
+}
+return out;
+}
+function walkOn(w, next, at, before, seen) {
+const paths = walk(next, at, before, seen);
+if (next.truncated)
+w.truncated = true;
+return paths;
+}
 function walk(w, at, before, seen) {
+const last = before.length ? before[before.length - 1] : undefined;
+const back = w.answer && last ? w.answer.forwards.find((f) => f.device === last.device && !!w.src && f.to === (0, ipmath_1.formatAddr)(w.src)) : undefined;
+if (w.answer && back) {
+const src = (0, ip_1.parseAddress)(back.address);
+return walkOn(w, { ...w, src, srcText: back.address, svc: w.svc && back.port !== undefined ? { ...w.svc, port: back.port } : w.svc, answer: { ...w.answer, forwards: w.answer.forwards.filter((f) => f !== back) } }, at, before, seen);
+}
 const { model } = w;
 const hop = { device: at.device, vrf: at.vrf, via: { kind: 'none', text: '' }, encap: w.encap.slice(), links: [], l2: [], virtual: [], networks: [], relations: [], ecmp: 1, branch: 0, notes: [] };
 if (at.ingress !== undefined)
@@ -22538,6 +22614,10 @@ if (at.inAddr !== undefined)
 hop.inAddr = at.inAddr;
 if (at.note !== undefined)
 hop.notes.push(at.note);
+if (at.forward) {
+hop.nat = 'dnat';
+hop.forward = at.forward;
+}
 const stop = (reason, detail) => {
 hop.via = { kind: reason === 'blackhole' ? 'blackhole' : 'none', text: detail };
 if (!hop.why)
@@ -22561,14 +22641,25 @@ const undo = decision.kind === 'local' && w.answer ? w.answer.nat.find((n) => n.
 if (undo && w.answer) {
 const dest = (0, ip_1.parseAddress)(undo.to);
 const w2 = { ...w, dest, destText: (0, ipmath_1.formatAddr)(dest), answer: { ...w.answer, nat: w.answer.nat.filter((n) => n !== undo) } };
-const paths = walk(w2, { ...at, vrf: undo.vrf, note: `NAT: the answer to ${w.destText} goes on to ${undo.to} (${at.device} translated its request)` }, before, new Set());
-if (w2.truncated)
-w.truncated = true;
-return paths;
+return walkOn(w, w2, { ...at, vrf: undo.vrf, note: `NAT: the answer to ${w.destText} goes on to ${undo.to} (${at.device} translated its request)` }, before, new Set());
+}
+const fwd = decision.kind === 'local' ? forwardOf(w, at) : null;
+if (fwd) {
+const dest = (0, ip_1.parseAddress)(fwd.to);
+const owners = holders(model, dest, w.ctx, null);
+const port = (n) => (n !== undefined ? ':' + n : '');
+const w2 = { ...w, dest, destText: fwd.to, destInModel: owners.length > 0, destDev: owners.length === 1 ? owners[0].device : undefined, forwarded: (w.forwarded || []).concat(at.device) };
+if (w.svc && fwd.toPort !== undefined)
+w2.svc = { ...w.svc, port: fwd.toPort };
+return walkOn(w, w2, { ...at, forward: fwd, note: `DNAT at ${at.device} (${fwd.rule}): ${fwd.address}${port(fwd.port)} → ${fwd.to}${port(fwd.toPort)}. The forwarding rules decide the translated traffic, not the input rules` }, before, seen);
 }
 if (decision.kind === 'local') {
 if (w.destDev !== undefined && at.device !== w.destDev && !w.dnat)
 return stop('other-device', `${at.device} has ${w.destText} too: this path reaches ${at.device}, not ${w.destDev}`);
+if (w.answer && w.answer.forwards.length) {
+const f = w.answer.forwards[0];
+return stop('not-translated', `the answer comes from ${f.to}, not from ${f.address}: it does not pass ${f.device}, which forwarded the request, and ${at.device} takes it for no answer`);
+}
 const own = (0, routing_1.connectedIn)(model, at.device, w.ctx).find((c) => (0, ipmath_1.compareAddr)(c.addr, w.dest) === 0);
 hop.via = { kind: 'local', text: `${w.destText} is an address of ${at.device}${own ? ' (' + own.iface + ')' : ''}` };
 if (before.length > 0 && at.ingress !== undefined) {
@@ -22584,7 +22675,7 @@ return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, r
 const hops = before.concat(hop);
 return [{ hops, end: reachedEnd(hops, at.device, own ? own.iface : undefined) }];
 }
-if (before.length > 0 && (0, capabilities_1.deviceRoutingRole)(d) !== 'router' && !fromBridge(model, at) && at.note === undefined) {
+if (before.length > 0 && (0, capabilities_1.deviceRoutingRole)(d) !== 'router' && !fromBridge(model, at) && (at.note === undefined || at.forward)) {
 const caps = (0, capabilities_1.capabilities)(d);
 if (caps.sessionBreak && caps.securityGateway) {
 const listens = (d.separation ? d.separation.profiles : []).filter((p) => p.listenInterface !== undefined).map((p) => `${p.id} at ${p.listenInterface} port ${p.listenPort}`);
@@ -22614,7 +22705,7 @@ if (paths.length >= exports.MAX_PATHS) {
 w.truncated = true;
 return;
 }
-const hp = { ...hop, encap: hop.encap.slice(), links: [], l2: [], virtual: [], networks: [], relations: [], notes: [], ecmp: decision.hops.length, branch: i };
+const hp = { ...hop, encap: hop.encap.slice(), links: [], l2: [], virtual: [], networks: [], relations: [], notes: hop.notes.slice(), ecmp: decision.hops.length, branch: i };
 if (hop.why)
 hp.why = { ...hop.why, selected: hop.why.selected.slice(), alternatives: hop.why.alternatives.slice(), policy: [] };
 for (const p of step(w, at, hp, h, before, nextSeen)) {
@@ -23891,6 +23982,7 @@ m.set(key, c);
 return c;
 }
 exports.STOP_LABEL = {
+'not-translated': 'the answer is not translated back',
 'no-route': 'no route',
 unresolved: 'next hop can’t be resolved',
 'no-adjacency': 'missing adjacency',
@@ -48017,9 +48109,11 @@ px = next;
 }
 return join(base, 'indeterminate', `More than ${PROXY_LEGS} proxies in a row: not followed further`, first, legs);
 }
-const at = own.to && own.to.device;
+const inside = own.trace && own.trace.inside;
+const at = inside ? inside.device : own.to && own.to.device;
+const portAt = inside && inside.service ? inside.service.port : port;
 const rev = at ? (0, proxy_1.proxyOf)(model.index.devices.get(at)) : null;
-const pub = rev && rev.mode === 'reverse' ? rev.published.find((x) => x.port === port) : undefined;
+const pub = rev && rev.mode === 'reverse' ? rev.published.find((x) => x.port === portAt) : undefined;
 if (!at || !pub)
 return null;
 const targets = pub.address ? [(0, ipmath_1.formatAddr)(pub.address)] : pub.servers;
@@ -48393,7 +48487,9 @@ return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).jo
 const inspected = said.filter((x) => x.indexOf('for further inspection') >= 0).map((x) => x.slice(0, x.indexOf(':')));
 return { id: 'policy', verdict: 'satisfied', text: `Permitted by ${Array.from(filters).join(', ')}${inspected.length ? ` (${inspected.join(', ')}: passed for further inspection by the device, not simulated — reached is not allowed)` : ''}`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
 }
-function listenerLayer(model, t, o, svc) {
+function listenerLayer(model, t, o, asked) {
+const svc = (t.inside && t.inside.service) || asked;
+const at = t.inside ? t.inside.address : t.dest ? t.dest.address : '';
 const port = svc.port;
 const proto = svc.proto;
 const reached = t.paths.map((p) => p.end).filter((e) => e.kind === 'reached');
@@ -48403,11 +48499,11 @@ return { id: 'listener', verdict: v, text: v === 'beyond' ? 'The destination is 
 }
 const e = reached[0];
 const d = model.index.devices.get(e.device);
-const arrives = `${e.device}${e.iface ? ':' + e.iface : ''}${t.dest ? ' (' + t.dest.address + ')' : ''}`;
+const arrives = `${e.device}${e.iface ? ':' + e.iface : ''}${at ? ' (' + at + ')' : ''}`;
 const ns = (0, listeners_1.namedServices)(d).find((s) => (s.id === 'dns' || s.id === 'dhcp') && s.proto === proto && s.port === port);
 if (ns) {
-if (ns.address && t.dest && ns.address !== t.dest.address)
-return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${t.dest.address}`, detail: [], refs: ['device:' + e.device] };
+if (ns.address && at && ns.address !== at)
+return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${at}`, detail: [], refs: ['device:' + e.device] };
 return { id: 'listener', verdict: 'satisfied', text: `The ${ns.label} of ${e.device} takes ${proto.toUpperCase()} ${port}`, detail: ['A configured listener establishes that the configuration is consistent, not that the service answers.'], refs: ['device:' + e.device] };
 }
 const L = (0, listeners_1.deviceListening)(model, e.device, (0, listeners_1.writtenListening)(d));
@@ -48479,7 +48575,7 @@ void model;
 if (!rev || !t.dest || !t.dest.device || !o.groups.some((g) => g.kind === 'reached'))
 return null;
 const to = t.source ? t.source.device : 'the source';
-const from = t.dest.device;
+const from = (t.inside && t.inside.device) || t.dest.device;
 if (!needed)
 return { id: 'return', verdict: 'satisfied', text: 'No answer is needed: the traffic goes one way', detail: rev.lines.slice(), refs: [] };
 const b = rev.outcome;
@@ -48523,7 +48619,7 @@ return `Reachable, but ${bad.text.charAt(0).toLowerCase()}${bad.text.slice(1)}`;
 if (bad.id === 'path')
 return `Unreachable: ${bad.text}`;
 if (bad.id === 'return')
-return `Reaches ${c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
+return `Reaches ${c.trace && c.trace.inside && c.trace.inside.device ? c.trace.inside.device : c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
 if (bad.id === 'name')
 return `Name resolution fails: ${bad.text}`;
 return bad.text;
@@ -48746,6 +48842,7 @@ const ip_1 = __req("model/ip");
 const types_1 = __req("model/types");
 const ipmath_1 = __req("analysis/ipmath");
 const routing_1 = __req("analysis/routing");
+const trace_1 = __req("analysis/trace");
 function gatewayOn(model, dev, version, ctx) {
 const nets = (0, routing_1.connectedIn)(model, dev, ctx).filter((c) => c.addr.version === version);
 const found = [];
@@ -48795,7 +48892,7 @@ case 'too-long':
 return r(`Check the routes towards ${dest}: the way is longer than any real one`, 'device:' + dev.id, 'routes');
 case 'not-forwarding': {
 const before = p.hops.length > 1 ? p.hops[p.hops.length - 2] : undefined;
-if (last.nat === 'dnat' || /publishes/.test(e.detail))
+if ((last.nat === 'dnat' && !last.forward) || /publishes/.test(e.detail))
 return r(`Publish the port, or ask for one that ${dev.id} publishes`, 'device:' + dev.id);
 return r(`${dev.id} does not route: use a router as the next hop${before ? ` of ${before.device}` : ''}`, before && before.via.route ? before.via.route : 'device:' + (before ? before.device : dev.id), before && before.via.route ? 'via' : 'routes');
 }
@@ -48805,6 +48902,8 @@ case 'denied':
 return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
 case 'runtime-route':
 return r(`Trace in a simulation snapshot: it knows the route ${dev.id} got with its PPPoE session`, 'device:' + dev.id);
+case 'not-translated':
+return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
 case 'other-device':
 return r(`Give ${dest} to one device only, or keep the two in separate VRFs on every router on the way`, 'device:' + dev.id);
 }
@@ -48813,7 +48912,8 @@ return null;
 function remediesOf(model, t, way, ctx = {}) {
 const out = [];
 for (const p of t.paths) {
-const r = ofPath(model, p, t.dest ? t.dest.address : t.request.to, way, ctx);
+const fwd = (0, trace_1.forwardsOf)(p).slice(-1)[0];
+const r = ofPath(model, p, fwd ? fwd.to : t.dest ? t.dest.address : t.request.to, way, ctx);
 if (r && !out.some((x) => x.text === r.text && x.at.ref === r.at.ref))
 out.push(r);
 }
@@ -55875,6 +55975,7 @@ generic: [
 };
 GLYPHS.eq_controller_plc = GLYPHS.plc;
 GLYPHS.media_converter = GLYPHS.converter;
+GLYPHS.patch_panel = GLYPHS.patch;
 GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 function iconName(type, layer3) {
 if ((0, device_types_1.isEquipmentType)(type))
@@ -56793,6 +56894,7 @@ title: 'Say what a device is',
 steps: [
 'Select a device and open the **Edit** tab. Its *Identity* card says what it is, in order: **Type**, then **Kind** (optional: the type’s kinds, such as *NGFW* for a firewall or *PLC* for an endpoint, or **Other** with a **Kind name** of your own), then **Role** (optional: *core*, *access*, *spine*, *leaf*, *border* … or your own).',
 'A firewall, an IDS/IPS and an access point have a **Mode**: a firewall *Routed* or *Transparent* (it bridges its data ports and filters what passes), an IDS/IPS *Inline* (between its paired ports) or *Passive* (it receives copies). A System has a **Purpose**, required and not preselected (host, Layer 2 or Layer 3 forwarder, inline, passive monitor, pass-through, external network), and an **Icon** among its purpose’s.',
+'On a **Patch panel**, **+ Panel ports…** creates the ports: each has a front and a back, already joined.',
 'An inline device and a pass-through System have **Port pairs** above their ports: press **+ Add port pair**, choose its two ports and its direction, and on a System the monitor ports that get a **copy** (a TAP). A firewall, an IDS/IPS or a Security gateway lists its **Management interfaces**: never forwarded.',
 'Changing the type, the mode or the purpose asks first when something would no longer fit, lists it and what stays but is then reported, and does it in one step you can undo. Nothing new is chosen for you.',
 ],
@@ -96261,7 +96363,7 @@ tags.push((0, dom_1.el)(doc, 'span', { class: 'th-tag' }, ['VRF ' + h.vrf]));
 if (h.ecmp > 1)
 tags.push((0, dom_1.el)(doc, 'span', { class: 'th-tag' }, [`equal-cost ${h.branch + 1} of ${h.ecmp}`]));
 if (h.nat)
-tags.push((0, dom_1.el)(doc, 'span', { class: 'th-tag', title: h.nat === 'snat' ? 'The source address becomes the host’s' : 'To a published port of a container' }, [h.nat.toUpperCase()]));
+tags.push((0, dom_1.el)(doc, 'span', { class: 'th-tag', title: h.nat === 'snat' ? 'The source address becomes the host’s' : h.forward ? `A port forward (${h.forward.rule}): to ${h.forward.to}${h.forward.toPort !== undefined ? ':' + h.forward.toPort : ''}` : 'To a published port of a container' }, [h.nat.toUpperCase()]));
 const addrs = [];
 if (h.inAddr)
 addrs.push(`in ${h.inAddr}`);
@@ -114527,6 +114629,7 @@ this.e('h4', {}, [`Physical interfaces (${phys.length})`]),
 this.e('span', { class: 'ctl row' }, [
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
+this.capsAt(devIndex).panelPorts ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-panel-ports', 'data-index': String(devIndex), title: 'Add numbered ports, each with a front and a back that are joined' }, ['+ Panel ports…']) : null,
 form.ports.several ? this.e('button', { type: 'button', class: 'mini', 'data-command': 'edit.bulk-ports' }, ['Edit several ports…']) : null,
 ]),
 ]),
@@ -114842,6 +114945,42 @@ return;
 }
 doc.setIpv4Method(p, method, on);
 this.host.changed(on ? `${name} on for ${ifid}: it has no manually configured addresses.` : `${name} off for ${ifid}: addresses can be entered again.`);
+}
+async addPanelPorts(devIndex) {
+const doc = this.doc;
+const outlet = doc.text(['devices', devIndex, 'kind']) === 'wall_outlet';
+const count = this.e('input', { type: 'number', id: 'panel-count', min: '1', max: '256', step: '1', value: outlet ? '2' : '24' });
+const preview = this.e('div', { id: 'panel-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
+let create = null;
+const refresh = () => {
+const plan = doc.planPanelPorts(devIndex, count.value.trim() ? Number(count.value) : NaN);
+preview.setAttribute('data-state', plan.ok ? 'ok' : 'error');
+preview.textContent = plan.ok ? `Creates front-${plan.first} to front-${plan.last} and back-${plan.first} to back-${plan.last}, each front joined to its back.` : plan.error;
+if (create)
+create.disabled = !plan.ok;
+};
+const answer = await this.host.dialog({
+help: 'edit', title: 'Add panel ports',
+body: [this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['Number of ports ', count])]), preview, this.e('p', { class: 'muted small' }, ['Cable the front to the equipment and the back to the fixed cabling. You can undo this with Ctrl+Z.'])],
+buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create ports', value: 'create', kind: 'primary' }],
+ready: (dialog) => {
+create = dialog.querySelector('[data-value="create"]');
+count.addEventListener('input', refresh);
+count.addEventListener('keydown', (e) => {
+if (e.key === 'Enter' && create && !create.disabled) {
+e.preventDefault();
+create.click();
+}
+});
+refresh();
+},
+focus: '#panel-count',
+});
+if (answer !== 'create')
+return;
+const done = doc.addPanelPorts(devIndex, Number(count.value));
+if (done.ok)
+this.host.changed(`Ports ${done.first} to ${done.last} added to ${this.devName(devIndex)}: each front is joined to its back.`);
 }
 async addPortRange(devIndex) {
 const doc = this.doc;
@@ -118987,6 +119126,9 @@ return true;
 }
 case 'add-range':
 await this.addPortRange(index);
+return true;
+case 'add-panel-ports':
+await this.addPanelPorts(index);
 return true;
 case 'add-logical': {
 const type = (btn.getAttribute('data-kind') || 'virtual');
