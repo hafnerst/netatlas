@@ -197,6 +197,16 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true, settingsClass: 'appliance' };
     case 'load_balancer':
       return { ...ROUTER, sessionBreak: true, loadBalancing: true, settingsClass: 'appliance_l3' };
+    case 'proxy':
+      // ends its clients' connections and opens its own: no packet is ever forwarded through it
+      return { ...HOST, sessionBreak: true, settingsClass: 'appliance' };
+    case 'wireless_controller':
+      return { ...HOST, settingsClass: 'appliance' };
+    case 'modem':
+      // a bridge between the access line and one LAN port, frame for frame (a modem that routes is a router, kind CPE)
+      return { passThrough: true, l2Transit: true, needsPortPairs: true };
+    case 'pass_through':
+      return { passThrough: true, l2Transit: true, needsPortPairs: true };
     case 'ids_ips':
       return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
     case 'vpn_gateway':

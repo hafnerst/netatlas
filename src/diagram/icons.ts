@@ -52,6 +52,23 @@ const GLYPHS: { [name: string]: Array<[string, { [k: string]: string | number }]
     ['circle', { cx: 5, cy: 12, r: 2.5 }],
     ['path', { d: 'M7.5 12h4M11.5 12l7-6.5M11.5 12l7 6.5M11.5 12h7M16.5 4.5l2 1-1 2M16.5 19.5l2-1-1-2M17 10l2 2-2 2' }],
   ],
+  // a proxy: a connection ends at it, another one starts
+  proxy: [
+    ['rect', { x: 8, y: 4, width: 8, height: 16, rx: 1.5 }],
+    ['path', { d: 'M1.5 12H8M16 12h6.5M5.5 9.5 8 12l-2.5 2.5M20 9.5l2.5 2.5-2.5 2.5M12 7.5v2M12 14.5v2' }],
+  ],
+  // a wireless LAN controller: a box that steers access points
+  wireless_controller: [
+    ['rect', { x: 3, y: 14, width: 18, height: 6.5, rx: 1.5 }],
+    ['path', { d: 'M5.5 7.5a9.2 9.2 0 0 1 13 0M8.3 10.3a5.2 5.2 0 0 1 7.4 0M12 12v2M6.5 17.25h.01M9.5 17.25h.01M13 17.25h5' }],
+  ],
+  // a modem: the line's wave becomes frames
+  modem: [
+    ['rect', { x: 3, y: 8, width: 18, height: 9, rx: 1.5 }],
+    ['path', { d: 'M6 12.5c1-2.5 2-2.5 3 0s2 2.5 3 0M14.5 14v-3h3v3M6 17v2.5M18 17v2.5' }],
+  ],
+  // a repeater: the signal leaves stronger
+  repeater: [['path', { d: 'M1.5 12H7M7 5.5v13l10-6.5zM17 12h5.5M20 9.5l2.5 2.5-2.5 2.5' }]],
   ids_ips: [
     ['path', { d: 'M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6zM6.5 12s2-3.2 5.5-3.2 5.5 3.2 5.5 3.2-2 3.2-5.5 3.2-5.5-3.2-5.5-3.2z' }],
     ['circle', { cx: 12, cy: 12, r: 1.3 }],
@@ -165,6 +182,7 @@ const GLYPHS: { [name: string]: Array<[string, { [k: string]: string | number }]
   ...EQUIPMENT_GLYPHS,
 };
 GLYPHS.eq_controller_plc = GLYPHS.plc;
+GLYPHS.media_converter = GLYPHS.converter;
 GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 
 /** Glyph name for a device type; devices without a valid type get the generic glyph; a Layer 3 switch its own variant. */

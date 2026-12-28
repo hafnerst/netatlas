@@ -29,6 +29,10 @@ export type BaseBehaviour =
   | 'firewall'
   | 'access_point'
   | 'load_balancer'
+  | 'proxy'
+  | 'wireless_controller'
+  | 'modem'
+  | 'pass_through'
   | 'ids_ips'
   | 'vpn_gateway'
   | 'security_gateway'
@@ -128,6 +132,49 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     ],
   },
   { id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', group: 'network', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
+  {
+    id: 'proxy',
+    label: 'Proxy',
+    plural: 'Proxies',
+    group: 'network', behaviour: 'proxy',
+    kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
+  },
+  {
+    id: 'wireless_controller',
+    label: 'Wireless LAN controller',
+    plural: 'Wireless LAN controllers',
+    group: 'network', behaviour: 'wireless_controller',
+    kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
+  },
+  {
+    id: 'modem',
+    label: 'Modem',
+    plural: 'Modems',
+    group: 'network', behaviour: 'modem',
+    tier: 1,
+    kinds: [{ id: 'dsl', label: 'DSL modem' }, { id: 'cable', label: 'Cable modem' }, { id: 'fiber_ont', label: 'Fibre terminal (ONT)' }, { id: 'mobile', label: 'LTE / 5G modem' }, OTHER],
+  },
+  {
+    id: 'tap',
+    label: 'Network TAP',
+    plural: 'Network TAPs',
+    group: 'network', behaviour: 'pass_through',
+    kinds: [{ id: 'passive', label: 'Passive TAP' }, { id: 'active', label: 'Active TAP' }, OTHER],
+  },
+  {
+    id: 'media_converter',
+    label: 'Media converter',
+    plural: 'Media converters',
+    group: 'network', behaviour: 'pass_through',
+    kinds: [{ id: 'copper_fiber', label: 'Copper to fibre' }, { id: 'fiber_mode', label: 'Multimode to single-mode' }, OTHER],
+  },
+  {
+    id: 'repeater',
+    label: 'Repeater',
+    plural: 'Repeaters',
+    group: 'network', behaviour: 'pass_through',
+    kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
+  },
   {
     id: 'ids_ips',
     label: 'IDS/IPS',
