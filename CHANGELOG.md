@@ -5,12 +5,28 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.13) names
+Two version numbers are involved. The **application version** (0.1.14) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.14] - 2026-12-27
+
+A release about **satellite time and position** and about **quality**. A GPS
+or military GPS (MilGPS) receiver, its antenna and the cables between can be
+modelled, and the clocks and devices that depend on them follow a failure in
+Analyze and in the simulation alike. A review of the whole application then
+corrected answers that were wrong or too optimistic: above all, a path counts
+as working only when the answer comes back. The editor is easier to start
+with and to use: a first-network chapter, messages that say what to do,
+suggestions at one click, and names of one size in a zoomed-out diagram.
+NetAtlas is still one self-contained, offline HTML file. The model format is
+still `netatlas: 1` with new, optional keys
+([Changes since 0.1.13](docs/FORMAT.md#changes-since-0113)): a file valid for
+0.1.13 stays valid, but results of Trace path, What breaks and Weak spots can
+differ from those of 0.1.13 (see *Changed* and *Fixed*).
 
 ### Added
 
@@ -58,7 +74,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   position to a mission computer and a camera. It has three saved
   experiments: a lost civil antenna, jammed antennas and a lost vehicle
   receiver. The manual has a topic *Time and position by satellite*.
-
 - **A first-network chapter** in the manual, *Your first network, step by
   step* (two PCs, a switch, a router, addresses, Trace path and a ping), opened
   by **Getting started** and by *New here? First steps* on the start screen;
@@ -149,6 +164,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   its text, the firewall mode *Routed (not written: the first)*, a duplicated
   error for `devices` written as a mapping, the manual's wrong places for
   messages and Undo, and characters drawn as empty boxes in the event log.
+
+### Known limitations
+
+As in [0.1.13](#0113---2026-12-26). Satellite reception is a state, not a
+signal: no sky view, signal level or drift is computed. Resistance to jamming
+and spoofing is taken as stated and never verified, and the military signal
+is configuration only. See [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
+(*Time and position by satellite*).
 
 ## [0.1.13] - 2026-12-26
 
@@ -5117,6 +5140,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.14]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.14
 [0.1.13]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.13
 [0.1.12]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.12
 [0.1.11]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.11
