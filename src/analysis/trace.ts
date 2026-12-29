@@ -39,6 +39,7 @@ import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
+import { runtimeIpv4Label } from '../model/pppoe';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
@@ -49,7 +50,7 @@ import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { autoIpv6 } from '../model/ipv6';
 import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, undecided } from './policy';
-import { dnatFor, natOf, snatFor } from './nat';
+import { dnatFor, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
@@ -108,7 +109,7 @@ export function traceEndText(e: TraceEnd): string {
 
 // ------------------------------------------------------------ results
 
-export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device';
+export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'not-translated';
 
 /** How a path ends. */
 export type PathEnd =
@@ -135,6 +136,17 @@ export interface HopVia {
   relation?: string;
 }
 
+/** A DNAT row at work: the address and port asked, and the inside ones they become (ports: with a TCP or UDP service). */
+export interface PortForward {
+  device: string;
+  vrf: string;
+  rule: string;
+  address: string;
+  port?: number;
+  to: string;
+  toPort?: number;
+}
+
 export interface Hop {
   device: string;
   vrf: string;
@@ -158,6 +170,8 @@ export interface Hop {
   nat?: 'snat' | 'dnat';
   /** SNAT: the address the source becomes here (its answers come back to it) */
   natTo?: string;
+  /** a port forward (a NAT rule's DNAT row): where the traffic was addressed to, and where this hop sends it on to */
+  forward?: PortForward;
   networks: string[];
   relations: string[];
   /** a tunnel's underlay, traced (the tunnel's outer packet) */
@@ -249,6 +263,8 @@ export interface AnswerTo {
   nat: Array<{ device: string; address: string; to: string; vrf: string }>;
   /** the tunnels the request took (nested ones too), from the device that encapsulated it: what its outer packets passed, whose sessions the answer's outer packets belong to */
   tunnels: Array<{ from: string; to: string; passed: string[] }>;
+  /** the port forwards the request took: their devices give the answer the address the request was sent to */
+  forwards: PortForward[];
 }
 
 export interface Trace {
@@ -259,6 +275,8 @@ export interface Trace {
   request: TraceRequest;
   source?: { device: string; iface?: string; address?: string; vrf: string };
   dest?: { address: string; device?: string; iface?: string };
+  /** behind a port forward: the end the traffic really goes to, and the service asked there */
+  inside?: { device?: string; iface?: string; address: string; service?: TraceService };
   /** the main path first, then the equal-cost alternatives */
   paths: Path[];
   /** more equal-cost paths existed than were followed */
@@ -318,6 +336,8 @@ interface Walk {
   answer?: AnswerTo;
   /** the walk is the outer packet of an answer: the tunnels of its request, and the devices whose session it belongs to */
   outerAnswer?: { tunnels: AnswerTo['tunnels']; passed: string[] };
+  /** the devices whose port forward the traffic took (each forwards it once) */
+  forwarded?: string[];
 }
 
 interface Dnat {
@@ -434,8 +454,24 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   }
   out.paths = walk(w, { device: srcDev, vrf }, [], new Set());
   out.truncated = w.truncated;
+  // behind a port forward: the inside end, from the first path that took one
+  const taken = out.paths.map((p) => ({ p, f: forwardsOf(p).slice(-1)[0] })).find((x) => !!x.f);
+  if (taken) {
+    const f = taken.f;
+    const own = holders(model, parseAddress(f.to) as IpAddr, ctx, null);
+    out.inside = { address: f.to };
+    if (taken.p.end.kind === 'reached') {
+      out.inside.device = taken.p.end.device;
+      if (taken.p.end.iface !== undefined) out.inside.iface = taken.p.end.iface;
+    } else if (own.length === 1) {
+      out.inside.device = own[0].device;
+      out.inside.iface = own[0].iface;
+    }
+    if (svc) out.inside.service = f.toPort !== undefined ? { ...svc, port: f.toPort } : svc;
+    out.dest.device = forwardsOf(taken.p)[0].device;
+  }
   // an address several devices have: the destination is the device the paths reach (all of them the same one), else none
-  if (dst.kind === 'address' && !w.destDev && destDev !== undefined && !dnat) {
+  if (dst.kind === 'address' && !w.destDev && destDev !== undefined && !dnat && !taken) {
     const ends = Array.from(new Set(out.paths.map((p) => (p.end.kind === 'reached' ? `${p.end.device}|${p.end.iface || ''}` : ''))));
     const reached = ends.length === 1 && out.paths.every((p) => p.end.kind === 'reached') ? ends[0].split('|') : null;
     if (reached) {
@@ -449,28 +485,11 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   }
   if (req.answer) return out;
   const main = out.paths[0];
-  // a port forward: the NAT device's DNAT row (analysis/nat.ts, the simulation's) sends it on to the inside address — traced as a second leg from there
-  if (main && main.end.kind === 'reached') {
-    const nat = natOf(model, main.end.device);
-    const cameIn = main.hops[main.hops.length - 1].ingress;
-    const r = nat && cameIn !== undefined ? dnatFor(nat, cameIn, walkDest, svc ? svc.proto : '', svc ? svc.port : undefined) : null;
-    if (r && r.translationIp) {
-      const port = svc && svc.proto !== 'icmp' ? svc.port : undefined;
-      const toPort = r.translationPort !== undefined ? r.translationPort : port;
-      const note = `DNAT at ${main.end.device} (${r.id}): ${formatAddr(walkDest)}${port !== undefined ? ':' + port : ''} → ${formatAddr(r.translationIp)}${port !== undefined ? ':' + toPort : ''}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
-      main.hops[main.hops.length - 1].notes.push(note);
-      main.hops[main.hops.length - 1].nat = 'dnat';
-      if (depthOf(req) < 2) {
-        const leg2 = tracePath(model, { from: main.end.device, to: formatAddr(r.translationIp), ...(svc ? { service: port !== undefined ? `${svc.proto}/${toPort}` : svc.proto } : {}), _depth: depthOf(req) + 1 } as TraceRequest, ctx);
-        out.legs = [{ note, trace: leg2 }];
-      }
-      return out;
-    }
-  }
   // a protocol break: a transfer to one of its listening ports ends there, and the gateway starts the second leg itself
-  if (main && main.end.kind === 'reached' && main.end.iface !== undefined && svc && svc.proto !== 'icmp' && srcAddr) {
+  const askedAt = out.inside && out.inside.service ? out.inside.service : svc;
+  if (main && main.end.kind === 'reached' && main.end.iface !== undefined && askedAt && askedAt.proto !== 'icmp' && srcAddr) {
     const g = model.index.devices.get(main.end.device);
-    const at = g ? profileAt(g, main.end.iface, svc.proto, svc.port as number) : undefined;
+    const at = g ? profileAt(g, main.end.iface, askedAt.proto, askedAt.port as number) : undefined;
     if (g && at) {
       const d = decideBreak(g, main.end.iface, srcAddr, at.profile);
       const last = main.hops[main.hops.length - 1];
@@ -488,6 +507,11 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
     }
   }
   return out;
+}
+
+/** The port forwards a path took, in its order. */
+export function forwardsOf(p: Path): PortForward[] {
+  return p.hops.map((h) => h.forward).filter((f): f is PortForward => !!f);
 }
 
 /** (a protocol break's second leg is traced once, never a third) */
@@ -528,8 +552,14 @@ export function returnRequest(t: Trace): TraceRequest | null {
     }
   };
   for (const p of t.paths) if (p.end.kind === 'reached') below(p.hops);
-  const answer: AnswerTo = { passed: Array.from(passed).sort(cmpStr), nat, tunnels };
+  const answer: AnswerTo = { passed: Array.from(passed).sort(cmpStr), nat, tunnels, forwards: main ? forwardsOf(main) : [] };
   if (t.request.service) answer.service = t.request.service;
+  // (behind a port forward the inside end answers, from the port asked there)
+  const inside = answer.forwards.length ? t.inside : undefined;
+  if (inside && inside.device !== undefined) {
+    if (inside.service && inside.service.port !== undefined) answer.service = `${inside.service.proto}/${inside.service.port}`;
+    return { from: inside.iface !== undefined ? inside.device + ':' + inside.iface : inside.device, to: t.source.address, answer };
+  }
   return { from: t.dest.iface !== undefined ? t.dest.device + ':' + t.dest.iface : t.dest.device, to: t.source.address, answer };
 }
 
@@ -557,14 +587,53 @@ interface At {
   inAddr?: string;
   /** a note for the hop there (an answer's translation back) */
   note?: string;
+  /** the port forward taken there */
+  forward?: PortForward;
+}
+
+/**
+ * The port forward of traffic that came to one of a device's own addresses: its DNAT row (analysis/nat.ts, the simulation's),
+ * decided before anything else there. The walk goes on to the inside address with its source and the way it came in, so the
+ * device's forwarding rules decide it, not its input rules.
+ */
+function forwardOf(w: Walk, at: At): PortForward | null {
+  if (at.ingress === undefined || w.answer || w.outer || w.outerAnswer || (w.forwarded || []).indexOf(at.device) >= 0) return null;
+  const nat = natOf(w.model, at.device);
+  const svc = w.svc;
+  const r = nat ? dnatFor(nat, at.ingress, w.dest, svc ? svc.proto : '', svc ? svc.port : undefined) : null;
+  if (!r || !r.translationIp) return null;
+  const out: PortForward = { device: at.device, vrf: at.vrf, rule: r.id, address: w.destText, to: formatAddr(r.translationIp) };
+  if (svc && svc.port !== undefined) {
+    out.port = svc.port;
+    out.toPort = r.translationPort !== undefined ? r.translationPort : svc.port;
+  }
+  return out;
+}
+
+/** Walk on with another walk's state made from this one (its own answer to "were there more paths?" counts here too). */
+function walkOn(w: Walk, next: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
+  const paths = walk(next, at, before, seen);
+  if (next.truncated) w.truncated = true;
+  return paths;
 }
 
 function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
+  // an answer that has passed a device whose port forward its request took: from here on it comes from the address the request was sent to
+  const last = before.length ? before[before.length - 1] : undefined;
+  const back = w.answer && last ? w.answer.forwards.find((f) => f.device === last.device && !!w.src && f.to === formatAddr(w.src)) : undefined;
+  if (w.answer && back) {
+    const src = parseAddress(back.address) as IpAddr;
+    return walkOn(w, { ...w, src, srcText: back.address, svc: w.svc && back.port !== undefined ? { ...w.svc, port: back.port } : w.svc, answer: { ...w.answer, forwards: w.answer.forwards.filter((f) => f !== back) } }, at, before, seen);
+  }
   const { model } = w;
   const hop: Hop = { device: at.device, vrf: at.vrf, via: { kind: 'none', text: '' }, encap: w.encap.slice(), links: [], l2: [], virtual: [], networks: [], relations: [], ecmp: 1, branch: 0, notes: [] };
   if (at.ingress !== undefined) hop.ingress = at.ingress;
   if (at.inAddr !== undefined) hop.inAddr = at.inAddr;
   if (at.note !== undefined) hop.notes.push(at.note);
+  if (at.forward) {
+    hop.nat = 'dnat';
+    hop.forward = at.forward;
+  }
   const stop = (reason: StopReason, detail: string): Path[] => {
     hop.via = { kind: reason === 'blackhole' ? 'blackhole' : 'none', text: detail };
     if (!hop.why) hop.why = { lookup: `${w.destText} at ${at.device}`, selected: [], rule: '', alternatives: [], policy: [] };
@@ -584,14 +653,29 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
   if (undo && w.answer) {
     const dest = parseAddress(undo.to) as IpAddr;
     const w2: Walk = { ...w, dest, destText: formatAddr(dest), answer: { ...w.answer, nat: w.answer.nat.filter((n) => n !== undo) } };
-    const paths = walk(w2, { ...at, vrf: undo.vrf, note: `NAT: the answer to ${w.destText} goes on to ${undo.to} (${at.device} translated its request)` }, before, new Set());
-    if (w2.truncated) w.truncated = true;
-    return paths;
+    return walkOn(w, w2, { ...at, vrf: undo.vrf, note: `NAT: the answer to ${w.destText} goes on to ${undo.to} (${at.device} translated its request)` }, before, new Set());
+  }
+  const fwd = decision.kind === 'local' ? forwardOf(w, at) : null;
+  if (fwd) {
+    const dest = parseAddress(fwd.to) as IpAddr;
+    const owners = holders(model, dest, w.ctx, null);
+    const port = (n: number | undefined): string => (n !== undefined ? ':' + n : '');
+    const w2: Walk = { ...w, dest, destText: fwd.to, destInModel: owners.length > 0, destDev: owners.length === 1 ? owners[0].device : undefined, forwarded: (w.forwarded || []).concat(at.device) };
+    if (w.svc && fwd.toPort !== undefined) w2.svc = { ...w.svc, port: fwd.toPort };
+    return walkOn(w, w2, { ...at, forward: fwd, note: `DNAT at ${at.device} (${fwd.rule}): ${fwd.address}${port(fwd.port)} → ${fwd.to}${port(fwd.toPort)}. The forwarding rules decide the translated traffic, not the input rules` }, before, seen);
   }
   if (decision.kind === 'local') {
     // (the destination asked for is a device, and this path ends at another one that has its address: two VRFs or segments
     // behind equal-cost next hops — this path does not reach it)
     if (w.destDev !== undefined && at.device !== w.destDev && !w.dnat) return stop('other-device', `${at.device} has ${w.destText} too: this path reaches ${at.device}, not ${w.destDev}`);
+    if (w.answer && w.answer.forwards.length) {
+      const f = w.answer.forwards[0];
+      return stop('not-translated', `the answer comes from ${f.to}, not from ${f.address}: it does not pass ${f.device}, which forwarded the request, and ${at.device} takes it for no answer`);
+    }
+    // (a port forward needs a port: without a service the question is about the device itself, and the hop says what it forwards)
+    const natHere = !w.svc && !w.answer && !w.outer && at.ingress !== undefined ? natOf(model, at.device) : undefined;
+    const open = natHere && at.ingress !== undefined ? forwardsAt(natHere, at.ingress, w.dest) : [];
+    if (open.length) hop.notes.push(`${at.device} forwards ${open.slice(0, 4).join(', ')}${open.length > 4 ? ` and ${open.length - 4} more` : ''}: give the service to follow it there`);
     const own = connectedIn(model, at.device, w.ctx).find((c) => compareAddr(c.addr, w.dest) === 0);
     hop.via = { kind: 'local', text: `${w.destText} is an address of ${at.device}${own ? ' (' + own.iface + ')' : ''}` };
     // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
@@ -610,7 +694,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
   }
   // only routers pass traffic on (the first hop sends its own)
   // (a container host forwards the traffic of its bridge networks — it came in on the bridge's interface — and the answers it translates back)
-  if (before.length > 0 && deviceRoutingRole(d) !== 'router' && !fromBridge(model, at) && at.note === undefined) {
+  if (before.length > 0 && deviceRoutingRole(d) !== 'router' && !fromBridge(model, at) && (at.note === undefined || at.forward)) {
     const caps = capabilities(d);
     if (caps.sessionBreak && caps.securityGateway) {
       const listens = (d.separation ? d.separation.profiles : []).filter((p) => p.listenInterface !== undefined).map((p) => `${p.id} at ${p.listenInterface} port ${p.listenPort}`);
@@ -637,7 +721,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
       w.truncated = true;
       return;
     }
-    const hp: Hop = { ...hop, encap: hop.encap.slice(), links: [], l2: [], virtual: [], networks: [], relations: [], notes: [], ecmp: decision.hops.length, branch: i };
+    const hp: Hop = { ...hop, encap: hop.encap.slice(), links: [], l2: [], virtual: [], networks: [], relations: [], notes: hop.notes.slice(), ecmp: decision.hops.length, branch: i };
     if (hop.why) hp.why = { ...hop.why, selected: hop.why.selected.slice(), alternatives: hop.why.alternatives.slice(), policy: [] };
     for (const p of step(w, at, hp, h, before, nextSeen)) {
       if (paths.length >= MAX_PATHS) {
@@ -648,6 +732,13 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     }
   });
   return paths;
+}
+
+/** The device's port in the VRF that gets its address, and with it the default route, by PPPoE. */
+function pppoePort(model: Model, device: string, vrf: string): string | undefined {
+  const d = model.index.devices.get(device);
+  const i = d && d.interfaces.find((x) => runtimeIpv4Label(x) === 'PPPoE' && (x.vrf || '') === (vrf || '') && x.adminState !== 'down');
+  return i && i.id;
 }
 
 /** No usable route: say why (the routes that would match but can't be used, or a routing adjacency that can't form). */
@@ -675,6 +766,9 @@ function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): 
     r[0].hops[r[0].hops.length - 1].relations = [m.relation];
     return r;
   }
+  // a PPPoE client's default route comes with its session: the model alone can't say that there is none
+  const ppp = w.dest.version === 4 && !w.ctx.leases ? pppoePort(model, at.device, at.vrf) : undefined;
+  if (ppp) return end('runtime-route', `the default route of ${at.device} comes with the PPPoE session of ${ppp}: a simulation or its snapshot knows it, the model alone doesn’t`);
   return end('no-route', `no route to ${w.destText} in ${vrfName(at.vrf)} of ${at.device}`);
 }
 
@@ -1991,6 +2085,7 @@ function withoutTunnels(ctx: RoutingCtx, ifaces: string[]): RoutingCtx {
 
 /** The stop reasons in a few words. */
 export const STOP_LABEL: { [r in StopReason]: string } = {
+  'not-translated': 'the answer is not translated back',
   'no-route': 'no route',
   unresolved: 'next hop can’t be resolved',
   'no-adjacency': 'missing adjacency',
@@ -2001,6 +2096,7 @@ export const STOP_LABEL: { [r in StopReason]: string } = {
   'too-long': 'too many hops',
   denied: 'denied by policy',
   'other-device': 'reaches another device with the address',
+  'runtime-route': 'the route comes with the PPPoE session',
 };
 
 /** One kind of end of the evaluated paths, with how many paths end so. */
@@ -2041,7 +2137,9 @@ export function traceOutcome(t: Trace): TraceOutcome {
   t.paths.forEach((p, i) => {
     const e = p.end;
     const unsure = e.kind === 'reached' ? e.unsure : undefined;
-    const kind: OutcomeGroup['kind'] = unsure ? 'unsure' : e.kind;
+    // a route that only the running network knows: nothing is established, so it is no failure either
+    const runtime = e.kind === 'stopped' && e.reason === 'runtime-route';
+    const kind: OutcomeGroup['kind'] = unsure || runtime ? 'unsure' : e.kind;
     const detail = unsure ? unsure.text : e.kind === 'stopped' ? e.detail : undefined;
     const key = (g: OutcomeGroup): boolean => g.kind === kind && g.device === e.device && g.detail === detail && (e.kind !== 'stopped' || g.reason === e.reason);
     const cur = groups.find(key);
@@ -2054,6 +2152,9 @@ export function traceOutcome(t: Trace): TraceOutcome {
     if (e.kind === 'reached' && unsure) {
       g.text = `lead to ${e.device}${e.iface ? ':' + e.iface : ''}, but this is not established: ${unsure.text}`;
       g.detail = unsure.text;
+    } else if (runtime && e.kind === 'stopped') {
+      g.text = `are not decided at ${e.device}: ${e.detail}`;
+      g.detail = e.detail;
     } else if (e.kind === 'reached') g.text = `reach ${e.device}${e.iface ? ':' + e.iface : ''}`;
     else if (e.kind === 'delivered') g.text = `are handed into ${e.network ? 'network ' + e.network : 'the connected network'} by ${e.device}; no modeled device has ${t.dest ? t.dest.address : 'the address'}, so receipt is not established`;
     else if (e.kind === 'exits') g.text = `leave the modeled architecture at ${e.device} towards ${e.gateway}`;
@@ -2321,6 +2422,15 @@ function redirectHops(w: Walk, hop: Hop, r: { device: string; port: string; text
 function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: Hop): void {
   const nat = natOf(w.model, dev.id);
   if (!nat || !w.src) return;
+  if (hop.forward && hairpins(nat, inIface, outIface)) {
+    const own = connectedOf(w.model, dev.id).find((c) => c.iface === outIface && c.addr.version === 4);
+    if (own) {
+      hop.nat = 'snat';
+      hop.natTo = formatAddr(own.addr);
+      hop.notes.push(`Hairpin NAT: source ${formatAddr(w.src)} → ${hop.natTo} (${dev.id} sends it back out of ${outIface}, so the answer has to come back to it)`);
+    }
+    return;
+  }
   // (a row is TCP, UDP, both or ANY: with a service, that one's; without one, the first that translates TCP or UDP, said so)
   const protos = w.svc ? [w.svc.proto] : ['tcp', 'udp'];
   const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((r) => !!r);

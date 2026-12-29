@@ -5,14 +5,20 @@
 # Every device sits in the floor where it stands, also when its cable runs to
 # a switch on another floor.
 #
-# WAN edge — a combined DSL modem/router (dsl-router, Basement). It
-# terminates the VDSL line towards the provider (PPPoE: the cable's label;
-# NetAtlas has no DSL or PPPoE model, the provider is one Layer 3 hop, the
-# Cloud "isp"), translates the house's addresses to its public one (its NAT
-# service, PAT) and filters (its firewall policy). Its type is Firewall
-# because that is the type whose policy NetAtlas enforces; its kind says what
-# it is. It also answers DNS for the house (home.arpa, the rest forwarded to
-# the provider).
+# WAN edge — a combined DSL modem/router (dsl-router, Basement). It dials in
+# to the provider over the VDSL line by PPPoE (ipv4: pppoe on its port wan):
+# the provider's access router isp assigns its public address, the default
+# route and the DNS server. The provider ends the session every 24 hours
+# (session_limit) and gives another address after it, as is common for a home
+# line. So nothing in the house names the public address: the NAT rules
+# translate to the interface (translation-ip: wan). The router filters too
+# (its firewall policy). Its type is Firewall because that is the type whose
+# policy NetAtlas enforces; its kind says what it is. It also answers DNS for
+# the house (home.arpa, the rest forwarded to the provider).
+#
+# To see a change of the address: start the simulation, open an HTTPS session
+# from the laptop and choose Reconnect at the port wan. The session's
+# translation is lost with the old address; new connections use the new one.
 #
 # Inside — the Layer 3 switch core (Basement) is the gateway of every VLAN
 # and the DHCP server of all three Wi-Fi networks. Each network is a VLAN
@@ -30,10 +36,11 @@
 # matrix lets each zone's devices open HTTPS to the Internet (the web
 # server, one row per zone), and nothing else crosses between zones (default
 # action: deny). Its NAT rules translate each zone's TCP and UDP to the
-# public address (PAT: a SNAT row whose s-host names the zone's network). So Guest and IoT reach the Internet but neither Internal nor each
-# other, and IoT can't open anything in Internal (the NAS). Management
-# (VLAN 99: the access points, the distribution switch) is routed with
-# Internal only.
+# address the port wan has at that moment (PAT: a SNAT row whose s-host names
+# the zone's network). So Guest and IoT reach the Internet but neither
+# Internal nor each other, and IoT can't open anything in Internal (the NAS).
+# Management (VLAN 99: the access points, the distribution switch) is routed
+# with Internal only.
 #
 # Wiring: the Basement access point on the core; the Second-floor switch
 # dist on the core; the First- and Second-floor access points on dist. Each
@@ -115,11 +122,21 @@ networks:
 devices:
   - id: isp
     label: Provider (DSL)
-    type: cloud
+    type: router
     tier: 8
-    kind: carrier
     group: provider
-    interfaces: [house, web]
+    services:
+      pppoe:
+        interfaces: [house]
+        pool: 203.0.113.10-203.0.113.50
+        gateway: 203.0.113.1
+        dns: [203.0.113.53]
+        session_limit: 24h
+    interfaces:
+      - {id: house, description: the customers' DSL lines}
+      - {id: web, ip: 203.0.113.65/26}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 203.0.113.1/32}
   - id: web
     label: web server (on the Internet)
     type: server
@@ -129,7 +146,9 @@ devices:
       applications:
         - {id: web, name: Web, profile: tcp_server, port: 443}
     interfaces:
-      - {id: eth0, ip: 203.0.113.80/24}
+      - {id: eth0, ip: 203.0.113.80/26}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 203.0.113.65}
   - id: dsl-router
     label: DSL modem/router
     type: firewall
@@ -146,14 +165,16 @@ devices:
           - {name: home.arpa}
         forwarders: [203.0.113.53]
     interfaces:
-      - {id: wan, ip: 203.0.113.10/24, description: VDSL2 line (PPPoE session to the provider)}
+      - id: wan
+        ipv4: pppoe
+        pppoe: {username: house@provider.example, password: <dsl-login>}
+        description: VDSL2 line to the provider
       - {id: lan}
     logical_interfaces:
       - {id: lan.110, type: virtual, vlan: 110, ip: 10.0.10.1/30, description: "transit to the core, Internal"}
       - {id: lan.120, type: virtual, vlan: 120, ip: 10.0.20.1/30, description: "transit to the core, IoT"}
       - {id: lan.130, type: virtual, vlan: 130, ip: 10.0.30.1/30, description: "transit to the core, Guest"}
     routes:
-      - {prefix: 0.0.0.0/0, via: 203.0.113.1, name: the provider}
       - {prefix: 192.168.10.0/24, via: 10.0.10.2, name: Internal}
       - {prefix: 192.168.99.0/24, via: 10.0.10.2, name: management}
       - {prefix: 192.168.20.0/24, via: 10.0.20.2, name: IoT}
@@ -218,11 +239,11 @@ devices:
         nat-type: SNAT
         s-host: internal
         d-host: ANY
-        translation-ip: 203.0.113.10
+        translation-ip: wan
         p-type: "TCP,UDP"
         network-interface: lan.110
-      - {id: nat-3, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: 203.0.113.10, p-type: "TCP,UDP", network-interface: lan.120}
-      - {id: nat-5, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: 203.0.113.10, p-type: "TCP,UDP", network-interface: lan.130}
+      - {id: nat-3, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan.120}
+      - {id: nat-5, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan.130}
   - id: core
     label: core (Layer 3 switch)
     type: switch

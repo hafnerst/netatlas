@@ -49,6 +49,7 @@
  * administratively prohibited). Sessions time out by the firewall's
  * session timeouts. Pure and deterministic.
  */
+import { leaseWaitText } from './lease-wait';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
@@ -65,6 +66,7 @@ import { Multicast } from './multicast';
 import { NetServicesSim } from './netsvc';
 import { dnsNameKey, dnsNameProblem } from '../../model/dns';
 import { ProtocolSim } from './protocols';
+import { ProxyConf, Published, clientProxy, proxyOf, proxyPorts, proxyRefusal } from '../proxy';
 import { ownServers, profileTransport, relationProfile } from '../relation-profile';
 import { ConnRow, DropCause, L4, Msg, Pkt, SessionRow, SessionStatus, SimEvent, WaitRecord } from './types';
 import type { DnsAttempt } from './netsvc';
@@ -193,6 +195,10 @@ export interface Test {
   dst: IpAddr;
   kind: TestKind;
   port: number;
+  /** through a forward proxy: the address and port the client asks it for (`dst` and `port` are the proxy's own) */
+  ask?: { proxy: string; addr: IpAddr; port: number };
+  /** the proxy's error instead of the server's answer: the test fails with it */
+  refused?: string;
   size: number;
   df: boolean;
   keep: boolean;
@@ -981,8 +987,8 @@ export class Transport {
     // (the DHCP client's own line, just written: the recorded failure the tests' outcome names)
     const seq = this.e.lastSeq;
     for (const t of this.tests) {
-      if (t.done || t.from !== dev || t.result.indexOf('waiting for a DHCP lease on ' + dev + ':' + iface) !== 0) continue;
-      this.e.withTest(t.source === 'manual' || t.source === 'experiment' ? t.id : null, () => this.finish(t, false, `not sent: ${dev}:${iface} has no DHCP lease (${why})`, { unsent: true, kind: 'no-address', down: `${dev}:${iface}`, event: seq }));
+      if (t.done || t.from !== dev || t.result !== 'waiting for ' + this.addressWait(dev, iface)) continue;
+      this.e.withTest(t.source === 'manual' || t.source === 'experiment' ? t.id : null, () => this.finish(t, false, `not sent: ${dev}:${iface} has no ${this.addressWait(dev, iface).replace(/^a | on .*$/g, '')} (${why})`, { unsent: true, kind: 'no-address', down: `${dev}:${iface}`, event: seq }));
     }
   }
 
@@ -1002,15 +1008,21 @@ export class Transport {
     return true;
   }
 
+  /** What a test waits for on an interface without its address yet: "a DHCP lease on pc:eth0", "a PPPoE session on gw:wan". */
+  private addressWait(dev: string, iface: string): string {
+    const i = this.e.model.index.interfaces.get(dev + ':' + iface);
+    return leaseWaitText(!!i && !!i.pppoe, dev, iface);
+  }
+
   private beginNow(t: Test, name?: string): void {
     if (t.done) return;
     const dev = t.from;
     const lease = this.leaseWait(dev, t.via, name ? t.qtype === 'AAAA' : t.dst.version === 6);
     const what: Msg = { protocol: t.kind, type: 'test', label: `Test ${t.series}`, detail: `Test ${t.series}` };
     if (lease) {
-      t.result = `waiting for a DHCP lease on ${dev}:${lease}`;
-      this.waitOf(t, 'lease', `a DHCP lease on ${dev}:${lease}`);
-      this.e.waitFor('lease:' + dev + (t.via !== undefined ? ':' + t.via : ''), `a DHCP lease on ${dev}:${lease}`, dev, what, () => this.begin(t, name), 'test|' + t.id);
+      t.result = `waiting for ${this.addressWait(dev, lease)}`;
+      this.waitOf(t, 'lease', this.addressWait(dev, lease));
+      this.e.waitFor('lease:' + dev + (t.via !== undefined ? ':' + t.via : ''), this.addressWait(dev, lease), dev, what, () => this.begin(t, name), 'test|' + t.id);
       return;
     }
     this.waitDone(t, 'lease');
@@ -1033,6 +1045,15 @@ export class Transport {
         this.begin(t);
       });
       return;
+    }
+    // a client of a forward proxy: its web connection goes to the proxy, which gets the address it asks for
+    const px = t.kind === 'tcp' && !t.ask && t.source !== 'upstream' && t.source !== 'health' && t.source !== 'probe' ? clientProxy(this.P.m, dev, t.port, this.e.ownerOf(t.dst) || undefined) : null;
+    const at = px ? this.firstAddr(px.device) : null;
+    if (px && at) {
+      t.ask = { proxy: px.device, addr: t.dst, port: t.port };
+      this.e.note('note', 'tcp', dev, px.device, 'via proxy', '', `Test ${t.series}: ${dev} asks its proxy ${px.device} (${formatAddr(at)}:${px.listener}) for ${formatAddr(t.dst)}:${t.port}`);
+      t.dst = at;
+      t.port = px.listener as number;
     }
     const pick = this.pickSource(dev, t.dst, t.via);
     if ('why' in pick) {
@@ -2018,6 +2039,12 @@ export class Transport {
   private answered(c: Conn, pkt: Pkt): void {
     const t = c.test;
     const got = c.tcp.received;
+    if (t && t.refused) {
+      // (at a proxy between: its onDone passes the error on)
+      this.finish(t, false, t.refused, { kind: 'refused', by: c.dev === t.from ? this.e.ownerOf(c.remote) || undefined : undefined });
+      this.close(c, 'closes the connection');
+      return;
+    }
     if (c.front) {
       // an upstream connection: the answer goes back to the client
       const front = c.front;
@@ -2044,9 +2071,9 @@ export class Transport {
       this.proxy(c, pkt);
       return;
     }
-    const px = svcOf(this.P.m, c.dev, 'proxy');
-    if (px && px.values.listener === c.lport && !c.upstream) {
-      this.proxyService(c, px.values);
+    const px = proxyOf(this.P.m.index.devices.get(c.dev));
+    if (px && proxyPorts(px).indexOf(c.lport) >= 0 && !c.upstream) {
+      this.proxyService(c, px);
       return;
     }
     if (caps.sessionBreak && caps.securityGateway && !c.upstream) {
@@ -2301,36 +2328,67 @@ export class Transport {
   }
 
   /**
-   * The Proxy service: the client's connection ends at the proxy (its
-   * listener port), and the proxy opens a connection of its own to its
-   * upstream (a reverse proxy's server, a forward proxy's parent); the answer
-   * goes back on the client's connection. A forward proxy without a parent
-   * would go to the address the client asks for: test traffic names none,
-   * so it says so and answers with an error.
+   * A proxy (analysis/proxy.ts): the client's connection ends at its listener, and it opens one of its own — a forward
+   * proxy to the address the client asks for, or to its parent; a reverse proxy to a server of the published service, by
+   * turns — and the answer goes back on the client's connection. What it can't or may not open is answered with an
+   * error, and the client's test fails with it.
    */
-  private proxyService(front: Conn, v: { [k: string]: unknown }): void {
+  private proxyService(front: Conn, p: ProxyConf): void {
     const dev = front.dev;
-    const up = typeof v.upstream === 'string' ? parseAddress(v.upstream) : null;
-    const port = typeof v.upstream_port === 'number' ? (v.upstream_port as number) : DEFAULT_TCP_PORT;
+    // (the last one of the conversation: behind a chain of proxies, the proxy before this one)
+    const asked = this.tests.filter((t) => !!t.conn && t.conn.conv === front.conv && t.conn.dev !== dev).pop();
+    const ask = asked && asked.ask;
+    let up: IpAddr | null = null;
+    let port = 0;
+    let why = '';
+    if (p.mode === 'reverse') {
+      const s = p.published.find((x) => x.port === front.lport) as Published;
+      port = s.serverPort;
+      const on = s.servers.filter((x) => this.e.deviceOn(x) && !!this.firstAddr(x));
+      const k = `${dev}|${s.port}`;
+      const turn = this.proxyTurns.get(k) || 0;
+      this.proxyTurns.set(k, turn + 1);
+      up = s.address || (on.length ? this.firstAddr(on[turn % on.length]) : null);
+      if (!up) why = '502 Bad Gateway: no server of its published service is up';
+    } else if (!ask) {
+      // (a connection straight to its listener asks for no address; its parent decides, when it has one)
+      if (p.parent) ({ address: up, port } = p.parent);
+      else why = '400 Bad Request: the client names no destination';
+    } else {
+      why = proxyRefusal(p, ask.addr, ask.port);
+      if (why) why = '403 Forbidden: ' + why;
+      else if (p.parent) ({ address: up, port } = p.parent);
+      else ({ addr: up, port } = ask);
+    }
     if (!up) {
-      this.e.note('note', 'tcp', dev, '', 'no upstream', '', `${dev} is a forward proxy without a parent: it would open a connection to the address the client asks for, which a simulated test does not name — it answers with an error (a limitation of the simulation)`);
-      this.sendData(front, 200, 'an error: 502 Bad Gateway (no destination named)');
+      this.proxyError(front, why);
       return;
     }
     const target = this.e.ownerOf(up) || '';
-    this.e.note('message', 'tcp', dev, target, 'proxied', '', `${dev} (${v.mode} proxy) ends the connection of ${formatAddr(front.remote)}:${front.rport} at port ${front.lport} and opens its own to ${formatAddr(up)}:${port}`);
+    this.e.note('message', 'tcp', dev, target, 'proxied', '', `${dev} (${p.mode} proxy) ends the connection of ${formatAddr(front.remote)}:${front.rport} at port ${front.lport} and opens its own to ${formatAddr(up)}:${port}`);
     const t = this.run({ from: dev, target, dst: up, kind: 'tcp', port, source: 'upstream', series: `${dev} → ${target || formatAddr(up)} (proxy upstream)`, front, timeout: { value: 3600000 } });
     if (typeof t === 'string') {
-      this.sendData(front, 200, `an error: 502 Bad Gateway (${t})`);
+      this.proxyError(front, `502 Bad Gateway: ${t}`);
       return;
     }
+    if (p.mode === 'forward' && p.parent && ask) t.ask = { proxy: target, addr: ask.addr, port: ask.port };
     if (t.conn) {
       t.conn.front = front;
       front.upstream = t.conn;
     }
     t.onDone = (x) => {
-      if (!x.ok) this.upstreamFailed(x.conn || front, x.result, front);
+      if (!x.ok && front.state === 'ESTABLISHED') this.proxyError(front, `502 Bad Gateway: ${x.result}`);
     };
+  }
+
+  /** The turn of each published service's servers, by "device|port". */
+  private proxyTurns = new Map<string, number>();
+
+  /** A proxy answers its client with an error: the client's test fails with it, whatever the connection did. */
+  private proxyError(front: Conn, why: string): void {
+    this.e.note('drop', 'tcp', front.dev, '', 'proxy error', '', `${front.dev} answers ${formatAddr(front.remote)} with an error: ${why}`);
+    for (const t of this.tests) if (!t.done && t.conn && t.conn.conv === front.conv && t.conn.dev !== front.dev) t.refused = `${front.dev} answered ${why}`;
+    this.sendData(front, 200, `an error: ${why}`);
   }
 
   private upstreamFailed(c: Conn, why: string, front?: Conn): void {

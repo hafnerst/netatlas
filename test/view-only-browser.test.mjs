@@ -72,7 +72,7 @@ test('a "#model=…&mode=view" link opens view only: marker, refused edits, drag
     assert.ok(core.undo === 'nothing' || core.undo === false);
     await page.eval(`netatlas.select('device:' + netatlas.session.model.devices[0].id, true), true`);
     await page.settle(150);
-    const form = await page.eval(`({ notice: !!document.querySelector('#side-body .lock-note'), noticeText: (document.querySelector('#side-body .lock-note') || {}).textContent || '', enabled: document.querySelectorAll('#side-body input:not([disabled]):not([type=hidden]), #side-body select:not([disabled]), #side-body textarea:not([disabled])').length - document.querySelectorAll('#side-body fieldset[disabled] input, #side-body fieldset[disabled] select, #side-body fieldset[disabled] textarea').length, add: [...document.querySelectorAll('#outline [data-act="add-entity"], #outline [data-act="del-entity"]')].every((b) => b.disabled), cmd: netatlas.runCommand('arrange.default'), del: netatlas.runCommand('edit.bulk-ports') })`);
+    const form = await page.eval(`({ notice: !!document.querySelector('#side-body .lock-note'), noticeText: (document.querySelector('#side-body .lock-note') || {}).textContent || '', enabled: document.querySelectorAll('#side-body :is(input:not([type=hidden]), select, textarea):not(:disabled)').length, add: [...document.querySelectorAll('#outline [data-act="add-entity"], #outline [data-act="del-entity"]')].every((b) => b.disabled), cmd: netatlas.runCommand('arrange.default'), del: netatlas.runCommand('edit.bulk-ports') })`);
     assert.equal(form.notice, true);
     assert.match(form.noticeText, /View only/);
     assert.doesNotMatch(form.noticeText, /simulat/i, 'the form names view only, not a simulation');

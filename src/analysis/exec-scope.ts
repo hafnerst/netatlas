@@ -36,6 +36,7 @@
  * When what was asked for can't run faithfully in the scope (an end outside
  * it), that is said instead of running it. Pure and deterministic.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { Group, Interface, Link, Model, ModelIndex, Relation, deviceInterfaces, ifaceKey, relationDevices, routeKey } from '../model/types';
 import { protocolBase } from '../model/protocols';
 import { CommCheck } from './communication';
@@ -107,7 +108,8 @@ function closeOver(model: Model, seed: Set<string>, included: Array<{ device: st
   for (const d of Array.from(seed).sort(cmp)) add(d, null);
   const rels = model.relations.slice().sort((a, b) => cmp(a.id, b.id));
   const all = serviceDependencies(model);
-  const deps = all.filter((d) => d.kind === 'dhcp' || d.kind === 'dns');
+  const proxyRole = (key: string): string => (key.indexOf('proxy-parent:') === 0 ? 'parent proxy' : key.indexOf('proxy-published:') === 0 ? 'published server' : 'proxy');
+  const deps = all.filter((d) => d.kind === 'dhcp' || d.kind === 'dns' || d.kind === 'proxy');
   const chains = all.filter((d) => d.kind === 'reference' || d.kind === 'position');
   const net = netOf(model);
   const domainDone = new Set<string>();
@@ -138,7 +140,7 @@ function closeOver(model: Model, seed: Set<string>, included: Array<{ device: st
     for (const d of Array.from(out).sort(cmp)) {
       const dev = model.index.devices.get(d);
       for (const i of dev ? deviceInterfaces(dev) : []) {
-        if (!i.addresses.length && !i.dhcp) continue;
+        if (!i.addresses.length && !runtimeIpv4(i)) continue;
         const dom = l2Domain(net, { dev: d, iface: i.id });
         if (!dom.reached.some((x) => x.dev !== d && out.has(x.dev))) continue;
         for (const b of dom.bridges) {
@@ -176,12 +178,12 @@ function closeOver(model: Model, seed: Set<string>, included: Array<{ device: st
           }
         }
       }
-      // the DHCP and DNS providers it depends on, and the devices on their way
+      // the DHCP and DNS providers and the proxies it depends on, and the devices on their way
       for (const dep of deps) {
         if (dep.consumer !== d) continue;
-        for (const o of dep.options) if (o.provider) add(o.provider, `${d}’s ${dep.kind === 'dhcp' ? 'DHCP server' : 'DNS server'}`);
+        for (const o of dep.options) if (o.provider) add(o.provider, `${d}’s ${dep.kind === 'dhcp' ? 'DHCP server' : dep.kind === 'proxy' ? proxyRole(dep.key) : 'DNS server'}`);
         const st = evaluateDependency(model, dep);
-        for (const ref of Array.from(st.refs).sort(cmp)) if (ref.indexOf('device:') === 0) add(ref.slice(7), `on the way to ${d}’s ${dep.kind === 'dhcp' ? 'DHCP server' : 'resolver'}`);
+        for (const ref of Array.from(st.refs).sort(cmp)) if (ref.indexOf('device:') === 0) add(ref.slice(7), `on the way to ${d}’s ${dep.kind === 'dhcp' ? 'DHCP server' : dep.kind === 'proxy' ? proxyRole(dep.key) : 'resolver'}`);
       }
       // what a clock's reference and a position hang on: the receiver, the antenna, their power
       for (const dep of chains) {

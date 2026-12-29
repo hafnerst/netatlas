@@ -5,6 +5,10 @@
  * only. Deterministic: the same model, the same actions at the same
  * simulated times, the same timeline. It never changes the model.
  */
+import { PppoeClientStatus, PppoeSessionRow, PppoeSim } from './pppoe';
+import { pppoeServer, runtimeIpv4 } from '../../model/pppoe';
+import { leaseWord, waitsForAddress } from './lease-wait';
+export { waitsForAddress } from './lease-wait';
 import { CUSTOM_SUPPORT, SimGroup, simProfile } from '../../model/sim-profiles';
 import type { Support } from '../../model/support';
 import { IC_SUPPORT, OpaqueHop } from '../../model/interconnect';
@@ -60,7 +64,7 @@ export { tcpFlagsLong, tcpFlagsText, tcpHeaderLen } from './tcp';
 
 
 /** The state tables a device can show besides ARP, MAC, connections and sessions (Simulation.stateTables). */
-export type StateTable = 'igmp' | 'querier' | 'mroute' | 'snoop' | 'members' | 'dhcp' | 'dnszone' | 'dnscache' | 'mqtt' | 'mqttc' | 'ipv6' | 'ptp' | 'ntp';
+export type StateTable = 'igmp' | 'querier' | 'mroute' | 'snoop' | 'members' | 'dhcp' | 'pppoe' | 'dnszone' | 'dnscache' | 'mqtt' | 'mqttc' | 'ipv6' | 'ptp' | 'ntp';
 
 /** The groups of the protocol checkboxes, in their order (Start simulation…, the Simulation setup panel). */
 export type SimEntryGroup = SimGroup | 'Multicast' | 'Traffic';
@@ -223,6 +227,7 @@ export class Simulation {
   private readonly multicast: Multicast;
   /** DHCP and DNS: the servers' scopes and zones, the clients, the resolvers */
   private readonly netsvc: NetServicesSim;
+  private readonly pppoe: PppoeSim;
   readonly model: Model;
   /** the real-time schedule of Network events (a stream's datagrams); its clock injected for the tests */
   /** the applications: listeners answer, clients run when started (apps.ts) */
@@ -259,6 +264,8 @@ export class Simulation {
     this.transport.multicast = this.multicast;
     this.transport.netsvc = this.netsvc;
     this.netsvc.onLeaseFailed = (dev, iface, why) => this.transport.leaseFailed(dev, iface, why);
+    this.pppoe = new PppoeSim(this.protocols);
+    this.pppoe.onFailed = (dev, iface, why) => this.transport.leaseFailed(dev, iface, why);
     // a join of Network events is done when a multicast router records it
     this.multicast.onMember = (rdev, riface, group, reporter) => this.memberRecorded(rdev, riface, group, reporter);
     this.transport.install();
@@ -625,6 +632,27 @@ export class Simulation {
     return this.keepAction({ id: ++this.actSeq, kind: 'shut', at: this.now, target, shut: { dev, iface } });
   }
 
+  /** What gives an interface its address: "DHCP lease" or "PPPoE session". */
+  private leaseWordOf(dev: string, iface: string): string {
+    const i = this.model.index.interfaces.get(dev + ':' + iface);
+    return leaseWord(!!i && !!i.pppoe);
+  }
+
+  /** Is an interface a PPPoE client's, with its session's state? */
+  pppoeStatus(dev: string, iface: string): PppoeClientStatus | null {
+    return this.pppoe.clientStatus(dev, iface);
+  }
+
+  /** A PPPoE server's sessions (null: the device is none). */
+  pppoeSessions(dev: string): PppoeSessionRow[] | null {
+    return this.pppoe.sessionRows(dev);
+  }
+
+  /** Reconnect a PPPoE client: its session ends and it dials again (false: it has no session). */
+  pppoeReconnect(dev: string, iface: string): boolean {
+    return this.changed(this.pppoe.reconnect(dev, iface));
+  }
+
   /** Start flapping (Network events): an interface (a cabled port), until its cycles are done or Stop flapping; never a cable. */
   actFlap(ref: string): ActionRecord {
     const target = ref.replace(/^iface:/, '').replace(/^link:/, 'cable ');
@@ -654,7 +682,7 @@ export class Simulation {
       if (a.run) {
         const r = a.run;
         if (!r.stopped && r.sent < r.count) return true;
-        if (r.tests.some((t) => !t.done && t.result.indexOf('waiting for a DHCP lease') !== 0)) return true;
+        if (r.tests.some((t) => !t.done && !waitsForAddress(t.result))) return true;
       } else if (a.stream) {
         if (a.stream.running) return true;
       } else if (a.join) {
@@ -674,7 +702,7 @@ export class Simulation {
       } else if (a.app) {
         // an application until its messages are sent and settled (one waiting for its source's DHCP lease does not count yet)
         if (this.apps.pending(a.app)) return true;
-        if (a.app.tests.some((t) => !t.done && t.result.indexOf('waiting for a DHCP lease') !== 0)) return true;
+        if (a.app.tests.some((t) => !t.done && !waitsForAddress(t.result))) return true;
       }
     }
     return false;
@@ -862,6 +890,7 @@ export class Simulation {
     if (this.multicast.memberDevice(dev)) out.push('members');
     // DHCP and DNS: a server's leases and zones, a host's resolver cache
     if (this.netsvc.hasLeases(dev)) out.push('dhcp');
+    if (this.pppoe.sessionRows(dev)) out.push('pppoe');
     if (this.netsvc.hasZones(dev)) out.push('dnszone');
     if (this.netsvc.resolves(dev)) out.push('dnscache');
     // MQTT: a broker's sessions, a device's clients
@@ -1157,6 +1186,7 @@ export class Simulation {
     if (family !== 'ipv6') {
       const l = this.engine.leases.get(dev + ':' + iface);
       if (l && l.kind === 'dhcp') return { text: l.addr.text, how: 'DHCPv4', since: l.bound };
+      if (l && l.kind === 'ppp') return { text: l.addr.text, how: 'PPPoE', since: l.bound };
     }
     if (family !== 'ipv4') {
       const a = this.ipv6.acquiredAddress(dev, iface);
@@ -1376,8 +1406,8 @@ export class Simulation {
       const dd = this.testDestinations(p.from).find((d) => d.id === dev);
       if (!dd) return `${dev} is not a destination of ${p.from}`;
       const o = dd.options.find((x) => x.iface === iface && x.addr === p.toAddr);
-      if (!o) return `${dev}:${iface} has no address ${p.toAddr === 'dhcp' ? 'from DHCP' : p.toAddr}`;
-      if (!o.ok) return `${dev}:${iface} has no DHCP lease now`;
+      if (!o) return `${dev}:${iface} has no address ${p.toAddr === 'dhcp' ? 'assigned at runtime' : p.toAddr}`;
+      if (!o.ok) return `${dev}:${iface} has no ${this.leaseWordOf(dev, iface)} now`;
       let dst: IpAddr | null;
       if (o.addr === 'dhcp') {
         const l = e.leases.get(dev + ':' + iface);
@@ -1532,15 +1562,15 @@ export class Simulation {
       const options: TestDestOption[] = [];
       for (const l of Array.from(sd.l3.values()).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
         const mi = this.model.index.interfaces.get(d.id + ':' + l.id);
-        if (mi && mi.dhcp) {
+        if (mi && runtimeIpv4(mi)) {
           const lease = e.leases.get(d.id + ':' + l.id);
-          options.push({ value: `${l.id}|dhcp`, iface: l.id, addr: 'dhcp', label: lease ? `${l.id} - ${formatAddr(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : 'link-local'})` : `${l.id} - No DHCP lease`, ok: !!lease });
+          options.push({ value: `${l.id}|dhcp`, iface: l.id, addr: 'dhcp', label: lease ? `${l.id} - ${formatAddr(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : lease.kind === 'ppp' ? 'PPPoE' : 'link-local'})` : `${l.id} - No ${this.leaseWordOf(d.id, l.id)}`, ok: !!lease });
           continue;
         }
         for (const a of l.addrs) options.push({ value: `${l.id}|${formatAddr(a.addr)}`, iface: l.id, addr: formatAddr(a.addr), label: `${l.id} - ${formatAddr(a.addr)}`, ok: true });
       }
       const ok = options.some((o) => o.ok);
-      out.push({ id: d.id, ok, short: ok ? '' : options.length ? 'No DHCP lease' : 'No IP address', options });
+      out.push({ id: d.id, ok, short: ok ? '' : options.length ? `No ${this.leaseWordOf(d.id, options[0].iface)}` : 'No IP address', options });
     }
     return out;
   }
@@ -1568,7 +1598,7 @@ export class Simulation {
       const l3s = Array.from(sd.l3.values()).sort((a, b) => Number(a.kind === 'loopback') - Number(b.kind === 'loopback') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       for (const l of l3s) {
         const mi = this.model.index.interfaces.get(d.id + ':' + l.id);
-        const dhcp = !!mi && !!mi.dhcp;
+        const dhcp = !!mi && runtimeIpv4(mi);
         const at = this.attachment(d.id, l.id);
         // automatic IPv6: its state in a few words (SLAAC pending, DHCPv6 pending, an address, no default router …)
         const v6 = this.ipv6.status(d.id, l.id);
@@ -1592,13 +1622,17 @@ export class Simulation {
           // (its length, not a countdown: the form's status line is announced when it changes)
           parts.push(`lease ${durationText(lease.expires - lease.bound)}`);
           status = parts.join(', ');
-        } else if (!e.isL3Up(d.id, l.id)) status = 'DHCP: no lease, its link is not up (it asks when the link comes up)';
+        } else if (lease && lease.kind === 'ppp') {
+          ready = true;
+          status = [`PPPoE: ${lease.addr.text}`].concat(lease.gateway ? ['gateway ' + formatAddr(lease.gateway)] : [], lease.dns.length ? ['DNS ' + lease.dns.map(formatAddr).join(', ')] : []).join(', ');
+        } else if (this.leaseWordOf(d.id, l.id) === 'PPPoE session') status = e.isL3Up(d.id, l.id) ? 'PPPoE: no session yet (it dials in): a test waits for it' : 'PPPoE: no session, its link is not up (it dials in when the link comes up)';
+        else if (!e.isL3Up(d.id, l.id)) status = 'DHCP: no lease, its link is not up (it asks when the link comes up)';
         else if (cs && cs.failed) status = `DHCP: no lease, ${cs.failed.text}${lease ? `; meanwhile the link-local address ${lease.addr.text} (only its own segment)` : ''}`;
         else if (lease) {
           ready = true;
           status = `link-local ${lease.addr.text} (no DHCP server answered: only its own segment)`;
         } else status = `DHCP: no lease yet (${cs ? DHCP_STATE[cs.state] || cs.state : 'not started'}): a test waits for it`;
-        const label = lease ? `${l.id} - ${formatAddr(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : 'link-local'})` : `${l.id} - No DHCP lease`;
+        const label = lease ? `${l.id} - ${formatAddr(lease.addr.addr)} (${lease.kind === 'dhcp' ? 'DHCP' : lease.kind === 'ppp' ? 'PPPoE' : 'link-local'})` : `${l.id} - No ${this.leaseWordOf(d.id, l.id)}`;
         ifaces.push({ id: l.id, dhcp: true, ready, usable: true, label, bcast: lease ? bcastOf([lease.addr]) : undefined, status: status + (v6 ? ' · IPv6: ' + v6 : '') + (at ? ' · ' + at : '') });
       }
       const usable = ifaces.filter((i) => i.usable);
@@ -1641,11 +1675,17 @@ export class Simulation {
     return { caption: `DHCP leases of ${dev}`, cols: ['Address', 'MAC address', 'Client', 'State', 'Scope', 'Expires in'], rows, empty: 'No lease yet.', timers: [], notes: this.netsvc.scopeNotes(dev) };
   }
 
+  /** A PPPoE server's sessions as a table (Show PPPoE sessions). */
+  pppoeGrid(dev: string): GridTable {
+    const rows = (this.pppoe.sessionRows(dev) || []).map((r) => [String(r.session), r.ip, r.mac, r.client, fmtSec(Math.max(0, this.now - r.since)), r.ends === undefined ? 'no limit' : fmtSec(Math.max(0, r.ends - this.now))]);
+    return { caption: `PPPoE sessions of ${dev}`, cols: ['Session', 'Address', 'MAC address', 'Client', 'Up for', 'Ends in'], rows, empty: 'No session yet.', timers: [], notes: [] };
+  }
+
   /** A host's resolver cache as a table (Show DNS cache). */
   dnsCacheGrid(dev: string): GridTable {
     const rows = this.netsvc.cacheRows(dev).map((r) => [r.name, r.type, r.value, r.server, fmtSec(Math.max(0, r.expires - this.now))]);
     const servers = this.netsvc.dnsServers(dev).map((a) => formatAddr(a));
-    return { caption: `DNS cache of ${dev}`, cols: ['Name', 'Type', 'Address', 'From server', 'Expires in'], rows, empty: 'Empty: nothing resolved yet.', timers: [], notes: [`DNS servers: ${servers.length ? servers.join(', ') : 'none'} (${Array.from(this.engine.leases.values()).some((l) => l.dev === dev && l.dns.length) ? 'from its DHCP lease' : 'configured'}); resolver: timeout 5 s, 2 attempts per server`] };
+    return { caption: `DNS cache of ${dev}`, cols: ['Name', 'Type', 'Address', 'From server', 'Expires in'], rows, empty: 'Empty: nothing resolved yet.', timers: [], notes: [`DNS servers: ${servers.length ? servers.join(', ') : 'none'} (${Array.from(this.engine.leases.values()).some((l) => l.dev === dev && l.dns.length) ? `from its ${leaseWord(Array.from(this.engine.leases.values()).some((l) => l.dev === dev && l.dns.length > 0 && l.kind === 'ppp'))}` : 'configured'}); resolver: timeout 5 s, 2 attempts per server`] };
   }
 
   /** A DNS server's zones as a table (Show DNS zone). */
@@ -1670,7 +1710,7 @@ export class Simulation {
   }
 
   /** The DHCP leases in effect on the clients (the diagram marks them; the model is unchanged). */
-  leases(): Array<{ dev: string; iface: string; text: string; kind: 'dhcp' | 'link-local' }> {
+  leases(): Array<{ dev: string; iface: string; text: string; kind: 'dhcp' | 'link-local' | 'ppp' }> {
     return Array.from(this.engine.leases.values()).map((l) => ({ dev: l.dev, iface: l.iface, text: l.addr.text, kind: l.kind })).sort((a, b) => (a.dev + ':' + a.iface < b.dev + ':' + b.iface ? -1 : 1));
   }
 
@@ -1777,6 +1817,7 @@ export function protocolEntriesOf(model: Model): SimProtocolEntry[] {
   // DHCP: its servers and clients; DNS: its servers (and the hosts that ask them)
   for (const d of model.devices) {
     if ((d.netServices && d.netServices.dhcp) || ifs(d).some((i) => i.dhcp)) add('dhcp', 'DHCP', 'Services', 'device', d.id);
+    if (pppoeServer(d) || ifs(d).some((i) => i.pppoe)) add('pppoe', 'PPPoE', 'Services', 'device', d.id);
     if ((d.netServices && d.netServices.dns) || (d.dnsServers && d.dnsServers.length)) add('dns', 'DNS', 'Services', 'device', d.id);
   }
   // multicast: membership wherever a router runs PIM or a host joins; the streams

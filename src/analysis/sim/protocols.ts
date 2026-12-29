@@ -428,7 +428,7 @@ export class ProtocolSim implements Protocols {
       const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
       if (lease) {
         this.deferred.push({ r, profile, a, b });
-        this.e.note('wait', profile.id, a, b, 'waiting', '', `${r.id}: ${profile.label} between ${a} and ${b} waits for ${lease}'s DHCP lease (${lease}:${this.e.waitsForLease(lease)})`, 0);
+        this.e.note('wait', profile.id, a, b, 'waiting', '', `${r.id}: ${profile.label} between ${a} and ${b} waits for ${lease}'s ${this.e.leaseWordFor(lease)} (${lease}:${this.e.waitsForLease(lease)})`, 0);
         return [];
       }
       // a protocol of the model's own between devices without addresses: its packets go as frames over their cable (proto-other.ts installCustomL2)

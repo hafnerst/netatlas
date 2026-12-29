@@ -25,6 +25,7 @@
  * passthrough ports, uplinks, networks, addresses) run once every device is
  * read (checkVirtual).
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { formatAddr, inPrefix, networkOf, prefixText, reservedOf, addrBig, prefixRange } from '../analysis/ipmath';
 import { paramDef, SvcLevel } from '../analysis/sim/params';
 import { deviceTypeLabel } from '../model/device-types';
@@ -558,7 +559,7 @@ export function checkVirtual(c: Ctx, x: VirtCheckCtx): Interface[] {
           c.error(node, p, `"${u}" is a ${i.type} interface: a virtual switch's uplinks are the host's physical ports or aggregates (bonds)`);
           return;
         }
-        if (i.addresses.length || i.dhcp) c.error(node, p, `uplink "${u}" has an address: an uplink belongs to the virtual switch — put the host's address on a host interface (a vnic on a port group)`);
+        if (i.addresses.length || runtimeIpv4(i)) c.error(node, p, `uplink "${u}" has an address: an uplink belongs to the virtual switch — put the host's address on a host interface (a vnic on a port group)`);
         const prev = portUse.get(ifaceKey(d.id, u));
         if (prev) c.error(node, p, `"${u}" is already the ${prev}: a port is the uplink of one virtual switch`);
         else portUse.set(ifaceKey(d.id, u), `uplink of ${v.vs.name}`);
@@ -690,10 +691,10 @@ export function checkVirtual(c: Ctx, x: VirtCheckCtx): Interface[] {
         continue;
       }
       const net = found.net;
-      if ((net.driver === 'host' || net.driver === 'none') && (i.addresses.length || i.dhcp)) {
-        c.error((get(im, i.dhcp ? 'ipv4' : 'ip') as YNode) || im, `${ipath}.${i.dhcp ? 'ipv4' : 'ip'}`, net.driver === 'host' ? `"${i.network}" is a host network: the container shares its host's interfaces and addresses — delete its own address` : `"${i.network}" is a none network: the container has no network there — delete the address`);
+      if ((net.driver === 'host' || net.driver === 'none') && (i.addresses.length || runtimeIpv4(i))) {
+        c.error((get(im, runtimeIpv4(i) ? 'ipv4' : 'ip') as YNode) || im, `${ipath}.${runtimeIpv4(i) ? 'ipv4' : 'ip'}`, net.driver === 'host' ? `"${i.network}" is a host network: the container shares its host's interfaces and addresses — delete its own address` : `"${i.network}" is a none network: the container has no network there — delete the address`);
       }
-      if (i.dhcp && net.driver !== 'macvlan' && net.driver !== 'host' && net.driver !== 'none') {
+      if (runtimeIpv4(i) && net.driver !== 'macvlan' && net.driver !== 'host' && net.driver !== 'none') {
         c.error(get(im, 'ipv4') as YNode, ipath + '.ipv4', `a container gets its address on a ${net.driver} network from the engine (a static address, or the next free one of the network's range): DHCP is modelled on macvlan networks only`);
       }
       const sub = net.subnet ? parsePrefix(net.subnet) : null;

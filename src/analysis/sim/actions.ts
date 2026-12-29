@@ -38,6 +38,7 @@
  *   state (recorded membership, datagrams received, the interface down,
  *   cycles done).
  */
+import { waitsForAddress } from './lease-wait';
 import { Flap } from './engine';
 import { LeaveWatch, Stream } from './multicast';
 import { DELIVERY_LABEL, KIND_LABEL, TestPlan } from './test-plan';
@@ -170,7 +171,7 @@ export function sendStatus(r: SendRun): ActionStatus {
   const going = r.tests.filter((t) => !t.done);
   const more = !r.stopped && r.sent < r.count;
   // queued: nothing has left yet, every message waits for the source's DHCP lease
-  const waiting = (t: Test): boolean => t.result.indexOf('waiting for a DHCP lease') === 0 && !t.pktIds.length && !t.conn;
+  const waiting = (t: Test): boolean => waitsForAddress(t.result) && !t.pktIds.length && !t.conn;
   if (!r.stopped && r.tests.length && r.tests.every((t) => !t.done && waiting(t))) return 'queued';
   if (going.length || more) return 'running';
   const o = sendOutcome(r);

@@ -198,6 +198,8 @@ function protoCtx(ctx: RoutingCtx | undefined, protocol: string): RoutingCtx | u
 
 /** A network an interface is directly connected to. */
 export interface Connected {
+  /** the one far end of a PPPoE session (no subnet: a route out of the interface may name it as its next hop) */
+  peer?: IpAddr;
   device: string;
   iface: string;
   vrf: string;
@@ -516,7 +518,7 @@ function resolveCore(model: Model, e: RibEntry, ctx: RoutingCtx | undefined, sta
     const own = memoConn(model, e.device, ctx, memo).filter((c) => c.iface === iface);
     // (a link-local next hop, fe80::/10, is on the exit interface's link whatever its prefixes: a router's address in router discovery)
     const ll = e.via.version === 6 && e.via.bytes[0] === 0xfe && (e.via.bytes[1] & 0xc0) === 0x80;
-    if (own.length && !ll && !own.some((c) => inPrefix(c.net, e.via as IpAddr))) {
+    if (own.length && !ll && !own.some((c) => inPrefix(c.net, e.via as IpAddr) || sameAddr(c.peer, e.via))) {
       return { ok: false, reason: 'unresolved', detail: `${formatAddr(e.via)} is not in a network of ${iface} (${own.map((c) => prefixText(c.net)).join(', ')})` };
     }
     return { ok: true, hops: [{ iface, gateway: e.via }], recursive: false };

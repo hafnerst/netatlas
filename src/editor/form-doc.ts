@@ -40,7 +40,7 @@ export function formFacts(doc: ModelDoc, devIndex: number, like?: DeviceLike): F
     else if (doc.text(e.path.concat('stack')) === 'opaque') opaquePorts++;
     else networkPorts++;
     const ip = doc.get(e.path.concat('ip'));
-    if ((ip && !(ip.kind === 'seq' && !ip.items.length) && !(ip.kind === 'scalar' && ip.value === null)) || doc.text(e.path.concat('ipv4')) === 'dhcp' || doc.get(e.path.concat('ipv6'))) addressed = true;
+    if ((ip && !(ip.kind === 'seq' && !ip.items.length) && !(ip.kind === 'scalar' && ip.value === null)) || ['dhcp', 'pppoe'].indexOf(doc.text(e.path.concat('ipv4')) || '') >= 0 || doc.get(e.path.concat('ipv6'))) addressed = true;
   }
   const wp = dp.concat('services', 'wireless');
   const at = like || doc.deviceLike(devIndex);

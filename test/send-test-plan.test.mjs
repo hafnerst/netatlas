@@ -111,10 +111,11 @@ test('message count and interval: whole numbers from 1 to the limit, a positive 
 test('the source and destination labels: each interface "name - address", a DHCP client with its lease now, short reasons', () => {
   const s = sim(HOUSE, { params: {} });
   const src = (id) => s.testSources().find((x) => x.id === id);
-  // the ISP cloud can't send: a short reason (the long one stays for the error)
-  assert.equal(src('isp').ok, false);
-  assert.equal(src('isp').short, 'Cannot send IP packets');
-  assert.match(src('isp').reason, /no IP stack of its own/);
+  // a Cloud can't send: a short reason (the long one stays for the error)
+  const wan = sim(example('enterprise-wan.yaml'), { params: {} });
+  const inet = wan.testSources().find((x) => x.id === 'inet');
+  assert.deepEqual([inet.ok, inet.short], [false, 'Cannot send IP packets']);
+  assert.match(inet.reason, /no IP stack of its own/);
   assert.deepEqual(src('core').ifaces.map((i) => i.label), ['Vlan10 - 192.168.10.1, fd00:10::1', 'Vlan110 - 10.0.10.2', 'Vlan120 - 10.0.20.2', 'Vlan130 - 10.0.30.2', 'Vlan20 - 192.168.20.1', 'Vlan30 - 192.168.30.1', 'Vlan99 - 192.168.99.1']);
   // a DHCP client before and after its lease
   assert.deepEqual(src('guest-phone').ifaces.map((i) => [i.label, i.usable, i.ready]), [['wlan0 - No DHCP lease', true, false]]);
@@ -126,9 +127,9 @@ test('the source and destination labels: each interface "name - address", a DHCP
   // destinations: every device but the source, one option per address, a DHCP client's lease
   const dests = s.testDestinations('laptop');
   assert.ok(!dests.some((d) => d.id === 'laptop'));
-  assert.deepEqual(dests.find((d) => d.id === 'isp'), { id: 'isp', ok: false, short: 'Cannot receive IP packets', options: [] });
+  assert.deepEqual(wan.testDestinations('hq-rtr1').find((d) => d.id === 'inet'), { id: 'inet', ok: false, short: 'Cannot receive IP packets', options: [] });
   assert.deepEqual(dests.find((d) => d.id === 'guest-phone').options, [{ value: 'wlan0|dhcp', iface: 'wlan0', addr: 'dhcp', label: `wlan0 - ${lease} (DHCP)`, ok: true }]);
-  assert.deepEqual(dests.find((d) => d.id === 'dsl-router').options.map((o) => o.label), ['lan.110 - 10.0.10.1', 'lan.120 - 10.0.20.1', 'lan.130 - 10.0.30.1', 'wan - 203.0.113.10']);
+  assert.deepEqual(dests.find((d) => d.id === 'dsl-router').options.map((o) => o.label), ['lan.110 - 10.0.10.1', 'lan.120 - 10.0.20.1', 'lan.130 - 10.0.30.1', 'wan - 203.0.113.10 (PPPoE)']);
   // two addresses on one interface: two options, one each
   const mc = sim(MC);
   assert.deepEqual(mc.testDestinations('h3').find((d) => d.id === 'h1').options.map((o) => o.label), ['eth0 - 10.5.0.11', 'eth0 - 2001:db8:5::11']);
@@ -153,7 +154,8 @@ test('unicast: the destination interface chosen is the target (also a DHCP lease
   assert.equal(r.tests[0].result, `Echo Reply from ${lease}`);
   // the DSL router has four addresses: one must be chosen; the one chosen is the target
   assert.equal(s.planCheck({ delivery: 'unicast', from: 'core', to: 'dsl-router', kind: 'icmp' }), 'Choose the destination interface.');
-  const w = s.sendPlan({ delivery: 'unicast', from: 'core', to: 'dsl-router', toIface: 'wan', toAddr: '203.0.113.10', kind: 'icmp' });
+  const w = s.sendPlan({ delivery: 'unicast', from: 'core', to: 'dsl-router', toIface: 'wan', toAddr: 'dhcp', kind: 'icmp' });
+  assert.equal(typeof w, 'object', w);
   assert.equal(w.tests[0].target, 'dsl-router:wan');
   assert.deepEqual(w.tests[0].dst.bytes, [203, 0, 113, 10]);
   // an address that interface does not have: refused, not replaced by another
@@ -319,7 +321,7 @@ test('directed broadcast: the subnet written explicitly, one of the model and no
 });
 
 test('a source that can’t send: refused with the short reason, nothing scheduled', () => {
-  const s = sim(HOUSE, { params: {} });
-  assert.equal(s.sendPlan({ delivery: 'unicast', from: 'isp', to: 'nas', toIface: 'eth0', toAddr: '192.168.10.20', kind: 'icmp', count: 5, interval: 1 }), 'isp: Cannot send IP packets.');
+  const s = sim(example('enterprise-wan.yaml'), { params: {} });
+  assert.equal(s.sendPlan({ delivery: 'unicast', from: 'inet', to: 'hq-rtr1', toIface: 'ge-0/0/1', toAddr: '10.0.0.2', kind: 'icmp', count: 5, interval: 1 }), 'inet: Cannot send IP packets.');
   assert.equal(s.testRuns().length, 0);
 });

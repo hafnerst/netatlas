@@ -1,3 +1,4 @@
+import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { IpPrefix, addrKey, hasHostBits, parseAddress, parsePrefix, prefixContains, prefixProblem } from '../model/ip';
 import { bridgePorts, derive, interfaceAddresses, interfaceVlans, isBridgePort, isVlanInterface, portL2, subinterfaceParent } from '../model/derive';
 import { CHECKS, CheckSetting, SEVERITIES, Target, runChecks } from '../analysis/checks';
@@ -30,6 +31,7 @@ import { isVm } from '../model/virtual';
 import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
+import { checkPppoe, readPppoeClient } from './pppoe';
 import { checkReferences, readAntenna, readDate, readSignalRole } from './gnss';
 import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
@@ -560,8 +562,9 @@ function build(root: YNode | null, c: Ctx): Model | null {
       // how it gets its IPv4 address: written (static, the default) or by DHCP (`ipv4: dhcp`), never an address
       const v4n = get(im, 'ipv4');
       const v4 = isNull(v4n) ? undefined : r.str(v4n as YNode, ipath + '.ipv4', 20);
-      if (v4 !== undefined && v4 !== 'dhcp' && v4 !== 'static') c.error(v4n as YNode, ipath + '.ipv4', `"${v4}" is not an IPv4 method: use dhcp (it obtains its IPv4 address by DHCP) or static (its addresses are written under "ip:")`);
+      if (v4 !== undefined && v4 !== 'dhcp' && v4 !== 'pppoe' && v4 !== 'static') c.error(v4n as YNode, ipath + '.ipv4', `"${v4}" is not an IPv4 method: use dhcp (it obtains its IPv4 address by DHCP), pppoe (the provider assigns it with a PPPoE session) or static (its addresses are written under "ip:")`);
       const dhcp = v4 === 'dhcp';
+      const pppoe = readPppoeClient(r, c, im, ipath, v4 === 'pppoe', type, iid);
       const ipNode = get(im, 'ip');
       const addrNodes = r.list(ipNode, ipath + '.ip', true);
       const addrs: string[] = [];
@@ -610,6 +613,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
           ipath + '.ipv4',
           `loopback "${iid}" cannot obtain its address by DHCP: a loopback's addresses are always configured — delete "ipv4: dhcp" and write its address under "ip:"`,
         );
+      } else if (v4 === 'pppoe' && addrs.some((a) => a.indexOf(':') < 0)) {
+        c.error(ipNode as YNode, ipath + '.ip', `${kind} "${iid}" has "ipv4: pppoe" and manually configured IPv4 addresses; the provider assigns its IPv4 address — delete the IPv4 addresses under "ip:" or delete "ipv4: pppoe"`);
       } else if (dhcp && addrs.some((a) => a.indexOf(':') < 0)) {
         // both are kept as written and reported: neither the method nor the addresses are discarded
         c.error(
@@ -627,6 +632,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         label: r.field(im, 'label', ipath, L.maxLabel),
         type,
         dhcp,
+        ...(pppoe ? { pppoe } : {}),
         addresses: addrs,
         vrf: r.field(im, 'vrf', ipath, 100),
         mac: readMac(r, c, im, ipath),
@@ -1393,6 +1399,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkApplications(c, model, svcBlocks.map((b) => b.apps).filter((x): x is AppNodes => !!x));
   checkPtp(c, model, svcBlocks);
   checkReferences(c, model, svcBlocks);
+  checkPppoe(c, model, svcBlocks);
   // Derived VLANs are never chosen for the user: conflicting networks are reported.
   derive(model).addresses.forEach((assocs, key) => {
     assocs.forEach((a, j) => {
@@ -1609,9 +1616,9 @@ function portRules(c: Ctx, dev: Device, nodes: Map<string, { node: YMap; path: s
       c.error(a.node, a.path + '.vlans', `"${i.id}" of switch "${dev.id}" needs its VLANs: one VLAN (an access port) or several (a trunk)${dev.layer3 ? ', or "routed: true" for a routed port' : ''}`, { key: 'vlans' });
     }
     if (cfg.vlans.length && ipConfigured(i)) {
-      const key = i.dhcp ? 'ipv4' : i.addresses.length ? 'ip' : i.ra ? 'ipv6_ra' : 'ipv6';
+      const key = runtimeIpv4(i) ? 'ipv4' : i.addresses.length ? 'ip' : i.ra ? 'ipv6_ra' : 'ipv6';
       const ipN = get(a.node, key) as YNode;
-      c.error(ipN, `${a.path}.${key}`, `"${i.id}" is a switch port (${lag ? `a member of ${lag.id}, ` : ''}VLANs ${vlanTextOf(cfg.vlans)}): it has no address of its own — put ${i.dhcp ? 'DHCP' : key === 'ip' ? 'the address' : key === 'ipv6_ra' ? 'its router advertisements' : 'its IPv6 configuration'} on the VLAN interface of its VLAN${capabilities(dev).switchFeatures && dev.layer3 && !lag ? ', or make it a routed port' : ''}`);
+      c.error(ipN, `${a.path}.${key}`, `"${i.id}" is a switch port (${lag ? `a member of ${lag.id}, ` : ''}VLANs ${vlanTextOf(cfg.vlans)}): it has no address of its own — put ${runtimeIpv4(i) ? runtimeIpv4Label(i) : key === 'ip' ? 'the address' : key === 'ipv6_ra' ? 'its router advertisements' : 'its IPv6 configuration'} on the VLAN interface of its VLAN${capabilities(dev).switchFeatures && dev.layer3 && !lag ? ', or make it a routed port' : ''}`);
     }
   }
   for (const g of dev.logical) {
@@ -1619,7 +1626,7 @@ function portRules(c: Ctx, dev: Device, nodes: Map<string, { node: YMap; path: s
     const a = at(g);
     if (!a) continue;
     if (capabilities(dev).switchFeatures && !configured(g)) c.error(a.node, a.path + '.vlans', `aggregate "${g.id}" of switch "${dev.id}" needs its VLANs (its members ${g.members.join(', ')} take them): one VLAN (access) or several (a trunk)${dev.layer3 ? ', or "routed: true"' : ''}`, { key: 'vlans' });
-    if (g.vlans.length && (g.addresses.length || g.dhcp)) c.error(get(a.node, g.dhcp ? 'ipv4' : 'ip') as YNode, `${a.path}.${g.dhcp ? 'ipv4' : 'ip'}`, `aggregate "${g.id}" is a switch port (VLANs ${vlanTextOf(g.vlans)}): it has no address of its own — put it on the VLAN interface of its VLAN`);
+    if (g.vlans.length && (g.addresses.length || runtimeIpv4(g))) c.error(get(a.node, runtimeIpv4(g) ? 'ipv4' : 'ip') as YNode, `${a.path}.${runtimeIpv4(g) ? 'ipv4' : 'ip'}`, `aggregate "${g.id}" is a switch port (VLANs ${vlanTextOf(g.vlans)}): it has no address of its own — put it on the VLAN interface of its VLAN`);
   }
 }
 
@@ -1831,17 +1838,16 @@ function deviceType(r: Reader, m: YMap, dpath: string, c: Ctx): string {
   const t = r.field(m, 'type', dpath, 40);
   if (t === undefined) return NO_DEVICE_TYPE;
   if (isDeviceType(t)) return t;
-  // a hypervisor, a gateway or a proxy is no type of its own: say what models it
+  // a hypervisor or a gateway is no type of its own: say what models it
   const hints: { [t: string]: string } = {
     hypervisor: ' (a hypervisor is a server with the Hypervisor service: type: server, and services: hypervisor)',
     gateway: ' (a VPN endpoint is a vpn_gateway, a NAT or cloud gateway a router (kind: cloud_gateway), a protocol gateway a system with purpose: l3_forwarder, a boundary between security domains a security_gateway)',
-    proxy: ' (an application proxy is a server, vm or container; a boundary between security domains is a security_gateway)',
   };
   const renamed = formerNow('deviceType', 'value', t);
   // equipment written by what it is ("stepper_driver", "psu", "scope"): its closest type and kind
   const close = typeHint(t).map((x) => (x.kind ? `"${x.type}" (kind: ${x.kind})` : `"${x.type}"`));
   const nearest = close.length ? ` — did you mean ${close.join(' or ')}?` : '';
-  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 30);
+  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 40);
   c.error(get(m, 'type') as YNode, dpath + '.type', `unknown device type "${t}"${why}`);
   return NO_DEVICE_TYPE;
 }

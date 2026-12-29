@@ -24,6 +24,8 @@
  *              works only when it does; syslog, traps and flow exports need
  *              no answer (needsAnswer), and nor does what a caller says is
  *              one way;
+ *   proxy       the connection ends at a proxy, which opens its own: what the
+ *               proxy allows, and its leg to the server (analysis/proxy.ts);
  *   runtime     what no static analysis establishes: that the application
  *               accepts it, authentication, protocol behaviour, health and
  *               completion. Always said, never claimed.
@@ -36,6 +38,8 @@
  * connection), reported apart. A TCP session itself (handshake, timeouts) is
  * the simulation's: offered, never started. Pure and deterministic.
  */
+import { runtimeIpv4 } from '../model/pppoe';
+import { ProxyConf, clientProxy, proxyOf, proxyRefusal } from './proxy';
 import { filtersBridged, policyKind } from './policy';
 import { modelKind, ordered, reachRank, sourceRank } from './endpoint-order';
 import { AppInstance, AppProfile, appFamily, appProfile, topicMatches } from '../model/applications';
@@ -106,7 +110,7 @@ function endDevice(model: Model, e: CommEnd, ctx: RoutingCtx): string | undefine
 
 // ------------------------------------------------------------ results
 
-export type LayerId = 'address' | 'name' | 'path' | 'policy' | 'listener' | 'return' | 'runtime';
+export type LayerId = 'address' | 'name' | 'path' | 'policy' | 'listener' | 'return' | 'proxy' | 'runtime';
 
 export const LAYER_LABEL: { [k in LayerId]: string } = {
   address: 'Addresses',
@@ -115,6 +119,7 @@ export const LAYER_LABEL: { [k in LayerId]: string } = {
   policy: 'Policy',
   listener: 'Destination listener',
   return: 'Way back',
+  proxy: 'Proxy',
   runtime: 'Runtime behaviour',
 };
 
@@ -236,7 +241,7 @@ export function egressSource(model: Model, dev: string, dest: string, ctx: Routi
 function autoAddressed(d: Device | undefined, v: 4 | 6): string[] {
   if (!d) return [];
   return deviceInterfaces(d)
-    .filter((i) => (v === 4 ? i.dhcp : autoIpv6(i.ipv6)))
+    .filter((i) => (v === 4 ? runtimeIpv4(i) : autoIpv6(i.ipv6)))
     .map((i) => i.id);
 }
 
@@ -246,6 +251,80 @@ function autoAddressed(d: Device | undefined, v: 4 | 6): string[] {
  * and acquired addresses.
  */
 export function checkCommunication(model: Model, req: CommRequest, snap: AnalysisSnapshot | null = null, scope = 'Selected endpoints', depth = 0, failCtx?: RoutingCtx): CommCheck {
+  const own = directCheck(model, req, snap, scope, depth, failCtx);
+  if (own.error || !own.service || own.service.proto !== 'tcp' || depth > PROXY_LEGS) return own;
+  return proxiedCheck(model, own, snap, scope, depth, failCtx) || own;
+}
+
+/** How many proxies in a row a check follows. */
+const PROXY_LEGS = 4;
+
+/**
+ * A TCP connection that a proxy carries (analysis/proxy.ts; the simulation decides the same in sim/transport.ts): the
+ * client of a forward proxy connects to the proxy instead, and a connection that ends at a reverse proxy goes on to a
+ * server of its published service. Null: no proxy is on this connection.
+ */
+function proxiedCheck(model: Model, own: CommCheck, snap: AnalysisSnapshot | null, scope: string, depth: number, failCtx?: RoutingCtx): CommCheck | null {
+  const port = (own.service as TraceService).port as number;
+  const leg = (from: string, to: string, p: number): CommCheck => checkCommunication(model, { from, to, service: `tcp/${p}` }, snap, scope, depth + 1, failCtx);
+  const join = (base: CommCheck, verdict: Verdict, text: string, at: string, legs: CommCheck['legs']): CommCheck => {
+    const layers = base.layers.filter((l) => l.id !== 'runtime').concat([{ id: 'proxy', verdict, text, detail: legs.map((x) => `${x.label}: ${x.check.headline}`), refs: ['device:' + at] }], base.layers.filter((l) => l.id === 'runtime'));
+    const evaluated = layers.filter((l) => l.id !== 'runtime');
+    const out: CommCheck = { ...base, request: own.request, service: own.service, serviceSource: own.serviceSource, to: own.to, layers, legs: own.legs.concat(legs), verdict: allOf(evaluated.map((l) => l.verdict)), headline: '' };
+    for (const x of legs) out.remedies = out.remedies.concat(x.check.remedies);
+    // (what fails before the proxy fails towards the proxy, not towards the destination behind it)
+    out.headline = headlineOf({ ...out, to: base.to }, evaluated);
+    return out;
+  };
+  // ---- the client's forward proxy, and that proxy's parents
+  const client = own.from && own.from.device;
+  let px = depth === 0 && client ? clientProxy(model, client, port, own.to && own.to.device) : null;
+  if (px && client) {
+    const base = leg(own.request.from.indexOf('/') >= 0 ? client : own.request.from, px.device, px.listener as number);
+    const first = px.device;
+    const dest = own.to && own.to.address ? parseAddress(own.to.address) : null;
+    const legs: CommCheck['legs'] = [];
+    if (!dest) return join(base, 'indeterminate', `${client} asks its proxy ${first} for a destination without a known address`, first, legs);
+    const target = own.to && own.to.device ? own.to.device : formatAddr(dest);
+    for (let n = 0; px && n < PROXY_LEGS; n++) {
+      const no = proxyRefusal(px, dest, port);
+      if (no) return join(base, 'violated', no, px.device, legs);
+      if (!px.parent) {
+        const c = leg(px.device, formatAddr(dest), port);
+        legs.push({ label: `The proxy ${px.device} → ${target}, over its own connection`, check: c });
+        return join(base, c.verdict, c.verdict === 'satisfied' ? `Through the proxy ${first}: ${px.device} opens its own connection to ${target}` : `The proxy ${px.device} can't be shown to reach ${target}: ${c.headline}`, px.device, legs);
+      }
+      const to = formatAddr(px.parent.address);
+      const c = leg(px.device, to, px.parent.port);
+      legs.push({ label: `The proxy ${px.device} → its parent ${to}`, check: c });
+      if (c.verdict !== 'satisfied') return join(base, c.verdict, `The proxy ${px.device} can't be shown to reach its parent ${to}: ${c.headline}`, px.device, legs);
+      const next: ProxyConf | null = proxyOf(model.index.devices.get(addressOwner(model, to) || ''));
+      if (!next || next.mode !== 'forward' || next.listener !== px.parent.port) return join(base, 'indeterminate', `The parent of ${px.device}, ${to}, is no forward proxy of the model: what it opens is not known`, px.device, legs);
+      px = next;
+    }
+    return join(base, 'indeterminate', `More than ${PROXY_LEGS} proxies in a row: not followed further`, first, legs);
+  }
+  // ---- a reverse proxy at the destination
+  // (behind a port forward: the inside end and the port asked there)
+  const inside = own.trace && own.trace.inside;
+  const at = inside ? inside.device : own.to && own.to.device;
+  const portAt = inside && inside.service ? inside.service.port : port;
+  const rev = at ? proxyOf(model.index.devices.get(at)) : null;
+  const pub = rev && rev.mode === 'reverse' ? rev.published.find((x) => x.port === portAt) : undefined;
+  if (!at || !pub) return null;
+  const targets = pub.address ? [formatAddr(pub.address)] : pub.servers;
+  const legs = targets.map((x) => ({ label: `The proxy ${at} → ${x}, over its own connection`, check: leg(at, x, pub.serverPort) }));
+  const ok = legs.filter((x) => x.check.verdict === 'satisfied').length;
+  // (a server that is down has no address that is up: the proxy leaves it out, as the simulation does)
+  const down = legs.filter((x) => x.check.verdict === 'violated' && x.check.layers.some((l) => l.id === 'address' && l.verdict === 'violated')).length;
+  const verdict: Verdict = !legs.length ? 'violated' : ok && ok + down === legs.length ? 'satisfied' : ok ? 'partial' : allOf(legs.map((x) => x.check.verdict));
+  const list = targets.join(', ');
+  const text = verdict === 'satisfied' ? `The reverse proxy ${at} opens its own connection to ${list}` : verdict === 'partial' ? `The reverse proxy ${at} reaches ${ok} of its ${legs.length} servers (${list})` : `The reverse proxy ${at} can't be shown to reach ${list || 'any server'}${legs.length ? ': ' + legs[0].check.headline : ''}`;
+  return join(own, verdict, text, at, legs);
+}
+
+/** The check of one connection from end to end, as if no proxy were on it. */
+function directCheck(model: Model, req: CommRequest, snap: AnalysisSnapshot | null = null, scope = 'Selected endpoints', depth = 0, failCtx?: RoutingCtx): CommCheck {
   // (a failure condition of the configured model: its routing context; a snapshot has its own)
   const ctx: RoutingCtx = snap ? snap.ctx : failCtx || {};
   const context: AnalysisContext = snap ? { kind: 'snapshot', at: snap.at, scope } : configuredContext(scope);
@@ -580,7 +659,10 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
 }
 
 /** The listener layer: does the reached device take the port on the address the traffic arrives at? */
-function listenerLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService): CommLayer {
+function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceService): CommLayer {
+  // (behind a port forward: the inside address and port)
+  const svc = (t.inside && t.inside.service) || asked;
+  const at = t.inside ? t.inside.address : t.dest ? t.dest.address : '';
   const port = svc.port as number;
   const proto = svc.proto as 'tcp' | 'udp';
   const reached = t.paths.map((p) => p.end).filter((e) => e.kind === 'reached');
@@ -590,11 +672,11 @@ function listenerLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceServic
   }
   const e = reached[0] as { kind: 'reached'; device: string; iface?: string };
   const d = model.index.devices.get(e.device);
-  const arrives = `${e.device}${e.iface ? ':' + e.iface : ''}${t.dest ? ' (' + t.dest.address + ')' : ''}`;
+  const arrives = `${e.device}${e.iface ? ':' + e.iface : ''}${at ? ' (' + at + ')' : ''}`;
   // the DNS and DHCP servers take their ports as services
   const ns = namedServices(d).find((s) => (s.id === 'dns' || s.id === 'dhcp') && s.proto === proto && s.port === port);
   if (ns) {
-    if (ns.address && t.dest && ns.address !== t.dest.address) return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${t.dest.address}`, detail: [], refs: ['device:' + e.device] };
+    if (ns.address && at && ns.address !== at) return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${at}`, detail: [], refs: ['device:' + e.device] };
     return { id: 'listener', verdict: 'satisfied', text: `The ${ns.label} of ${e.device} takes ${proto.toUpperCase()} ${port}`, detail: ['A configured listener establishes that the configuration is consistent, not that the service answers.'], refs: ['device:' + e.device] };
   }
   const L = deviceListening(model, e.device, writtenListening(d));
@@ -661,7 +743,7 @@ function returnLayer(model: Model, t: Trace, o: TraceOutcome, rev: CommCheck['re
   void model;
   if (!rev || !t.dest || !t.dest.device || !o.groups.some((g) => g.kind === 'reached')) return null;
   const to = t.source ? t.source.device : 'the source';
-  const from = t.dest.device;
+  const from = (t.inside && t.inside.device) || t.dest.device;
   if (!needed) return { id: 'return', verdict: 'satisfied', text: 'No answer is needed: the traffic goes one way', detail: rev.lines.slice(), refs: [] };
   const b = rev.outcome;
   const detail = rev.lines.concat(b.groups.filter((g) => g.detail).map((g) => `${g.device}: ${g.detail}`));
@@ -700,7 +782,7 @@ function headlineOf(c: CommCheck, layers: CommLayer[]): string {
     if (bad.id === 'policy') return `Blocked by policy: ${bad.text.replace(/^Denied( on some paths)? at /, 'at ')}`;
     if (bad.id === 'listener') return `Reachable, but ${bad.text.charAt(0).toLowerCase()}${bad.text.slice(1)}`;
     if (bad.id === 'path') return `Unreachable: ${bad.text}`;
-    if (bad.id === 'return') return `Reaches ${c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
+    if (bad.id === 'return') return `Reaches ${c.trace && c.trace.inside && c.trace.inside.device ? c.trace.inside.device : c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
     if (bad.id === 'name') return `Name resolution fails: ${bad.text}`;
     return bad.text;
   }

@@ -29,6 +29,9 @@ const FORMS = [
   ['ap', '', `Identity · Wi-Fi networks! · Interfaces · Management · Configuration · ${END}`],
   ['ap', 'mode: controller', `Identity · Wi-Fi networks! · Interfaces · Management · Configuration · ${END}`],
   ['load_balancer', '', `Identity · Load balancing! · Interfaces · Routing · ACL / firewall policy · NAT rules · Configuration · ${END}`],
+  ['proxy', '', `Identity · Proxy! · Interfaces · Management · Configuration · ${END}`],
+  ['wireless_controller', '', `Identity · Access points! · Interfaces · Management · Configuration · ${END}`],
+  ...['modem', 'tap', 'media_converter', 'repeater', 'patch_panel'].map((t) => [t, '', `Identity · Ports · ${END}`]),
   ['ids_ips', '', `Identity · Inspection! · Ports · Configuration · ${END}`],
   ['ids_ips', 'mode: passive', `Identity · Inspection! · Ports · Configuration · ${END}`],
   ['vpn_gateway', '', `Identity · VPN! · Interfaces · Routing · ACL · NAT rules · Configuration · ${END}`],
@@ -67,11 +70,11 @@ test('services: every one the type can run is offered, no other; NAT and built-i
   assert.equal(off('storage', ''), 'storage ptp applications');
   assert.equal(off('endpoint', ''), 'ptp applications');
   assert.equal(off('container', ''), 'dhcp dns aaa syslog monitoring proxy load_balancing mqtt_broker applications');
-  assert.equal(off('router', ''), 'dhcp dns ntp vpn wireless ptp');
+  assert.equal(off('router', ''), 'dhcp pppoe dns ntp vpn wireless ptp');
   assert.equal(off('gnss_receiver', ''), 'ntp ptp applications', 'its reception has a category of its own');
   assert.equal(off('firewall', 'mode: transparent'), 'ntp ptp');
   assert.equal(off('system', 'purpose: l2_forwarder'), 'ptp');
-  for (const t of ['ap', 'load_balancer', 'ids_ips', 'vpn_gateway', 'security_gateway', 'cloud']) assert.equal(off(t, ''), '', t);
+  for (const t of ['ap', 'load_balancer', 'proxy', 'wireless_controller', 'modem', 'tap', 'media_converter', 'repeater', 'patch_panel', 'ids_ips', 'vpn_gateway', 'security_gateway', 'cloud']) assert.equal(off(t, ''), '', t);
   const f = form('server', 'services: {ntp: {stratum: 2}}');
   assert.equal(ids(f.services.on), 'ntp');
   assert.ok(!f.services.off.some((s) => s.id === 'ntp'));

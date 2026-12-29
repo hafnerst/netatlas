@@ -172,11 +172,19 @@ nested network, unallocated), and suggests only unallocated addresses.
   A name belongs to whole interfaces, never one address of an interface. A
   DHCP client without a DHCP server in the model gets no address (or a
   link-local one with its fallback on). DHCP is not available on loopbacks.
+* **PPPoE.** Discovery (PADI, PADO, PADR, PADS) is sent message by message.
+  PPP itself is one login and one answer with the address: LCP, PAP or CHAP and
+  IPCP are not negotiated option by option, and the login is not checked.
+  LCP echoes go out every 30 s; three unanswered ones end the session. When a
+  session ends, its address and the NAT translations to it are gone at once.
+  A client dials again after 1 s. In the configured model the address is
+  unknown, as with DHCP: Analyze and Trace path know it in a snapshot only.
 * **Addresses in `attrs`** are recognised by their value (an IPv4 / IPv6
   address or prefix, a MAC address) and drawn with their key; other
   identifiers there (a route target, a VNI) stay in the details.
 
-**Not supported.** DHCPRELEASE, INFORM and option 82 (DHCPDECLINE is sent
+**Not supported.** IPv6 over PPPoE, prefix delegation, carrier-grade NAT,
+DS-Lite, RADIUS at the provider, and the DSL line itself; DHCPRELEASE, INFORM and option 82 (DHCPDECLINE is sent
 only by a client whose `arp_probe` finds the offered address in use); DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
 privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP; IPv4
@@ -619,13 +627,13 @@ it.
   row translates its `p-type` only: with TCP or UDP, ICMP and other
   protocols leave untranslated; `ANY` takes them all); an ICMP error about a translated packet goes back to the
   inside host with its quoted header translated back (PMTUD through NAT) —
-  (no port exhaustion, no hairpin NAT); a NAT row with an empty or invalid
+  (no port exhaustion; hairpin NAT only with `services.nat.hairpin`); a NAT row with an empty or invalid
   field, or a NAT service without `enabled`, is not simulated, and the log
   says so. A DNAT row's `network-interface` is not checked. The path tracer
   takes a container for reachable from outside its host only on the ports
   it publishes (its own port numbers count too, as a question about the
-  container names them); without a service that is left open. It traces a NAT row's port forward on from the NAT device as a second
-  leg, whose first hop's policy the simulation decides.
+  container names them); without a service that is left open. It follows a NAT row's port forward to the inside server, decided by
+  the device's forwarding rules, as the simulation does.
 * **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
   UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
   communication check apply the block list of an inline (or pass-through)
@@ -877,8 +885,13 @@ a load balancer's health check is a TCP connect check (the handshake
 completed, then a RST);
 tests use fixed sizes (a 120-byte request, a 1460-byte
 answer). Load balancers and proxies relay TCP only (UDP to them is answered
-by themselves); a reverse proxy and a load balancer relay one connection
-each way; a forward proxy without a parent is reported as a limitation.
+by themselves); each client connection gets one of its own to a server. A
+forward proxy serves the devices in its `clients`, for TCP 80 and 443 only:
+no proxy auto-configuration, no login, no caching, no TLS inspection. An
+application of the model that connects by itself (its register polling, its
+MQTT session) does not use the proxy. A modem's access line (DSL, cable, GPON,
+LTE) is a cable with its speed and latency: its own protocols and signal levels
+are not modeled.
 Service traffic of relations (DNS, NTP, syslog …) is sent at a fixed
 demonstration interval. An application that starts with the simulation
 starts 3 s after the start or, when its device is not operational then

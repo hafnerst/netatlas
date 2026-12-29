@@ -68,7 +68,7 @@ export interface ExpectationResult {
   /** an end the failure condition (or the snapshot) makes unavailable: known, not missing information */
   unavailable?: { end: 'source' | 'destination'; what: string };
   /** a blocked expectation's enforcement, path by path: what denied each, or why none did */
-  enforcement?: { kind: EnforceKind; boundary?: string; paths: Array<{ outcome: 'denied' | 'stopped' | 'reached' | 'beyond'; at: string; detail: string; permittedBy: string[] }> };
+  enforcement?: { kind: EnforceKind; boundary?: string; paths: Array<{ outcome: 'denied' | 'stopped' | 'reached' | 'beyond' | 'undecided'; at: string; detail: string; permittedBy: string[] }> };
 }
 
 function toExpect(v: Verdict): ExpectVerdict {
@@ -232,6 +232,7 @@ function enforced(out: ExpectationResult, c: CommCheck, e: Expectation): Expecta
     const via = p.hops.map((h) => h.device).concat(...p.hops.map((h) => h.l2));
     if (end.kind === 'reached' || end.kind === 'delivered') return { outcome: 'reached' as const, at: end.device, detail: '', permittedBy, via };
     if (end.kind === 'exits') return { outcome: 'beyond' as const, at: end.device, detail: end.gateway, permittedBy, via };
+    if (end.reason === 'runtime-route') return { outcome: 'undecided' as const, at: end.device, detail: end.detail, permittedBy, via };
     return { outcome: end.reason === 'denied' ? ('denied' as const) : ('stopped' as const), at: end.device, detail: end.reason === 'denied' ? end.detail : `${STOP_LABEL[end.reason]}${end.detail ? ': ' + end.detail : ''}`, permittedBy, via };
   });
   out.enforcement = { kind, boundary: b, paths: paths.map((p) => ({ outcome: p.outcome, at: p.at, detail: p.detail, permittedBy: p.permittedBy })) };
@@ -243,6 +244,7 @@ function enforced(out: ExpectationResult, c: CommCheck, e: Expectation): Expecta
   const label = kind === 'policy' ? 'Denied by policy' : `Denied at ${b}`;
   const verdicts: Array<{ v: 'satisfied' | 'violated' | 'indeterminate'; why: string }> = paths.map((p) => {
     if (p.outcome === 'reached') return { v: 'violated', why: `a path reaches ${p.at}` };
+    if (p.outcome === 'undecided') return { v: 'indeterminate', why: p.detail };
     if (p.outcome === 'beyond') return { v: 'indeterminate', why: `a path leaves the model at ${p.at}: what happens beyond is not modeled` };
     if (p.outcome === 'denied') {
       if (kind === 'policy' || p.at === b) return { v: 'satisfied', why: `denied at ${p.at}: ${p.detail}` };

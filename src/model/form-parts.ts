@@ -48,6 +48,8 @@ export type PartKey =
   | 'guest'
   | 'wireless'
   | 'load_balancing'
+  | 'proxy'
+  | 'wireless_controller'
   | 'inspection'
   | 'vpn'
   | 'separation'
@@ -130,7 +132,7 @@ export function policyTitle(d: DeviceLike): string {
 }
 
 /** The main function's category and title, by its service id. */
-const MAIN_TITLE: { readonly [id: string]: string } = { wireless: 'Wi-Fi networks', load_balancing: 'Load balancing', inspection: 'Inspection', vpn: 'VPN', separation: 'Domain separation' };
+const MAIN_TITLE: { readonly [id: string]: string } = { wireless: 'Wi-Fi networks', load_balancing: 'Load balancing', proxy: 'Proxy', wireless_controller: 'Access points', inspection: 'Inspection', vpn: 'VPN', separation: 'Domain separation' };
 
 /** Has an optional service a category of its own on this device, instead of a card under Services: its NAT rules, a receiver's reception? */
 export function ownCategory(service: string, d: DeviceLike): boolean {

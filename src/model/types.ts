@@ -1,4 +1,5 @@
 /** Validated, typed network model produced from the YAML input. */
+import type { PppoeClient } from './pppoe';
 import type { VrfConfig } from './vrfs';
 import type { CustomRole, CustomSettingDef, LocalUser, SettingValues, SettingsProfile, VendorBlocks } from './settings-catalog';
 import type { ServiceRegistry } from './services';
@@ -151,7 +152,9 @@ export interface Interface {
    * may obtain is known, so it is in no network until an address is written.
    */
   dhcp: boolean;
-  /** manually configured addresses (IPv4 and IPv6); no IPv4 one when `dhcp` is true in a valid model */
+  /** it gets its IPv4 address with a PPPoE session (`ipv4: pppoe`, model/pppoe.ts), with its login as written; never beside `dhcp` */
+  pppoe?: PppoeClient;
+  /** manually configured addresses (IPv4 and IPv6); no IPv4 one when `dhcp` is true or `pppoe` is set in a valid model */
   addresses: string[];
   /** how it gets its IPv6 addresses (`ipv6:`, model/ipv6.ts): static when it has IPv6 addresses and nothing is written; none without */
   ipv6?: Ipv6Method;

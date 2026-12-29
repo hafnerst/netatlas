@@ -29,6 +29,11 @@ export type BaseBehaviour =
   | 'firewall'
   | 'access_point'
   | 'load_balancer'
+  | 'proxy'
+  | 'wireless_controller'
+  | 'line_device'
+  | 'pass_through'
+  | 'patch_panel'
   | 'ids_ips'
   | 'vpn_gateway'
   | 'security_gateway'
@@ -128,6 +133,56 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     ],
   },
   { id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', group: 'network', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
+  {
+    id: 'proxy',
+    label: 'Proxy',
+    plural: 'Proxies',
+    group: 'network', behaviour: 'proxy',
+    kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
+  },
+  {
+    id: 'wireless_controller',
+    label: 'Wireless LAN controller',
+    plural: 'Wireless LAN controllers',
+    group: 'network', behaviour: 'wireless_controller',
+    kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
+  },
+  {
+    id: 'modem',
+    label: 'Modem',
+    plural: 'Modems',
+    group: 'network', behaviour: 'line_device',
+    tier: 1,
+    kinds: [{ id: 'dsl', label: 'DSL modem' }, { id: 'cable', label: 'Cable modem' }, { id: 'fiber_ont', label: 'Fibre terminal (ONT)' }, { id: 'mobile', label: 'LTE / 5G modem' }, OTHER],
+  },
+  {
+    id: 'tap',
+    label: 'Network TAP',
+    plural: 'Network TAPs',
+    group: 'network', behaviour: 'pass_through',
+    kinds: [{ id: 'passive', label: 'Passive TAP' }, { id: 'active', label: 'Active TAP' }, OTHER],
+  },
+  {
+    id: 'media_converter',
+    label: 'Media converter',
+    plural: 'Media converters',
+    group: 'network', behaviour: 'line_device',
+    kinds: [{ id: 'copper_fiber', label: 'Copper to fibre' }, { id: 'fiber_mode', label: 'Multimode to single-mode' }, OTHER],
+  },
+  {
+    id: 'repeater',
+    label: 'Repeater',
+    plural: 'Repeaters',
+    group: 'network', behaviour: 'line_device',
+    kinds: [{ id: 'copper', label: 'Copper (Ethernet extender)' }, { id: 'fiber', label: 'Fibre' }, OTHER],
+  },
+  {
+    id: 'patch_panel',
+    label: 'Patch panel',
+    plural: 'Patch panels',
+    group: 'network', behaviour: 'patch_panel',
+    kinds: [{ id: 'copper', label: 'Copper' }, { id: 'fiber', label: 'Fibre' }, { id: 'wall_outlet', label: 'Wall outlet' }, { id: 'splice_box', label: 'Splice box' }, OTHER],
+  },
   {
     id: 'ids_ips',
     label: 'IDS/IPS',
@@ -480,7 +535,23 @@ export const TYPE_HINTS: { readonly [written: string]: ReadonlyArray<{ type: str
   gps_antenna: [{ type: 'sensor', kind: 'gnss_antenna' }],
   gnss_antenna: [{ type: 'sensor', kind: 'gnss_antenna' }],
   io: [{ type: 'io_module' }],
-  converter: [{ type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
+  converter: [{ type: 'media_converter' }, { type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
+  forward_proxy: [{ type: 'proxy' }],
+  reverse_proxy: [{ type: 'proxy' }],
+  web_proxy: [{ type: 'proxy' }],
+  wlc: [{ type: 'wireless_controller' }],
+  wlan_controller: [{ type: 'wireless_controller' }],
+  ont: [{ type: 'modem', kind: 'fiber_ont' }],
+  dsl_modem: [{ type: 'modem', kind: 'dsl' }],
+  cable_modem: [{ type: 'modem', kind: 'cable' }],
+  lte_modem: [{ type: 'modem', kind: 'mobile' }],
+  '5g_modem': [{ type: 'modem', kind: 'mobile' }],
+  network_tap: [{ type: 'tap' }],
+  fiber_converter: [{ type: 'media_converter' }],
+  extender: [{ type: 'repeater' }],
+  patchpanel: [{ type: 'patch_panel' }],
+  wall_outlet: [{ type: 'patch_panel', kind: 'wall_outlet' }],
+  splice_box: [{ type: 'patch_panel', kind: 'splice_box' }],
 };
 
 /** The closest types for a value that is not a type ("drive (kind: stepper)"), or [] (case, spaces and hyphens ignored). */

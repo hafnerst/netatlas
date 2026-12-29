@@ -11,6 +11,7 @@ import { Model, ifaceKey } from '../model/types';
 import { compareAddr, formatAddr, inPrefix } from './ipmath';
 import { RoutingCtx, connectedIn } from './routing';
 import type { Hop, Path, Trace } from './trace';
+import { forwardsOf } from './trace';
 
 export interface Remedy {
   /** the way it is on: to the destination, or back to the source */
@@ -63,13 +64,17 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       return r(`Check the routes towards ${dest}: the way is longer than any real one`, 'device:' + dev.id, 'routes');
     case 'not-forwarding': {
       const before = p.hops.length > 1 ? p.hops[p.hops.length - 2] : undefined;
-      if (last.nat === 'dnat' || /publishes/.test(e.detail)) return r(`Publish the port, or ask for one that ${dev.id} publishes`, 'device:' + dev.id);
+      if ((last.nat === 'dnat' && !last.forward) || /publishes/.test(e.detail)) return r(`Publish the port, or ask for one that ${dev.id} publishes`, 'device:' + dev.id);
       return r(`${dev.id} does not route: use a router as the next hop${before ? ` of ${before.device}` : ''}`, before && before.via.route ? before.via.route : 'device:' + (before ? before.device : dev.id), before && before.via.route ? 'via' : 'routes');
     }
     case 'down':
       return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
     case 'denied':
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
+    case 'runtime-route':
+      return r(`Trace in a simulation snapshot: it knows the route ${dev.id} got with its PPPoE session`, 'device:' + dev.id);
+    case 'not-translated':
+      return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
     case 'other-device':
       return r(`Give ${dest} to one device only, or keep the two in separate VRFs on every router on the way`, 'device:' + dev.id);
   }
@@ -80,7 +85,8 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
 export function remediesOf(model: Model, t: Trace, way: Remedy['way'], ctx: RoutingCtx = {}): Remedy[] {
   const out: Remedy[] = [];
   for (const p of t.paths) {
-    const r = ofPath(model, p, t.dest ? t.dest.address : t.request.to, way, ctx);
+    const fwd = forwardsOf(p).slice(-1)[0];
+    const r = ofPath(model, p, fwd ? fwd.to : t.dest ? t.dest.address : t.request.to, way, ctx);
     if (r && !out.some((x) => x.text === r.text && x.at.ref === r.at.ref)) out.push(r);
   }
   return out;

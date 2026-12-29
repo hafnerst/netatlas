@@ -67,7 +67,7 @@ for (const theme of ['light', 'dark']) {
       const grey = await page.eval(`(() => { const p = document.createElement('span'); p.style.color = 'var(--disabled-text)'; document.body.appendChild(p); const g = getComputedStyle(p).color; p.remove(); return [g, getComputedStyle(document.getElementById('sim-t-from')).color, getComputedStyle(document.querySelector('label[for="sim-t-from"]')).color]; })()`);
       assert.ok(grey[1] === grey[0] && grey[2] === grey[0], grey.join(','));
       assert.equal(await page.eval(`document.getElementById('sim-t-from').getAttribute('aria-describedby')`), 'sim-t-type-help');
-      // unicast: From and To enabled; every device in From, the ISP disabled with a short reason
+      // unicast: From and To enabled; every device in From (one that can't send: below, with a Cloud)
       await set('sim-t-type', 'unicast');
       s = await st();
       assert.deepEqual([s.help, s.fromOff, s.toOff], [false, false, false]);
@@ -75,7 +75,7 @@ for (const theme of ['light', 'dark']) {
       const from = await page.eval(`Array.from(document.querySelectorAll('#sim-t-from option')).map((o) => [o.value, o.disabled, o.textContent])`);
       const ids = await page.eval(`netatlas.session.model.devices.map((d) => d.id).sort()`);
       assert.deepEqual(from.slice(1).map((o) => o[0]), ids, 'every device');
-      assert.deepEqual(from.find((o) => o[0] === 'isp'), ['isp', true, 'Provider (DSL) (isp) — Cannot send IP packets']);
+      assert.deepEqual(from.find((o) => o[0] === 'isp'), ['isp', false, 'Provider (DSL) (isp)']);
       assert.deepEqual(s.kinds, ['Select…', 'ICMP (ping)', 'TCP', 'UDP']);
       assert.equal(s.port, null, 'no port before a protocol');
       assert.equal(s.portValue, '', 'and none assumed');
@@ -101,9 +101,9 @@ for (const theme of ['light', 'dark']) {
       assert.equal(s.need, 'Choose a protocol.');
       await set('sim-t-to', 'dsl-router');
       s = await st();
-      assert.deepEqual(s.toif, ['Select…', 'lan.110 - 10.0.10.1', 'lan.120 - 10.0.20.1', 'lan.130 - 10.0.30.1', 'wan - 203.0.113.10']);
+      assert.deepEqual(s.toif, ['Select…', 'lan.110 - 10.0.10.1', 'lan.120 - 10.0.20.1', 'lan.130 - 10.0.30.1', 'wan - 203.0.113.10 (PPPoE)']);
       assert.equal(s.need, 'Choose the destination interface.');
-      await set('sim-t-toif', 'wan|203.0.113.10');
+      await set('sim-t-toif', 'wan|dhcp');
       await set('sim-t-to', 'nas');
       s = await st();
       assert.equal(s.toifOne, 'eth0 - 192.168.10.20');
@@ -208,11 +208,22 @@ for (const theme of ['light', 'dark']) {
       assert.deepEqual(unnamed, []);
       const wide = await page.eval(`(() => { const box = document.getElementById('sim-actions').getBoundingClientRect(); return Array.from(document.querySelectorAll('#sim-actions *')).filter((e) => e.getClientRects().length).filter((e) => e.getBoundingClientRect().right > box.right + 1).map((e) => e.id || e.tagName); })()`);
       assert.deepEqual(wide, []);
+      // a Cloud can't send: disabled in From with a short reason
+      await page.eval(`netatlas.exitSimulation(), netatlas.loadExampleNamed('enterprise-wan.yaml'), netatlas.setView('physical'), true`);
+      await page.settle(150);
+      await page.eval(`(() => { netatlas.startProtocolSimulation({ params: {} }); const c = netatlas.simController(); c.setPlaying(false); c.refresh(true); return true; })()`);
+      await page.settle(150);
+      const inet = await page.eval(`Array.from(document.querySelectorAll('#sim-t-from option')).filter((o) => o.value === 'inet').map((o) => [o.disabled, o.textContent])`);
+      assert.deepEqual(inet, [[true, 'Internet (inet) — Cannot send IP packets']]);
       // Send network packets… in a device's menu: it becomes the source; one that can't send says so in a few words
-      await page.eval(`(() => { const c = netatlas.simController(); c.itemsFor('device:isp').find((i) => i.label === 'Send network packets…').act(); return true; })()`);
+      await page.eval(`(() => { const c = netatlas.simController(); c.itemsFor('device:inet').find((i) => i.label === 'Send network packets…').act(); return true; })()`);
       s = await st();
-      assert.equal(s.from, 'isp');
-      assert.equal(s.need, 'isp: Cannot send IP packets.');
+      assert.equal(s.from, 'inet');
+      await set('sim-t-to', 'hq-rtr1');
+      await set('sim-t-toif', 'ge-0/0/1|10.0.0.2');
+      await set('sim-t-kind', 'icmp');
+      s = await st();
+      assert.equal(s.need, 'inet: Cannot send IP packets.');
       assert.equal(s.send, false);
     } finally {
       await page.close();

@@ -16,6 +16,8 @@ const TYPES = {
   vpn_gateway: ['services: {vpn: {operation: remote_access, technology: ipsec, listener: e0, pool: 10.250.0.0/24, protected: [10.0.1.0/24]}}', 'e0', 'appliance_l3'],
   load_balancer: ['', 'e0', 'appliance_l3'],
   ap: ['services: {wireless: {networks: [{id: w, ssid: W, untagged: true, radio: e1, security: open}]}}', 'e0', 'appliance'],
+  proxy: ['services: {proxy: {mode: forward, listener: 3128}}', 'e0', 'appliance'],
+  wireless_controller: ['', 'e0', 'appliance'],
   ids_ips: ['mode: inline\n    port_pairs: [{a: e0, b: e1}]\n    management: [mgmt0]', 'mgmt0', 'appliance'],
   security_gateway: [SEP + '\n    management: [mgmt0]', 'mgmt0', 'appliance'],
 };

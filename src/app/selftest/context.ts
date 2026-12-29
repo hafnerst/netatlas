@@ -19,6 +19,27 @@ export interface Check {
 
 export const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Wait for work the browser does in real time, such as reading a file. The run's timers are virtual time: ticks can be used up in an
+ * instant, before a busy machine has read anything, and a page that only awaits (no timer, no task) lets Chrome skip to the end of
+ * the run's time budget and stop it. Messages the page sends itself keep it busy without using any virtual time. Work that never
+ * ends is stopped by the real-time timeout of scripts/browser-selftest.mjs, which names the section.
+ */
+export async function inRealTime<T>(work: Promise<T>): Promise<T> {
+  let settled = false;
+  const done = (): void => void (settled = true);
+  work.then(done, done);
+  const { port1, port2 } = new MessageChannel();
+  while (!settled) {
+    await new Promise<void>((next) => {
+      port1.onmessage = () => next();
+      port2.postMessage(0);
+    });
+  }
+  port1.close();
+  return work;
+}
+
 /** The refs Find lists for a query (all of them). */
 export function searchHits(model: Model, query: string): string[] {
   return search(model, query, 200).map((x) => x.ref);

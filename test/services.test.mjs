@@ -54,6 +54,8 @@ test('the registry: every service, its badge, who may run it and why not; nothin
   // built in: always there, not removable
   assert.deepEqual(R.builtInServices({ type: 'ap' }).map((s) => s.id), ['wireless']);
   assert.deepEqual(R.builtInServices({ type: 'load_balancer' }).map((s) => s.id), ['load_balancing']);
+  assert.deepEqual(R.builtInServices({ type: 'proxy' }).map((s) => s.id), ['proxy']);
+  assert.deepEqual(R.builtInServices({ type: 'wireless_controller' }).map((s) => s.id), ['wireless_controller']);
   assert.deepEqual(R.builtInServices({ type: 'ids_ips' }).map((s) => s.id), ['inspection']);
   assert.deepEqual(R.builtInServices({ type: 'vpn_gateway' }).map((s) => s.id), ['vpn']);
   // the schema of each service without its own reader is its parameters
@@ -83,7 +85,7 @@ test('a service’s parameters: required ones (always or by the others), written
   assert.match(warns(DEV('    services:\n      aaa: {protocol: radius, secret: hunter2, clients: [r]}\n')).join('\n'), /write a placeholder for the shared secret/);
   assert.deepEqual(warns(DEV('    services:\n      aaa: {protocol: radius, secret: "<radius-secret>", clients: [r]}\n')), []);
   assert.match(errs(DEV('    services:\n      aaa: {protocol: radius, secret: "<x>", clients: [nobody]}\n')).join('\n'), /there is no device "nobody"/);
-  assert.match(errs(DEV('    services:\n      proxy: {mode: reverse, listener: 443}\n')).join('\n'), /needs its upstream address/);
+  assert.match(errs(DEV('    services:\n      proxy: {mode: reverse, listener: 443}\n')).join('\n'), /A reverse proxy needs what it publishes/);
   assert.match(errs(DEV('    services:\n      proxy: {mode: forward, listener: 3128, upstream_port: 8080}\n')).join('\n'), /"upstream_port" does not apply here/);
   assert.match(errs(DEV('    services:\n      storage: {protocols: [nfs, ftp]}\n')).join('\n'), /"ftp" is not one of nfs, smb, iscsi/);
   assert.match(errs(DEV('    services:\n      applications: [{id: erp, name: ERP, profile: tcp_server, port: 99999}]\n')).join('\n'), /port/);

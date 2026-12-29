@@ -58,13 +58,14 @@ import { RoutingCtx } from './routing';
 import { segmentInfo, segmentOf } from './scope';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { formatAddr, inPrefix } from './ipmath';
+import { PROXIED_PORTS, proxyOf } from './proxy';
 import { ClientService, aaaProtocol, collectorAt, managementEnds, ntpUpstreams, serviceClients } from './service-clients';
 import { clockReference, timingSource } from './timing';
 import { PositionState, isPositionConsumer, positionState, referencesOf } from './reference';
 import { profileTransport, relationProfile } from './relation-profile';
 import { Hop, pathRefs } from './trace';
 
-export type DepKind = 'application' | 'mqtt' | 'dns' | 'dhcp' | 'timing' | 'reference' | 'position' | 'syslog' | 'aaa';
+export type DepKind = 'application' | 'mqtt' | 'dns' | 'dhcp' | 'timing' | 'reference' | 'position' | 'proxy' | 'syslog' | 'aaa';
 
 export const DEP_LABEL: { [k in DepKind]: string } = {
   application: 'Application peer',
@@ -74,6 +75,7 @@ export const DEP_LABEL: { [k in DepKind]: string } = {
   timing: 'Timing source',
   reference: 'Clock reference',
   position: 'Position source',
+  proxy: 'Proxy',
   syslog: 'Syslog collector',
   aaa: 'AAA server',
 };
@@ -181,6 +183,26 @@ export function serviceDependencies(model: Model): ServiceDependency[] {
       const options = pos.inputs.map((x): DepOption => (x.source !== undefined ? { provider: x.source, text: `${x.source} (${x.id})` } : { text: x.id }));
       out.push({ key: `position:${d.id}`, kind: 'position', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} takes its position from ${options.map((o) => o.text).join(' or ')}`, options, consequence: `${d.id} has no position` });
     }
+    // a forward proxy's clients and its parent; what a reverse proxy publishes (proxy.ts)
+    const px = proxyOf(d);
+    const tcp = (from: string, to: string, port: number): CommRequest => ({ from, to, service: `tcp/${port}` });
+    if (px && px.listener !== undefined) {
+      const at = px.listener;
+      for (const c of Array.from(new Set(px.clients)).sort(cmp)) {
+        if (c !== d.id) out.push({ key: `proxy:${c}>${d.id}`, kind: 'proxy', consumer: c, consumerRef: 'device:' + c, text: `${c} opens web connections through ${d.id}`, options: [{ provider: d.id, request: tcp(c, d.id, at), text: d.id }], consequence: `${c} opens no web connection (TCP ${PROXIED_PORTS.join(', ')})` });
+      }
+    }
+    if (px && px.parent) {
+      const at = formatAddr(px.parent.address);
+      const o = addressOwner(model, at);
+      out.push({ key: `proxy-parent:${d.id}`, kind: 'proxy', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} passes its clients’ connections to its parent proxy ${at}`, options: [o ? { provider: o, request: tcp(d.id, at, px.parent.port), text: `${o} (${at})` } : { text: `${at} (outside the model)` }], consequence: `the clients of ${d.id} open no web connection` });
+    }
+    for (const x of px ? px.published : []) {
+      const at = x.address ? formatAddr(x.address) : undefined;
+      const o = at ? addressOwner(model, at) : undefined;
+      const options: DepOption[] = at ? [o ? { provider: o, request: tcp(d.id, at, x.serverPort), text: `${o} (${at})` } : { text: `${at} (outside the model)` }] : x.servers.map((s) => ({ provider: s, request: tcp(d.id, s, x.serverPort), text: s }));
+      if (options.length) out.push({ key: `proxy-published:${d.id}:${x.port}`, kind: 'proxy', consumer: d.id, consumerRef: 'device:' + d.id, text: `${d.id} publishes ${x.name || `port ${x.port}`} from ${options.map((y) => y.text).join(' or ')}`, options, consequence: `${d.id} answers port ${x.port} with an error` });
+    }
     // syslog senders, AAA clients (service-clients.ts)
     for (const { client: s } of serviceClients(model, d.id, 'syslog')) {
       out.push({ key: `syslog:${s}>${d.id}`, kind: 'syslog', consumer: s, consumerRef: 'device:' + s, text: `${s} logs to ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'syslog', d.id), text: d.id }], consequence: `${s}’s log messages to ${d.id} are lost` });
@@ -189,7 +211,7 @@ export function serviceDependencies(model: Model): ServiceDependency[] {
       out.push({ key: `aaa:${s}>${d.id}`, kind: 'aaa', consumer: s, consumerRef: 'device:' + s, text: `${s} authenticates against ${d.id}`, options: [{ provider: d.id, request: serviceRequest(model, s, 'aaa', d.id), text: d.id }], consequence: `${s} can’t authenticate against ${d.id} (logins that need it fail)` });
     }
   }
-  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'syslog', 'aaa'];
+  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'proxy', 'syslog', 'aaa'];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || cmp(a.consumer, b.consumer) || cmp(a.key, b.key));
 }
 

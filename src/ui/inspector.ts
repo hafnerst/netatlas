@@ -11,6 +11,8 @@
  * an interface, the ports carrying a VLAN interface's networks) are computed from the current
  * model on every render, are read-only, and are never written to the file.
  */
+import { secretField } from './vpn-card';
+import { runtimeIpv4Label } from '../model/pppoe';
 import { RulesetKind } from '../model/ruleset';
 import { proposeRelationRows } from '../analysis/relation-rows';
 import { filtersBridged } from '../analysis/policy';
@@ -1919,6 +1921,8 @@ export class Editor {
       case 'wireless':
         return spec([], '');
       case 'load_balancing':
+      case 'proxy':
+      case 'wireless_controller':
       case 'inspection': {
         const def = serviceDef(part.key) as SvcDef;
         return spec(this.serviceFields(base.concat('services', def.id), def, index), this.serviceSaid(base.concat('services', def.id), def).join(' · ') || 'nothing set', def.help);
@@ -2088,7 +2092,9 @@ export class Editor {
     const summary = state === 'on' ? `${plural(rows, 'rule')}${inside || outside ? ` · inside ${inside || '?'} → outside ${outside || '?'}` : ''}` : state === 'off' ? `Off${kept}` : state === 'open' ? `on or off not stated${rows ? ' · ' + plural(rows, 'rule') : ''}` : `Off · not stated${kept}`;
     const drop = written ? this.e('div', { class: 'rule-add np-remove' }, [this.e('span', { class: 'help small' }, ['Removes the NAT settings; the rules stay (Ctrl+Z brings it back).']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': 'nat', 'data-index': String(index) }, ['Remove NAT'])]) : null;
     const own = written ? doc.issuesAt(base.concat('services', 'nat')).map((x) => this.issueMsg(x)) : [];
-    return { key: part.key, title: part.title, summary, toggle: this.featureToggle(index, 'nat', 'NAT', state), ...this.featureBody(state, 'nat', index, [base.concat('services', 'nat'), base.concat('nat_rules')], [...own, ...this.partKids(natg), drop]), rulesKey: rows ? 'nat_rules' : undefined, devId: kit.id, info: 'Address translation by the NAT rules, in order: the first that matches translates. The inside and outside interfaces follow from the rules’ interfaces and addresses.' };
+    const hp = (serviceDef('nat') as SvcDef).params.find((p) => p.key === 'hairpin') as SvcParam;
+    const hairpin = written ? this.svcParamField(base.concat('services', 'nat'), hp, 'nat', index) : null;
+    return { key: part.key, title: part.title, summary, toggle: this.featureToggle(index, 'nat', 'NAT', state), ...this.featureBody(state, 'nat', index, [base.concat('services', 'nat'), base.concat('nat_rules')], [...own, ...this.partKids(natg), hairpin, drop]), rulesKey: rows ? 'nat_rules' : undefined, devId: kit.id, info: 'Address translation by the NAT rules, in order: the first that matches translates. The inside and outside interfaces follow from the rules’ interfaces and addresses.' };
   }
 
   /** What the file has that this device can't use: one line each, with its size, its message and Remove (one undo step each). */
@@ -2248,6 +2254,7 @@ export class Editor {
       const addrs = entries.reduce((all, e) => all.concat(this.listTexts(e.path.concat('ip')).filter((x) => x !== 'dhcp')), [] as string[]);
       if (addrs.length) out.push(addrs[0] + (addrs.length > 1 ? ` +${addrs.length - 1}` : ''));
       else if (this.byDhcp(devIndex)) out.push('address by DHCP');
+      else if (this.byPppoe(devIndex)) out.push('address by PPPoE');
     }
     const rows = this.doc.result.model && d ? vlanTable(this.doc.result.model, d.id) : [];
     const trunks = new Set(rows.reduce((a, x) => a.concat(x.trunk), [] as string[])).size;
@@ -2282,6 +2289,10 @@ export class Editor {
   }
 
   /** Does an interface of the device take its address by DHCP (and its gateway with it)? */
+  private byPppoe(devIndex: number): boolean {
+    return this.doc.interfaceEntries(devIndex).some((e) => this.doc.pppoeOn(e.path));
+  }
+
   private byDhcp(devIndex: number): boolean {
     return this.doc.interfaceEntries(devIndex).some((e) => this.doc.dhcpOn(e.path));
   }
@@ -2713,7 +2724,7 @@ export class Editor {
       const body = rows.map((x) => {
         const name = x.from === x.to ? String(x.from) : `${x.from}–${x.to}`;
         const ports = [x.access.length ? `${x.access.length} access` : '', x.trunk.length ? `${x.trunk.length} trunk` : ''].filter((t) => !!t).join(' · ');
-        const svi = x.svis.map((i) => [i.id, i.addresses[0] || (i.dhcp ? 'DHCP' : '')].filter((t) => !!t).join(' ')).join(', ');
+        const svi = x.svis.map((i) => [i.id, i.addresses[0] || runtimeIpv4Label(i)].filter((t) => !!t).join(' ')).join(', ');
         const on = x.snooping === 'enabled';
         const chosen = !!flt && flt.vlan === x.from;
         const said = x.snooping === 'unset' ? `Not stated for VLAN ${name}: multicast is treated as flooded and a warning says so, until you turn it on or off` : on ? `Snooping on in VLAN ${name}: a group goes only to the ports that asked for it` : `Snooping off in VLAN ${name}: multicast is flooded`;
@@ -3211,7 +3222,7 @@ export class Editor {
     const model = doc.result.model;
     const dev = doc.text(['devices', devIndex, 'id']) || '';
     const rel = model ? model.relations.some((r) => protocolBase(model.protocols, r.protocol) === def.id && r.endpoints.some((e) => e.device === dev && e.iface === ifId)) : false;
-    const addressed = !!this.listTexts(p.concat('ip')).length || doc.dhcpOn(p);
+    const addressed = !!this.listTexts(p.concat('ip')).length || doc.runtimeIpv4(p);
     if (!written && (rel || !addressed)) return null;
     const box = this.e('div', { class: 'svc-card', 'data-svc': def.id, role: 'group', 'aria-label': `${def.label} on ${ifId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [def.label])])]);
     for (const prm of params) {
@@ -3422,6 +3433,7 @@ export class Editor {
         this.e('span', { class: 'ctl row' }, [
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
+          this.capsAt(devIndex).panelPorts ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-panel-ports', 'data-index': String(devIndex), title: 'Add numbered ports, each with a front and a back that are joined' }, ['+ Panel ports…']) : null,
           form.ports.several ? this.e('button', { type: 'button', class: 'mini', 'data-command': 'edit.bulk-ports' }, ['Edit several ports…']) : null,
         ]),
       ]),
@@ -3658,7 +3670,7 @@ export class Editor {
     const doc = this.doc;
     const nameIn = this.e('input', { type: 'text', id: 'dns-name', spellcheck: 'false', autocomplete: 'off', placeholder: 'www.example.com' }) as HTMLInputElement;
     const eligible = sortedByName(doc.dnsEligible(devIndex), (e) => e.id as string).map((e) => e.id as string);
-    const dhcp = sortedByName(doc.interfaceEntries(devIndex).filter((e) => !!e.id && doc.dhcpOn(e.path)), (e) => e.id as string).map((e) => e.id as string);
+    const dhcp = sortedByName(doc.interfaceEntries(devIndex).filter((e) => !!e.id && doc.runtimeIpv4(e.path)), (e) => e.id as string).map((e) => e.id as string);
     const boxes = eligible.map((id) => this.e('input', { type: 'checkbox', value: id }) as HTMLInputElement);
     const list = this.e('div', { id: 'dns-ifaces', class: 'dns-pick' }, eligible.length ? eligible.map((id, k) => this.e('label', { class: 'dns-pick-row' }, [boxes[k], ' ' + this.ifaceName(devIndex, id)])) : [this.e('span', { class: 'muted' }, ['This device has no interface with manual addressing.'])]);
     const preview = this.e('div', { id: 'dns-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
@@ -3717,16 +3729,17 @@ export class Editor {
    * addresses and the DNS-name associations of the interface, so when there
    * are any, it asks first and lists them; Cancel changes nothing.
    */
-  private async toggleDhcp(p: Path): Promise<void> {
+  private async toggleDhcp(p: Path, method: 'dhcp' | 'pppoe' = 'dhcp'): Promise<void> {
     const doc = this.doc;
-    const on = !doc.dhcpOn(p);
+    const name = method === 'dhcp' ? 'DHCP' : 'PPPoE';
+    const on = !(method === 'dhcp' ? doc.dhcpOn(p) : doc.pppoeOn(p));
     const ifid = doc.text(p.concat('id')) || scalarText(doc.get(p) as DocNode) || '?';
     if (on) {
       const imp = doc.dhcpImpact(p);
       if (imp.addresses.length || imp.dns.length) {
         const body: Array<Node | string> = [];
         if (imp.addresses.length) {
-          body.push(this.e('p', {}, [`An interface that obtains its address by DHCP has no manually configured addresses. ${imp.addresses.length === 1 ? 'This address is' : `These ${imp.addresses.length} addresses are`} deleted:`]));
+          body.push(this.e('p', {}, [`An interface that obtains its address by ${name} has no manually configured addresses. ${imp.addresses.length === 1 ? 'This address is' : `These ${imp.addresses.length} addresses are`} deleted:`]));
           body.push(this.e('ul', { class: 'dhcp-loss', 'data-loss': 'addresses' }, imp.addresses.map((a) => this.e('li', { class: 'ro' }, [a]))));
         }
         if (imp.dns.length) {
@@ -3739,20 +3752,20 @@ export class Editor {
             ),
           );
         }
-        body.push(this.e('p', { class: 'muted small' }, ['Turning DHCP off later does not bring them back. You can undo this with Ctrl+Z.']));
+        body.push(this.e('p', { class: 'muted small' }, [`Turning ${name} off later does not bring them back. You can undo this with Ctrl+Z.`]));
         const a = await this.host.dialog({
-          help: 'services', title: `Turn DHCP on for “${ifid}”?`,
+          help: 'services', title: `Turn ${name} on for “${ifid}”?`,
           body,
           buttons: [
             { label: 'Cancel', value: 'cancel' },
-            { label: 'Delete and turn DHCP on', value: 'dhcp', kind: 'danger' },
+            { label: `Delete and turn ${name} on`, value: 'dhcp', kind: 'danger' },
           ],
         });
         if (a !== 'dhcp') return;
       }
     }
-    doc.setDhcp(p, on);
-    this.host.changed(on ? `DHCP on for ${ifid}: it has no manually configured addresses.` : `DHCP off for ${ifid}: addresses can be entered again.`);
+    doc.setIpv4Method(p, method, on);
+    this.host.changed(on ? `${name} on for ${ifid}: it has no manually configured addresses.` : `${name} off for ${ifid}: addresses can be entered again.`);
   }
 
   /**
@@ -3760,6 +3773,40 @@ export class Editor {
    * would be created while typing, and create the ports only when the whole
    * range is valid. Cancel, or an invalid range, changes nothing.
    */
+  private async addPanelPorts(devIndex: number): Promise<void> {
+    const doc = this.doc;
+    const outlet = doc.text(['devices', devIndex, 'kind']) === 'wall_outlet';
+    const count = this.e('input', { type: 'number', id: 'panel-count', min: '1', max: '256', step: '1', value: outlet ? '2' : '24' }) as HTMLInputElement;
+    const preview = this.e('div', { id: 'panel-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
+    let create: HTMLButtonElement | null = null;
+    const refresh = (): void => {
+      const plan = doc.planPanelPorts(devIndex, count.value.trim() ? Number(count.value) : NaN);
+      preview.setAttribute('data-state', plan.ok ? 'ok' : 'error');
+      preview.textContent = plan.ok ? `Creates front-${plan.first} to front-${plan.last} and back-${plan.first} to back-${plan.last}, each front joined to its back.` : plan.error;
+      if (create) create.disabled = !plan.ok;
+    };
+    const answer = await this.host.dialog({
+      help: 'edit', title: 'Add panel ports',
+      body: [this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['Number of ports ', count])]), preview, this.e('p', { class: 'muted small' }, ['Cable the front to the equipment and the back to the fixed cabling. You can undo this with Ctrl+Z.'])],
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create ports', value: 'create', kind: 'primary' }],
+      ready: (dialog) => {
+        create = dialog.querySelector('[data-value="create"]') as HTMLButtonElement | null;
+        count.addEventListener('input', refresh);
+        count.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && create && !create.disabled) {
+            e.preventDefault();
+            create.click();
+          }
+        });
+        refresh();
+      },
+      focus: '#panel-count',
+    });
+    if (answer !== 'create') return;
+    const done = doc.addPanelPorts(devIndex, Number(count.value));
+    if (done.ok) this.host.changed(`Ports ${done.first} to ${done.last} added to ${this.devName(devIndex)}: each front is joined to its back.`);
+  }
+
   private async addPortRange(devIndex: number): Promise<void> {
     const doc = this.doc;
     const from = this.e('input', { type: 'text', id: 'range-from', spellcheck: 'false', autocomplete: 'off', placeholder: 'ge 1/1' }) as HTMLInputElement;
@@ -3863,7 +3910,7 @@ export class Editor {
     const iss = doc.issuesAt(p);
     const errs = iss.filter((i) => i.severity === 'error').length;
     const addrs = this.listTexts(p.concat('ip'));
-    const dhcp = doc.dhcpOn(p);
+    const dhcp = doc.runtimeIpv4(p);
     const kit = this.kitOf(devIndex);
     const called = FORM_MODULES.map((m) => (m.portKind ? m.portKind(kit, entry) : null)).find((x) => !!x);
     const summary = [id || '(no id)', called ? called : o === 'logical' && !entry.type ? '(no type)' : o === 'interface' && doc.text(p.concat('stack')) === 'opaque' ? 'Opaque port' : interfaceKindLabel(kind), doc.text(p.concat('label')), dhcp && !addrs.length ? 'DHCP' : addrs.slice(0, 2).join(', ') + (addrs.length > 2 ? ' …' : '')].filter((x) => !!x).join(' · ');
@@ -3913,6 +3960,7 @@ export class Editor {
     if (l2switch && o === 'interface' && id) card.appendChild(this.outOfBandField(devIndex, id, oob));
     // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
     if (withIp) card.appendChild(this.addressField(p, loop, o, !without.has('dhcp')));
+    if (withIp && (doc.pppoeOn(p) || doc.get(p.concat('pppoe')))) this.pppoeFields(p).forEach((f) => card.appendChild(f));
     if (withIp && !loop && !dhcp && id) {
       const nf = this.nextFreeField(devIndex, p, id);
       if (nf) card.appendChild(nf);
@@ -4144,7 +4192,11 @@ export class Editor {
     const example = loop ? '10.255.0.1/32 or 2001:db8::1/128' : '192.0.2.1/24';
     if (!on && (!dhcp || !doc.dhcpAllowed(p))) return this.listField(p.concat('ip'), label, o, example);
     const addrs = this.listTexts(p.concat('ip'));
-    const locked = on && !addrs.length;
+    const ppp = doc.pppoeOn(p);
+    // (a line to a provider ends at what routes the house: a router, a firewall)
+    const caps = this.capsAt(p[1] as number);
+    const pppOffered = !loop && caps.l3Forward && !caps.switchFeatures && !caps.securityGateway && doc.get(p.concat('members')) === undefined && doc.text(p.concat('type')) !== 'tunnel';
+    const locked = (on || ppp) && !addrs.length;
     const sw = this.e(
       'button',
       {
@@ -4159,7 +4211,9 @@ export class Editor {
       ['DHCP ', this.e('span', { class: 'dhcp-state' }, [on ? 'on' : 'off'])],
     );
     const help = !on
-      ? undefined
+      ? ppp
+        ? 'Assigned by the provider: unknown here, so no network or VLAN.'
+        : undefined
       : loop
         ? 'A loopback cannot obtain its address by DHCP. Turn DHCP off and enter its address.'
         : 'Obtained by DHCP: unknown here, so no network or VLAN.';
@@ -4167,8 +4221,24 @@ export class Editor {
     f.setAttribute('data-dhcp', on ? 'on' : 'off');
     // the switch sits beside the label (see .field[data-dhcp] in the styles)
     f.insertBefore(sw, f.firstChild ? f.firstChild.nextSibling : null);
+    if (ppp || pppOffered) {
+      const ps = this.e('button', { type: 'button', class: 'mini dhcp-switch' + (ppp ? ' on' : ''), role: 'switch', 'aria-checked': ppp ? 'true' : 'false', 'data-act': 'pppoe', 'data-p': J(p), title: ppp ? 'Turn PPPoE off: addresses can then be configured manually (its login is deleted)' : 'Turn PPPoE on: the provider assigns the address when the interface dials in' }, ['PPPoE ', this.e('span', { class: 'dhcp-state' }, [ppp ? 'on' : 'off'])]);
+      sw.after(ps);
+      f.setAttribute('data-pppoe', ppp ? 'on' : 'off');
+    }
     for (const is of doc.issuesAt(p.concat('ipv4'))) f.appendChild(this.issueMsg(is));
     return f;
+  }
+
+  /** A PPPoE client's login: who it is, its password (a reference, never the password), and the service it asks for. */
+  private pppoeFields(p: Path): HTMLElement[] {
+    const at = p.concat('pppoe');
+    const out: HTMLElement[] = [];
+    out.push(this.textField(at.concat('username'), 'PPPoE user name', 'pppoeClient'));
+    out.push(secretField({ d: this.d, text: (x) => this.doc.text(x) || '', field: (l, c, x, h) => this.field(l, c, x, h) }, at.concat('password'), 'pppoeClient', { key: 'password', label: 'PPPoE password', help: 'A reference to the password, never the password itself.', placeholder: 'vault:wan/dsl#password' }));
+    out.push(this.textField(at.concat('service_name'), 'PPPoE service name', 'pppoeClient', 'text', undefined, 'Only if the provider asks for one.'));
+    for (const f of out) f.setAttribute('data-pppoe-login', '');
+    return out;
   }
 
   /**
@@ -5238,7 +5308,9 @@ export class Editor {
     if (note) card.appendChild(supportNote(this.d, def.support, def.label));
     // a managed network device has one list of NTP servers, in its Configuration: the service's own shows only while it is written
     const oneList = def.id === 'ntp' && !!settingsClass({ type: doc.text(['devices', devIndex, 'type']) || '' });
-    for (const prm of def.params.filter((x) => !x.advanced)) {
+    // (a value that does not apply here shows only while it is written, with its problem)
+    const vals = this.valuesAt(p);
+    for (const prm of def.params.filter((x) => !x.advanced && (!x.when || x.when(vals) || doc.get(p.concat(x.key)) !== undefined))) {
       if (oneList && prm.key === 'upstreams') {
         if (doc.get(p.concat('upstreams')) === undefined) {
           card.appendChild(this.derivedField('Upstream servers', 'ntp-one-list', [this.e('button', { type: 'button', class: 'ref', 'data-act': 'ntp-servers', 'data-index': String(devIndex) }, ['NTP servers'])], 'Set in its Configuration, under Monitoring.'));
@@ -5278,6 +5350,9 @@ export class Editor {
       const lp = p.concat(l.key);
       const ln = doc.get(lp);
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
+      const fits = !l.when || l.when(vals);
+      if (!fits && ln === undefined) continue;
+      for (const x of [...doc.issuesAt(lp)].filter(() => !n)) card.appendChild(this.issueMsg(x));
       for (let j = 0; j < n; j++) {
         const ip = lp.concat(j);
         // a list item (a NAT rule …): folded to a summary row of its values, like a scope or an interface
@@ -5290,7 +5365,7 @@ export class Editor {
         if (this.open.has(sk) || doc.issuesAt(ip, true).length) sub.setAttribute('open', '');
         card.appendChild(sub);
       }
-      card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': l.item }, [`+ Add ${l.item}`])]));
+      if (fits) card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': l.item }, [`+ Add ${l.item}`])]));
     }
     return Array.prototype.slice.call(card.children) as HTMLElement[];
   }
@@ -6903,7 +6978,7 @@ export class Editor {
       const p = e ? e.path.concat('via') : lp;
       const own = prefix === '::/0';
       const label = own ? 'IPv6 default gateway' : 'Default gateway';
-      const ctl = this.input(p, 'default-gw', e ? e.via : '', { 'data-index': String(devIndex), 'data-v': prefix, placeholder: !e && !own && this.byDhcp(devIndex) ? 'from its DHCP lease' : own ? '2001:db8::1' : '10.0.0.1' });
+      const ctl = this.input(p, 'default-gw', e ? e.via : '', { 'data-index': String(devIndex), 'data-v': prefix, placeholder: !e && !own && this.byDhcp(devIndex) ? 'from its DHCP lease' : !e && !own && this.byPppoe(devIndex) ? 'from its PPPoE session' : own ? '2001:db8::1' : '10.0.0.1' });
       const model = doc.result.model;
       const dev = this.devName(devIndex);
       const cands = model ? nextHopCandidates(model, dev, vrfKey('')).filter((c) => (c.address.indexOf(':') >= 0) === own) : [];
@@ -8128,6 +8203,9 @@ export class Editor {
       case 'add-range':
         await this.addPortRange(index);
         return true;
+      case 'add-panel-ports':
+        await this.addPanelPorts(index);
+        return true;
       case 'add-logical': {
         const type = (btn.getAttribute('data-kind') || 'virtual') as 'loopback' | 'virtual' | 'tunnel' | 'vnic' | 'veth';
         const k = type === 'loopback' ? doc.addLoopback(index, []) : doc.addLogical(index, type, [], type === 'vnic' && mayHostVms({ type: doc.text(['devices', index, 'type']) || '' }) ? 'vmk0' : type === 'vnic' || type === 'veth' ? 'eth0' : undefined);
@@ -8169,6 +8247,9 @@ export class Editor {
       }
       case 'dhcp':
         await this.toggleDhcp(p);
+        return true;
+      case 'pppoe':
+        await this.toggleDhcp(p, 'pppoe');
         return true;
       case 'add-dns':
         await this.addDnsName(index);

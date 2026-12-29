@@ -5,6 +5,7 @@
  * user action (file picker or drag-and-drop), edited in memory, and saved by
  * letting the browser download a new copy. Nothing is transmitted.
  */
+import { runtimeIpv4 } from '../model/pppoe';
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
 import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, Path, ifaceSchemaKind } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeFileNamePart, safeYamlFileName, svgToPng, writeFile } from './files';
@@ -335,7 +336,7 @@ export class App {
    */
   private proposalCtx(): { ctx: RoutingCtx; text: string } | null {
     const m = this.mdoc ? this.mdoc.result.model : null;
-    if (!m || !m.devices.some((d) => deviceInterfaces(d).some((i) => i.dhcp || autoIpv6(i.ipv6)))) return null;
+    if (!m || !m.devices.some((d) => deviceInterfaces(d).some((i) => runtimeIpv4(i) || autoIpv6(i.ipv6)))) return null;
     const s = new Simulation(m);
     s.runTo(60000);
     return { ctx: s.snapshot().ctx, text: 'Traced in a private simulation of the model after 60 s, so the addresses hosts take at runtime are known (nothing of it is kept).' };

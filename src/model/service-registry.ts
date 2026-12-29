@@ -24,6 +24,7 @@ import { Capabilities, DeviceLike, capabilities } from './capabilities';
 import { DEVICE_TYPE_IDS, EQUIPMENT_TYPE_IDS, deviceTypeLabel } from './device-types';
 import { PTP_DELAYS, PTP_PROFILES, PTP_TRANSPORTS } from './ptp';
 import type { Support } from './support';
+import { PPPOE_LIMIT_MAX } from './pppoe';
 import { HOLDOVER_MAX, OSCILLATORS, REFERENCE_KINDS } from './gnss';
 
 /** What a parameter holds, as written. */
@@ -83,6 +84,8 @@ export interface SvcList {
   /** what one entry is called ("rule", "network") */
   item: string;
   required?: boolean;
+  /** it applies only with these values of the service (a reverse proxy's published services) */
+  when?: (v: SvcValues) => boolean;
   params: SvcParam[];
 }
 
@@ -154,6 +157,24 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     needs: l3Switch,
     params: [],
     custom: true,
+  },
+  {
+    id: 'pppoe',
+    label: 'PPPoE server',
+    badge: 'PPPOE',
+    help: 'The provider’s side of a PPPoE access: gives each session an address.',
+    support: { level: 'modeled', does: 'Sessions of the PPPoE clients on its access interfaces: discovery (PADI, PADO, PADR, PADS), the login and the address as one step each, a session limit, and another address for the next session.', not: 'the negotiation of PPP’s options (LCP, PAP or CHAP, IPCP) message by message, checking the credentials, RADIUS, IPv6 over PPP.' },
+    types: ['router', 'firewall'],
+    needs: routedFirewall,
+    params: [
+      { key: 'interfaces', label: 'Access interfaces', type: 'interfaces', required: true, help: 'Where its clients connect. They need no address of their own.' },
+      { key: 'pool', label: 'Address pool', type: 'text', required: true, placeholder: '203.0.113.10-203.0.113.99', help: 'The IPv4 addresses it assigns, start-end.' },
+      { key: 'gateway', label: 'Gateway address', type: 'address', required: true, placeholder: '203.0.113.1', help: 'Its own address: the clients’ default gateway.' },
+      { key: 'dns', label: 'DNS servers', type: 'addresses', help: 'The DNS servers it gives its clients.' },
+      { key: 'session_limit', label: 'Session limit', type: 'duration', max: PPPOE_LIMIT_MAX, placeholder: '24h', help: 'It ends a session after this long (empty: never).' },
+      { key: 'new_address', label: 'New address each time', type: 'bool', help: 'Whether the next session gets another address (yes if empty).' },
+      { key: 'service_name', label: 'Service name', type: 'text', advanced: true, help: 'Answers only clients that ask for this service or for any.' },
+    ],
   },
   {
     id: 'dns',
@@ -230,14 +251,41 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Proxy',
     badge: 'PRX',
     help: 'Ends client connections and opens its own to the upstream.',
-    support: { level: 'modeled', does: 'Ends each client connection and opens its own to the upstream (a full TCP proxy), with its connect and client timeouts.', not: 'caching, HTTP semantics, TLS inspection.' },
-    types: [...SERVERS, 'firewall'],
+    support: { level: 'modeled', does: 'Ends each client connection and opens its own: a forward proxy to the address its client asks for (or to its parent), a reverse proxy to a server of the published service, by turns.', not: 'caching, HTTP semantics, logins at the proxy, TLS inspection.' },
+    types: ['proxy', ...SERVERS, 'firewall'],
+    builtIn: ['proxy'],
+    required: true,
     needs: routedFirewall,
     params: [
       { key: 'mode', label: 'Mode', type: 'enum', required: true, options: [{ id: 'forward', label: 'Forward proxy' }, { id: 'reverse', label: 'Reverse proxy' }], help: 'Forward: clients reach out through it. Reverse: it fronts a server.' },
-      { key: 'listener', label: 'Listener port', type: 'port', ...PORT, required: true, help: 'The port its clients connect to.', placeholder: '3128' },
-      { key: 'upstream', label: 'Upstream address', type: 'address', required: (v) => v.mode === 'reverse', help: 'Where it sends requests (a reverse proxy’s server, a forward proxy’s parent).' },
+      { key: 'listener', label: 'Listener port', type: 'port', ...PORT, required: (v) => v.mode !== 'reverse' || v.upstream !== undefined, help: 'The port its clients connect to.', placeholder: '3128' },
+      { key: 'clients', label: 'Clients', type: 'devices', when: (v) => v.mode === 'forward', help: 'Devices whose web connections (TCP 80, 443) go through it.' },
+      { key: 'upstream', label: 'Upstream address', type: 'address', help: 'Forward: a parent proxy, if any. Reverse: the server of the listener port.' },
       { key: 'upstream_port', label: 'Upstream port', type: 'port', ...PORT, required: (v) => v.upstream !== undefined, when: (v) => v.upstream !== undefined, help: 'The upstream’s port.', placeholder: '443' },
+    ],
+    lists: [
+      {
+        key: 'published',
+        label: 'Published services',
+        item: 'published service',
+        when: (v) => v.mode === 'reverse',
+        params: [
+          { key: 'name', label: 'Name', type: 'text', required: true, help: 'What it publishes.', placeholder: 'Web shop' },
+          { key: 'port', label: 'Listener port', type: 'port', ...PORT, required: true, help: 'The port clients connect to.', placeholder: '443' },
+          { key: 'servers', label: 'Servers', type: 'devices', required: true, help: 'The devices that answer, by turns.' },
+          { key: 'server_port', label: 'Server port', type: 'port', ...PORT, help: 'The servers’ port (the listener’s if empty).', placeholder: '8443' },
+        ],
+      },
+      {
+        key: 'allowed',
+        label: 'Allowed destinations',
+        item: 'allowed destination',
+        when: (v) => v.mode === 'forward',
+        params: [
+          { key: 'destination', label: 'Destination', type: 'prefix', required: true, help: 'An address, a network, or any.', placeholder: '203.0.113.0/24' },
+          { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'Only this port (every one if empty).', placeholder: '443' },
+        ],
+      },
     ],
   },
   {
@@ -274,11 +322,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'NAT',
     badge: 'NAT',
     help: 'Translates addresses by the device’s NAT rules.',
-    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of the protocols the row names (TCP, UDP, both or ANY: every protocol), at the interface whose network holds the row’s outside address, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ALGs, hairpinning, port-block allocation.' },
+    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of the protocols the row names (TCP, UDP, both or ANY: every protocol), at the interface whose network holds the row’s outside address, with the translations for the replies; with hairpin, port forwards from the other interfaces too.', not: 'rows outside these semantics (they are marked not simulated), ALGs, port-block allocation.' },
     types: ['router', 'switch', 'firewall', 'load_balancer', 'vpn_gateway', 'vm', 'system'],
     needs: (c) => (!c.l3Forward ? 'NAT is a Layer 3 forwarder’s: it routes nothing' : null),
     params: [
       { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
+      { key: 'hairpin', label: 'Hairpin NAT', type: 'bool', help: 'Yes: inside clients reach a published server at its outside address too.' },
     ],
   },
   {
@@ -299,7 +348,8 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     badge: 'WLC',
     help: 'Manages the access points that name it as their controller (CAPWAP control).',
     support: { level: 'modeled', does: 'The CAPWAP control channel to its access points (echo requests at the RFC 5415 interval).', not: 'firmware and radio management (channels, power).' },
-    types: ['server', 'vm', 'system'],
+    types: ['wireless_controller', 'server', 'vm', 'system'],
+    builtIn: ['wireless_controller'],
     needs: systemHost,
     params: [],
   },

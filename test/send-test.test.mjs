@@ -21,9 +21,10 @@ test('every device of the model is a source: those with an IP stack and an addre
   // the regression: guest-phone (a DHCP client without a static address) was not offered
   for (const id of ['guest-phone', 'laptop', 'phone', 'tv', 'thermostat']) assert.equal(src(s, id).ok, true, id);
   // a Cloud forwards: it has no IP stack of its own, and says so
-  assert.equal(src(s, 'isp').ok, false);
-  assert.match(src(s, 'isp').reason, /^it has no IP stack of its own \(Cloud · ISP \/ carrier\): it forwards or observes traffic and sends none$/);
-  assert.match(s.sendTest({ from: 'isp', to: 'web', kind: 'icmp' }), /^isp can't send a test: it has no IP stack of its own/);
+  const wan = new S.Simulation(model(example('enterprise-wan.yaml')));
+  assert.equal(src(wan, 'inet').ok, false);
+  assert.match(src(wan, 'inet').reason, /^it has no IP stack of its own \(Cloud\): it forwards or observes traffic and sends none$/);
+  assert.match(wan.sendTest({ from: 'inet', to: 'hq-rtr1', kind: 'icmp' }), /^inet can't send a test: it has no IP stack of its own/);
   // a pass-through TAP and a passive IDS gain no host behaviour; a switch without an address explains what it lacks
   const ot = new S.Simulation(model(example('ot-network.yaml')));
   for (const id of ['tap', 'ids']) {
@@ -61,10 +62,16 @@ test('a policy-denied destination: the Guest phone can send its test; it ends wh
   s.runTo(16000);
   assert.equal(t.ok, false);
   assert.match(t.result, /^no answer within 5 s \(default\) \(timed out\); the last of its packets was dropped at dsl-router: dsl-router drops TCP 192\.168\.30\.\d+:\d+ → 192\.168\.10\.20:445 .*no row decides \(its default action, deny\)/);
-  // an unreachable address is a different outcome: the DSL router's own test leaves the model at its next hop
+  // an unreachable address is a different outcome: the provider has no route there and says so
   const u = s.sendTest({ from: 'dsl-router', to: '198.18.0.1', kind: 'icmp' });
   s.runTo(23000);
-  assert.match(u.result, /; the last of its packets was dropped at dsl-router: leaves the model at dsl-router: the next hop 203\.0\.113\.1 is outside it/);
+  assert.equal(u.result, 'Net Unreachable from 203.0.113.65 (isp)');
+  // a next hop that no device of the model has: the test leaves the model there
+  const out = new S.Simulation(model(HOUSE.replace('via: 203.0.113.65}', 'via: 203.0.113.99}')));
+  out.runTo(9000);
+  const v = out.sendTest({ from: 'web', to: '198.18.0.1', kind: 'icmp' });
+  out.runTo(23000);
+  assert.match(v.result, /; the last of its packets was dropped at web: leaves the model at web: the next hop 203\.0\.113\.99 is outside it/);
 });
 
 test('DHCP without an answer: a waiting test fails with the reason, the device stays a source and says what happened', () => {

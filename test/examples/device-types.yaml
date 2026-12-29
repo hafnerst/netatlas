@@ -1,14 +1,15 @@
 # NetAtlas example: every device type
 #
-# A small campus that uses each of the 15 device types once or more:
-# cloud, router, vpn_gateway, firewall, ids_ips, load_balancer,
+# A small campus that uses each of the 22 network device types once or
+# more: cloud, modem, router, vpn_gateway, tap, firewall, ids_ips,
+# load_balancer, proxy, wireless_controller, media_converter, repeater, patch_panel,
 # security_gateway, switch, ap, endpoint, server, vm, container, storage
 # and system.
 netatlas: 1
 title: Campus — all device types
 description: |
   Internet edge with a remote-access VPN gateway, firewall and inline IPS; a
-  DMZ with a load balancer and a web proxy server; core and access switching
+  DMZ with a load balancer and a web proxy; core and access switching
   with Wi-Fi; a server room with a virtualisation host, a monitoring
   appliance and a NAS behind a Security gateway (a filtering bridge).
 
@@ -38,6 +39,51 @@ devices:
     type: cloud
     group: providers
     interfaces: [edge, vpn]
+  - id: modem
+    label: modem (DSL)
+    type: modem
+    kind: dsl
+    group: campus
+    port_pairs:
+      - {a: line, b: lan}
+    interfaces: [line, lan]
+  - id: tap
+    label: tap1
+    type: tap
+    group: campus
+    tier: 1
+    port_pairs:
+      - {a: a, b: b}
+    interfaces: [a, b]
+  - id: mc
+    label: mc1
+    type: media_converter
+    group: office
+    port_pairs:
+      - {a: fiber, b: copper}
+    interfaces: [fiber, copper]
+  - id: rep
+    label: rep1
+    type: repeater
+    group: office
+    tier: 6
+    port_pairs:
+      - {a: a, b: b}
+    interfaces: [a, b]
+  - id: pp
+    label: pp1
+    type: patch_panel
+    kind: copper
+    group: office
+    port_pairs:
+      - {a: front-1, b: back-1}
+    interfaces: [front-1, back-1]
+  - id: wlc
+    label: wlc1
+    type: wireless_controller
+    group: server-room
+    interfaces:
+      - {id: eth0}
   - id: edge
     label: edge-rtr
     type: router
@@ -103,10 +149,15 @@ devices:
       - {id: eth0}
   - id: proxy
     label: proxy1
-    type: server
+    type: proxy
     role: dmz
     group: dmz
     tier: 3
+    services:
+      proxy:
+        mode: forward
+        listener: 3128
+        clients: [desktop]
     interfaces:
       - {id: eth0}
   - id: core
@@ -121,6 +172,7 @@ devices:
       - {id: Et3, vlans: 1}
       - {id: Et4, vlans: 1}
       - {id: Et5, vlans: 1}
+      - {id: Et6, vlans: 1}
   - id: access
     label: acc-sw1
     type: switch
@@ -237,21 +289,27 @@ devices:
 
 links:
   - {id: l-isp-edge, a: "isp:edge", b: "edge:wan0", medium: fiber, speed: 1G}
-  - {id: l-isp-vpn, a: "isp:vpn", b: "vpn-gw:wan0", medium: fiber, speed: 1G}
-  - {id: l-edge-fw, a: "edge:lan0", b: "fw:outside", speed: 1G}
+  - {id: l-isp-vpn, a: "isp:vpn", b: "modem:line", medium: copper, speed: 250M}
+  - {id: l-modem-vpn, a: "modem:lan", b: "vpn-gw:wan0", speed: 1G}
+  - {id: l-edge-tap, a: "edge:lan0", b: "tap:a", speed: 1G}
+  - {id: l-tap-fw, a: "tap:b", b: "fw:outside", speed: 1G}
   - {id: l-vpn-fw, a: "vpn-gw:lan0", b: "fw:vpn", speed: 1G}
   - {id: l-fw-ips, a: "fw:inside", b: "ips:in", speed: 10G}
   - {id: l-ips-core, a: "ips:out", b: "core:Et1", speed: 10G}
   - {id: l-fw-lb, a: "fw:dmz1", b: "lb:eth0", speed: 1G}
   - {id: l-fw-proxy, a: "fw:dmz2", b: "proxy:eth0", speed: 1G}
-  - {id: l-core-access, a: "core:Et2", b: "access:Et49", medium: fiber, speed: 10G}
-  - {id: l-access-ap, a: "access:Et1", b: "ap:eth0", speed: 1G}
-  - {id: l-access-pc, a: "access:Et2", b: "desktop:eth0", speed: 1G}
+  - {id: l-core-mc, a: "core:Et2", b: "mc:fiber", medium: fiber, speed: 10G}
+  - {id: l-mc-access, a: "mc:copper", b: "access:Et49", speed: 10G}
+  - {id: l-access-pp, a: "access:Et1", b: "pp:front-1", speed: 1G}
+  - {id: l-pp-ap, a: "pp:back-1", b: "ap:eth0", speed: 1G}
+  - {id: l-access-rep, a: "access:Et2", b: "rep:a", speed: 1G}
+  - {id: l-rep-pc, a: "rep:b", b: "desktop:eth0", speed: 1G}
   - {id: l-wifi, a: "ap:wlan0", b: "laptop:wlan0", medium: wireless, wireless_network: office}
   - {id: l-core-host, a: "core:Et3", b: "host:vmnic0", medium: dac, speed: 10G}
   - {id: l-core-sep, a: "core:Et4", b: "sep:p1", medium: dac, speed: 10G}
   - {id: l-sep-nas, a: "sep:p2", b: "nas:eth0", medium: dac, speed: 10G}
   - {id: l-core-nms, a: "core:Et5", b: "nms:eth0", speed: 1G}
+  - {id: l-core-wlc, a: "core:Et6", b: "wlc:eth0", speed: 1G}
 
 relations:
   - id: ebgp-isp
@@ -262,7 +320,7 @@ relations:
     protocol: ipsec
     label: remote-access VPN
     endpoints: [vpn-gw, isp]
-    over: l-isp-vpn
+    over: [l-isp-vpn, l-modem-vpn]
   - id: https-lb-api
     protocol: https
     label: published API

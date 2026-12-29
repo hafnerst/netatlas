@@ -190,7 +190,7 @@ const isConfigText = (key: string): boolean => key === 'passthrough' || key === 
 
 // ------------------------------------------------------------------ service dependencies
 
-const KIND_WORD: { [k in DepKind]: string } = { application: '', mqtt: '', dns: 'name resolution', dhcp: 'DHCP', timing: 'time source', reference: 'clock reference', position: 'position', syslog: 'syslog', aaa: 'AAA' };
+const KIND_WORD: { [k in DepKind]: string } = { application: '', mqtt: '', dns: 'name resolution', dhcp: 'DHCP', timing: 'time source', reference: 'clock reference', proxy: 'proxy', position: 'position', syslog: 'syslog', aaa: 'AAA' };
 
 function depLabel(d: ServiceDependency): string {
   if (d.kind === 'syslog' || d.kind === 'aaa') return `${d.consumer} → ${d.options[0].text} ${KIND_WORD[d.kind]}`;
@@ -265,7 +265,7 @@ function diffDependencies(a: Model, b: Model): FunctionalDiff['dependencies'] {
       undrawn.push({ key, label: base.label, iface: n.iface, text: n.text, links: Array.from(new Set(links)).sort(byName) });
     }
   }
-  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'syslog', 'aaa'];
+  const order: DepKind[] = ['application', 'mqtt', 'dns', 'dhcp', 'timing', 'reference', 'position', 'proxy', 'syslog', 'aaa'];
   changes.sort((p, q) => byName(p.ref, q.ref) || order.indexOf(p.kind) - order.indexOf(q.kind) || cmp(p.key, q.key));
   undrawn.sort((p, q) => byName(p.iface, q.iface) || cmp(p.key, q.key) || cmp(p.text, q.text));
   return { changes, undrawn, unchanged };

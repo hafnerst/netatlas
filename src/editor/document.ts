@@ -947,6 +947,8 @@ export class ModelDoc {
         syslog: 'syslog',
         monitoring: 'monitoring',
         proxy: 'proxy',
+        'proxy/published/#': 'proxyPublished',
+        'proxy/allowed/#': 'proxyAllowed',
         load_balancing: 'load_balancing',
         nat: 'nat',
         wireless_controller: 'wireless_controller',
@@ -1159,7 +1161,7 @@ export class ModelDoc {
       return !!v && !(v.kind === 'seq' && !v.items.length);
     };
     // its management interface: a VLAN interface with an address (a Layer 2 switch's ports are switch ports, without addresses)
-    const mgmt = entries.find((e) => e.kind === 'logical' && e.type === 'virtual' && !has(e.path, 'members') && (has(e.path, 'ip') || this.text(e.path.concat('ipv4')) === 'dhcp'));
+    const mgmt = entries.find((e) => e.kind === 'logical' && e.type === 'virtual' && !has(e.path, 'members') && (has(e.path, 'ip') || this.runtimeIpv4(e.path)));
     let mvrf: string | undefined;
     for (const e of entries) {
       const name = e.id || '?';
@@ -1175,7 +1177,8 @@ export class ModelDoc {
       if (has(e.path, 'ip')) add(e.path.concat('ip'), `${name}: addresses ${this.listTexts(e.path.concat('ip')).join(', ')}`);
       // a routed port becomes a switch port: it needs its VLANs then (they are not chosen for it)
       if (this.text(e.path.concat('routed')) === 'true') add(e.path.concat('routed'), `${name}: routed port (give it its VLANs)`);
-      if (this.text(e.path.concat('ipv4')) === 'dhcp') add(e.path.concat('ipv4'), `${name}: ipv4: dhcp`);
+      if (this.runtimeIpv4(e.path)) add(e.path.concat('ipv4'), `${name}: ipv4: ${this.text(e.path.concat('ipv4'))}`);
+      if (this.get(e.path.concat('pppoe'))) add(e.path.concat('pppoe'), `${name}: its PPPoE login`);
       if (this.get(e.path.concat('vrf'))) add(e.path.concat('vrf'), `${name}: vrf ${this.text(e.path.concat('vrf'))}`);
     }
     const routes = this.get(dp.concat('routes'));
@@ -3830,6 +3833,30 @@ export class ModelDoc {
     return plan;
   }
 
+  /** What "+ Panel ports…" would create on a patch panel: the pairs' numbers, from the highest one it has on; or why not. */
+  planPanelPorts(devIndex: number, count: number): { ok: true; first: number; last: number } | { ok: false; error: string } {
+    if (!Number.isInteger(count) || count < 1) return { ok: false, error: 'Enter the number of ports: a whole number from 1.' };
+    const ids = this.interfaceIds(devIndex);
+    if (ids.length + 2 * count > MAX_DEVICE_INTERFACES) return { ok: false, error: `Each port has a front and a back: the device would have ${ids.length + 2 * count} interfaces; the limit is ${MAX_DEVICE_INTERFACES}.` };
+    const top = ids.reduce((n, id) => Math.max(n, Number((/^(?:front|back)-(\d{1,6})$/.exec(id) || [])[1] || 0)), 0);
+    return { ok: true, first: top + 1, last: top + count };
+  }
+
+  /** Add `count` ports to a patch panel in one undoable step: a front and a back interface each ("front-1", "back-1"), joined by a port pair. */
+  addPanelPorts(devIndex: number, count: number): ReturnType<ModelDoc['planPanelPorts']> {
+    const plan = this.planPanelPorts(devIndex, count);
+    if (!plan.ok) return plan;
+    this.change(`Add ${count} panel port${count === 1 ? '' : 's'}`, () => {
+      const list = this.ensureSeq(['devices', devIndex, 'interfaces'], false, KEY_ORDER.device);
+      const pairs = this.ensureSeq(['devices', devIndex, 'port_pairs'], false, KEY_ORDER.device);
+      for (let n = plan.first; n <= plan.last; n++) {
+        for (const side of ['front', 'back']) list.items.push(mapNode([['id', strNode(`${side}-${n}`)]], true));
+        pairs.items.push(mapNode([['a', strNode(`front-${n}`)], ['b', strNode(`back-${n}`)]], true));
+      }
+    });
+    return plan;
+  }
+
   /**
    * Add a logical interface of the given type (loopback, virtual or tunnel);
    * returns its index in the device's `logical_interfaces` list. Only the id
@@ -3872,6 +3899,16 @@ export class ModelDoc {
     return this.text(ipath.concat('ipv4')) === 'dhcp';
   }
 
+  /** Is it a PPPoE client (`ipv4: pppoe`)? */
+  pppoeOn(ipath: Path): boolean {
+    return this.text(ipath.concat('ipv4')) === 'pppoe';
+  }
+
+  /** Is its IPv4 address assigned at runtime (by DHCP or PPPoE)? */
+  runtimeIpv4(ipath: Path): boolean {
+    return this.dhcpOn(ipath) || this.pppoeOn(ipath);
+  }
+
   /** Can the interface at `ipath` use DHCP? Every physical and logical interface except a loopback. */
   dhcpAllowed(ipath: Path): boolean {
     return ifaceSchemaKind(ipath) === 'interface' || (ifaceSchemaKind(ipath) === 'logical' && this.text(ipath.concat('type')) !== 'loopback');
@@ -3905,10 +3942,16 @@ export class ModelDoc {
    * off repairs a file that has it).
    */
   setDhcp(ipath: Path, on: boolean): void {
+    this.setIpv4Method(ipath, 'dhcp', on);
+  }
+
+  /** The same for PPPoE (`ipv4: pppoe`); its login goes with it when it is turned off, or replaced by DHCP. */
+  setIpv4Method(ipath: Path, method: 'dhcp' | 'pppoe', on: boolean): void {
     const kind = ifaceSchemaKind(ipath);
-    if (!kind || on === this.dhcpOn(ipath) || (on && !this.dhcpAllowed(ipath))) return;
+    if (!kind || on === (this.text(ipath.concat('ipv4')) === method) || (on && !this.dhcpAllowed(ipath))) return;
     const iface = this.ifaceIdAt(ipath);
-    this.change(on ? 'Turn DHCP on' : 'Turn DHCP off', () => {
+    this.change(`Turn ${method === 'dhcp' ? 'DHCP' : 'PPPoE'} ${on ? 'on' : 'off'}`, () => {
+      this.removeAt(ipath.concat('pppoe'));
       if (!on) {
         this.removeAt(ipath.concat('ipv4'));
         return;
@@ -3917,7 +3960,7 @@ export class ModelDoc {
       const keep = this.ipTexts(ipath).filter((a) => a.indexOf(':') >= 0);
       this.removeAt(ipath.concat('ip'));
       if (keep.length) this.setAt(ipath.concat('ip'), keep.length === 1 ? strNode(keep[0]) : seqNode(keep.map((x) => strNode(x)), true), KEY_ORDER[kind]);
-      this.setAt(ipath.concat('ipv4'), strNode('dhcp'), KEY_ORDER[kind]);
+      this.setAt(ipath.concat('ipv4'), strNode(method), KEY_ORDER[kind]);
     });
   }
 
@@ -3971,7 +4014,7 @@ export class ModelDoc {
    * physical and logical interface with an id, except the ones with DHCP on.
    */
   dnsEligible(devIndex: number): IfaceEntry[] {
-    return this.interfaceEntries(devIndex).filter((e) => !!e.id && !this.dhcpOn(e.path));
+    return this.interfaceEntries(devIndex).filter((e) => !!e.id && !this.runtimeIpv4(e.path));
   }
 
   /**

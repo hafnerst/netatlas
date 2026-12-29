@@ -1,4 +1,4 @@
-// Device types: the format allows exactly the 28 types below (or no type): 15 of networks, 13 of equipment.
+// Device types: the format allows exactly the 35 types below (or no type): 22 of networks, 13 of equipment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,6 +17,13 @@ const SPEC = [
   ['Firewall', 'firewall'],
   ['Access point', 'ap'],
   ['Load balancer', 'load_balancer'],
+  ['Proxy', 'proxy'],
+  ['Wireless LAN controller', 'wireless_controller'],
+  ['Modem', 'modem'],
+  ['Network TAP', 'tap'],
+  ['Media converter', 'media_converter'],
+  ['Repeater', 'repeater'],
+  ['Patch panel', 'patch_panel'],
   ['IDS/IPS', 'ids_ips'],
   ['VPN gateway', 'vpn_gateway'],
   ['Security gateway', 'security_gateway'],
@@ -41,7 +48,7 @@ const SPEC = [
   ['Component', 'component'],
   ['GNSS receiver', 'gnss_receiver'],
 ];
-const NETWORK = SPEC.slice(0, 15);
+const NETWORK = SPEC.slice(0, 22);
 
 // (a switch says what its port carries: its VLANs; a VM and a container are guests of a host that runs them, without ports of their own)
 const HOSTS = {
@@ -49,7 +56,14 @@ const HOSTS = {
   container: '    host: h\n    logical_interfaces: [{id: eth0, type: veth, network: n}]\n  - {id: h, type: server, services: {container_engine: {engine: docker, networks: [{name: n, driver: none}]}}}\n',
 };
 // (what a type needs to be complete: an inline IDS/IPS its port pairs, a VPN gateway its VPN, a Security gateway its policy, a System its purpose)
+const PAIR = '    interfaces: [eth0, eth1]\n    port_pairs: [{a: eth0, b: eth1}]\n';
 const NEEDS = {
+  proxy: '    services: {proxy: {mode: forward, listener: 3128}}\n    interfaces: [eth0]\n',
+  modem: PAIR,
+  tap: PAIR,
+  media_converter: PAIR,
+  repeater: PAIR,
+  patch_panel: PAIR,
   ids_ips: '    interfaces: [eth0, eth1]\n    port_pairs: [{a: eth0, b: eth1}]\n',
   vpn_gateway: '    services: {vpn: {operation: remote_access, technology: ipsec, listener: eth0, pool: 10.250.0.0/24, protected: [10.0.0.0/8]}}\n    interfaces: [{id: eth0, ip: 192.0.2.1/24}]\n',
   security_gateway:
@@ -61,7 +75,7 @@ const NEEDS = {
 const withType = (type) =>
   `netatlas: 1\ndevices:\n  - id: d1\n${type === undefined ? '' : `    type: ${type}\n`}` + (HOSTS[type] || NEEDS[type] || `    interfaces: [${type === 'switch' ? '{id: eth0, vlans: 1}' : 'eth0'}]\n`);
 
-test('the device types are exactly the specified 28, in order, with their display names', () => {
+test('the device types are exactly the specified 35, in order, with their display names', () => {
   assert.deepEqual(types.DEVICE_TYPES.map((t) => [t.label, t.id]), SPEC);
   for (const [label, id] of SPEC) assert.equal(types.deviceTypeLabel(id), label);
 });
@@ -79,7 +93,7 @@ test('every type is accepted and has its own icon and a default tier', () => {
     assert.equal(icons.iconName(id), id, `${id} has a glyph of its own`);
     glyphs.add(id);
   }
-  assert.equal(glyphs.size, 15);
+  assert.equal(glyphs.size, 22);
   // tiers keep the physical view's top-to-bottom order
   assert.ok(defaultTier('cloud') < defaultTier('router') && defaultTier('router') < defaultTier('firewall'));
   assert.ok(defaultTier('firewall') < defaultTier('switch') && defaultTier('switch') < defaultTier('ap') && defaultTier('ap') < defaultTier('server'));
@@ -126,10 +140,11 @@ test('any other value is an error at the type, with a suggestion', () => {
   }
   // without a close match the allowed values are listed
   const far = validate.loadModel(withType('mainframe')).errors[0].message;
-  assert.match(far, /\(known: router, switch, firewall, ap, load_balancer, ids_ips, vpn_gateway, security_gateway, server, vm, container, storage, endpoint, cloud, system, controller, drive, actuator, sensor, detector, instrument, source, power, io_module, adapter, connection_box, component, gnss_receiver\)/);
+  assert.match(far, /\(known: router, switch, firewall, ap, load_balancer, proxy, wireless_controller, modem, tap, media_converter, repeater, patch_panel, ids_ips, vpn_gateway, security_gateway, server, vm, container, storage, endpoint, cloud, system, controller, drive, actuator, sensor, detector, instrument, source, power, io_module, adapter, connection_box, component, gnss_receiver\)/);
   // the removed types say what they became
   assert.match(validate.loadModel(withType('gateway')).errors[0].message, /unknown device type "gateway" \(.*vpn_gateway.*\)/);
-  assert.match(validate.loadModel(withType('proxy')).errors[0].message, /unknown device type "proxy" \(an application proxy is a server, vm or container; a boundary between security domains is a security_gateway\)/);
+  // what a type is called elsewhere names it
+  for (const [t, re] of [['reverse_proxy', /did you mean "proxy"\?/], ['wlc', /did you mean "wireless_controller"\?/], ['ont', /did you mean "modem" \(kind: fiber_ont\)\?/], ['lte-modem', /did you mean "modem" \(kind: mobile\)\?/]]) assert.match(validate.loadModel(withType(t)).errors[0].message, re);
   // a draft with a wrong type still has a model to draw, with the generic icon
   const r = validate.loadModel(withType('hypervisor'));
   assert.ok(r.model);

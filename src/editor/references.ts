@@ -41,7 +41,7 @@ const RULESET_ROWS = [`${D}.communication_matrix.#`, `${D}.nat_rules.#`];
 
 const RULES: Rule[] = [
   ...R('id', 'group', `${D}.group`, 'groups.#.parent', 'views.#.focus.group', 'views.#.collapse.#', 'experiments.#.scope.group'),
-  ...R('id', 'device', `${D}.host`, `${S}.container_engine.networks.#.hosts.#`, `${S}.aaa.clients.#`, `${S}.syslog.senders.#`, `${S}.monitoring.targets.#`, `${S}.load_balancing.backends.#`, `${S}.wireless.controller`, `${S}.applications.#.broker`, `${D}.protocols.*.import.#.peer`, `${D}.protocols.*.export.#.peer`, 'expectations.#.boundary', 'views.#.devices.#', 'experiments.#.scope.device', 'relations.#.attrs.primary', 'relations.#.attrs.secondary'),
+  ...R('id', 'device', `${D}.host`, `${S}.container_engine.networks.#.hosts.#`, `${S}.aaa.clients.#`, `${S}.proxy.clients.#`, `${S}.proxy.published.#.servers.#`, `${S}.syslog.senders.#`, `${S}.monitoring.targets.#`, `${S}.load_balancing.backends.#`, `${S}.wireless.controller`, `${S}.applications.#.broker`, `${D}.protocols.*.import.#.peer`, `${D}.protocols.*.export.#.peer`, 'expectations.#.boundary', 'views.#.devices.#', 'experiments.#.scope.device', 'relations.#.attrs.primary', 'relations.#.attrs.secondary'),
   ...R('id', 'network', `${S}.dhcp.scopes.#.network`),
   ...R('id', 'relation', ...RULESET_ROWS.map((r) => `${r}.relation`)),
   ...R('id', ['link', 'relation', 'network'], 'relations.#.over.#'),
@@ -67,11 +67,12 @@ const RULES: Rule[] = [
     `${D}.dns_names.#.interfaces.#`,
     `${D}.logical_interfaces.#.members.#`, `${D}.logical_interfaces.#.source`,
     `${D}.policy.zones.#.interfaces.#`, `${D}.policy.filter_groups.#.bind.#.at`,
-    ...RULESET_ROWS.flatMap((r) => [`${r}.ingress.#`, `${r}.egress.#`, `${r}.network-interface.#`]),
+    ...RULESET_ROWS.flatMap((r) => [`${r}.ingress.#`, `${r}.egress.#`, `${r}.network-interface.#`, `${r}.translation-ip`]),
     `${S}.applications.#.bind`,
     `${S}.wireless.networks.#.radio`,
     `${S}.vpn.listener`, `${S}.vpn.tunnels.#`, `${S}.vpn.wireguard.tunnel`, `${S}.vpn.ipsec.peers.#.tunnel`,
     `${S}.separation.domains.#.interfaces.#`, `${S}.separation.profiles.#.listen.interface`,
+    `${S}.pppoe.interfaces.#`,
     `${S}.ptp.interfaces.#`, `${S}.ptp.reference.#.via`, `${S}.ntp.reference.#.via`,
     `${S}.hypervisor.vswitches.#.uplinks.#`,
     `${S}.container_engine.networks.#.parent`, `${S}.container_engine.networks.#.interface`,

@@ -161,12 +161,12 @@ export class AppSim {
     if (bind !== undefined) {
       const l = sd.l3.get(bind);
       const x = l ? l.addrs.find((y) => y.addr.version === v) : undefined;
-      return x ? x.addr : `it listens on ${dev}:${bind} only, which has no IPv${v} address${this.e.waitsForLease(dev) ? ' yet (waiting for its DHCP lease)' : ''}`;
+      return x ? x.addr : `it listens on ${dev}:${bind} only, which has no IPv${v} address${this.e.waitsForLease(dev) ? ` yet (waiting for its ${this.e.leaseWordFor(dev)})` : ''}`;
     }
     // (endpoint-order.ts reach: loopbacks, then a container bridge's interface, last — as Send test resolves a device, communication.ts appAddress)
     const ls = ordered(Array.from(sd.l3.values()), (l) => reachRank(runtimeKind(l, this.P.m.index.interfaces.get(dev + ':' + l.id))), (l) => l.id);
     for (const l of ls) for (const x of l.addrs) if (x.addr.version === v) return x.addr;
-    return `${dev} has no IPv${v} address${this.e.waitsForLease(dev) && v === 4 ? ' yet (waiting for its DHCP lease)' : ''}`;
+    return `${dev} has no IPv${v} address${this.e.waitsForLease(dev) && v === 4 ? ` yet (waiting for its ${this.e.leaseWordFor(dev)})` : ''}`;
   }
 
   /** What stops an application from being started now (null: it can be). */
@@ -179,7 +179,7 @@ export class AppSim {
     if (!this.e.deviceOn(dev)) return `${dev} is powered off`;
     if (this.runs.some((r) => r.dev === dev && r.app.id === id && this.active(r))) return `${dev}/${id} is running already`;
     const peer = this.peerNow(dev, a);
-    if (typeof peer === 'string' && !/waiting for its DHCP lease/.test(peer)) return peer;
+    if (typeof peer === 'string' && !/waiting for its (DHCP lease|PPPoE session)/.test(peer)) return peer;
     return null;
   }
 
