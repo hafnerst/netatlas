@@ -3071,7 +3071,9 @@ export class Engine {
   /** Is this outer packet for a tunnel of the device's own: between that tunnel's ends, with its outer header's protocol (and UDP port)? */
   private ownTunnelPacket(dev: string, pkt: Pkt): boolean {
     const l4 = pkt.l4;
-    return !!l4 && this.someOwnTunnel(dev, (o, x) => l4.proto === o.proto && (o.proto === 'udp' ? l4.dport === o.dport : l4.num === o.num) && compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0);
+    // (an IPsec tunnel's IKE, port 500, is for it too)
+    const its = (o: L4): boolean => !!l4 && (l4.proto === o.proto && (o.proto === 'udp' ? l4.dport === o.dport : l4.num === o.num) || o.num === 50 && l4.proto === 'udp' && l4.dport === 500);
+    return !!l4 && this.someOwnTunnel(dev, (o, x) => its(o) && compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0);
   }
 
   /** Does a tunnel of the device's own send from this address and UDP port to that peer (an IPsec one: its IKE, port 500)? */
@@ -3196,10 +3198,9 @@ export class Engine {
       return;
     }
     // to a container host's address: a reply to a translated packet, or to a published port, goes on to its container
-    // (an outer packet may answer one the device translated: unless it is for a tunnel of its own, the reply goes back
-    // through NAT. A port forward takes no outer packet, as in Trace path.)
+    // (an outer packet too, by its outer header, as in Trace path: unless it is for a tunnel of the device's own)
     if (own && !bcast && !isMulticastIp(pkt.dst)) {
-      const back = !pkt.encap ? this.dnat(dev, l3.id, pkt) : this.ownTunnelPacket(dev, pkt) ? null : this.natReply(dev, pkt);
+      const back = !this.ownTunnelPacket(dev, pkt) ? this.dnat(dev, l3.id, pkt) : pkt.encap ? null : this.natReply(dev, pkt);
       if (back) {
         this.forward(dev, back, { l3, frame });
         return;

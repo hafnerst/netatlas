@@ -289,3 +289,48 @@ test('two WireGuard peers behind one NAT address each get their own answers', ()
 test('a WireGuard client behind a router with its own WireGuard tunnel to the same gateway: both work', () => {
   together(TUNNEL_NET({ protocol: 'wireguard', own: true }), ['laptop', 'pc']);
 });
+
+/** A client on the internet and a VPN server behind a router that only forwards ports to it. */
+const FORWARDED = (protocol, rule) => `netatlas: 1
+title: tunnel behind a port forward
+devices:
+  - id: laptop
+    type: endpoint
+    interfaces: [{id: eth0, ip: 198.51.100.10/24}]
+    logical_interfaces: [{id: vpn0, type: tunnel, ip: 10.250.0.2/30, source: eth0, destination: 203.0.113.2}]
+    routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}, {prefix: 10.20.0.0/24, interface: vpn0}]
+  - {id: isp, type: router, interfaces: [{id: home, ip: 198.51.100.1/24}, {id: co, ip: 203.0.113.1/30}]}
+  - id: edge
+    type: router
+    services: {nat: {enabled: true}}
+    interfaces: [{id: wan, ip: 203.0.113.2/30}, {id: lan, ip: 10.0.0.1/24}]
+    routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}, {prefix: 10.20.0.0/24, via: 10.0.0.2}]
+    nat_rules:
+      - {id: nat-1, nat-type: DNAT, s-host: ANY, d-host: vpn, nat-ip: 203.0.113.2, translation-ip: 10.0.0.2, ${rule}}
+  - id: vpn
+    type: router
+    interfaces: [{id: wan, ip: 10.0.0.2/24}, {id: lan, ip: 10.20.0.1/24}]
+    logical_interfaces: [{id: tun, type: tunnel, ip: 10.250.0.1/30, source: wan, destination: 198.51.100.10}]
+    routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}, {prefix: 10.250.0.2/32, interface: tun}]
+  - {id: srv, type: server, simulation: {listening: "tcp/443"}, interfaces: [{id: eth0, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}
+links:
+  - {id: l1, a: "laptop:eth0", b: "isp:home"}
+  - {id: l2, a: "isp:co", b: "edge:wan"}
+  - {id: l3, a: "edge:lan", b: "vpn:wan"}
+  - {id: l4, a: "vpn:lan", b: "srv:eth0"}
+relations:
+  - {id: t, protocol: ${protocol}, endpoints: ["laptop:vpn0", "vpn:tun"]}
+`;
+
+for (const [protocol, rule] of [['wireguard', 'p-type: UDP, nat-port: 51820, translation-port: 51820'], ['gre', 'p-type: ANY'], ['ipsec', 'p-type: ANY']]) {
+  test(`a port forward takes a ${protocol} tunnel's outer packets to the server behind it (static = simulated)`, () => {
+    const { c, t } = both(model(FORWARDED(protocol, rule)), 'laptop', '10.20.0.10', 443);
+    assert.equal(c.verdict, 'satisfied', c.headline);
+    assert.equal(t.ok, true, t.result);
+  });
+}
+
+test('a port forward for another port takes no tunnel packet', () => {
+  const { t } = both(model(FORWARDED('wireguard', 'p-type: UDP, nat-port: 1194, translation-port: 51820')), 'laptop', '10.20.0.10', 443);
+  assert.notEqual(t.ok, true, t.result);
+});

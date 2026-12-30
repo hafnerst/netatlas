@@ -450,13 +450,20 @@ export class ProtocolSim implements Protocols {
       this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
       return [];
     }
-    // IKE protects a tunnel from the outside: between the tunnel's source and destination, never inside it
+    // IKE protects a tunnel from the outside: from the tunnel's source to its destination, never inside it — and to the
+    // destination as written, which behind NAT is not the peer's own address
+    let toB = sides.b;
+    let toA = sides.a;
     if (profile.behaviour === 'ike') {
-      sides.a = this.outerSide(sides.a.dev, sides.a.l3) || sides.a;
-      sides.b = this.outerSide(sides.b.dev, sides.b.l3) || sides.b;
+      const x = this.outerSide(sides.a.dev, sides.a.l3);
+      const y = this.outerSide(sides.b.dev, sides.b.l3);
+      sides.a = x || sides.a;
+      sides.b = y || sides.b;
+      toB = x ? { ...sides.b, addr: x.to } : sides.b;
+      toA = y ? { ...sides.a, addr: y.to } : sides.a;
     }
-    const s1 = this.add(r, profile, sides.a, sides.b, true);
-    const s2 = this.add(r, profile, sides.b, sides.a, false);
+    const s1 = this.add(r, profile, sides.a, toB, true);
+    const s2 = this.add(r, profile, sides.b, toA, false);
     return [s1, s2];
   }
 
@@ -471,11 +478,11 @@ export class ProtocolSim implements Protocols {
   }
 
   /** The outer side of a tunnel interface: its tunnel's source address, on the interface that has it. Null: not a tunnel, or no such address. */
-  private outerSide(dev: string, tun: L3Iface): Side | null {
+  private outerSide(dev: string, tun: L3Iface): (Side & { to: IpAddr }) | null {
     if (tun.kind !== 'tunnel') return null;
     const ends = this.e.tunnelEnds(dev, tun.id);
     const own = ends.length ? Array.from(this.sd(dev).l3.values()).find((l) => l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, ends[0].src) === 0)) : undefined;
-    return own ? { dev, l3: own, addr: ends[0].src } : null;
+    return own ? { dev, l3: own, addr: ends[0].src, to: ends[0].dst } : null;
   }
 
   /** IKE between tunnel interfaces without addresses of their own: the outer sides are all it needs. */
