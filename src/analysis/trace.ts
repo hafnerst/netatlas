@@ -893,6 +893,20 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     hop.notes.push(`SNAT: source ${w.srcText || 'address'} → ${hop.outAddr} (${devLabel(model, at.device)} masquerades the network ${snat})`);
   }
   if (hop.nat) why.nat = hop.notes.slice(n1).join('; ');
+  // (what comes after sees the translated source; an address only known at runtime: none)
+  const to = hop.nat === 'snat' ? (hop.natTo !== undefined && parseAddress(hop.natTo)) || undefined : w.src;
+  if (hop.nat !== 'snat' || (to && w.src && compareAddr(to, w.src) === 0)) return stepOn(w, at, hop, h, before, seen, iface, outNet);
+  const moved: Walk = { ...w, src: to, srcText: to ? hop.natTo : undefined };
+  const paths = stepOn(moved, at, hop, h, before, seen, iface, outNet);
+  if (moved.truncated) w.truncated = true;
+  return paths;
+}
+
+/** On from the way out of a hop, with the source the packet has there: the next device, a tunnel's outer packet or the cables, and the walk from there. */
+function stepOn(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Set<string>, iface: Interface | undefined, outNet: Connected | undefined): Path[] {
+  const { model } = w;
+  const why = hop.why as HopWhy;
+  const target = h.gateway || w.dest;
   // the next device: the one with the next-hop address (or the destination, when it is connected)
   let owners = holders(model, target, w.ctx, at.device);
   // an address several devices have (two VRFs, two segments): the one this hop reaches — the destination asked for first,
@@ -2755,7 +2769,7 @@ function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: H
   const nat = natOf(w.model, dev.id);
   if (!nat || !w.src) return;
   if (hop.forward && hairpins(nat, inIface, outIface)) {
-    const own = connectedOf(w.model, dev.id).find((c) => c.iface === outIface && c.addr.version === 4);
+    const own = connectedIn(w.model, dev.id, w.ctx).find((c) => c.iface === outIface && c.addr.version === 4);
     if (own) {
       hop.nat = 'snat';
       hop.natTo = formatAddr(own.addr);
@@ -2771,7 +2785,7 @@ function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: H
     hop.notes.push(`NAT: the source ${formatAddr(w.src)} is not translated (${dev.id}'s NAT, ${rule.id}, NO_NAT)${rule.gaps.length ? `; the row can't be evaluated: ${rule.gaps.join('; ')}` : ''}`);
     return;
   }
-  const own = rule.masquerade !== undefined ? connectedOf(w.model, dev.id).find((c) => c.iface === rule.masquerade && c.addr.version === 4) : undefined;
+  const own = rule.masquerade !== undefined ? connectedIn(w.model, dev.id, w.ctx).find((c) => c.iface === rule.masquerade && c.addr.version === 4) : undefined;
   const to = rule.translationIp ? formatAddr(rule.translationIp) : own ? formatAddr(own.addr) : rule.masquerade !== undefined ? `the address ${rule.masquerade} has then` : '';
   if (!to) return;
   hop.nat = 'snat';

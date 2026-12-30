@@ -695,3 +695,25 @@ test('a tunnel’s route by a next hop that another device has still comes out a
   const deny = text.replace(/(  - \{id: r2, .*)\}\n/, `$1, policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}}\n`);
   agree([['permitted', text, true], ['refused by the far end', deny, false, /r2 denies/]], [['h1', 'h2']]);
 });
+
+// a home behind a router with source NAT; a firewall beyond it with these rows; a server
+const HOME = (rows, extra = '', nat = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}') => `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+  - {id: c, type: server, interfaces: [{id: e, ip: 192.168.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}]}
+  - {id: hr, type: router, services: {nat: {enabled: true}}, interfaces: [{id: wan, ip: 198.51.100.2/30}, {id: lan, ip: 192.168.1.1/24}], routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}], nat_rules: [${nat}]}
+  - id: fw
+    type: firewall
+    interfaces: [{id: a, ip: 198.51.100.1/30}, {id: b, ip: 203.0.113.1/30}]
+${rowPolicy('deny', rows, extra)}  - {id: s, type: server, interfaces: [{id: e, ip: 203.0.113.2/30}], routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}]}
+links: [{id: l1, a: "c:e", b: "hr:lan"}, {id: l2, a: "hr:wan", b: "fw:a"}, {id: l3, a: "fw:b", b: "s:e"}]
+`;
+
+test('a policy beyond a NAT decides by the translated source, not by the one the packet had before', () => {
+  const icmp = (ip) => [{ 's-ip': ip, 'p-type': 'ICMP', dir: 'BI', action: 'ACCEPT' }];
+  for (const extra of ['', ', stateful: false']) agree([
+    ['the translated address permitted', HOME(icmp('198.51.100.2/32'), extra), true],
+    ['only the inside network permitted', HOME(icmp('192.168.1.0/24'), extra), false, /fw denies ICMP/],
+  ], [['c', 's']]);
+});
