@@ -335,3 +335,21 @@ test('router ID and AS number are written in the device box (both views) and in 
   assert.match(scene.textOf(panels.detailsFor(m, 'iface:r1:e0')), /MTU\n1500/);
   assert.match(scene.textOf(panels.detailsFor(m, 'link:l12')), /10G, full duplex/);
 });
+
+test('tunnel-endpoint-mismatch: a NAT that the peer\u2019s packets don\u2019t pass stands for no address of its own', () => {
+  const of = (text) => found(text, 'tunnel-endpoint-mismatch').map((f) => f.message);
+  // the way is written: h \u2192 nat \u2192 gw; a second NAT router translates the same network and is on no such way
+  const routed = NATTED.replace("interfaces: [{id: eth0, ip: 10.0.1.10/24}]", "interfaces: [{id: eth0, ip: 10.0.1.10/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]")
+    .replace('{id: wan, ip: 203.0.113.2/30}', '{id: wan, ip: [203.0.113.2/30, 198.51.100.1/24]}')
+    .replace('    nat_rules:\n', '    routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}]\n    nat_rules:\n')
+    .replace('  - id: h\n', `  - id: other
+    type: router
+    services: {nat: {enabled: true}}
+    interfaces: [{id: wan, ip: 198.51.100.30/24}, {id: lan, ip: 10.0.1.2/24}]
+    nat_rules:
+      - {id: nat-2, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - id: h
+`);
+  assert.deepEqual(of(routed), []);
+  assert.equal(of(routed.replace('destination: 198.51.100.20}', 'destination: 198.51.100.30}')).length, 1);
+});
