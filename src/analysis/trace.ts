@@ -915,6 +915,15 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       hop.notes.push(vip.note);
     }
   }
+  // (a packet out of a tunnel interface goes to the tunnel's far end, whoever has the destination or the next hop's address)
+  const far = iface && iface.type === 'tunnel' && (next || (!h.gateway && h.entry.kind !== 'connected')) ? tunnelFar(w, at.device, iface) : null;
+  if (far && (!next || next.device !== far.device)) {
+    if (!isUp(model, w.ctx, far.device, far.iface)) {
+      why.stop = `the far end of the tunnel ${h.iface}, ${far.device}:${far.iface}, is down`;
+      return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'down', detail: why.stop } }];
+    }
+    next = far;
+  }
   if (!next) {
     if (!h.gateway) {
       // (an address of the model that no interface has now — its device is off, no member of its group is left — answers nobody)
@@ -977,7 +986,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
         out.push({ hops: before.concat(hk), end: { kind: 'stopped', device: at.device, reason: t.stop.reason, detail: t.stop.detail } });
         return;
       }
-      for (const p of walk(w, { device: nx.device, vrf: nx.vrf, ingress: nx.iface, inAddr: nx.address }, before.concat(hk), seen)) {
+      for (const p of walk(w, { device: nx.device, vrf: nx.vrf, ingress: nx.iface, inAddr: nx.address || undefined }, before.concat(hk), seen)) {
         if (out.length >= MAX_PATHS) {
           w.truncated = true;
           break;
@@ -2325,6 +2334,28 @@ function undecidedOn(paths: Path[], to: TunnelStep['undecided'] = []): NonNullab
   const out = to.slice();
   for (const p of paths) for (const h of p.hops) for (const u of (h.why && h.why.policyUndecided) || []) if (!out.some((x) => x.device === u.device && x.text === u.text)) out.push(u);
   return out;
+}
+
+/**
+ * Where a tunnel interface's packets come out: at its relation's other end when it has one, else at the device that has the
+ * tunnel's destination address; there on the tunnel interface back to this end (the first by id when none says so), as the
+ * simulation takes them out. Null: the model doesn't say.
+ */
+function tunnelFar(w: Walk, device: string, t: Interface): Holder | null {
+  const { model } = w;
+  const rel = tunnelRelation(model, device, t.id);
+  const others = rel ? relationDevices(rel).filter((d) => d !== device) : [];
+  const outer = outerAddresses(model, device, t);
+  const owner = outer ? holders(model, outer.dest, w.ctx, device)[0] : undefined;
+  const far = others.length === 1 ? others[0] : owner && (!rel || others.indexOf(owner.device) >= 0) ? owner.device : undefined;
+  const d = far !== undefined ? model.index.devices.get(far) : undefined;
+  if (!d) return null;
+  const tunnels = deviceInterfaces(d).filter((i) => i.type === 'tunnel').sort((a, b) => cmpStr(a.id, b.id));
+  const mine = connectedIn(model, device, w.ctx).map((c) => c.addr);
+  const back = (rel && tunnelAt(model, rel, d.id)) || tunnels.find((i) => ((e) => !!e && mine.some((a) => compareAddr(a, e.dest) === 0))(outerAddresses(model, d.id, i))) || tunnels[0];
+  if (!back) return null;
+  const own = connectedIn(model, d.id, w.ctx).find((c) => c.iface === back.id);
+  return { device: d.id, iface: back.id, vrf: back.vrf || '', address: own ? formatAddr(own.addr) : '' };
 }
 
 /** A relation's tunnel interface at a device. */

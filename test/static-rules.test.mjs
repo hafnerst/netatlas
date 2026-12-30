@@ -667,3 +667,31 @@ test('DENY_REDIRECT in an input or output group sends the device’s own traffic
   // (to the end the port leads to, a redirect is a way there)
   assert.deepEqual([both(OWN('output', x), 'f', '10.3.0.2')].map((r) => [r.ping, r.c.verdict]), [[true, 'satisfied']]);
 });
+
+test('a route out of a tunnel interface without a next hop goes to the tunnel’s far end, whose rules and routes then decide', () => {
+  const all = [out('IPV4'), back('IPV4')];
+  // both routes into the tunnel name the interface only; `r2` gets more keys, `edit` changes the model
+  const by = (r2 = '', edit = (t) => t) => edit(TUNNEL('gre', all).replace(/, via: 172\.16\.0\.[12]\}/g, ', interface: tun0}').replace(/(  - \{id: r2, .*)\}\n/, `$1${r2}}\n`));
+  const rows = (action) => `, policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}, communication_matrix: [${cmRow({ id: 'cm-11', 'd-ip': '10.2.0.10/32', 'p-type': 'ICMP', action }).trim().slice(2)}]`;
+  const bare = (t) => t.replace(/type: tunnel, ip: 172\.16\.0\.[12]\/30/g, 'type: tunnel');
+  agree([
+    ['no rules', by(), true],
+    ['the far end permits it', by(rows('ACCEPT')), true],
+    ['tunnel interfaces without addresses', by('', bare), true],
+  ]);
+  agree([
+    ['the far end denies it', by(rows('DENY')), false, /r2 denies ICMP/],
+    ['… of a tunnel without addresses', by(rows('DENY'), bare), false, /r2 denies ICMP/],
+  ], [['h1', 'h2']]);
+  // (the tunnel’s far end has no way to the server that has the address: no other device takes the packet for it)
+  const lost = both(by('', (t) => t.replace('10.2.0.0/24, interface', '10.9.0.0/24, interface').replace('links: [', '  - {id: h9, type: server, interfaces: [{id: e, ip: 10.9.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}\nlinks: [')), 'h1', 'h9');
+  assert.deepEqual([lost.ping, lost.c.verdict], [false, 'violated'], `${lost.sim}; ${lost.c.headline}`);
+});
+
+test('a tunnel’s route by a next hop that another device has still comes out at the tunnel’s far end, as the packets do', () => {
+  // (172.16.0.3 is r3's, in the tunnels' subnet; r1's tunnel leads to r2)
+  const text = TUNNEL('gre', [out('IPV4'), back('IPV4')]).replace(/(172\.16\.0\.[12])\/30/g, '$1/29').replace('via: 172.16.0.2}', 'via: 172.16.0.3}')
+    .replace('links: [', '  - {id: r3, type: router, interfaces: [{id: e, ip: 10.9.0.1/24}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.3/29, source: e, destination: 203.0.113.1}]}\nlinks: [');
+  const deny = text.replace(/(  - \{id: r2, .*)\}\n/, `$1, policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}}\n`);
+  agree([['permitted', text, true], ['refused by the far end', deny, false, /r2 denies/]], [['h1', 'h2']]);
+});
