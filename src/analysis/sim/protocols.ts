@@ -27,7 +27,7 @@ import { ParamChange, Resolved, formatValue, ifaceRef, relRef, sourceText } from
 import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
 import { serviceRelations } from '../implied';
-import { relationProfile, upstreamOf } from '../relation-profile';
+import { followsPeer, relationProfile, upstreamOf } from '../relation-profile';
 import { ikeOpener } from '../tunnel-opener';
 import { ClientService, managementEnds } from '../service-clients';
 import type { Transport } from './transport';
@@ -451,6 +451,11 @@ export class ProtocolSim implements Protocols {
       this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
       return [];
     }
+    // a tunnel relation of several ends: each pair's messages take the tunnel interfaces that lead to each other
+    if (profile.behaviour === 'session' || profile.behaviour === 'ike') {
+      sides.a = this.tunnelTo(r, sides.a, b);
+      sides.b = this.tunnelTo(r, sides.b, a);
+    }
     // IKE protects a tunnel from the outside: from the tunnel's source to its destination, never inside it — and to the
     // destination as written, which behind NAT is not the peer's own address
     let toB = sides.b;
@@ -468,6 +473,16 @@ export class ProtocolSim implements Protocols {
     const s2 = this.add(r, profile, sides.b, toA, opener === b);
     if (opener === null) this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond), so the tunnel never comes up`, 0);
     return [s1, s2];
+  }
+
+  /** A side of a pair: where the device has several tunnel interfaces in the relation, the one whose destination is an address of `peer`. */
+  private tunnelTo(r: Relation, s: Side, peer: string): Side {
+    const mine = r.endpoints.filter((x) => x.device === s.dev && x.iface !== undefined).map((x) => this.sd(s.dev).l3.get(x.iface as string)).filter((x): x is L3Iface => !!x && x.kind === 'tunnel');
+    if (s.l3.kind !== 'tunnel' || mine.length < 2) return s;
+    const there = Array.from(this.sd(peer).l3.values()).reduce((l: IpAddr[], x) => l.concat(x.addrs.map((a) => a.addr)), []);
+    const l3 = mine.find((t) => this.e.tunnelEnds(s.dev, t.id).some((e) => there.some((a) => compareAddr(a, e.dst) === 0)));
+    if (!l3 || l3 === s.l3) return s;
+    return { dev: s.dev, l3, addr: l3.addrs.length ? l3.addrs[0].addr : s.addr };
   }
 
   /** The source interface of the relation's tunnel at a device that still waits for its address; null: none. */
@@ -1077,9 +1092,9 @@ export class ProtocolSim implements Protocols {
     // as a server answers a translated client, and the NAT translates them back
     if (pkt && !pkt.encap && !pkt.layer && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
     // IKE, WireGuard and OpenVPN answer the port a message came from, too: a NAT may have given it another
-    if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || s.profile.id === 'wireguard' || s.profile.id === 'openvpn')) {
+    if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || followsPeer(s.profile.id))) {
       s.x.replyPort = pkt.l4.sport;
-      this.e.learnPeer(s.dev, s.rel.id, pkt);
+      this.e.learnPeer(s.dev, s.rel.id, s.local.l3.id, pkt);
     }
     const b = this.behaviours.get(s.profile.behaviour) as Behaviour;
     b.rx(this, s, msg, pkt, l3);
@@ -1173,9 +1188,12 @@ export class ProtocolSim implements Protocols {
     const rel = this.m.relations.find((r) => (r.category === 'tunnel' || r.category === 'overlay') && r.endpoints.some((x) => x.device === dev && x.iface === iface));
     if (!rel) return true;
     if (!this.e.relationUp(rel.id)) return false;
-    const s = (this.byRel.get(rel.id) || []).find((x) => x.dev === dev);
-    if (!s || s.profile.behaviour !== 'session' || !s.profile.keepalive) return true;
-    return s.up;
+    // (a relation of several ends has a session with each: this interface's own, and one that is up is enough)
+    const mine = (this.byRel.get(rel.id) || []).filter((x) => x.dev === dev);
+    const own = mine.filter((x) => x.local.l3.id === iface);
+    const list = own.length ? own : mine;
+    if (!list.length || list[0].profile.behaviour !== 'session' || !list[0].profile.keepalive) return true;
+    return list.some((s) => s.up);
   }
 
   sessionUp(relation: string): boolean {

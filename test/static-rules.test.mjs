@@ -928,3 +928,23 @@ relations: [{id: v, protocol: ipip, endpoints: ["r1:t", "r2:t"]}, {id: x, protoc
     assert.deepEqual([x.ping, x.c.verdict], [false, 'violated'], `${own}: ${x.sim}; ${x.c.headline}`);
   }
 });
+
+test('one tunnel relation with a hub and two spokes: each spoke’s tunnel comes up, and the hub sends each its own traffic', () => {
+  const text = (p) => `netatlas: 1
+title: t
+devices:
+  - {id: s1, type: router, interfaces: [{id: e, ip: 198.51.100.11/24}, {id: l, ip: 10.1.0.1/24}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.11/24, source: e, destination: 198.51.100.1}], routes: [{prefix: 10.0.0.0/8, via: 10.250.0.1}]}
+  - {id: s2, type: router, interfaces: [{id: e, ip: 198.51.100.12/24}, {id: l, ip: 10.2.0.1/24}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.12/24, source: e, destination: 198.51.100.1}], routes: [{prefix: 10.0.0.0/8, via: 10.250.0.1}]}
+  - {id: hub, type: router, interfaces: [{id: e, ip: 198.51.100.1/24}, {id: l, ip: 10.0.0.1/24}], logical_interfaces: [{id: t1, type: tunnel, ip: 10.250.0.1/24, source: e, destination: 198.51.100.11}, {id: t2, type: tunnel, source: e, destination: 198.51.100.12}], routes: [{prefix: 10.1.0.0/24, interface: t1}, {prefix: 10.2.0.0/24, interface: t2}]}
+  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+  - {id: h, type: server, interfaces: [{id: e, ip: 10.0.0.9/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}]}
+  - {id: h1, type: server, interfaces: [{id: e, ip: 10.1.0.9/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: h2, type: server, interfaces: [{id: e, ip: 10.2.0.9/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: a, a: "s1:e", b: "sw:p1"}, {id: b, a: "s2:e", b: "sw:p2"}, {id: c, a: "hub:e", b: "sw:p3"}, {id: d, a: "hub:l", b: "h:e"}, {id: e, a: "s1:l", b: "h1:e"}, {id: f, a: "s2:l", b: "h2:e"}]
+relations: [{id: v, protocol: ${p}, endpoints: ["s1:t", "s2:t", "hub:t1", "hub:t2"]}]
+`;
+  for (const p of ['gre', 'wireguard', 'openvpn', 'l2tp', 'ipsec']) for (const [from, to] of [['h', 'h1'], ['h', 'h2'], ['h2', 'h'], ['h1', 'h2']]) {
+    const x = both(text(p), from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `${p}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+  }
+});

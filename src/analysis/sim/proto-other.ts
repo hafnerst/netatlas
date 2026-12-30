@@ -909,7 +909,7 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
   const hdr = s.local.l3.kind === 'tunnel' && ends.length ? P.outerL4(s.rel.id, s.dev) : undefined;
   if (!hdr) return false;
   // (to where the peer was last heard from, when a NAT gave it another address or port than configured)
-  const heard = P.e.peerOf(s.dev, s.rel.id);
+  const heard = P.e.peerOf(s.dev, s.rel.id, ends[0].dst);
   const e = heard && heard.addr.version === ends[0].dst.version ? { src: ends[0].src, dst: heard.addr } : ends[0];
   const l4 = heard && hdr.proto === 'udp' ? { ...hdr, dport: heard.port } : hdr;
   const m = P.msg(s, type, `${s.dev} (${formatAddr(e.src)}) → ${s.peer} (${formatAddr(e.dst)}), ${l4.proto === 'udp' ? 'UDP ' + l4.dport : 'IP ' + l4.num}; ${detail}`, data);
