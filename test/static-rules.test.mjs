@@ -517,3 +517,42 @@ test('a tunnel’s own packets have the ports the protocol fixes, and what a pol
   const x = both(input, 'h1', 'h2');
   assert.deepEqual([x.ping, x.c.verdict], [true, 'indeterminate'], `${x.sim}; ${x.c.headline}`);
 });
+
+/** two equal-cost ways between the loopbacks the tunnel runs between, a firewall with its own rows on each */
+const TWO_WAYS = (protocol, rows1, rows2) => {
+  const fw = (n, rows) => `  - id: f${n}
+    type: firewall
+    interfaces: [{id: a, ip: 10.9.${n}.2/30}, {id: b, ip: 10.9.${n}.6/30}]
+    routes: [{prefix: 192.0.2.1/32, via: 10.9.${n}.1}, {prefix: 192.0.2.2/32, via: 10.9.${n}.5}]
+${rowPolicy('deny', rows).replace(/cm-/g, `cm-${n}`)}`;
+  const end = (n, far, host) => `  - {id: r${n}, type: router, interfaces: [{id: lan, ip: 10.${n}.0.1/24}, {id: w1, ip: 10.9.1.${host}/30}, {id: w2, ip: 10.9.2.${host}/30}], logical_interfaces: [{id: lo, type: loopback, ip: 192.0.2.${n}/32}, {id: tun0, type: tunnel, ip: 172.16.0.${n}/30, source: lo, destination: 192.0.2.${far}}], routes: [{prefix: 192.0.2.${far}/32, via: 10.9.1.${host === 1 ? 2 : 6}}, {prefix: 192.0.2.${far}/32, via: 10.9.2.${host === 1 ? 2 : 6}}, {prefix: 10.${far}.0.0/24, via: 172.16.0.${far}}]}
+  - {id: h${n}, type: server, interfaces: [{id: e, ip: 10.${n}.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.${n}.0.1}]}
+`;
+  return `netatlas: 1
+title: t
+devices:
+${end(1, 2, 1)}${fw(1, rows1)}${fw(2, rows2)}${end(2, 1, 5)}links: [{id: a, a: "h1:e", b: "r1:lan"}, {id: b1, a: "r1:w1", b: "f1:a"}, {id: b2, a: "r1:w2", b: "f2:a"}, {id: c1, a: "f1:b", b: "r2:w1"}, {id: c2, a: "f2:b", b: "r2:w2"}, {id: d, a: "r2:lan", b: "h2:e"}]
+relations: [{id: g, protocol: ${protocol}, endpoints: ["r1:tun0", "r2:tun0"]}]
+`;
+};
+
+test('a tunnel whose exchange is refused on one of its equal-cost ways is reachable in part: which way it takes decides whether the tunnel comes up', () => {
+  const any = (type, more = {}) => ({ 's-ip': '192.0.2.0/30', 'd-ip': '192.0.2.0/30', 'p-type': type, action: 'ACCEPT', ...more });
+  const [esp, ike] = [any('ESP'), any('UDP', IKE)];
+  const pings = [];
+  for (const [name, text, verdict] of [
+    ['both ways permit all', TWO_WAYS('ipsec', [esp, ike], [esp, ike]), 'satisfied'],
+    ['the first permits no IKE', TWO_WAYS('ipsec', [esp], [esp, ike]), 'partial'],
+    ['the second permits no IKE', TWO_WAYS('ipsec', [esp, ike], [esp]), 'partial'],
+    ['neither permits IKE', TWO_WAYS('ipsec', [esp], [esp]), 'violated'],
+  ]) for (const [from, to] of [['h1', 'h2'], ['h2', 'h1']]) {
+    const x = both(text, from, to);
+    assert.equal(x.c.verdict, verdict, `${name}, ${from} to ${to}: ${x.c.headline}`);
+    if (verdict === 'partial') {
+      assert.match(x.c.headline, /the tunnel g comes up only by some of its equal-cost ways: the first packet of r1 \(UDP 500/);
+      pings.push(x.ping);
+    } else assert.equal(x.ping, verdict === 'satisfied', `${name}, ${from} to ${to}: ${x.sim}`);
+  }
+  // (the simulation takes one of the two ways: with one of them refused it works, with the other it does not)
+  assert.deepEqual(pings.slice().sort(), [false, false, true, true]);
+});

@@ -936,6 +936,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
         return;
       }
       const many = ts.length > 1;
+      const ways = ts.filter((x) => !x.opening).length;
       const hk: Hop = many ? { ...hop, encap: hop.encap.slice(), links: [], l2: [], virtual: hop.virtual.slice(), networks: hop.networks.slice(), relations: hop.relations.slice(), notes: hop.notes.slice() } : hop;
       const wk: HopWhy = many ? { ...why, selected: why.selected.slice(), alternatives: why.alternatives.slice(), policy: why.policy.slice() } : why;
       hk.why = wk;
@@ -956,8 +957,8 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
         hk.unsure = t.unsure;
         hk.notes.push(t.unsure.text);
       }
-      if (many) hk.notes.push(`the outer packet has ${ts.length} equal-cost alternatives; this is alternative ${k + 1}`);
-      const alt = many ? ` (alternative ${k + 1} of ${ts.length})` : '';
+      if (ways > 1 && !t.opening) hk.notes.push(`the outer packet has ${ways} equal-cost alternatives; this is alternative ${k + 1}`);
+      const alt = ways > 1 && !t.opening ? ` (alternative ${k + 1} of ${ways})` : '';
       wk.tunnel = `${h.iface} encapsulates it (${encapText(t.layers)}) to ${nx.device}: ${t.underlay && !t.stop ? `the outer packet is traced from ${at.device} to ${nx.device}${alt}` : t.stop ? t.stop.detail + alt : t.note || 'the underlay is not in the model'}`;
       if (t.stop) {
         wk.stop = t.stop.detail;
@@ -1890,6 +1891,8 @@ interface TunnelStep {
   stop?: { reason: StopReason; detail: string };
   /** what the policies on the way of the tunnel's own packets could not decide */
   undecided?: HopWhy['policyUndecided'];
+  /** not a way of the outer packet: one of the equal-cost ways the exchange that brings the tunnel up can take, refused there */
+  opening?: true;
 }
 
 /** The tunnel relation at an interface (category tunnel or overlay), the first by id. */
@@ -2063,6 +2066,8 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
         variants.push(v);
       }
     }
+    // (the exchange can take a way that refuses it: then nothing crosses the tunnel, whichever way the outer packet has)
+    if (opening.partly && variants.length && variants.every((v) => !v.stop)) variants.push(opening.partly);
     if (variants.length) return variants;
   }
   // else what the relation is written to run over
@@ -2106,6 +2111,8 @@ interface Opening {
   session?: Walk['outerAnswer'];
   /** what the policies on the way of the exchange could not decide */
   undecided?: TunnelStep['undecided'];
+  /** a policy refuses it on some of its equal-cost ways: whether the tunnel comes up depends on the one it takes */
+  partly?: TunnelStep;
   /** a policy refuses the exchange, so the tunnel does not come up */
   stop?: TunnelStep['stop'];
   path?: Path;
@@ -2229,6 +2236,10 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
         res.path = denied;
       }
       if (!there.length) return null;
+      if (denied && denied.end.kind === 'stopped' && !res.partly && !(own && from === first && first === device)) {
+        const detail = `the tunnel ${r.id} comes up only by some of its equal-cost ways: ${from === first ? 'the first packet' : 'the answer'} of ${from} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) is denied on another: ${denied.end.detail}`;
+        res.partly = { layers, links: [], devices: [], networks: [], relations: [], underlay: denied, stop: { reason: 'denied', detail }, opening: true };
+      }
       res.undecided = undecidedOn(there, res.undecided);
       if (from === first) session = { tunnels: tunnelsOn(there), passed: Array.from(new Set(there.reduce((l: string[], p) => l.concat(devicesOn(p.hops)), []))) };
     }
