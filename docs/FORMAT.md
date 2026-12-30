@@ -60,6 +60,12 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.15
+
+New and optional: `service` on a [demand](#demands-traffic-demands). With it
+the rules on the way decide the demand's packets. A file valid for 0.1.15 stays
+valid and gives the same results. 0.1.15 reports the new key as an error.
+
 ### Changes since 0.1.14
 
 Everything here is new and optional ([PPPoE](#pppoe),
@@ -4620,6 +4626,7 @@ demands:
     source: w-host                # a device, an interface (device:interface) or an IP address
     destination: e-srv
     bandwidth: 400M               # required: a number with k, M, G or T (bits per second)
+    service: tcp/443              # optional: tcp/<port>, udp/<port> or icmp; the rules on the way decide it
     class: business               # optional: a traffic class, free text
     description: …                # optional
 ```
@@ -4627,6 +4634,16 @@ demands:
 `source` and `destination` take what the path tracer takes. A demand is
 traced from its source to its destination like Trace path; the traffic
 animation shows equal-cost paths sharing it equally.
+
+**Rules.** With a `service` the demand's packets carry that protocol and
+port, and every ruleset on their way decides them like other traffic, in the
+simulation as in the design report: a demand that a rule refuses is lost.
+A demand to a multicast group can only be `udp/<port>`; routers and firewalls
+decide it where they route it. Without a `service` no rule is asked: the
+demand passes, and the simulation and the design report say "not checked
+against rules". Two exceptions: a firewall that routes a multicast demand
+decides it as `udp/5001`, and the design report shows no path where the rules
+on the way permit nothing at all between the two ends.
 
 **Capacity.** The design report compares the stated traffic with the
 stated capacity of the configured model (no failure applied): the
@@ -4642,7 +4659,8 @@ cable without a speed is insufficient information. No queues, delay or
 hardware forwarding limits are modeled.
 
 Validation: unknown keys, a missing `source`, `destination` or `bandwidth`,
-a bandwidth that isn't one and a duplicate id are **errors**; an end that
+a bandwidth that isn't one, a `service` that can't be read, one other than
+`udp/<port>` to a multicast group and a duplicate id are **errors**; an end that
 names nothing of the model is a **warning** (the demand can't be traced and
 is shown as lost). At most 2000 demands.
 

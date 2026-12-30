@@ -13,6 +13,7 @@ import { simProfile } from '../../model/sim-profiles';
 import { bpsText, representativeText } from '../../model/speed';
 import { Relation, deviceInterfaces, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
+import { demandL4, demandRulesText } from '../demand-service';
 import { parseTraceEnd } from '../trace';
 import { encapStack } from '../trace';
 import { fmtSec } from './engine';
@@ -22,7 +23,7 @@ import { durationText, ifaceRef, relRef } from './params';
 import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
 import type { NtpSim } from './ntp';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
-import { Msg, Pkt, SessionStatus } from './types';
+import { L4, Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
 import { routerId } from './proto-routing';
 import { VIRTUAL_KEYS, fhrpAuth, fhrpPreempts, fhrpRelation, fhrpTrack, trackedPriority } from '../identity';
@@ -1716,7 +1717,7 @@ const DEMAND_BYTES = 1420;
 
 /** The model's demands: representative data packets from the source to the destination, more often for more bandwidth; delivered or lost. */
 export function installDemands(P: ProtocolSim): void {
-  type D = { id: string; label: string; dev: string; src: IpAddr; dst: IpAddr; every: number; sent: number; got: number; last: number; multicast: boolean; bps: number };
+  type D = { id: string; label: string; dev: string; src: IpAddr; dst: IpAddr; every: number; sent: number; got: number; last: number; multicast: boolean; bps: number; service?: string; l4: L4 };
   const list: D[] = [];
   for (const dm of P.m.demands.slice().sort((a, b) => cmp(a.id, b.id))) {
     const se = parseTraceEnd(P.m, dm.source);
@@ -1732,28 +1733,9 @@ export function installDemands(P: ProtocolSim): void {
     // a multicast demand is a stream (multicast.ts)
     if (isMulticastIp(dstAddr)) continue;
     const ms = Math.round(Math.max(1000, Math.min(4000, 4000 / (1 + Math.log10(1 + dm.bps / 1e7)))));
-    list.push({ id: dm.id, label: dm.label || dm.id, dev, src: srcAddr, dst: dstAddr, every: ms, sent: 0, got: 0, last: -1, multicast: isMulticastIp(dstAddr), bps: dm.bps });
+    list.push({ id: dm.id, label: dm.label || dm.id, dev, src: srcAddr, dst: dstAddr, every: ms, sent: 0, got: 0, last: -1, multicast: isMulticastIp(dstAddr), bps: dm.bps, service: dm.service, l4: demandL4(dm.service, dstAddr.version, list.length) });
   }
-  if (!list.length) return;
-  P.bootHooks.push(() => {
-    for (const x of list) {
-      const tick = (): void => {
-        x.sent++;
-        const msg: Msg = { protocol: 'demand', type: 'Data', label: `Data ${x.label}`, detail: `demand ${x.id} (${x.label}): representative data packet ${x.sent} from ${x.dev} (${formatAddr(x.src)}) to ${formatAddr(x.dst)} — it shows the demand's way, not its ${bpsText(x.bps)}`, data: { from: x.dev, demand: x.id, n: x.sent, source: formatAddr(x.src) } };
-        const pkt = P.e.newPacket(x.src, x.dst, '', msg, []);
-        // the transport of a load test (iperf's default port)
-        pkt.l4 = { proto: 'udp', num: 17, sport: 5001, dport: 5001 };
-        P.e.note('message', 'demand', x.dev, '', 'Data', '', msg.detail, P.e.now, msg);
-        if (x.multicast) {
-          const out = Array.from(P.sd(x.dev).l3.values()).find((l) => l.kind !== 'loopback' && l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, x.src) === 0)) || Array.from(P.sd(x.dev).l3.values()).find((l) => l.kind !== 'loopback');
-          if (out) P.e.send(x.dev, pkt, out);
-        } else P.e.send(x.dev, pkt);
-        P.e.after(x.every, tick);
-      };
-      // data starts once the network had time to converge (it still waits for ARP like any packet); all demands together
-      P.e.at(DATA_START + P.e.jitter(x.dev), tick);
-    }
-  });
+  // (also without a unicast demand: a multicast one's datagrams are counted at their receivers here)
   P.handlers.set('demand', (dev, l3, msg, pkt) => {
     const d = (msg.data || {}) as { demand?: string; source?: string };
     // multicast data: the members take it (multicast.ts)
@@ -1767,10 +1749,29 @@ export function installDemands(P: ProtocolSim): void {
     x.got++;
     x.last = P.e.now;
   });
+  if (!list.length) return;
+  P.bootHooks.push(() => {
+    for (const x of list) {
+      const tick = (): void => {
+        x.sent++;
+        const msg: Msg = { protocol: 'demand', type: 'Data', label: `Data ${x.label}`, detail: `demand ${x.id} (${x.label}): representative data packet ${x.sent} from ${x.dev} (${formatAddr(x.src)}) to ${formatAddr(x.dst)} — it shows the demand's way, not its ${bpsText(x.bps)}; ${demandRulesText(x.service)}`, data: { from: x.dev, demand: x.id, n: x.sent, source: formatAddr(x.src), ...(x.service ? { service: x.service } : {}) } };
+        const pkt = P.e.newPacket(x.src, x.dst, '', msg, []);
+        pkt.l4 = { ...x.l4 };
+        P.e.note('message', 'demand', x.dev, '', 'Data', '', msg.detail, P.e.now, msg);
+        if (x.multicast) {
+          const out = Array.from(P.sd(x.dev).l3.values()).find((l) => l.kind !== 'loopback' && l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, x.src) === 0)) || Array.from(P.sd(x.dev).l3.values()).find((l) => l.kind !== 'loopback');
+          if (out) P.e.send(x.dev, pkt, out);
+        } else P.e.send(x.dev, pkt);
+        P.e.after(x.every, tick);
+      };
+      // data starts once the network had time to converge (it still waits for ARP like any packet); all demands together
+      P.e.at(DATA_START + P.e.jitter(x.dev), tick);
+    }
+  });
   P.extraStatus.push((): SessionStatus[] =>
     list.map((x) => {
       const lost = x.sent - x.got;
-      return { protocol: 'demand', name: `${x.id}: ${x.dev} → ${formatAddr(x.dst)}`, device: x.dev, peer: '', state: x.multicast ? 'multicast' : x.got && P.e.now - x.last < 3 * x.every + 3000 ? 'Delivered' : x.sent ? 'Lost' : 'Waiting', detail: `${x.got} of ${x.sent} representative packets delivered${lost > 0 ? ` (${lost} lost or on their way)` : ''}; ${representativeText(x.bps, x.every, DEMAND_BYTES)}`, up: x.multicast || (x.got > 0 && P.e.now - x.last < 3 * x.every + 3000) };
+      return { protocol: 'demand', name: `${x.id}: ${x.dev} → ${formatAddr(x.dst)}`, device: x.dev, peer: '', state: x.multicast ? 'multicast' : x.got && P.e.now - x.last < 3 * x.every + 3000 ? 'Delivered' : x.sent ? 'Lost' : 'Waiting', detail: `${x.got} of ${x.sent} representative packets delivered${lost > 0 ? ` (${lost} lost or on their way)` : ''}; ${representativeText(x.bps, x.every, DEMAND_BYTES)}; ${demandRulesText(x.service)}`, up: x.multicast || (x.got > 0 && P.e.now - x.last < 3 * x.every + 3000) };
     }),
   );
 }
