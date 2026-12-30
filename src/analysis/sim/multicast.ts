@@ -2591,20 +2591,24 @@ export class Multicast {
   }
 
   /**
-   * Is a group in a device's membership table (an experiment's `member`)?
-   * A multicast router's is what it learned from the reports on its
-   * interfaces (igmpTable), a host's its own memberships (memberTable).
+   * Does a device know members of a group, and from which table: a multicast
+   * router what it learned from the reports on its interfaces (igmpTable),
+   * and any device the groups it joined itself, as a host (memberTable). A
+   * router that joined the group itself knows it from the second.
    * null: the device keeps neither (a switch, a router without PIM or IGMP).
    */
   memberKnown(dev: string, group: string): { table: 'router' | 'host'; present: boolean } | null {
     const a = parseAddress(group);
     const key = a ? formatAddr(a) : group;
     const own = Array.from(this.rifs.values()).filter((x) => x.dev === dev);
-    if (own.length) return { table: 'router', present: own.some((x) => x.groups.has(key)) };
     const joined = Array.from(this.hosts).filter(([k]) => k.slice(0, k.indexOf('|')) === dev);
+    if (own.some((x) => x.groups.has(key))) return { table: 'router', present: true };
+    if (joined.some(([, m]) => m.has(key))) return { table: 'host', present: true };
+    if (own.length) return { table: 'router', present: false };
     const sd = this.P.sd(dev);
-    if (!joined.length && (!sd || sd.routes || sd.bridge)) return null;
-    return { table: 'host', present: joined.some(([, m]) => m.has(key)) };
+    // (a server that routes for its containers is a host all the same)
+    if (!joined.length && (!sd || ((sd.routes || sd.bridge) && !sd.caps.host))) return null;
+    return { table: 'host', present: false };
   }
 
   /** Who queries each of a host's LANs: the last query it heard, or none heard (no querier reaches it). */
