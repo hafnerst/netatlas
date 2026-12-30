@@ -879,9 +879,10 @@ export class ExperimentRunner {
       }
       case 'member': {
         if (outside(o.target)) return out('indeterminate', `${o.target} is outside the experiment's scope`);
-        const tab = s.memberTable(o.target);
-        const present = tab.rows.some((r) => r.some((x) => x === o.group || x.indexOf(o.group as string) === 0));
-        return verdict(present ? 'present' : 'absent', `${o.group} ${present ? 'recorded' : 'not recorded'} at ${o.target}`);
+        const known = s.memberKnown(o.target, o.group as string);
+        if (!known) return out('indeterminate', `${o.target} keeps no table of group memberships: it is no multicast router and no host`);
+        const table = known.table === 'router' ? 'its IGMP / MLD membership table' : 'its own memberships';
+        return verdict(known.present ? 'present' : 'absent', `${o.group} ${known.present ? 'recorded' : 'not recorded'} at ${o.target} (${table})`);
       }
       case 'reach': {
         const c = checkCommunication(this.model, { from: o.target, to: o.to, service: o.service }, s.snapshot());
