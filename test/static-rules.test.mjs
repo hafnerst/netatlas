@@ -454,3 +454,39 @@ links: [{id: a, a: "pc:e", b: "r1:lan"}, {id: b, a: "r1:srv", b: "far:e"}]
   const c = checkCommunication(m, { from: 'pc', to: '2001:db8:2::80', service: 'icmp' }, s.snapshot());
   assert.deepEqual(c.trace.paths[0].hops.map((h) => h.device), ['pc', 'r1', 'far']);
 });
+
+test('a redundancy group’s virtual address as the destination is its active member’s, on both sides, and it answers from it', () => {
+  const VIP = (p, r0 = '{id: r0, type: router, interfaces: [{id: a, ip: ["10.0.2.1/24", "2001:db8:2::1/64"]}, {id: b, ip: ["10.0.1.4/24", "2001:db8:1::4/64"]}]}') => {
+    const member = (id, n, prio) => `  - {id: ${id}, type: router, protocols: {${p}: {}}, interfaces: [{id: e, ip: ["10.0.1.${n}/24", "2001:db8:1::${n}/64"], protocols: {${p}: {group: 1, virtual_ip: 10.0.1.1, virtual_ipv6: "2001:db8:1::1"${prio}}}}], routes: [{prefix: 10.0.2.0/24, via: 10.0.1.4}, {prefix: "2001:db8:2::/64", via: "2001:db8:1::4"}]}\n`;
+    return `netatlas: 1
+devices:
+  - {id: h, type: server, interfaces: [{id: e, ip: ["10.0.2.10/24", "2001:db8:2::10/64"]}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}, {prefix: "::/0", via: "2001:db8:2::1"}]}
+  - ${r0}
+${member('r1', 2, ', priority: 200')}${member('r2', 3, '')}  - {id: g, type: server, interfaces: [{id: e, ip: 10.0.1.20/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
+  - {id: sw, type: switch, unmanaged: true, interfaces: [p1, p2, p3, p4]}
+links: [{id: l0, a: "h:e", b: "r0:a"}, {id: l1, a: "r0:b", b: "sw:p1"}, {id: l2, a: "r1:e", b: "sw:p2"}, {id: l3, a: "r2:e", b: "sw:p3"}, {id: l4, a: "g:e", b: "sw:p4"}]
+relations: [{id: v, protocol: ${p}, endpoints: ["r1:e", "r2:e"]}]
+`;
+  };
+  const ends = (c) => c.trace.paths.map((p) => `${p.end.kind} ${p.end.device}`);
+  for (const p of ['vrrp', 'hsrp', 'glbp', 'carp']) for (const [from, to] of [['h', '10.0.1.1'], ['g', '10.0.1.1'], ['r2', '10.0.1.1'], ['h', '2001:db8:1::1']]) {
+    const x = both(VIP(p), from, to);
+    assert.deepEqual([x.ping, x.c.verdict, ends(x.c)], [true, 'satisfied', ['reached r1']], `${p}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+  }
+  // who holds it now, and nobody
+  const off = (...ids) => (s) => ids.forEach((id) => s.powerOff(id));
+  agreeNow([
+    ['the active member off: the other one', VIP('vrrp'), 'h', '10.0.1.1', off('r1'), true],
+    ['every member off', VIP('vrrp'), 'h', '10.0.1.1', off('r1', 'r2'), false, /the destination 10\.0\.1\.1 does not answer on b/],
+    ['an ordinary address whose device is off', VIP('vrrp'), 'h', '10.0.1.20', off('g'), false, /the destination 10\.0\.1\.20 does not answer on b/],
+  ]);
+  // an address no device has: the model can't say who is there (not reached, and not refused either)
+  assert.equal(checkCommunication(model(VIP('vrrp')), { from: 'h', to: '10.0.1.77', service: 'icmp' }).verdict, 'beyond');
+  // a stateless policy on the way back sees the virtual address, not the member's own
+  const row = (s, d) => ({ 's-ip': s, 'd-ip': d, 'p-type': 'ICMP', action: 'ACCEPT' });
+  const at = (src) => VIP('vrrp', `id: r0\n    type: router\n    interfaces: [{id: a, ip: 10.0.2.1/24}, {id: b, ip: 10.0.1.4/24}]\n${rowPolicy('deny', [row('10.0.2.10/32', '10.0.1.1/32'), row(src, '10.0.2.10/32')], ', stateful: false').trimEnd()}`);
+  for (const [src, works] of [['10.0.1.1/32', true], ['10.0.1.2/32', false]]) {
+    const x = both(at(src), 'h', '10.0.1.1');
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `answers permitted from ${src}: ${x.sim}; ${x.c.headline}`);
+  }
+});

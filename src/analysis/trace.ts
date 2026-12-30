@@ -258,6 +258,8 @@ export interface TraceRequest {
 export interface AnswerTo {
   /** the devices the request passed (routed, bridged, its ends), sorted */
   passed: string[];
+  /** the address the answer comes from, where it is none of its interface's own (a redundancy group's virtual address) */
+  source?: string;
   /** what was asked: its port is the answer's source port */
   service?: string;
   /** the request's source translations, the last one first: the address the answer comes to at a device, and what it becomes there */
@@ -275,7 +277,8 @@ export interface Trace {
   refused?: true;
   request: TraceRequest;
   source?: { device: string; iface?: string; address?: string; vrf: string };
-  dest?: { address: string; device?: string; iface?: string };
+  /** `virtual`: a redundancy group's virtual address, held by its active member */
+  dest?: { address: string; device?: string; iface?: string; virtual?: true };
   /** behind a port forward: the end the traffic really goes to, and the service asked there */
   inside?: { device?: string; iface?: string; address: string; service?: TraceService };
   /** the main path first, then the equal-cost alternatives */
@@ -382,7 +385,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   if (src.kind === 'address') {
     const a = parseAddress(src.address) as IpAddr;
     if (fam && a.version !== fam) return { ...out, error: `Source: ${src.address} is an IPv${a.version} address, not IPv${fam}` };
-    const owners = holders(model, a, ctx, null).filter((h) => vrfGiven === undefined || h.vrf === vrfGiven);
+    const owners = endHolders(model, a, ctx).filter((h) => vrfGiven === undefined || h.vrf === vrfGiven);
     if (!owners.length) return { ...out, error: `Source: ${src.address} is not an address of a device in the model${vrfGiven !== undefined ? ' in ' + vrfName(vrfGiven) : ''}` };
     srcDev = owners[0].device;
     srcIface = owners[0].iface;
@@ -395,15 +398,17 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   let destAddr: IpAddr | null = null;
   let destDev: string | undefined;
   let destIface: string | undefined;
+  let destVirtual = false;
   const srcFamilies = fam ? familiesOf(model, srcDev, srcIface, ctx).filter((v) => v === fam) : familiesOf(model, srcDev, srcIface, ctx);
   if (fam && !srcFamilies.length) return { ...out, error: `Source: ${srcIface !== undefined ? `${srcDev}:${srcIface}` : srcDev} has no IPv${fam} address` };
   if (dst.kind === 'address') {
     destAddr = parseAddress(dst.address);
     if (fam && destAddr && destAddr.version !== fam) return { ...out, error: `Destination: ${dst.address} is an IPv${destAddr.version} address, not IPv${fam}` };
-    const owners = destAddr ? holders(model, destAddr, ctx, null) : [];
+    const owners = destAddr ? endHolders(model, destAddr, ctx) : [];
     if (owners.length) {
       destDev = owners[0].device;
       destIface = owners[0].iface;
+      if (owners[0].virtual) destVirtual = true;
     }
   } else {
     destDev = dst.device;
@@ -417,6 +422,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   if (!destAddr) return { ...out, error: 'Destination: not an address' };
   const vrf = vrfGiven !== undefined ? vrfGiven : srcIface !== undefined ? ifaceVrf(model, srcDev, srcIface) : '';
   let pickedIface: string | undefined;
+  if (req.answer && req.answer.source !== undefined) srcAddr = parseAddress(req.answer.source) || undefined;
   if (!srcAddr) {
     const c = srcIface !== undefined ? connectedIn(model, srcDev, ctx).find((x) => x.iface === srcIface && x.addr.version === (destAddr as IpAddr).version) : pickAddress(model, srcDev, undefined, [(destAddr as IpAddr).version], vrf, ctx);
     if (c) {
@@ -432,6 +438,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   out.dest = { address: formatAddr(destAddr) };
   if (destDev !== undefined) out.dest.device = destDev;
   if (destIface !== undefined) out.dest.iface = destIface;
+  if (destVirtual) out.dest.virtual = true;
   if (destDev === srcDev) return { ...out, error: `Source and destination are the same device (${srcDev})` };
   // a container behind its host's NAT: from outside the host only at the host's address, on a published port
   let dnat: Dnat | undefined;
@@ -448,7 +455,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   if (srcAddr) w.src = srcAddr;
   w.srcDev = srcDev;
   // (the destination's device when it is certain: asked for as a device or an interface, or the one holder of its address)
-  if (destDev !== undefined && (dst.kind !== 'address' || holders(model, destAddr, ctx, null).length === 1)) w.destDev = destDev;
+  if (destDev !== undefined && (dst.kind !== 'address' || endHolders(model, destAddr, ctx).length === 1)) w.destDev = destDev;
   w.svc = svc;
   if (dnat) w.dnat = dnat;
   if (depthOf(req) > 0) w.transfer = true;
@@ -570,6 +577,7 @@ export function returnRequest(t: Trace): TraceRequest | null {
   const tunnels = tunnelsOn(t.paths);
   const answer: AnswerTo = { passed: Array.from(passed).sort(cmpStr), nat, tunnels, forwards: main ? forwardsOf(main) : [] };
   if (t.request.service) answer.service = t.request.service;
+  if (t.dest.virtual) answer.source = t.dest.address;
   // (behind a port forward the inside end answers, from the port asked there)
   const inside = answer.forwards.length ? t.inside : undefined;
   if (inside && inside.device !== undefined) {
@@ -661,7 +669,10 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
   if (before.length >= MAX_HOPS) return stop('too-long', `more than ${MAX_HOPS} hops`);
   const d = model.index.devices.get(at.device);
   if (!d) return stop('unresolved', `${at.device} is not in the model`);
-  const decision: Decision = lookup(model, at.device, at.vrf, w.dest, w.ctx);
+  let decision: Decision = lookup(model, at.device, at.vrf, w.dest, w.ctx);
+  // the virtual address of a redundancy group is its active member's own while it is active
+  const vip = decision.kind !== 'local' ? vipHere(w, at) : undefined;
+  if (vip) decision = { kind: 'local', entries: [], hops: [], unusable: [] };
   hop.why = explainDecision(model, at, w.dest, w.destText, decision, w.ctx);
   if (decision.kind === 'local' && w.dnat && w.dnat.host === at.device) return dnatHops(w, hop, before);
   // an answer at the device that translated its request: on to the address the source had there
@@ -693,7 +704,8 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     const open = natHere && at.ingress !== undefined ? forwardsAt(natHere, at.ingress, w.dest) : [];
     if (open.length) hop.notes.push(`${at.device} forwards ${open.slice(0, 4).join(', ')}${open.length > 4 ? ` and ${open.length - 4} more` : ''}: give the service to follow it there`);
     const own = connectedIn(model, at.device, w.ctx).find((c) => compareAddr(c.addr, w.dest) === 0);
-    hop.via = { kind: 'local', text: `${w.destText} is an address of ${at.device}${own ? ' (' + own.iface + ')' : ''}` };
+    const ownIface = own ? own.iface : vip ? vip.iface : undefined;
+    hop.via = { kind: 'local', text: `${w.destText} is ${vip ? 'a virtual' : 'an'} address of ${at.device}${ownIface !== undefined ? ' (' + ownIface + ')' : ''}` };
     // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
     if (before.length > 0 && at.ingress !== undefined) {
       const why = hop.why as HopWhy;
@@ -706,7 +718,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
       }
     }
     const hops = before.concat(hop);
-    return [{ hops, end: reachedEnd(hops, at.device, own ? own.iface : undefined) }];
+    return [{ hops, end: reachedEnd(hops, at.device, ownIface) }];
   }
   // only routers pass traffic on (the first hop sends its own)
   // (a container host forwards the traffic of its bridge networks — it came in on the bridge's interface — and the answers it translates back)
@@ -748,6 +760,11 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     }
   });
   return paths;
+}
+
+/** The redundancy group whose virtual address the walk goes to, when the device it is at is an active member of it (in the VRF it is in). */
+function vipHere(w: Walk, at: At): VirtualGateway | undefined {
+  return vipActives(w.model, w.dest, w.ctx).find((g) => g.device === at.device && ifaceVrf(w.model, g.device, g.iface) === at.vrf);
 }
 
 /** The device's port in the VRF that gets its address, and with it the default route, by PPPoE. */
@@ -877,6 +894,12 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
   }
   if (!next) {
     if (!h.gateway) {
+      // (an address of the model that no interface has now — its device is off, no member of its group is left — answers nobody)
+      const ans = nextHopAnswer(model, at.device, h.iface, target, w.ctx, 'the destination');
+      if (ans.known && !ans.ok) {
+        why.stop = ans.detail;
+        return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'unresolved', detail: ans.detail } }];
+      }
       const net = hop.networks[0];
       return [{ hops: before.concat(hop), end: { kind: 'delivered', device: at.device, network: net } }];
     }
@@ -1169,14 +1192,21 @@ function holders(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null
   return out.sort((x, y) => cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
 }
 
+/** Who has an address as the end of a path: the interfaces it is configured on, else the active member of the redundancy group whose virtual address it is (one per side of a group split by authentication). */
+function endHolders(model: Model, a: IpAddr, ctx: RoutingCtx): Array<Holder & { virtual?: true }> {
+  const own = holders(model, a, ctx, null);
+  if (own.length) return own;
+  return vipActives(model, a, ctx).map((g) => ({ device: g.device, iface: g.iface, vrf: ifaceVrf(model, g.device, g.iface), address: formatAddr(a), virtual: true as const }));
+}
+
 /**
  * Does a next hop answer a router on the segment of one of its interfaces (the router's ARP or neighbour
  * discovery, which is all it learns of it): an interface of another device holding the address, up and on that
  * segment now (or a redundancy group's virtual address with an active member). `known: false` when no device of
  * the model has the address at all (beyond the model: nothing to say). The router itself does not learn why a
- * next hop is silent; `detail` says it for the reader.
+ * next hop is silent; `detail` says it for the reader. The same holds for a destination on the interface's own network (`what`).
  */
-export function nextHopAnswer(model: Model, device: string, iface: string, gateway: IpAddr, ctx: RoutingCtx): { ok: boolean; known: boolean; detail: string } {
+export function nextHopAnswer(model: Model, device: string, iface: string, gateway: IpAddr, ctx: RoutingCtx, what = 'the next hop'): { ok: boolean; known: boolean; detail: string } {
   const own = model.index.interfaces.get(ifaceKey(device, iface));
   const conn = connectedIn(model, device, ctx).filter((c) => c.iface === iface);
   const outNet = conn.filter((c) => inPrefix(c.net, gateway)).sort((a, b) => b.net.prefix - a.net.prefix)[0] || conn[0];
@@ -1193,7 +1223,7 @@ export function nextHopAnswer(model: Model, device: string, iface: string, gatew
   const before = holders(model, gateway, {}, device);
   if (!now.length && !before.length && !vipHolder(model, gateway, {}, device)) return { ok: true, known: false, detail: '' };
   for (const o of before) if (!isUp(model, ctx, o.device, o.iface)) reasons.push(`${o.device}:${o.iface} is down`);
-  return { ok: false, known: true, detail: `the next hop ${formatAddr(gateway)} does not answer on ${iface}: ${reasons.length ? reasons.join('; ') : 'no interface with the address is up'}` };
+  return { ok: false, known: true, detail: `${what} ${formatAddr(gateway)} does not answer on ${iface}: ${reasons.length ? reasons.join('; ') : 'no interface with the address is up'}` };
 }
 
 /**
@@ -2369,7 +2399,7 @@ export interface EndpointChoice {
 export function endpointChoices(model: Model, end: TraceEnd, ctx: RoutingCtx = {}): EndpointChoice[] {
   if (end.kind === 'address') {
     const a = parseAddress(end.address);
-    return a ? holders(model, a, ctx, null).map((h) => ({ device: h.device, iface: h.iface, vrf: h.vrf, address: h.address, version: a.version })) : [];
+    return a ? endHolders(model, a, ctx).map((h) => ({ device: h.device, iface: h.iface, vrf: h.vrf, address: h.address, version: a.version })) : [];
   }
   const out: EndpointChoice[] = [];
   const order = ['loopback', 'physical', 'vnic', 'virtual', 'veth', 'tunnel', 'bridge'];
