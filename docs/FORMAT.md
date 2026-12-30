@@ -4649,6 +4649,11 @@ animation shows equal-cost paths sharing it equally.
 **Rules.** With a `service` the demand's packets carry that protocol and
 port, and every ruleset on their way decides them like other traffic, in the
 simulation as in the design report: a demand that a rule refuses is lost.
+A Security gateway that breaks the protocol decides it as a transfer: one to
+its listening port, from a source its rule permits, arrives at the gateway;
+anything else over TCP or UDP is refused. Where the rules can't decide it (a policy
+that isn't stated, a row by the source port), the report says "unknown" with
+the reason; the simulation passes what isn't evaluated and names the device.
 A demand to a multicast group can only be `udp/<port>`; routers and firewalls
 decide it where they route it. Without a `service` no rule is asked: the
 demand passes, and the simulation and the design report say "not checked

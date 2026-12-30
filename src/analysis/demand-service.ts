@@ -6,7 +6,10 @@
  * the service as its trace's; the simulation gives its packets the layer 4
  * header made here.
  */
-import { parseService } from './trace';
+import { capabilities } from '../model/capabilities';
+import { Device, Model } from '../model/types';
+import { profileAt } from './separation';
+import { Path, parseService } from './trace';
 
 /** A layer 4 header, as the simulation's packets have it (its L4). */
 export interface DemandL4 {
@@ -44,12 +47,31 @@ export function demandL4(service: string | undefined, version: 4 | 6, nth: numbe
   return { proto: 'udp', num: 17, sport: source, dport: s.port };
 }
 
+/**
+ * A Security gateway that breaks the protocol takes nothing but a transfer at one of its listening ports: why it refuses a
+ * demand's TCP or UDP elsewhere (null: a transfer profile listens there, or the device is no such gateway). Whether the
+ * profile's rule permits the source is decideBreak's, in the trace and in the simulation.
+ */
+export function noTransferAt(dev: Device, iface: string, proto: string, port: number | undefined): string | null {
+  const c = capabilities(dev);
+  if (!c.sessionBreak || !c.securityGateway || (proto !== 'tcp' && proto !== 'udp') || port === undefined || profileAt(dev, iface, proto, port)) return null;
+  return `${dev.id} is a protocol break and no transfer profile listens at ${iface} port ${port} (${proto.toUpperCase()}): it takes nothing there`;
+}
+
+/** Why a demand's path that arrives is refused all the same (noTransferAt); null when it is not. */
+export function refusedAtEnd(model: Model, p: Path, service: string | undefined): string | null {
+  const s = parseService(service);
+  const dev = p.end.kind === 'reached' ? model.index.devices.get(p.end.device) : undefined;
+  return s && typeof s !== 'string' && dev && p.end.kind === 'reached' && p.end.iface !== undefined ? noTransferAt(dev, p.end.iface, s.proto, s.port) : null;
+}
+
 /** Is a message a demand's that states its service, so that rules decide it? */
 export function ruledDemand(msg: { protocol: string; data?: unknown }): boolean {
   return msg.protocol === 'demand' && !!msg.data && !!(msg.data as { service?: string }).service;
 }
 
 /** How the simulation's texts say what decides a demand's packets. */
-export function demandRulesText(service: string | undefined): string {
-  return service ? `sent as ${service}, decided by the rules on its way` : DEMAND_NOT_CHECKED;
+export function demandRulesText(service: string | undefined, unevaluated: string[] = []): string {
+  if (!service) return DEMAND_NOT_CHECKED;
+  return `sent as ${service}, ${unevaluated.length ? `passed without a decision at ${unevaluated.join(', ')} (the rules there can't be evaluated)` : 'decided by the rules on its way'}`;
 }

@@ -12,7 +12,8 @@ const { trafficFlows } = load('analysis/traffic.js');
 const { Simulation } = load('analysis/sim/simulation.js');
 
 const NOT_CHECKED = /not checked against rules \(it states no service\)/;
-const row = (type, port) => `{id: cm-1, action: ACCEPT, p-type: ${type}, s-ip: ANY, d-ip: ANY${port ? `, d-port: "${port}"` : ''}}`;
+// (every field written: a row with a gap is not evaluated, and what passes it is not permitted)
+const row = (type, port) => `{id: cm-1, action: ACCEPT, dir: UNI, p-type: ${type}, s-host: ANY, s-ip: ANY, d-host: ANY, d-ip: ANY, ingress: ANY, egress: ANY, filter-group: all${type === 'ICMP' ? ', p-option-type: ANY, p-option-code: ANY' : ''}${port ? `, s-port: ANY, d-port: "${port}"` : ''}}`;
 
 const NET = (demand, { type = 'firewall', rows = [] } = {}) => `netatlas: 1
 devices:
@@ -20,7 +21,7 @@ devices:
   - id: f
     type: ${type}
     interfaces: [{id: e, ip: 10.1.0.1/24}, {id: g, ip: 10.2.0.1/24}]
-    policy: {enabled: true, default_action: deny}
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
     communication_matrix: [${rows.join(', ')}]
   - {id: b, type: server, interfaces: [{id: e, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
 links:
@@ -75,7 +76,7 @@ devices:
     type: ${type}
     interfaces: [{id: e, ip: 10.1.0.1/24}, {id: g, ip: 10.2.0.1/24}]
     protocols: {pim: {rp: 10.1.0.1}}
-    policy: {enabled: true, default_action: deny}
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
     communication_matrix: [${rows.join(', ')}]
   - {id: rx, type: server, interfaces: [{id: e, ip: 10.2.0.2/24, multicast: {join: [239.1.1.1]}}]}
 links:
@@ -125,4 +126,49 @@ test('the design report names a demand’s service, or that no rule was asked; w
   assert.match(cells(NET('', { rows: [row('UDP', 16384)] })), NOT_CHECKED);
   const none = cells(NET(''));
   assert.ok(none.includes('no path') && !NOT_CHECKED.test(none));
+});
+
+// a protocol break between two networks: its one rule permits the transfer from a, at 443
+const GATE = (demand, { to = '10.1.0.1', source = '10.1.0.2' } = {}) => NET(demand)
+  .replace(/  - id: f\n(?:    .*\n)+/, `  - id: f
+    type: security_gateway
+    interfaces: [{id: e, ip: 10.1.0.1/24}, {id: g, ip: 10.2.0.1/24}]
+    services: {separation: {implementation: protocol_break, domains: [{name: A, interfaces: [e]}, {name: B, interfaces: [g]}], directions: [{from: A, to: B}], profiles: [{id: p, type: https, listen: {interface: e, port: 443}, forward: {address: 10.2.0.2, port: 443}}], rules: [{id: r, from: A, to: B, source: ${source}, destination: 10.2.0.2, protocol: tcp, ports: "443", profile: p}]}}
+`)
+  .replace('destination: b', `destination: ${to}`);
+
+test('a Security gateway that breaks the protocol refuses a demand on both sides: from a source its rule doesn’t permit, at a port without a transfer profile, and through it', () => {
+  const cases = [
+    ['the permitted transfer', GATE(', service: tcp/443'), true],
+    ['another source', GATE(', service: tcp/443', { source: '10.1.0.99' }), false],
+    ['another port', GATE(', service: tcp/80'), false],
+    ['another protocol', GATE(', service: udp/443'), false],
+    ['through it', GATE(', service: tcp/443', { to: 'b' }), false],
+    ['a ping to the gateway itself', GATE(', service: icmp'), true],
+  ];
+  for (const [name, text, passes] of cases) {
+    const r = both(text);
+    assert.deepEqual([r.fits, r.flows, r.state], [passes, passes, passes ? 'Delivered' : 'Lost'], `${name}: ${r.detail}`);
+    if (!passes) assert.ok(r.log.some((e) => e.kind === 'drop' && e.device === 'f'), `f says why: ${name}`);
+  }
+});
+
+test('what the rules can’t decide is not claimed: a row by the source port and a policy that isn’t stated leave the report undecided; the simulation names the source port and the device', () => {
+  const result = (text) => {
+    const cap = capacityAnalysis(model(text));
+    return { ...cap.demands[0], all: cap.text };
+  };
+  const sport = NET(', service: udp/16384', { rows: [row('UDP', 16384).replace('s-port: ANY', 's-port: "1000"')] });
+  const a = result(sport);
+  assert.equal(a.connectivity, 'unknown');
+  assert.match(a.text, /^not decided whether the rules let it pass: f’s policy decides by the source port/);
+  assert.match(a.all, /, 1 not decided by the rules$/);
+  assert.ok(both(sport).log.some((e) => /representative data packet 1 from a \(10\.1\.0\.2, source port 40000\)/.test(e.detail)));
+  const unstated = NET(', service: udp/16384').replace(/    policy: .*\n    communication_matrix: .*\n/, '');
+  assert.equal(result(unstated).connectivity, 'unknown');
+  const s = both(unstated);
+  assert.equal(s.state, 'Delivered');
+  assert.match(s.detail, /; sent as udp\/16384, passed without a decision at f \(the rules there can't be evaluated\)$/);
+  // without a service nothing changes: no rule is asked
+  assert.equal(result(unstated.replace(', service: udp/16384', '')).connectivity, 'retained');
 });

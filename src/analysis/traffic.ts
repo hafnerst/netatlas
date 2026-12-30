@@ -28,6 +28,7 @@
 import { FailureResult } from './failure';
 import { virtualGateways } from './identity';
 import { RoutingCtx } from './routing';
+import { refusedAtEnd } from './demand-service';
 import { Hop, Path, Trace, declaredUnderlay, endText, isAsymmetric, returnRequest, tracePath, vipHolder } from './trace';
 import { protocolBase, relationStyle } from '../model/protocols';
 import { Model, Relation, relationDevices } from '../model/types';
@@ -358,7 +359,8 @@ function demandFlows(c: Ctx, id: string): Flow[] {
     p.hops.forEach((h, k) => {
       for (const t of hopTracks(c.model, h, p.hops[k + 1] ? p.hops[k + 1].device : undefined)) logical.push(t);
     });
-    const lost = p.end.kind === 'stopped';
+    const refused = refusedAtEnd(c.model, p, dm.service);
+    const lost = p.end.kind === 'stopped' || !!refused;
     const flow: Flow = {
       ...head,
       id: `dem:${dm.id}:${i}`,
@@ -370,9 +372,10 @@ function demandFlows(c: Ctx, id: string): Flow[] {
       physical: pathCables(c.model, p),
       state: lost ? 'lost' : 'up',
       devices,
-      pathText: `${devices.join(' → ')}: ${endText(p.end, dest)}`,
+      pathText: `${devices.join(' → ')}: ${refused || endText(p.end, dest)}`,
     };
     if (p.end.kind === 'stopped') flow.stop = { device: p.end.device, text: p.end.detail };
+    else if (refused) flow.stop = { device: devices[devices.length - 1], text: refused };
     // the way back, for the main path: the same devices in reverse, or another way (asymmetric routing)
     if (i === 0 && !lost) {
       const rq = returnRequest(tr);

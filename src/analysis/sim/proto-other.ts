@@ -13,7 +13,8 @@ import { simProfile } from '../../model/sim-profiles';
 import { bpsText, representativeText } from '../../model/speed';
 import { Relation, deviceInterfaces, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
-import { demandL4, demandRulesText } from '../demand-service';
+import { demandL4, demandRulesText, noTransferAt } from '../demand-service';
+import { profileAt } from '../separation';
 import { parseTraceEnd } from '../trace';
 import { encapStack } from '../trace';
 import { fmtSec } from './engine';
@@ -1717,7 +1718,7 @@ const DEMAND_BYTES = 1420;
 
 /** The model's demands: representative data packets from the source to the destination, more often for more bandwidth; delivered or lost. */
 export function installDemands(P: ProtocolSim): void {
-  type D = { id: string; label: string; dev: string; src: IpAddr; dst: IpAddr; every: number; sent: number; got: number; last: number; multicast: boolean; bps: number; service?: string; l4: L4 };
+  type D = { id: string; label: string; dev: string; src: IpAddr; dst: IpAddr; every: number; sent: number; got: number; last: number; multicast: boolean; bps: number; service?: string; l4: L4; unevaluated: string[] };
   const list: D[] = [];
   for (const dm of P.m.demands.slice().sort((a, b) => cmp(a.id, b.id))) {
     const se = parseTraceEnd(P.m, dm.source);
@@ -1733,8 +1734,22 @@ export function installDemands(P: ProtocolSim): void {
     // a multicast demand is a stream (multicast.ts)
     if (isMulticastIp(dstAddr)) continue;
     const ms = Math.round(Math.max(1000, Math.min(4000, 4000 / (1 + Math.log10(1 + dm.bps / 1e7)))));
-    list.push({ id: dm.id, label: dm.label || dm.id, dev, src: srcAddr, dst: dstAddr, every: ms, sent: 0, got: 0, last: -1, multicast: isMulticastIp(dstAddr), bps: dm.bps, service: dm.service, l4: demandL4(dm.service, dstAddr.version, list.length) });
+    list.push({ id: dm.id, label: dm.label || dm.id, dev, src: srcAddr, dst: dstAddr, every: ms, sent: 0, got: 0, last: -1, multicast: isMulticastIp(dstAddr), bps: dm.bps, service: dm.service, l4: demandL4(dm.service, dstAddr.version, list.length), unevaluated: [] });
   }
+  // a protocol break decides a demand that states its service as it decides a transfer: by the profile that listens there and its rule
+  const refusedByBreak = (dev: string, iface: string, pkt: Pkt, id: string): boolean => {
+    const l4 = pkt.l4;
+    if (!l4 || (l4.proto !== 'tcp' && l4.proto !== 'udp')) return false;
+    const d = P.sd(dev).dev;
+    const none = noTransferAt(d, iface, l4.proto, l4.dport);
+    if (none) {
+      P.e.note('drop', 'demand', dev, '', 'denied', '', `${none}: demand ${id} is refused`);
+      return true;
+    }
+    const at = profileAt(d, iface, l4.proto, l4.dport as number);
+    const r = at && P.e.sep.breakDecision(d, iface, pkt, at.profile.id);
+    return !!r && !r.ok;
+  };
   // (also without a unicast demand: a multicast one's datagrams are counted at their receivers here)
   P.handlers.set('demand', (dev, l3, msg, pkt) => {
     const d = (msg.data || {}) as { demand?: string; source?: string };
@@ -1745,7 +1760,8 @@ export function installDemands(P: ProtocolSim): void {
       return;
     }
     const x = list.find((q) => q.id === d.demand);
-    if (!x) return;
+    if (!x || (x.service && l3 && pkt && refusedByBreak(dev, l3.id, pkt, x.id))) return;
+    x.unevaluated = (x.service && msg.unevaluated) || [];
     x.got++;
     x.last = P.e.now;
   });
@@ -1754,7 +1770,7 @@ export function installDemands(P: ProtocolSim): void {
     for (const x of list) {
       const tick = (): void => {
         x.sent++;
-        const msg: Msg = { protocol: 'demand', type: 'Data', label: `Data ${x.label}`, detail: `demand ${x.id} (${x.label}): representative data packet ${x.sent} from ${x.dev} (${formatAddr(x.src)}) to ${formatAddr(x.dst)} — it shows the demand's way, not its ${bpsText(x.bps)}; ${demandRulesText(x.service)}`, data: { from: x.dev, demand: x.id, n: x.sent, source: formatAddr(x.src), ...(x.service ? { service: x.service } : {}) } };
+        const msg: Msg = { protocol: 'demand', type: 'Data', label: `Data ${x.label}`, detail: `demand ${x.id} (${x.label}): representative data packet ${x.sent} from ${x.dev} (${formatAddr(x.src)}${x.service && x.l4.sport !== undefined ? ', source port ' + x.l4.sport : ''}) to ${formatAddr(x.dst)} — it shows the demand's way, not its ${bpsText(x.bps)}; ${demandRulesText(x.service)}`, data: { from: x.dev, demand: x.id, n: x.sent, source: formatAddr(x.src), ...(x.service ? { service: x.service } : {}) } };
         const pkt = P.e.newPacket(x.src, x.dst, '', msg, []);
         pkt.l4 = { ...x.l4 };
         P.e.note('message', 'demand', x.dev, '', 'Data', '', msg.detail, P.e.now, msg);
@@ -1771,7 +1787,7 @@ export function installDemands(P: ProtocolSim): void {
   P.extraStatus.push((): SessionStatus[] =>
     list.map((x) => {
       const lost = x.sent - x.got;
-      return { protocol: 'demand', name: `${x.id}: ${x.dev} → ${formatAddr(x.dst)}`, device: x.dev, peer: '', state: x.multicast ? 'multicast' : x.got && P.e.now - x.last < 3 * x.every + 3000 ? 'Delivered' : x.sent ? 'Lost' : 'Waiting', detail: `${x.got} of ${x.sent} representative packets delivered${lost > 0 ? ` (${lost} lost or on their way)` : ''}; ${representativeText(x.bps, x.every, DEMAND_BYTES)}; ${demandRulesText(x.service)}`, up: x.multicast || (x.got > 0 && P.e.now - x.last < 3 * x.every + 3000) };
+      return { protocol: 'demand', name: `${x.id}: ${x.dev} → ${formatAddr(x.dst)}`, device: x.dev, peer: '', state: x.multicast ? 'multicast' : x.got && P.e.now - x.last < 3 * x.every + 3000 ? 'Delivered' : x.sent ? 'Lost' : 'Waiting', detail: `${x.got} of ${x.sent} representative packets delivered${lost > 0 ? ` (${lost} lost or on their way)` : ''}; ${representativeText(x.bps, x.every, DEMAND_BYTES)}; ${demandRulesText(x.service, x.unevaluated)}`, up: x.multicast || (x.got > 0 && P.e.now - x.last < 3 * x.every + 3000) };
     }),
   );
 }
