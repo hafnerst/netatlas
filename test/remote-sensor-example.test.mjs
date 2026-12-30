@@ -57,16 +57,40 @@ test('what the rules do not name is refused, in Trace path and in the simulation
   }
 });
 
-test('without IPsec the routers’ GRE has no other way: nothing internal crosses the internet in clear text', () => {
+test('without the tunnel the routers’ GRE has no other way: nothing internal crosses the internet in clear text', () => {
+  const inside = /\b10\.(60|70|255)\.\d+\.\d+ → 10\.|172\.31\.255\.\d+ → /;
+  // (IPsec itself; the cable that brings the station's GRE to its gateway; the station's gateway)
+  const broken = [['IPsec', (s) => s.fail('relation:ipsec-sites')], ['l-ps-gre', (s) => s.fail('link:l-ps-gre')], ['ps-vpn', (s) => s.powerOff('ps-vpn')]];
+  for (const [what, fail] of broken) {
+    const s = new Simulation(model);
+    s.runTo(60000);
+    const onInternet = () => s.events().filter((e) => e.device === 'inet' && e.what === 'routed');
+    assert.ok(onInternet().some((e) => /198\.51\.100\.2 → 203\.0\.113\.2/.test(e.detail)), `${what}: the encrypted packets cross it before`);
+    assert.ok(up(s, 'ps-rtr', 'ospf', 'cc-rtr'), `${what}: OSPF is up before`);
+    assert.notEqual(fail(s), false, what);
+    s.runTo(s.now + 120000);
+    assert.ok(!up(s, 'ps-rtr', 'ospf', 'cc-rtr'), `${what}: OSPF is lost`);
+    assert.deepEqual(onInternet().filter((e) => inside.test(e.detail)).map((e) => e.detail), [], what);
+  }
+});
+
+test('each router may ask the DNS service by UDP and by TCP; only the named hosts get the time from a router', () => {
+  const verdict = (from, to, service) => checkCommunication(model, { from, to, service }).verdict;
   const s = new Simulation(model);
   s.runTo(60000);
-  const inside = /\b10\.(60|70|255)\.\d+\.\d+ → 10\.|172\.31\.255\.\d+ → /;
-  const onInternet = () => s.events().filter((e) => e.device === 'inet' && e.what === 'routed');
-  assert.ok(onInternet().some((e) => /198\.51\.100\.2 → 203\.0\.113\.2/.test(e.detail)), 'the encrypted packets cross it');
-  assert.equal(s.fail('relation:ipsec-sites'), true);
-  s.runTo(s.now + 120000);
-  assert.ok(!up(s, 'ps-rtr', 'ospf', 'cc-rtr'), 'OSPF is lost with IPsec');
-  assert.deepEqual(onInternet().filter((e) => inside.test(e.detail)).map((e) => e.detail), []);
+  const denied = (from, to, port) => {
+    const n = s.events().length;
+    s.sendTest({ from, to, kind: 'tcp', port });
+    s.runTo(s.now + 2000);
+    return s.events().slice(n).some((e) => e.kind === 'drop' && e.device === from);
+  };
+  for (const [r] of SITES) {
+    // (nothing in the model listens on TCP 53: the rules let it out, the server refuses it)
+    assert.ok(!denied(`${r}-rtr`, 'ext-dns', 53), `${r}: TCP 53 leaves the router`);
+    assert.ok(denied(`${r}-rtr`, 'ext-dns', 54), `${r}: TCP 54 does not`);
+    assert.equal(verdict(`${r}-rtr`, 'ext-dns', 'udp/53'), 'satisfied');
+  }
+  for (const [from, to, want] of [['ps-flow', '10.60.10.1', 'satisfied'], ['cc-collector', '10.70.10.1', 'satisfied'], ['cc-calls', '10.70.20.1', 'satisfied'], ['cc-phone', '10.70.20.1', 'violated'], ['ps-phone', '10.60.20.1', 'violated']]) assert.equal(verdict(from, to, 'udp/123'), want, `${from}: time`);
 });
 
 test('its saved experiment passes, the same on every run', () => {
