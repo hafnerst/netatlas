@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { example, load, model, publicExampleNames, rowPolicy } from './helpers.mjs';
+import { example, load, model, publicExampleNames, cmRow, rowPolicy } from './helpers.mjs';
 
 const { checkCommunication } = load('analysis/communication.js');
 const { runChecks } = load('analysis/checks.js');
@@ -398,6 +398,28 @@ test('a tunnel’s packet is traffic to the device that ends it: its input rows 
     ['IP-in-IP refused by the end', ends('ipip', 'deny'), false, /r2 denies IP protocol 4 to itself/],
     ['IP-in-IP let in by the end', ends('ipip', 'allow'), true],
     ['GRE refused by the end', ends('gre', 'deny'), false, /r2 denies IP protocol 47 to itself/],
+  ]);
+});
+
+test('a tunnel inside a tunnel: the rows of a device decide every layer it sends or ends, and a stateful one knows the answer to each', () => {
+  // (the inner tunnel is carried by IPsec between the same addresses; the firewall permits ESP and IKE; `dev` has a group of its own)
+  const layered = (inner, dev, kind, stateful, rows = [], bind = 'bind: [{at: wan}], ') => TUNNEL(inner, [out('ESP'), back('ESP'), out('UDP', IKE), back('UDP', IKE)])
+    .replace('"r2:tun0"]}]', '"r2:tun0"], over: [s]}, {id: s, protocol: ipsec, endpoints: ["r1:wan", "r2:wan"]}]')
+    .replace(new RegExp(`(  - \\{id: ${dev}, .*)\\}\\n`), (_, d) => `${d}, policy: {enabled: true, default_action: allow, stateful: ${stateful}, filter_groups: [{name: own, kind: ${kind}, ${bind}default_action: deny}]}${rows.length ? `, communication_matrix: [${rows.map((f, k) => cmRow({ id: `cm-${k + 11}`, 'filter-group': 'own', ...f }).trim().slice(2)).join(', ')}]` : ''}}\n`);
+  const own = [out('ESP'), out('UDP', IKE)]; // what r2 lets in, or r1 lets out
+  agree([
+    // the opening end denies all input by default: its sessions let the answers in, the inner tunnel's too
+    ['GRE, stateful opener', layered('gre', 'r1', 'input', true, [], ''), true],
+    ['GRE, stateful opener, at its port', layered('gre', 'r1', 'input', true), true],
+    ['WireGuard, stateful opener', layered('wireguard', 'r1', 'input', true, [], ''), true],
+    // the other end needs a row for the inner tunnel, not only for ESP
+    ['GRE, no row for it', layered('gre', 'r2', 'input', true, own), false, /r2 denies IP protocol 47 to itself/],
+    ['GRE with its row', layered('gre', 'r2', 'input', true, own.concat(out('GRE'))), true],
+    ['IP-in-IP, no row for it', layered('ipip', 'r2', 'input', false, own), false, /r2 denies IP protocol 4 to itself/],
+    ['IP-in-IP with its row', layered('ipip', 'r2', 'input', false, own.concat(out('IPV4'))), true],
+    // so does an output group where the tunnel starts
+    ['GRE not let out', layered('gre', 'r1', 'output', true, own), false, /r1 denies IP protocol 47/],
+    ['GRE let out', layered('gre', 'r1', 'output', true, own.concat(out('GRE'))), true],
   ]);
 });
 

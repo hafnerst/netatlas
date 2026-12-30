@@ -338,6 +338,8 @@ interface Walk {
   outerNum?: number;
   /** its ports, when it has them: from and to the protocol's port, or by a client to it, or by its server back to the client */
   outerPorts?: OuterPorts;
+  /** the tunnel's layers inside the outer packet (GRE inside ESP): the rows of the device that sends or ends it decide each */
+  carried?: Walk[];
   /** what opening each tunnel met (openingOf), once per trace */
   openings?: Map<string, Opening>;
   /** the second leg of a protocol break: a transfer the gateway passes on, not a request of its own */
@@ -712,7 +714,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     if (before.length > 0 && at.ingress !== undefined) {
       const why = hop.why as HopWhy;
       if (w.outer) w.und = [];
-      const denied = networkPolicyDenied(w, d, at.ingress, '', hop.notes, { traffic: 'input' });
+      const denied = networkPolicyDenied(w, d, at.ingress, '', hop.notes, { traffic: 'input' }) || carriedDenied(w, d, at.ingress, '', hop.notes, 'input');
       takeUndecided(w, why);
       if (denied) {
         hop.via = { kind: 'none', text: denied };
@@ -854,7 +856,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     // (first: a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only)
     const held = w.svc && !w.outer && !w.transfer && !w.answer ? managementRefusal(model, at.device, h.iface, w.dest, w.svc.proto, w.svc.port) : null;
     if (w.outer) w.und = [];
-    const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
+    const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' }) || carriedDenied(w, dev, '', h.iface, hop.notes, 'output');
     takeUndecided(w, why);
     if (denied) {
       hop.via = { kind: 'none', text: denied };
@@ -1765,6 +1767,18 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
   return d.text;
 }
 
+/** What a device's own rows make of the layers inside a tunnel packet it sends or ends, as the simulation asks them for each. */
+function carriedDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[], traffic: 'input' | 'output'): string | null {
+  for (const c of w.carried || []) {
+    if (traffic === 'input' && !connectedIn(w.model, dev.id, w.ctx).some((x) => compareAddr(x.addr, c.dest) === 0)) continue;
+    c.und = w.und;
+    const denied = networkPolicyDenied(c, dev, inIface, outIface, notes, { traffic });
+    if (denied) return denied;
+    if (c.redir) return c.redir.text;
+  }
+  return null;
+}
+
 /**
  * An inline IDS/IPS's Inspection on the walk's traffic (analysis/inspection.ts, the matching the simulation uses): a
  * service its block list names is denied there. Without a service (and not an outer packet of a tunnel, which is no
@@ -2044,6 +2058,7 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
     const kept = opening.session && { tunnels: opening.session.tunnels, passed: opening.session.passed.filter((d) => sessionKept(model, d, opening.every)).concat(answers ? answers.passed : []) };
     const session = 'ports' in flow && flow.ports === 'to' ? undefined : opening.by === undefined ? answers : opening.by === device ? undefined : kept || answers;
     const inner = outerWalk(w, device, t, layers, outer, flow, session);
+    inner.carried = carriedWalks(w, device, t, farDevice, layers, session);
     const paths = walk(inner, { device, vrf: outer.vrf }, [], new Set());
     // (more equal-cost underlay paths than evaluated: their outcome is not known — said as the trace's own)
     if (inner.truncated) w.truncated = true;
@@ -2198,6 +2213,20 @@ function outerWalk(w: Walk, device: string, t: Interface, layers: EncapLayer[], 
   return inner;
 }
 
+/** The walks of a tunnel's layers below the outermost one: never walked, only decided by the rows of the device at each end. */
+function carriedWalks(w: Walk, device: string, t: Interface, farDevice: string, layers: EncapLayer[], session?: Walk['outerAnswer']): Walk[] | undefined {
+  if (layers.length < 2 || !anyFilter(w.model)) return undefined;
+  const out: Walk[] = [];
+  for (let k = 1; k < layers.length; k++) {
+    const part = layers.slice(0, k);
+    const ends = outerEnds(w.model, device, t, part);
+    if (!ends) continue;
+    const flow = outerFlow(w.model, device, farDevice, t, part, w.dest.version);
+    out.push(outerWalk(w, device, t, part, ends, flow, 'ports' in flow && flow.ports === 'to' ? undefined : session));
+  }
+  return out;
+}
+
 const FILTERS = new WeakMap<Model, boolean>();
 /** Can anything in the model deny a tunnel's own packets (once per model)? */
 function anyFilter(model: Model): boolean {
@@ -2237,6 +2266,7 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       if (!ti || !ends) return null;
       const f = flow(from, ti);
       const o = outerWalk(w, from, ti, layers, ends, f, session);
+      if (own) o.carried = carriedWalks(w, from, ti, to, layers, session);
       const paths = walk(o, { device: from, vrf: ends.vrf }, [], new Set());
       const there = paths.filter((p) => p.end.kind === 'reached' && p.end.device === to);
       const denied = paths.find((p) => p.end.kind === 'stopped' && p.end.reason === 'denied');
