@@ -14,8 +14,10 @@
 # exchange on TCP 4460, then NTP on UDP 123) and one DNS service. The sensor
 # and the servers take their time from their router.
 #
-# DNSSEC: the DNS zone is stated as signed (the attribute and label of the
-# DNS connections). NetAtlas shows that as stated: it verifies no signature.
+# DNSSEC: stated in the attribute and label of the DNS connections: the zone
+# is signed, and each router validates the answers itself, since they cross
+# the internet. NetAtlas shows that as stated: it verifies no signature.
+# Signed answers can be too large for UDP, so DNS is permitted by TCP too.
 # The lookup itself is simulated. An NTP client finds its server by the
 # server's DNS name in the model, without a query; the experiment sends one.
 #
@@ -26,9 +28,11 @@
 #     the internet DNS, NTS and NTP; from the internet nothing but answers.
 #     The sensor and the phones have no rule for each other.
 # Rows for IPsec and GRE say IPV4 between two exact addresses, not ESP or
-# GRE: Trace path can't decide a tunnel's packets by those protocols.
+# GRE: Trace path can't decide a tunnel's packets by those protocols. Real
+# gateways permit ESP and UDP 500 and 4500 only, real routers GRE only.
 # No gateway and no router has a default route: without the tunnel, GRE and
-# the sites' traffic have no way out and are never sent in clear text.
+# the sites' traffic have no way out and are never sent in clear text. Don't
+# add one: the missing route protects them, not the rules alone.
 #
 # Voice has a VLAN of its own at both sites. The phones' ports are access
 # ports in it: nothing is plugged in behind a phone, so no voice_vlan. A
@@ -372,8 +376,8 @@ devices:
         filter-group: to-router
         source: Remote site rules
       - id: cm-12
-        s-host: ps-telemetry
-        s-ip: 10.60.10.0/24
+        s-host: ps-flow
+        s-ip: 10.60.10.20/32
         s-port: ANY
         d-host: ps-rtr
         d-ip: 10.60.10.1/32
@@ -425,6 +429,21 @@ devices:
         ingress: ANY
         egress: INTERNET
         description: name resolution
+        filter-group: from-router
+        source: Remote site rules
+      - id: cm-40
+        s-host: ps-rtr
+        s-ip: 198.51.100.3/32
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 192.0.2.53/32
+        d-port: "53"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: INTERNET
+        description: name resolution, large (signed) answers
         filter-group: from-router
         source: Remote site rules
       - id: cm-16
@@ -565,7 +584,7 @@ devices:
               initiate: respond
               dpd_interval: 10
               dpd_retries: 3
-              dpd_action: restart
+              dpd_action: clear
               ike_lifetime: 28800
               ipsec_lifetime: 3600
     interfaces:
@@ -787,8 +806,8 @@ devices:
         filter-group: to-router
         source: Remote site rules
       - id: cm-31
-        s-host: cc-servers
-        s-ip: 10.70.10.0/24
+        s-host: cc-collector
+        s-ip: 10.70.10.20/32
         s-port: ANY
         d-host: cc-rtr
         d-ip: 10.70.10.1/32
@@ -802,8 +821,8 @@ devices:
         filter-group: to-router
         source: Remote site rules
       - id: cm-32
-        s-host: cc-voice
-        s-ip: 10.70.20.0/24
+        s-host: cc-calls
+        s-ip: 10.70.20.10/32
         s-port: ANY
         d-host: cc-rtr
         d-ip: 10.70.20.1/32
@@ -855,6 +874,21 @@ devices:
         ingress: ANY
         egress: INTERNET
         description: name resolution
+        filter-group: from-router
+        source: Remote site rules
+      - id: cm-41
+        s-host: cc-rtr
+        s-ip: 203.0.113.3/32
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 192.0.2.53/32
+        d-port: "53"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: INTERNET
+        description: name resolution, large (signed) answers
         filter-group: from-router
         source: Remote site rules
       - id: cm-36
@@ -1014,13 +1048,13 @@ relations:
     label: DNS, DNSSEC stated
     direction: unidirectional
     endpoints: ["ps-rtr:direct", ext-dns]
-    attrs: {dnssec: "stated: signed zone, validating resolver"}
+    attrs: {dnssec: "stated: signed zone; the router validates"}
   - id: dns-cc
     protocol: dns
     label: DNS, DNSSEC stated
     direction: unidirectional
     endpoints: ["cc-rtr:direct", ext-dns]
-    attrs: {dnssec: "stated: signed zone, validating resolver"}
+    attrs: {dnssec: "stated: signed zone; the router validates"}
   # the sensor's clock
   - {id: ntp-flow, protocol: ntp, direction: unidirectional, endpoints: [ps-flow, ps-rtr]}
 
@@ -1051,8 +1085,8 @@ expectations:
     service: udp/123
     enforce: boundary
     boundary: ps-rtr
-  - {id: time-station, name: The station's router has the external time by NTS, expect: timing, method: ntp, from: ps-rtr, to: ext-time1}
-  - {id: time-centre, name: The centre's router has the external time by NTS, expect: timing, method: ntp, from: cc-rtr, to: ext-time1}
+  - {id: time-station, name: The station's router has the external time, expect: timing, method: ntp, from: ps-rtr, to: ext-time1}
+  - {id: time-centre, name: The centre's router has the external time, expect: timing, method: ntp, from: cc-rtr, to: ext-time1}
 
 experiments:
   - id: uplink-outage
