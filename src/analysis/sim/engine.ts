@@ -3005,7 +3005,7 @@ export class Engine {
     if (every && every.anyProto && every.translationIp) {
       const to = every.translationIp;
       this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards ${formatAddr(pkt.dst)} to ${formatAddr(to)} (${every.id}, destination NAT, every protocol) (${pkt.msg.label})`, this.now, pkt.msg);
-      this.dnatWhole.set(`${dev}|${formatAddr(to)}|${formatAddr(pkt.src)}|${proto}`, pkt.dst);
+      if (!demonstrates(pkt.msg.protocol)) this.dnatWhole.set(`${dev}|${formatAddr(to)}|${formatAddr(pkt.src)}|${proto}`, pkt.dst);
       return { ...pkt, dst: to };
     }
     // a published port: on to the container (TCP and UDP); a NAT service's port forward: on to its inside address
@@ -3016,7 +3016,7 @@ export class Engine {
       if (r && to) {
         const toPort = r.translationPort !== undefined ? r.translationPort : dport;
         this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards port ${dport}/${pkt.l4.proto} to ${formatAddr(to)}:${toPort} (${r.id}, destination NAT) (${pkt.msg.label})`, this.now, pkt.msg);
-        if (pkt.l4.sport !== undefined) this.dnatTable.set(`${dev}|${formatAddr(to)}|${toPort}|${formatAddr(pkt.src)}|${pkt.l4.sport}`, { addr: pkt.dst, port: dport });
+        if (pkt.l4.sport !== undefined && !demonstrates(pkt.msg.protocol)) this.dnatTable.set(`${dev}|${formatAddr(to)}|${toPort}|${formatAddr(pkt.src)}|${pkt.l4.sport}`, { addr: pkt.dst, port: dport });
         return { ...pkt, dst: to, l4: { ...pkt.l4, dport: toPort } };
       }
       if (nat.state !== 'off' && dnatMeant(nat, pkt.dst)) this.natUnsimulated(dev, nat, pkt, true);

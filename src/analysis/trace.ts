@@ -147,6 +147,8 @@ export interface PortForward {
   port?: number;
   to: string;
   toPort?: number;
+  /** its row forwards the whole address, every protocol and port */
+  whole?: true;
 }
 
 export interface Hop {
@@ -648,6 +650,7 @@ function forwardOf(w: Walk, at: At): PortForward | null {
   const r = nat ? dnatFor(nat, at.ingress, w.dest, svc ? svc.proto : w.outer ? 'other' : '', svc && !(w.outer && w.outerPorts === 'server') ? svc.port : undefined) : null;
   if (!r || !r.translationIp) return null;
   const out: PortForward = { device: at.device, vrf: at.vrf, rule: r.id, address: w.destText, to: formatAddr(r.translationIp) };
+  if (r.anyProto) out.whole = true;
   if (svc && svc.port !== undefined) {
     out.port = svc.port;
     out.toPort = r.translationPort !== undefined ? r.translationPort : svc.port;
@@ -2142,8 +2145,9 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
     const asked = w.answer ? w.answer.tunnels : w.outerAnswer ? w.outerAnswer.tunnels : null;
     const answers = asked ? sessionOf(asked, farDevice, device) : undefined;
     const kept = opening.session && { ...opening.session, passed: opening.session.passed.filter((d) => sessionKept(model, d, opening.every)).concat(answers ? answers.passed : []) };
-    const session = 'ports' in flow && flow.ports === 'to' ? undefined : opening.by === undefined ? answers : opening.by === device ? undefined : kept || answers;
-    const inner = outerWalk(w, device, t, farDevice, layers, outer, flow, session);
+    const session = 'ports' in flow && flow.ports === 'to' ? addressOnly(answers) : opening.by === undefined ? answers : opening.by === device ? undefined : kept || answers;
+    const to = opening.heard && opening.by !== device && opening.heard.version === outer.dest.version ? opening.heard : outer.dest;
+    const inner = outerWalk(w, device, t, farDevice, layers, { ...outer, dest: to }, flow, session);
     inner.carried = carriedWalks(w, device, t, farDevice, layers, session);
     const paths = walk(inner, { device, vrf: outer.vrf }, [], new Set());
     // (more equal-cost underlay paths than evaluated: their outcome is not known — said as the trace's own)
@@ -2156,7 +2160,7 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
     for (const p of paths) {
       const v: TunnelStep = { layers, links: [], devices: [], networks: [], relations: [], underlay: p };
       if (p.end.kind === 'stopped' && (p.end.reason === 'denied' || p.end.reason === 'not-translated' || !declared || p.hops.length > 1)) {
-        v.stop = { reason: p.end.reason, detail: `the tunnel's outer packet (${inner.srcText || '?'} → ${formatAddr(outer.dest)}) ${p.end.reason === 'denied' ? 'is denied' : `does not get from ${device} to ${farDevice}`}: ${p.end.detail}` };
+        v.stop = { reason: p.end.reason, detail: `the tunnel's outer packet (${inner.srcText || '?'} → ${formatAddr(to)}) ${p.end.reason === 'denied' ? 'is denied' : `does not get from ${device} to ${farDevice}`}: ${p.end.detail}` };
         variants.push(v);
       } else if (p.end.kind === 'reached' && p.end.device === farDevice) {
         for (const h of p.hops) {
@@ -2212,6 +2216,8 @@ interface Opening {
   by?: string;
   /** that session: the devices its first packet passed, and the tunnels it took */
   session?: Walk['outerAnswer'];
+  /** where the other end sends all the tunnel's packets from then on: the address it heard the opening one from (undefined: to its configured destination) */
+  heard?: IpAddr;
   /** how often its packets renew it (ms) */
   every?: number;
   /** what the policies on the way of the exchange could not decide */
@@ -2266,6 +2272,12 @@ function sessionOf(tunnels: AnswerTo['tunnels'], from: string, to: string): NonN
   return { tunnels, passed: mine.reduce((l: string[], x) => l.concat(x.passed), []), nat: mine.length ? mine[0].nat : [], forwards: mine.length ? mine[0].forwards : [] };
 }
 
+/** What an answer from a port of its own (VXLAN) still has of its request's session: the forwards of a whole address, which ask for no port. */
+function addressOnly(s: Walk['outerAnswer']): Walk['outerAnswer'] {
+  const forwards = s ? s.forwards.filter((f) => f.whole) : [];
+  return s && forwards.length ? { tunnels: s.tunnels, passed: [], nat: [], forwards } : undefined;
+}
+
 /** The walk of an outer packet of a tunnel; `session`: it belongs to the one another packet opened. */
 function outerWalk(w: Walk, device: string, t: Interface, farDevice: string, layers: EncapLayer[], outer: OuterEnds, flow: OuterFlow, session?: Walk['outerAnswer']): Walk {
   const { model } = w;
@@ -2310,7 +2322,7 @@ function carriedWalks(w: Walk, device: string, t: Interface, farDevice: string, 
     const ends = outerEnds(w.model, device, t, part);
     if (!ends) continue;
     const flow = outerFlow(w.model, device, farDevice, t, part, w.dest.version);
-    out.push(outerWalk(w, device, t, farDevice, part, ends, flow, 'ports' in flow && flow.ports === 'to' ? undefined : session));
+    out.push(outerWalk(w, device, t, farDevice, part, ends, flow, 'ports' in flow && flow.ports === 'to' ? addressOnly(session) : session));
   }
   return out;
 }
@@ -2360,13 +2372,19 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
     const second = first === device ? farDevice : device;
     res.by = first;
     let session: Walk['outerAnswer'];
+    let heard: IpAddr | undefined;
+    let seen: IpAddr | undefined;
     for (const from of [first, second]) {
       const to = from === first ? second : first;
       const ti = from === device ? t : tunnelAt(model, rels[0] as Relation, from);
       const ends = ti && outerEnds(model, from, ti, layers);
       if (!ti || !ends) return null;
       const f = flow(from, ti);
-      const o = outerWalk(w, from, ti, to, layers, ends, f, session);
+      // (IKE, WireGuard and OpenVPN answer the address the first packet came from, the others the tunnel's destination)
+      // (one that goes to another address than the first packet came from belongs to no session a policy on the way knows)
+      const other = !!seen && !heard && compareAddr(seen, ends.dest) !== 0;
+      const elsewhere = !!heard && heard.version === ends.dest.version && compareAddr(heard, ends.dest) !== 0;
+      const o = outerWalk(w, from, ti, to, layers, elsewhere && heard ? { ...ends, dest: heard } : ends, f, other && session ? { ...session, passed: [] } : session);
       if (own) o.carried = carriedWalks(w, from, ti, to, layers, session);
       const paths = walk(o, { device: from, vrf: ends.vrf }, [], new Set());
       const there = paths.filter((p) => p.end.kind === 'reached' && p.end.device === to);
@@ -2377,9 +2395,9 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
         res.path = denied;
       }
       // (a NAT on the way that has no translation for it: the end behind it would have to open the tunnel)
-      const lost = paths.find((p) => p.end.kind === 'stopped' && p.end.reason === 'not-translated');
+      const lost = paths.find((p) => p.end.kind === 'stopped' && (elsewhere || p.end.reason === 'not-translated'));
       if (!there.length && !denied && lost && lost.end.kind === 'stopped' && !(own && from === first && first === device)) {
-        res.stop = { reason: 'not-translated', detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) does not get to ${to}: ${lost.end.detail}` };
+        res.stop = { reason: lost.end.reason, detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) does not get to ${to}: ${lost.end.detail}` };
         res.path = lost;
       }
       if (!there.length) return null;
@@ -2388,6 +2406,14 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
         res.partly = { layers, links: [], devices: [], networks: [], relations: [], underlay: denied, stop: { reason: 'denied', detail }, opening: true };
       }
       res.undecided = undecidedOn(there, res.undecided);
+      if (from === first) {
+        const nat = translationsOn(there[0])[0];
+        const roams = ['wireguard', 'openvpn'].indexOf(protocolBase(model.protocols, r.protocol)) >= 0;
+        seen = (nat && parseAddress(nat.address)) || o.src;
+        if (!own || roams) heard = seen;
+        // (WireGuard and OpenVPN send all their packets where the peer was last heard from)
+        if (own && roams && layers.length === 1) res.heard = heard;
+      }
       if (from === first) session = { tunnels: tunnelsOn(there), passed: Array.from(new Set(there.reduce((l: string[], p) => l.concat(devicesOn(p.hops)), []))), nat: translationsOn(there[0]), forwards: forwardsOf(there[0]) };
     }
     return session || null;

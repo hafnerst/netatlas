@@ -747,6 +747,10 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
   // a row for TCP and UDP translates no GRE: its packets keep the inside address, and nothing gets back
   const tcpUdp = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan}';
   ends([['GRE by a TCP,UDP row', NATTED('gre', { nat: tcpUdp, rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false]], [IN, OUT]);
+  // a port forward alone translates nothing on the way out: the answer goes to the inside address the far end heard, which has no route
+  const forward = (port) => `{id: nat-2, nat-type: DNAT, s-host: ANY, d-host: ANY, nat-ip: 198.51.100.2, nat-port: ${port}, translation-ip: 192.168.1.10, translation-port: ${port}, p-type: UDP, network-interface: wan}`;
+  const all = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];
+  for (const [p, port] of [['wireguard', 51820], ['openvpn', 1194]]) ends([[`${p}, a port forward without source NAT`, NATTED(p, { nat: forward(port), rows: all }), false, /does not get to c: fw has no route|no route to 192\.168\.1\.10/]], [IN, OUT]);
   // and the remedy names the way out
   const c = checkCommunication(model(NATTED('gre', { first: 's', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'c', to: 'srv', service: 'icmp' });
   assert.match(c.remedies.map((r) => r.text).join(' '), /Let the end behind the NAT open the tunnel/);
