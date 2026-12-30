@@ -843,7 +843,7 @@ function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): 
   const leased = leasedPort(w, at.device, at.vrf, w.dest.version);
   const waits = leased ? decision.unusable.find((x) => x.reason === 'unresolved' && x.entry.via && x.entry.iface === undefined) : undefined;
   if (waits && waits.entry.via) {
-    const r = end('runtime-route', `whether ${at.device} reaches the next hop ${formatAddr(waits.entry.via)} of its route to ${prefixText(waits.entry.net)} depends on the network ${leased} gets at runtime: a simulation or its snapshot knows it, the model alone doesn’t`);
+    const r = end('runtime-route', `whether ${at.device} reaches the next hop ${formatAddr(waits.entry.via)} of its route to ${prefixText(waits.entry.net)} depends on the address ${leased} gets at runtime: only a simulation or its snapshot knows it`);
     if (waits.entry.route) r[0].hops[r[0].hops.length - 1].via.route = routeRef(waits.entry.route);
     return r;
   }
@@ -867,7 +867,7 @@ function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): 
   // a PPPoE client's default route comes with its session: the model alone can't say that there is none
   const ppp = w.dest.version === 4 && !w.ctx.leases ? pppoePort(model, at.device, at.vrf) : undefined;
   if (ppp) return end('runtime-route', `the default route of ${at.device} comes with the PPPoE session of ${ppp}: a simulation or its snapshot knows it, the model alone doesn’t`);
-  if (leased) return end('runtime-route', `${at.device} has no written route to ${w.destText}, and ${leased} takes its address at runtime, with it perhaps a default route: a simulation or its snapshot knows it, the model alone doesn’t`);
+  if (leased) return end('runtime-route', `${at.device} has no written route to ${w.destText}, and ${leased} gets its address at runtime, perhaps with a default route: only a simulation or its snapshot knows it`);
   return end('no-route', `no route to ${w.destText} in ${vrfName(at.vrf)} of ${at.device}`);
 }
 
@@ -2883,7 +2883,7 @@ function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: H
   const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((r) => !!r);
   const open = !rule || rule.gaps.length ? protos.map((p) => natOpen(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((x) => !!x) : undefined;
   if (open) {
-    hop.natOpen = `whether ${dev.id} translates the source ${formatAddr(w.src)} is not known, ${open}; it is followed untranslated, as the simulation sends it`;
+    hop.natOpen = `whether ${dev.id} translates the source ${formatAddr(w.src)} is not known: ${open}. The trace goes on without a translation, as the simulation does`;
     if (!rule) hop.notes.push(`NAT not simulated: ${hop.natOpen}`);
   }
   if (!rule) return;

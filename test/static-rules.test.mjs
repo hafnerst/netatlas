@@ -829,6 +829,7 @@ test('a NAT row that can’t be evaluated is said in Trace path, and neither suc
     const x = both(text, 'c', 's');
     assert.deepEqual([x.ping, x.c.verdict], [ping, verdict], `${name}: ${x.sim}; ${x.c.headline}`);
     const open = verdict !== 'satisfied';
+    if (open) assert.match(x.c.headline, /whether hr translates the source 192\.168\.1\.10 is not known: .*\(.*\)\. The trace goes on without a translation, as the simulation does/, name);
     const notes = x.c.trace.paths.flatMap((p) => p.hops.flatMap((h) => h.notes)).join('\n');
     assert.equal(/NAT not simulated: whether hr translates/.test(notes), open, `${name}: ${notes}`);
     const fix = name === 'NAT not stated to be on' ? /^Turn hr’s NAT on or off/ : /^Complete the row nat-1 of hr’s NAT rules$/;

@@ -169,7 +169,7 @@ export function snatMeant(nat: NatFeature, inIface: string, outIface: string): b
 export function natOpen(nat: NatFeature, inIface: string, outIface: string, src: IpAddr, proto: string, dst?: IpAddr): string | null {
   if (nat.state === 'off' || src.version !== 4) return null;
   const decides = snatFor(nat, inIface, outIface, src, proto, dst);
-  if (decides) return decides.gaps.length ? `its NAT row ${decides.id} can't be evaluated: ${decides.gaps.join('; ')}` : null;
+  if (decides) return decides.gaps.length ? `its NAT row ${decides.id} can't be evaluated (${decides.gaps.join('; ')})` : null;
   const r = nat.rules.find(
     (x) =>
       x.type === 'SNAT' &&
@@ -180,7 +180,7 @@ export function natOpen(nat: NatFeature, inIface: string, outIface: string, src:
       (x.natIp ? compareAddr(x.natIp, src) === 0 : !x.natNet || inPrefix(networkOf(x.natNet), src)),
   );
   if (!r) return null;
-  return r.gaps.length ? `its NAT row ${r.id} can't be evaluated: ${r.gaps.join('; ')}` : `its NAT service does not say whether it is on (row ${r.id})`;
+  return r.gaps.length ? `its NAT row ${r.id} can't be evaluated (${r.gaps.join('; ')})` : `the model does not say whether its NAT is on (row ${r.id})`;
 }
 
 /** Is a destination NAT row that is not simulated (the row, or the whole NAT) written for this address? */
