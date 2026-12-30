@@ -50,6 +50,7 @@ const CATALOG_ENTRIES = [
   ['vme-rack.yaml', 'embedded'],
   ['lab-setup.yaml', 'embedded'],
   ['edge-router.yaml', 'wan'],
+  ['remote-sensor-site.yaml', 'wan'],
 ];
 const CATALOG = CATALOG_ENTRIES.map(([f]) => f);
 const badCategory = CATALOG_ENTRIES.filter(([, c]) => !CATEGORIES.some((x) => x.id === c)).map(([f]) => f);

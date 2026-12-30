@@ -357,6 +357,50 @@
   ],
   "scene": "dc860f8b532459d6"
  },
+ "remote-sensor-site.yaml physical": {
+  "positions": [
+   "cc-calls 694 750",
+   "cc-collector 143 750",
+   "cc-line 410 83",
+   "cc-phone 427 750",
+   "cc-rtr 285 301",
+   "cc-sw 410 542",
+   "cc-vpn 538 301",
+   "ext-dns 996 452",
+   "ext-time1 1258 452",
+   "ext-time2 1502 452",
+   "inet 1240 173",
+   "ps-flow 1889 977",
+   "ps-line 1889 83",
+   "ps-phone 1889 750",
+   "ps-rtr 1765 301",
+   "ps-sw 1889 542",
+   "ps-vpn 2018 301"
+  ],
+  "scene": "841e1828ecc50274"
+ },
+ "remote-sensor-site.yaml logical": {
+  "positions": [
+   "cc-calls 1428 885",
+   "cc-collector 143 877",
+   "cc-phone 1305 1410",
+   "cc-rtr 834 1018",
+   "cc-servers 469 933",
+   "cc-voice 1201 1106",
+   "cc-vpn 136 1706",
+   "ext-dns 1607 126",
+   "ext-time1 1940 135",
+   "ext-time2 1596 383",
+   "inet 1846 420",
+   "ps-flow 2247 1088",
+   "ps-phone 3400 815",
+   "ps-rtr 2717 1034",
+   "ps-telemetry 2489 1413",
+   "ps-voice 3097 927",
+   "ps-vpn 2254 1655"
+  ],
+  "scene": "c64a1b8b1ab8efe0"
+ },
  "timing-ptp.yaml physical": {
   "positions": [
    "drv-b 187 1084",
