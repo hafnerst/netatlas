@@ -51,6 +51,7 @@
  */
 import { leaseWaitText } from './lease-wait';
 import { IpAddr, parseAddress } from '../../model/ip';
+import { ruledDemand } from '../demand-service';
 import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
@@ -2568,7 +2569,8 @@ export class Transport {
     // firewall passes that control traffic. A protocol without ports (GRE, ESP, IGMP …) is decided by its protocol number
     // (to and from the device itself — its input, control-plane and output groups — nothing is exempt: a deny can break a routing adjacency)
     const local = !!ctx && (ctx.traffic === 'input' || ctx.traffic === 'output');
-    if (pkt.msg.protocol === 'demand' || (!local && linkScoped(pkt.dst))) return true;
+    // (a demand that states no service: no rule is asked — demand-service.ts)
+    if ((pkt.msg.protocol === 'demand' && !ruledDemand(pkt.msg)) || (!local && linkScoped(pkt.dst))) return true;
     const proto: 'tcp' | 'udp' | 'icmp' | 'other' = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
     const tab = this.fwTable(dev);
     // (a written policy says whether it is stateful; a firewall's sessions otherwise; a router's policy is stateless)

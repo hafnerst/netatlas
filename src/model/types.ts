@@ -1156,6 +1156,8 @@ export interface Demand {
   bandwidth: string;
   /** bits per second */
   bps: number;
+  /** what its packets are ("tcp/443", "udp/16384", "icmp"): the rules on the way decide them by it; none: no rule is asked */
+  service?: string;
   /** a traffic class, free text ("voice", "backup") */
   class?: string;
   description?: string;

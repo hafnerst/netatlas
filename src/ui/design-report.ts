@@ -31,6 +31,7 @@ import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { CLASS_TEXT as IC_CLASS_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { AddressingOverview, NetEntry, addressingOverview, countText } from '../analysis/addressing';
 import { metresText, partsLine, partsOf, splitName, totalLengthM } from '../model/cable-parts';
+import { DEMAND_NOT_CHECKED } from '../analysis/demand-service';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
 import { impliedConnections } from '../analysis/implied';
@@ -947,7 +948,7 @@ function demandsSection(model: Model): H.DocSection {
   const rows = byKey(
     cap.demands.filter((r) => r.demand.source === 'demand'),
     (r) => r.demand.id,
-  ).map((r) => [r.demand.label && r.demand.label !== r.demand.id ? [r.demand.label, ' ', H.span('muted', `(${r.demand.id})`)] : r.demand.id, r.ends || `${r.demand.from} → ${r.demand.to}`, bpsText(r.demand.bps), r.connectivity === 'retained' ? `${plural(r.paths, 'path')}` : r.connectivity === 'lost' ? H.span('bad', 'no path') : H.span('muted', 'unknown'), verdict(r.verdict), [r.text, r.perFlow ? [H.br(), r.perFlow] : '']]);
+  ).map((r) => [r.demand.label && r.demand.label !== r.demand.id ? [r.demand.label, ' ', H.span('muted', `(${r.demand.id})`)] : r.demand.id, [r.ends || `${r.demand.from} → ${r.demand.to}`, ...(r.demand.service ? [H.br(), r.demand.service] : r.connectivity === 'lost' ? [] : [H.br(), H.span('muted', DEMAND_NOT_CHECKED)])], bpsText(r.demand.bps), r.connectivity === 'retained' ? `${plural(r.paths, 'path')}` : r.connectivity === 'lost' ? H.span('bad', 'no path') : H.span('muted', 'unknown'), verdict(r.verdict), [r.text, r.perFlow ? [H.br(), r.perFlow] : '']]);
   const over = byKey(
     cap.loads.filter((l) => l.verdict !== 'fits'),
     (l) => l.resource.id,

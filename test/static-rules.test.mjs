@@ -332,3 +332,71 @@ relations: [{id: g, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"]}]
   const off = both(t(', stateful: false'), 'h1', 'h2');
   assert.deepEqual([off.ping, off.c.verdict], [false, 'violated'], `${off.sim}; ${off.c.headline}`);
 });
+
+// two sites joined by a tunnel whose own packets cross a firewall with these rows (the tunnel's first end: `ends`)
+const [T1, T2] = ['198.51.100.1/32', '203.0.113.1/32'];
+const TUNNEL = (protocol, rows, { ends = '"r1:tun0", "r2:tun0"', extra = '' } = {}) => `netatlas: 1
+title: t
+devices:
+  - {id: h1, type: server, interfaces: [{id: e, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: r1, type: router, interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: wan, ip: 198.51.100.1/30}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.1/30, source: wan, destination: 203.0.113.1}], routes: [{prefix: 203.0.113.0/30, via: 198.51.100.2}, {prefix: 10.2.0.0/24, via: 172.16.0.2}]}
+  - id: fw
+    type: firewall
+    interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
+${rowPolicy('deny', rows, extra)}  - {id: r2, type: router, interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 10.2.0.1/24}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.2/30, source: wan, destination: 198.51.100.1}], routes: [{prefix: 198.51.100.0/30, via: 203.0.113.2}, {prefix: 10.1.0.0/24, via: 172.16.0.1}]}
+  - {id: h2, type: server, interfaces: [{id: e, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: a, a: "h1:e", b: "r1:lan"}, {id: b, a: "r1:wan", b: "fw:a"}, {id: c, a: "fw:b", b: "r2:wan"}, {id: d, a: "r2:lan", b: "h2:e"}]
+relations: [${protocol ? `{id: g, protocol: ${protocol}, endpoints: [${ends}]}` : ''}]
+`;
+const out = (type, more = {}) => ({ 's-ip': T1, 'd-ip': T2, 'p-type': type, action: 'ACCEPT', ...more });
+const back = (type, more = {}) => ({ 's-ip': T2, 'd-ip': T1, 'p-type': type, action: 'ACCEPT', ...more });
+const IKE = { 'd-port': '500' };
+/** both answers for each case: [name, tunnel, does it work, what the static reason says when not] */
+const agree = (cases, pairs = [['h1', 'h2'], ['h2', 'h1']]) => {
+  for (const [name, text, works, why] of cases) for (const [from, to] of pairs) {
+    const x = both(text, from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+    if (why) assert.match(JSON.stringify([x.c.trace.paths, x.c.reverse && x.c.reverse.trace.paths]), why, `${name}, ${from} to ${to}`);
+  }
+};
+
+test('a tunnel’s own packets are decided by rows that name their protocol: ESP and GRE, with IKE beside ESP; another protocol’s row does not permit them', () => {
+  agree([
+    ['GRE by a GRE row', TUNNEL('gre', [out('GRE'), back('GRE')]), true],
+    ['GRE by an ESP row', TUNNEL('gre', [out('ESP'), back('ESP')]), false, /denies IP protocol 47/],
+    ['IP-in-IP by a GRE row', TUNNEL('ipip', [out('GRE'), back('GRE')]), false, /denies IP protocol 4:/],
+    ['IP-in-IP by an IPV4 row', TUNNEL('ipip', [out('IPV4'), back('IPV4')]), true],
+    ['a tunnel without a relation is GRE', TUNNEL('', [out('GRE'), back('GRE')]), true],
+    ['ESP and IKE', TUNNEL('ipsec', [out('ESP'), back('ESP'), out('UDP', IKE), back('UDP', IKE)]), true],
+    ['ESP without IKE', TUNNEL('ipsec', [out('ESP'), back('ESP')]), false, /denies udp\/500/],
+    ['IKE without ESP', TUNNEL('ipsec', [out('UDP', IKE), back('UDP', IKE)]), false, /denies IP protocol 50/],
+  ]);
+});
+
+test('who opens a tunnel decides what a stateful policy lets back: the first end of its relation, never the traffic traced through it', () => {
+  const r2first = { ends: '"r2:tun0", "r1:tun0"' };
+  const stateless = ', stateful: false';
+  agree([
+    ['GRE, the opening end permitted', TUNNEL('gre', [out('GRE')]), true],
+    ['GRE, only the other end permitted', TUNNEL('gre', [back('GRE')]), false, /tunnel g does not come up: r1 opens it|the tunnel's outer packet \(198.51.100.1/],
+    ['GRE opened by r2, r2 permitted', TUNNEL('gre', [back('GRE')], r2first), true],
+    ['GRE opened by r2, only r1 permitted', TUNNEL('gre', [out('GRE')], r2first), false, /tunnel g does not come up: r2 opens it|the tunnel's outer packet \(203.0.113.1/],
+    ['WireGuard, the opening end permitted', TUNNEL('wireguard', [out('UDP', { 'd-port': '51820' })]), true],
+    ['WireGuard, only the other end permitted', TUNNEL('wireguard', [back('UDP', { 'd-port': '51820' })]), false, /tunnel g does not come up: r1 opens it|the tunnel's outer packet \(198.51.100.1/],
+    ['IKE opened by r1, only r2 permitted', TUNNEL('ipsec', [out('ESP'), back('ESP'), back('UDP', IKE)]), false, /tunnel g does not come up: r1 opens it/],
+    ['IKE opened by r1, r1 permitted', TUNNEL('ipsec', [out('ESP'), back('ESP'), out('UDP', IKE)]), true],
+    ['IKE, a stateless policy without a row for the answer', TUNNEL('ipsec', [out('ESP'), back('ESP'), out('UDP', IKE)], { extra: stateless }), false, /udp\/500/],
+    ['a stateless policy needs both', TUNNEL('gre', [out('GRE')], { extra: stateless }), false],
+    ['a stateless policy with both', TUNNEL('gre', [out('GRE'), back('GRE')], { extra: stateless }), true],
+  ]);
+});
+
+test('a tunnel’s packet is traffic to the device that ends it: its input rows decide it before anything is taken out of it', () => {
+  // (the firewall permits all; r2's own input group is asked, stateless as a router's policy is)
+  const ends = (protocol, group) => TUNNEL(protocol, [out('IPV4'), back('IPV4')]).replace(/(  - \{id: r2, .*)\}\n/, `$1, policy: {enabled: true, default_action: allow, filter_groups: [{name: own, kind: input, default_action: ${group}}]}}\n`);
+  agree([
+    ['IP-in-IP refused by the end', ends('ipip', 'deny'), false, /r2 denies IP protocol 4 to itself/],
+    ['IP-in-IP let in by the end', ends('ipip', 'allow'), true],
+    ['GRE refused by the end', ends('gre', 'deny'), false, /r2 denies IP protocol 47 to itself/],
+  ]);
+});

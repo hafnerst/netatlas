@@ -102,3 +102,19 @@ test('its saved experiment passes, the same on every run', () => {
   assert.deepEqual(r.observations.map((o) => o.outcome), x.observations.map(() => 'satisfied'));
   assert.deepEqual(run(), r);
 });
+
+test('each of the tunnels’ own rows is needed or not as Trace path says: denied one by one, the readings pass exactly where the simulation delivers them', () => {
+  const text = example('remote-sensor-site.yaml');
+  // (cc's end opens both tunnels in the model; what a stateful gateway sent itself lets the answer in: cm-22 and cm-44)
+  for (const [id, works] of [['cm-2', false], ['cm-3', false], ['cm-42', false], ['cm-10', false], ['cm-23', false], ['cm-45', false], ['cm-4', true], ['cm-22', true], ['cm-44', true]]) {
+    const denied = text.replace(new RegExp(`(- id: ${id}\\n(?:        .*\\n)*?        action: )ACCEPT`), '$1DENY');
+    assert.notEqual(denied, text, id);
+    const m = validate.loadModel(denied).model;
+    const s = new Simulation(m);
+    s.runTo(40000);
+    const sent = s.sendTest({ from: 'ps-flow', to: 'cc-collector', kind: 'tcp', port: 9000 });
+    s.runTo(s.now + 6000);
+    const c = checkCommunication(m, { from: 'ps-flow', to: 'cc-collector', service: 'tcp/9000' });
+    assert.deepEqual([sent.ok, c.verdict], [works, works ? 'satisfied' : 'violated'], `${id}: ${sent.result}; ${c.headline}`);
+  }
+});

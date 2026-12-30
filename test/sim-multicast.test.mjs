@@ -423,6 +423,63 @@ test('a firewall routing multicast and its policy (static ↔ simulation): no po
   assert.ok(PO.notEvaluated(PO.policyDecision(mg, mg.index.devices.get('r2'), flow)));
 });
 
+test('a router’s rules decide a routed stream as they decide routed unicast, copy by copy at its exit, and so do a firewall’s (static ↔ simulation)', () => {
+  const PO = load('analysis/policy.js');
+  const flow = { src: { version: 4, bytes: [10, 1, 0, 10] }, dst: { version: 4, bytes: [239, 1, 1, 1] }, proto: 'udp', num: 17, dport: 5004, inIface: 'g0', outIface: 'g1' };
+  const row = (action, x = {}) => `{id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: group, d-ip: ${x.to || '239.1.1.1/32'}, d-port: "${x.port || 5004}", p-type: UDP, dir: UNI, action: ${action}, ingress: ${x.ingress || 'ANY'}, egress: ${x.egress || 'ANY'}, filter-group: all}`;
+  const pol = (def, rows, { enabled = 'true', dir = 'in', at = 'ANY' } = {}) => `\n    policy: {enabled: ${enabled}, default_action: ${def}, filter_groups: [{name: all, bind: [{at: ${at}, dir: ${dir}}]}]}\n    communication_matrix: [${rows.join(', ')}]`;
+  // r2 between the source and the receiver: g0 towards the source, g1 the receiver's network, g2 another router
+  const cases = [
+    ['no rows, deny', pol('deny', []), false],
+    ['a row permits the group', pol('deny', [row('ACCEPT')]), true],
+    ['a row permits another port', pol('deny', [row('ACCEPT', { port: 5005 })]), false],
+    ['a row permits another group', pol('deny', [row('ACCEPT', { to: '239.1.1.2/32' })]), false],
+    ['a row denies the group', pol('allow', [row('DENY')]), false],
+    ['permitted by its exit', pol('deny', [row('ACCEPT', { ingress: 'g0', egress: 'g1' })]), true],
+    ['permitted by another exit only', pol('deny', [row('ACCEPT', { ingress: 'g0', egress: 'g2' })]), false],
+    ['denied by its exit', pol('allow', [row('DENY', { egress: 'g1' })]), false],
+    ['denied by another exit only', pol('allow', [row('DENY', { egress: 'g2' })]), true],
+    ['a group bound where it leaves', pol('allow', [row('DENY')], { dir: 'out', at: 'g1' }), false],
+  ];
+  for (const type of ['router', 'firewall']) {
+    for (const [name, r2, passes] of cases) {
+      const text = NET({ r2 }).replace('  - id: r2\n    type: router', `  - id: r2\n    type: ${type}`);
+      const m = model(text);
+      assert.equal(PO.policyDecision(m, m.index.devices.get('r2'), flow).permit, passes, `static: ${type}, ${name}`);
+      const s = sim(text);
+      s.runTo(30000);
+      assert.equal(status(s, 'rxa member of 239.1.1.1').state === 'Receiving', passes, `simulated: ${type}, ${name}`);
+      const said = ev(s, (e) => e.kind === 'drop' && e.device === 'r2' && /r2 (drops|sends) multicast for 239\.1\.1\.1 from 10\.1\.0\.10.*: r2 denies udp\/5004/.test(e.detail)).length;
+      assert.equal(said >= 1, !passes || name === 'denied by another exit only' && said > 0, `said: ${type}, ${name}`);
+    }
+  }
+  // a disabled policy filters nothing; one that does not say whether it is enabled passes the stream, marked as unicast is
+  const plain = (r2) => {
+    const s = sim(NET({ r2 }));
+    s.runTo(30000);
+    return [status(s, 'rxa member of 239.1.1.1').state, ev(s, (e) => e.device === 'r2' && e.what === 'not evaluated').length > 0];
+  };
+  assert.deepEqual(plain(pol('deny', [], { enabled: 'false' })), ['Receiving', false]);
+  assert.deepEqual(plain('\n    policy: {default_action: deny}'), ['Receiving', true]);
+});
+
+test('rules and the way to the RP: a first-hop router that refuses the exit towards the RP registers nothing, and an RP that refuses the stream sends nothing down the shared tree', () => {
+  const rp3 = { r1pim: 'rp: 10.255.0.3', r2pim: 'rp: 10.255.0.3' };
+  const pol = (def, egress) => `\n    policy: {enabled: true, default_action: ${def}, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix: [{id: cm-1, s-host: ANY, s-ip: ANY, d-host: group, d-ip: 239.1.1.1/32, p-type: IPV4, dir: UNI, action: DENY, ingress: ANY, egress: ${egress}, filter-group: all}]`;
+  const run = (text) => {
+    const s = sim(text);
+    s.runTo(40000);
+    return { got: status(s, 'rxa member of 239.1.1.1').state === 'Receiving', registers: ev(s, (e) => e.device === 'r3' && /Register from the first-hop router/.test(e.detail) && /239\.1\.1\.1/.test(e.detail)).length, s };
+  };
+  const open = run(NET(rp3));
+  assert.deepEqual([open.got, open.registers > 0], [true, true]);
+  const first = run(NET({ ...rp3, r1: pol('allow', 'g2') }));
+  assert.deepEqual([first.got, first.registers], [false, 0], 'r1 refuses the exit towards the RP');
+  assert.ok(ev(first.s, (e) => e.device === 'r1' && /r1 sends multicast for 239\.1\.1\.1 from 10\.1\.0\.10 not out of g2: r1 denies/.test(e.detail)).length);
+  const atRp = run(NET(rp3).replace('logical_interfaces: [{id: lo0, type: loopback, ip: 10.255.0.3/32}]', (x) => x + pol('allow', 'ANY')));
+  assert.deepEqual([atRp.got, atRp.registers > 0], [false, true], 'the RP refuses the stream');
+});
+
 test('never routed: link-local groups and TTL 1; a router without PIM routes no multicast; a firewall only with passthrough; a cloud (a Layer 3 hop) passes no link-local Hellos', () => {
   const ttl = sim(NET({ src: '\n    simulation: {ttl: 1}' }));
   ttl.runTo(20000);
