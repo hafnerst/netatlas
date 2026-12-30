@@ -3329,15 +3329,20 @@ export class Engine {
     const more = (pkt.msg.unevaluated || []).filter((d) => marks.indexOf(d) < 0);
     if (more.length) inner.msg.unevaluated = marks.concat(more);
     // the tunnel interface of a relation the packet travels in (its key names it, whatever address NAT gave the peer), else
-    // the one whose destination is the outer source
+    // the one of that protocol whose destination is the outer source (one without a relation is GRE)
     const tunnels = Array.from(sd.l3.values()).filter((l) => l.kind === 'tunnel');
     let own: L3Iface | undefined;
     for (let k = pkt.rides.length - 1; k >= 0 && !own; k--) own = tunnels.find((l) => (tunnelRelation(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
-    const tun = own || tunnels.find((l) => this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || tunnels[0];
+    const speaks = (l: L3Iface): string => {
+      const r = tunnelRelation(this.model, dev, l.id);
+      return r ? this.base(r) : 'gre';
+    };
+    const isEnd = pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] as Array<{ device: string }> }).endpoints.some((e) => e.device === dev));
+    const tun = own || tunnels.find((l) => speaks(l) === pkt.encapProto && this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || (isEnd ? tunnels[0] : undefined);
     const heard = own && tunnelRelation(this.model, dev, own.id);
     if (heard) this.learnPeer(dev, heard.id, pkt);
     // (only an end of the tunnel takes anything out: a packet that merely reaches one of the device's addresses is not its own)
-    if (!tun && !pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] as Array<{ device: string }> }).endpoints.some((e) => e.device === dev))) {
+    if (!tun && !isEnd) {
       this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `dropped at ${dev}: it has no tunnel that ends this ${pkt.encap} packet from ${formatAddr(pkt.src)} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-routed' }, pkt) });
       return;
     }
