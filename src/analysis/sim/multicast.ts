@@ -1815,9 +1815,14 @@ export class Multicast {
     const d = this.P.m.index.devices.get(dev);
     if (!this.passthroughOnly(dev)) {
       const exits: Array<L3Iface | undefined> = Array.from(this.P.sd(dev).l3.values()).filter((o) => o.id !== l3.id && o.kind !== 'loopback');
-      const said = (exits.length ? exits : [undefined]).map((o) => this.mcDecision(dev, l3, pkt, o));
-      if (said.some((x) => !x || x.permit)) return false;
-      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${(said[0] as PolicyDecision).text}`);
+      let first: PolicyDecision | undefined;
+      for (const o of exits.length ? exits : [undefined]) {
+        const x = this.mcDecision(dev, l3, pkt, o);
+        // (one that permits is enough: with many interfaces every further one would cost each datagram)
+        if (!x || x.permit) return false;
+        if (!first) first = x;
+      }
+      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${(first as PolicyDecision).text}`);
       return true;
     }
     if (this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) === 'on') {

@@ -477,6 +477,32 @@ test('a stream passed by an INSPECT row is marked as not evaluated, as unicast i
   }
 });
 
+test('a permitted stream asks no more exits than it needs: a router with many interfaces decides as often as one with few', () => {
+  const { Multicast } = load('analysis/sim/multicast.js');
+  const own = Multicast.prototype.mcDecision;
+  const asked = (more) => {
+    const extra = Array.from({ length: more }, (_, i) => `{id: x${i}, ip: 10.99.${i}.1/24}`);
+    const text = NET({ r2: '\n    policy: {enabled: true, default_action: allow}' }).replace('{id: g0, ip: 10.0.12.2/30}', (g0) => [g0, ...extra].join(', '));
+    assert.equal((text.match(/id: x\d/g) || []).length, more);
+    const s = sim(text);
+    let n = 0;
+    Multicast.prototype.mcDecision = function (...x) {
+      if (x[0] === 'r2') n++;
+      return own.apply(this, x);
+    };
+    try {
+      s.runTo(30000);
+    } finally {
+      Multicast.prototype.mcDecision = own;
+    }
+    assert.equal(status(s, 'rxa member of 239.1.1.1').state, 'Receiving');
+    return n;
+  };
+  const few = asked(0);
+  assert.ok(few > 0);
+  assert.equal(asked(30), few);
+});
+
 test('rules and the way to the RP: a first-hop router that refuses the exit towards the RP registers nothing, and an RP that refuses the stream sends nothing down the shared tree', () => {
   const rp3 = { r1pim: 'rp: 10.255.0.3', r2pim: 'rp: 10.255.0.3' };
   const pol = (def, egress) => `\n    policy: {enabled: true, default_action: ${def}, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix: [{id: cm-1, s-host: ANY, s-ip: ANY, d-host: group, d-ip: 239.1.1.1/32, p-type: IPV4, dir: UNI, action: DENY, ingress: ANY, egress: ${egress}, filter-group: all}]`;
