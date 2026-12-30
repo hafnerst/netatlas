@@ -23,20 +23,24 @@
 #
 # The DMZ opens nothing towards the control level: the historian pushes, and
 # the engineering workstation fetches. The one way from the DMZ into a cell is
-# the jump host's remote desktop on an HMI, never a PLC. The cells open
-# nothing at all, so neither reaches the other.
+# the jump host's remote desktop on an HMI, never a PLC. But the HMI operates
+# its PLC, with no firewall between them: whoever holds the HMI's desktop can
+# operate the PLC. The cells open nothing at all, so neither reaches the other.
 #
 # Each firewall also has an input filter group that admits nothing: how the
 # firewalls themselves are managed isn't part of the example, and neither are
 # names, time and user accounts.
 #
-# OPC UA, RDP and the replication are names: NetAtlas simulates TCP requests
-# and answers on their ports, not the protocols themselves.
+# The HTTPS connections are drawn in the logical view. Remote maintenance, the
+# historian's collection and its copy are applications of the devices: they
+# start with the simulation, each to the application its peer names.
+# OPC UA and RDP are only names here: NetAtlas simulates TCP requests and
+# answers on their ports, not the protocols themselves.
 #
 # Analyze ▾ → Trace path… from office-pc to plc-1 stops at fw-office, from
-# plc-1 to plc-2 at fw-plant. Simulate ▾ → Start simulation…, then Network
-# events → Start application: the historian's collection and its copy, an
-# HMI's polling, or the remote maintenance in its two steps.
+# plc-1 to plc-2 at fw-plant. Simulate ▾ → Start simulation… shows the
+# permitted connections pass; Network events → Start application starts the
+# rest, such as an HMI's polling.
 netatlas: 1
 title: Segmented plant — office, industrial DMZ, control level and two cells
 description: |
@@ -51,11 +55,6 @@ groups:
   - {id: control, label: Site operations and control, kind: zone}
   - {id: cell-1, label: Cell 1, kind: zone}
   - {id: cell-2, label: Cell 2, kind: zone}
-
-protocols:
-  - {id: rdp, label: RDP, category: service, color: "#c2410c"}
-  - {id: replication, label: Replication, category: service, color: "#7c3aed"}
-  - {id: opc-ua, label: OPC UA, category: service, color: "#0f766e"}
 
 devices:
   - id: office-pc
@@ -77,7 +76,7 @@ devices:
     tier: 0
     services:
       applications:
-        - {id: remote, name: Remote maintenance, profile: tcp_client, peer: jump/desktop, interval: 10s}
+        - {id: remote, name: Remote maintenance, profile: tcp_client, peer: jump/desktop, interval: 10s, start: simulation_start}
         - {id: hand-in, name: Hand in patches, profile: tcp_client, peer: files/share}
     interfaces:
       - {id: eth0, ip: 10.10.0.20/24}
@@ -106,6 +105,7 @@ devices:
     policy:
       enabled: true
       default_action: deny
+      stateful: true
       filter_groups:
         - {name: levels, bind: [{at: ANY, dir: in}]}
         - {name: to-fw, kind: input, default_action: deny}
@@ -175,8 +175,8 @@ devices:
     services:
       applications:
         - {id: desktop, name: Remote desktop, profile: tcp_server, port: 3389}
-        - {id: to-cell-1, name: Maintenance of cell 1, profile: tcp_client, peer: hmi-1/desktop, interval: 10s}
-        - {id: to-cell-2, name: Maintenance of cell 2, profile: tcp_client, peer: hmi-2/desktop, interval: 10s}
+        - {id: to-cell-1, name: Maintenance of cell 1, profile: tcp_client, peer: hmi-1/desktop, interval: 10s, start: simulation_start}
+        - {id: to-cell-2, name: Maintenance of cell 2, profile: tcp_client, peer: hmi-2/desktop, interval: 10s, start: simulation_start}
     interfaces:
       - {id: eth0, ip: 10.20.0.10/24}
     routes:
@@ -222,6 +222,7 @@ devices:
     policy:
       enabled: true
       default_action: deny
+      stateful: true
       filter_groups:
         - {name: levels, bind: [{at: ANY, dir: in}]}
         - {name: to-fw, kind: input, default_action: deny}
@@ -332,9 +333,9 @@ devices:
     tier: 7
     services:
       applications:
-        - {id: collect-1, name: Collects from cell 1, profile: tcp_client, peer: plc-1/data, interval: 5s}
-        - {id: collect-2, name: Collects from cell 2, profile: tcp_client, peer: plc-2/data, interval: 5s}
-        - {id: copy, name: Copy to the DMZ, profile: tcp_client, peer: hist-copy/intake, interval: 5s}
+        - {id: collect-1, name: Collects from cell 1, profile: tcp_client, peer: plc-1/data, interval: 5s, start: simulation_start}
+        - {id: collect-2, name: Collects from cell 2, profile: tcp_client, peer: plc-2/data, interval: 5s, start: simulation_start}
+        - {id: copy, name: Copy to the DMZ, profile: tcp_client, peer: hist-copy/intake, interval: 5s, start: simulation_start}
     interfaces:
       - {id: eth0, ip: 10.30.0.10/24}
     routes:
@@ -451,14 +452,8 @@ networks:
 
 relations:
   - {id: r-report, protocol: https, label: Readings, endpoints: [office-pc, hist-copy], direction: unidirectional}
-  - {id: r-remote, protocol: rdp, label: Remote maintenance, endpoints: [maint-ws, jump], direction: unidirectional}
   - {id: r-hand-in, protocol: https, label: Patches, endpoints: [maint-ws, files], direction: unidirectional}
-  - {id: r-copy, protocol: replication, label: Historian's copy, endpoints: [historian, hist-copy], direction: unidirectional}
   - {id: r-fetch, protocol: https, label: Patches, endpoints: [eng-ws, files], direction: unidirectional}
-  - {id: r-jump1, protocol: rdp, label: Maintenance, endpoints: [jump, hmi-1], direction: unidirectional}
-  - {id: r-jump2, protocol: rdp, label: Maintenance, endpoints: [jump, hmi-2], direction: unidirectional}
-  - {id: r-collect1, protocol: opc-ua, label: Readings, endpoints: [historian, plc-1], direction: unidirectional}
-  - {id: r-collect2, protocol: opc-ua, label: Readings, endpoints: [historian, plc-2], direction: unidirectional}
 
 # The control room loses its power: the control level and its firewall. Both
 # cells run on by themselves, and the office still reads the copy.
@@ -476,7 +471,9 @@ expectations:
   - {id: collect1, name: The historian collects from cell 1, expect: available, from: historian/collect-1}
   - {id: collect2, name: The historian collects from cell 2, expect: available, from: historian/collect-2}
   - {id: copy-out, name: The historian fills its copy, expect: available, from: historian/copy}
+  - {id: patch-hand-in, name: Maintenance hands in patches at the DMZ, expect: available, from: maint-ws/hand-in}
   - {id: patch-in, name: Engineering fetches patches from the DMZ, expect: available, from: eng-ws/fetch}
+  - {id: eng-plc, name: Engineering reaches cell 1's PLC, expect: available, from: eng-ws/program}
   - id: office-no-plc
     name: The office can't reach a PLC
     expect: blocked
@@ -520,6 +517,21 @@ expectations:
     to: plc-1/data
     enforce: boundary
     boundary: fw-plant
+  - id: cell1-no-control
+    name: Cell 1 can't open the control level
+    expect: blocked
+    from: hmi-1
+    to: historian
+    service: tcp/443
+    enforce: boundary
+    boundary: fw-plant
+  - id: cell2-no-dmz
+    name: Cell 2 can't reach the DMZ
+    expect: blocked
+    from: plc-2
+    to: hist-copy/web
+    enforce: boundary
+    boundary: fw-plant
   - {id: cell-alone, name: Cell 1 runs without the control room, expect: available, from: hmi-1/poll, failure: [control-room]}
 
 # The control room is down for 60 s. The HMI goes on polling its PLC and the
@@ -544,9 +556,14 @@ experiments:
       - {of: app, target: poll, expect: delivered}
       - {of: app, target: report, expect: delivered}
 
-# The main connections between the levels, without the networks and routes.
+# What meets in the DMZ: the office and the control level each reach a server
+# there, and never each other.
 views:
-  - {id: connections, name: The main connections between the levels, view: logical, options: {networks: false, routes: false}}
+  - id: dmz-exchange
+    name: The exchange in the DMZ
+    view: logical
+    devices: [office-pc, maint-ws, hist-copy, files, eng-ws]
+    options: {networks: false, routes: false}
 
 # The logical view, one row per level; the firewalls are on the left.
 layout:
