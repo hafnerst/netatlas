@@ -54,6 +54,11 @@
   "withDiagrams": "8a129cd07c5f2abcbfdc8407cde1faa0",
   "cablePlan": "4fce49a336e2ebaa5f1b63ecb50a9c99"
  },
+ "remote-sensor-site.yaml": {
+  "report": "ebe7302c6b3b12aa17503e49738c9c0e",
+  "withDiagrams": "4e4375ae4b02d984770ca26ec84b05f5",
+  "cablePlan": "cd8bdddcbed90b4c5dece5b84f699057"
+ },
  "timing-ptp.yaml": {
   "report": "3e2143295c6f362e1f07035991366bf2",
   "withDiagrams": "8455ac0caabd0aa6062d19b4febaf430",
