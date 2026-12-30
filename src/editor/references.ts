@@ -7,7 +7,8 @@
  * A pattern is a path from the top of the file: `#` is a list item (the last `#` also matches a single value
  * written instead of the list), `*` any key, `{key}` (last) the mapping's key itself.
  */
-import { ROUTER_ID_KEY } from '../model/services';
+import { PARAMS } from '../analysis/sim/params';
+import { BUILTIN_SERVICES, ROUTER_ID_KEY } from '../model/services';
 import { parseAddress } from '../model/ip';
 import { scalarText } from '../validation/validate';
 import { YMap, YNode, strNode } from '../yaml/parse';
@@ -84,6 +85,28 @@ const RULES: Rule[] = [
   ...R('key', 'protocol', ...PROTOCOL_BLOCKS.map((b) => `${b}.{key}`)),
 ];
 
+/** The names of relation attributes that are read (beside the protocols' parameters): such a key is never a device's id. */
+const ATTR_NAMES: ReadonlySet<string> = new Set([
+  'group', 'rp', 'type', 'service-proto', 'upstream', 'peer-address', 'domain-id', 'preempt', 'reload-delay', 'primary', 'secondary',
+  ...BUILTIN_SERVICES.flatMap((x) => x.params.map((p) => p.key)),
+  ...PARAMS.filter((p) => p.level === 'relation').map((p) => p.yaml),
+]);
+
+/** The parameter keys the file's own protocols declare. */
+function ownParams(root: YMap): Set<string> {
+  const out = new Set<string>();
+  const list = root.entries.get('protocols')?.value;
+  for (const proto of list && list.kind === 'seq' ? list.items : []) {
+    const params = proto.kind === 'map' ? proto.entries.get('params')?.value : undefined;
+    for (const p of params && params.kind === 'seq' ? params.items : []) {
+      const key = p.kind === 'map' ? p.entries.get('key') : undefined;
+      const t = key && scalarText(key.value);
+      if (t) out.add(t);
+    }
+  }
+  return out;
+}
+
 /** The table as a tree over the path's segments, so a walk of the file only follows what a rule can match. */
 interface Trie {
   next: Map<string, Trie>;
@@ -154,6 +177,17 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
     return (e && scalarText(e.value)) || '';
   };
 
+  const own = ownParams(root);
+  /** an experiment's observation of a step (`of: send` or `app`): its bare target is an action's id, never an object's */
+  const stepId = (path: Path, t: string): boolean => {
+    if (path[0] !== 'experiments' || path[2] !== 'observe' || path[4] !== 'target' || t.indexOf('/') >= 0) return false;
+    let n: YNode | undefined = root.entries.get('experiments')?.value;
+    for (const k of path.slice(1, 4)) n = n && n.kind === 'seq' ? n.items[k as number] : n && n.kind === 'map' ? n.entries.get(k as string)?.value : undefined;
+    const of = n && n.kind === 'map' ? n.entries.get('of') : undefined;
+    const what = of && (scalarText(of.value) || '').trim().toLowerCase();
+    return what === 'send' || what === 'app';
+  };
+
   /** a binding of a VLAN filter group: its `at` is a VLAN number, never an interface */
   const atVlan = (path: Path): boolean => {
     if (path[3] !== 'filter_groups' || path[path.length - 1] !== 'at') return false;
@@ -167,6 +201,12 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
 
   /** the new text of one value, or null when it does not name what is asked for */
   const value = (form: Form, t: string, path: Path): ((newId: string, newIf?: string) => string) | null => {
+    if (stepId(path, t)) return null;
+    // a view's focus reads "link:l1" as the cable and "device:p1" as the device p1, whatever a device is called (model/views.ts focusRef)
+    const k = t.indexOf(':');
+    if (path[0] === 'views' && form === 'object' && k > 0 && ['network', 'group', 'link', 'relation', 'device'].indexOf(t.slice(0, k)) >= 0) {
+      return iface === undefined && t.slice(0, k) === kind && t.slice(k + 1) === id ? (newId) => `${kind}:${newId}` : null;
+    }
     // a bare interface id is no object's name, even when the two are written alike
     if (iface === undefined && (form === 'iface' || form === 'hostiface')) return null;
     if (iface !== undefined) {
@@ -198,8 +238,6 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
     const c = t.indexOf(':');
     if (form === 'object' && c > 0 && t.slice(0, c) === kind && t.slice(c + 1) === id) return (newId) => `${kind}:${newId}`;
     if (kind !== 'device') return null;
-    // a view's focus reads "link:l1" as the cable, whatever a device is called (model/views.ts focusRef)
-    if (path[0] === 'views' && c > 0 && ['network', 'group', 'link', 'relation'].indexOf(t.slice(0, c)) >= 0) return null;
     const sep = form === 'object' ? /[:/]/.exec(t) : c > 0 ? { index: c } : null;
     return sep && t.slice(0, sep.index) === id ? (newId) => newId + t.slice(sep.index) : null;
   };
@@ -231,6 +269,8 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
       if (r.kinds.indexOf(kind) < 0 || (!q.layout && r.pattern.indexOf('layout.') === 0)) continue;
       const suffix = key.length > id.length + 1 && key.endsWith('.' + id) && r.pattern.indexOf('relations.') === 0;
       if (!same(key) && !suffix) continue;
+      // (an attribute of the relation, not a device's id that happens to be written like it)
+      if (!suffix && r.pattern === 'relations.#.attrs.{key}' && (ATTR_NAMES.has(key) || own.has(key))) continue;
       out.push({
         path,
         write: (newId) => {

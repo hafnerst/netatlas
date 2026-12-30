@@ -204,3 +204,51 @@ test('a name shared by a device and a port is renamed only as what was renamed',
   assert.match(e.exportText(), /target: "link:l1"/);
   assert.match(e.exportText(), /b: "box:eth0"/);
 });
+
+// A device "d" beside cables, a relation's attributes, an experiment's steps and a view's focus that are written like it.
+const ALIKE = (d, extra) => `netatlas: 1
+devices:
+  - {id: ${d}, type: router, protocols: {ospf: {router_id: 10.0.0.1}}, interfaces: [{id: l1, ip: 10.0.0.1/24}]}
+  - {id: p1, type: router, protocols: {ospf: {router_id: 10.0.0.2}}, interfaces: [{id: eth0, ip: 10.0.0.2/24}]}
+links:
+  - {id: l1, a: "${d}:l1", b: "p1:eth0"}
+${extra}`;
+const alike = (d, extra) => {
+  const doc = ModelDoc.fromText(ALIKE(d, extra), 'alike.yaml', 'file').doc;
+  doc.maintainLayout = () => {};
+  assert.deepEqual(doc.result.errors.map((e) => e.message), []);
+  return doc;
+};
+const rename = (doc, id, to) => doc.renameEntity('device', doc.entities('device').find((e) => e.id === id).index, to);
+const focus = (t) => `views:\n  - {id: v1, name: V, view: physical, focus: {target: "${t}"}}\n`;
+
+test('a relation\u2019s attribute named like a device keeps its name', () => {
+  const extra = 'relations:\n  - {id: o, protocol: ospf, endpoints: ["cost:l1", "p1:eth0"], attrs: {area: 0, cost: 10}}\n';
+  const d = alike('cost', extra);
+  rename(d, 'cost', 'box');
+  assert.match(d.exportText(), /attrs: \{area: 0, cost: 10\}/);
+  assert.match(d.exportText(), /endpoints: \["box:l1", "p1:eth0"\]/);
+  // a value written per device is still renamed
+  const e = alike('cost', extra.replace('area: 0, cost: 10', 'area: 0, cost: {cost: 10, p1: 20}, hello.cost: 5'));
+  rename(e, 'cost', 'box');
+  assert.match(e.exportText(), /cost: \{box: 10, p1: 20\}, hello\.box: 5/);
+});
+
+test('an experiment\u2019s observation of a step names the step, not a device written like it', () => {
+  const d = alike('steer', 'experiments:\n  - id: e\n    name: E\n    duration: 30s\n    actions:\n      - {id: steer, at: 0s, do: send, target: steer, to: p1}\n    observe:\n      - {of: send, target: steer, expect: delivered}\n');
+  rename(d, 'steer', 'box');
+  assert.match(d.exportText(), /\{id: steer, at: 0s, do: send, target: box, to: p1\}/);
+  assert.match(d.exportText(), /\{of: send, target: steer, expect: delivered\}/);
+  assert.deepEqual(d.result.errors.concat(d.result.warnings).map((e) => e.message), []);
+});
+
+test('a view\u2019s focus "kind:id" is never read as a device and its port', () => {
+  const a = alike('device', focus('device:p1'));
+  rename(a, 'device', 'box');
+  assert.match(a.exportText(), /target: "device:p1"/);
+  const b = alike('link', focus('link:l1'));
+  const dev = b.entities('device').find((e) => e.id === 'link').index;
+  b.renameInterface(b.interfaceEntries(dev).find((i) => i.id === 'l1').path, 'wan');
+  assert.match(b.exportText(), /target: "link:l1"/);
+  assert.match(b.exportText(), /a: "link:wan"/);
+});
