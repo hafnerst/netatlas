@@ -656,3 +656,14 @@ test('a row about a device’s own traffic that can’t be decided leaves the ch
     assert.deepEqual([c.verdict, marked], [want, want === 'indeterminate'], `${type}, ${kind}, ${from} to ${to}: ${c.headline}`);
   }
 });
+
+test('DENY_REDIRECT in an input or output group sends the device’s own traffic out of its port on both sides: it does not arrive', () => {
+  const x = { action: 'DENY_REDIRECT', egress: 'x' };
+  for (const type of ['firewall', 'router']) for (const [kind, from, to] of [['input', 'a', '10.1.0.1'], ['output', 'f', '10.2.0.2'], ['input', 'a', '10.2.0.1']]) {
+    const r = both(OWN(kind, x, type), from, to);
+    assert.deepEqual([r.ping, r.c.verdict], [false, 'violated'], `${type}, ${kind}, ${from} to ${to}: ${r.sim}; ${r.c.headline}`);
+    assert.match(JSON.stringify(r.c.trace.paths), /redirected out of x to c:e/);
+  }
+  // (to the end the port leads to, a redirect is a way there)
+  assert.deepEqual([both(OWN('output', x), 'f', '10.3.0.2')].map((r) => [r.ping, r.c.verdict]), [[true, 'satisfied']]);
+});

@@ -722,6 +722,11 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
         why.stop = denied;
         return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
       }
+      if (w.redir) {
+        const r = w.redir;
+        w.redir = undefined;
+        return redirectHops(w, hop, r, before, new Set(seen).add(key));
+      }
     }
     const hops = before.concat(hop);
     return [{ hops, end: reachedEnd(hops, at.device, ownIface) }];
@@ -863,6 +868,11 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       why.policy.push(denied);
       why.stop = denied;
       return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
+    }
+    if (w.redir) {
+      const r = w.redir;
+      w.redir = undefined;
+      return redirectHops(w, hop, r, before, seen);
     }
   }
   const target = h.gateway || w.dest;
