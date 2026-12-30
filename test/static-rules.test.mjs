@@ -948,3 +948,22 @@ relations: [{id: v, protocol: ${p}, endpoints: ["s1:t", "s2:t", "hub:t1", "hub:t
     assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `${p}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
   }
 });
+
+test('two clients behind one NAT with a tunnel each to one gateway: WireGuard, OpenVPN and L2TP answer the port each was heard from', () => {
+  const client = (k) => `  - {id: c${k}, type: endpoint, interfaces: [{id: e, ip: 192.168.1.1${k}/24}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.1${k}/24, source: e, destination: 203.0.113.2}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}, {prefix: 10.20.0.0/24, interface: t}]}\n`;
+  const text = (p) => `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+${client(1)}${client(2)}  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+  - {id: hr, type: router, services: {nat: {enabled: true}}, interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 192.168.1.1/24}], nat_rules: [{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}]}
+  - {id: gw, type: router, interfaces: [{id: wan, ip: 203.0.113.2/30}, {id: lan, ip: 10.20.0.1/24}], logical_interfaces: [{id: t1, type: tunnel, source: wan, destination: 203.0.113.1}, {id: t2, type: tunnel, source: wan, destination: 203.0.113.1}], routes: [{prefix: 10.250.0.11/32, interface: t1}, {prefix: 10.250.0.12/32, interface: t2}]}
+  - {id: srv, type: server, interfaces: [{id: e, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}
+links: [{id: a, a: "c1:e", b: "sw:p1"}, {id: b, a: "c2:e", b: "sw:p2"}, {id: c, a: "hr:lan", b: "sw:p3"}, {id: d, a: "hr:wan", b: "gw:wan"}, {id: f, a: "gw:lan", b: "srv:e"}]
+relations: [{id: v1, protocol: ${p}, endpoints: ["c1:t", "gw:t1"]}, {id: v2, protocol: ${p}, endpoints: ["c2:t", "gw:t2"]}]
+`;
+  for (const p of ['wireguard', 'openvpn', 'l2tp']) for (const [from, to] of [['c1', 'srv'], ['c2', 'srv'], ['srv', 'c1:t'], ['srv', 'c2:t']]) {
+    const x = both(text(p), from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `${p}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+  }
+});

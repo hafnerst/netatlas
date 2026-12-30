@@ -2380,7 +2380,7 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       const ends = ti && outerEnds(model, from, ti, layers);
       if (!ti || !ends) return null;
       const f = flow(from, ti);
-      // (IKE, WireGuard and OpenVPN answer the address the first packet came from, the others the tunnel's destination)
+      // (IKE, WireGuard, OpenVPN and L2TP answer the address the first packet came from, the others the tunnel's destination)
       // (one that goes to another address than the first packet came from belongs to no session a policy on the way knows)
       const other = !!seen && !heard && compareAddr(seen, ends.dest) !== 0;
       const elsewhere = !!heard && heard.version === ends.dest.version && compareAddr(heard, ends.dest) !== 0;

@@ -1091,7 +1091,7 @@ export class ProtocolSim implements Protocols {
     // a peer's packets that arrive from another address than its own were translated on the way (NAT): the answers go there,
     // as a server answers a translated client, and the NAT translates them back
     if (pkt && !pkt.encap && !pkt.layer && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
-    // IKE, WireGuard and OpenVPN answer the port a message came from, too: a NAT may have given it another
+    // IKE, WireGuard, OpenVPN and L2TP answer the port a message came from, too: a NAT may have given it another
     if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || followsPeer(s.profile.id))) {
       s.x.replyPort = pkt.l4.sport;
       this.e.learnPeer(s.dev, s.rel.id, s.local.l3.id, pkt);
