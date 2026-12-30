@@ -182,7 +182,8 @@ test('A16: a tunnel whose source gets its address at runtime is not claimed to w
 
 test('A5, A16: every session of the public examples comes up, but for the named ones; Hamburg survives the loss of its internet link over LTE', () => {
   // (test traffic, and what has no other end in the model)
-  const KNOWN = { 'edge-router.yaml': ['NTP edge1'] };
+  // (the sensor's first readings fail while the tunnel comes up, and a repeated run counts as up only without a failure)
+  const KNOWN = { 'edge-router.yaml': ['NTP edge1'], 'remote-sensor-site.yaml': ['ps-flow/readings: Flow readings'] };
   let n = 0;
   for (const name of publicExampleNames) {
     const s = new Simulation(model(example(name)));

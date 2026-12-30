@@ -62,7 +62,7 @@ import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
-import { FIRST_EXAMPLE, exampleInfo, findExample } from './examples';
+import { FIRST_EXAMPLE, exampleGroups, exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
@@ -774,8 +774,12 @@ export class App {
     if (show) {
       const menu = entry.closest('.dropdown') as HTMLElement | null;
       if (menu) this.keepInWindow(menu);
-      // a menu that scrolls (a short window, or many entries) shows the whole submenu that was just opened
-      if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') sub.scrollIntoView({ block: 'nearest' });
+      // a menu that scrolls (a short window, or many entries) shows the whole submenu that was just opened; one taller than
+      // the menu starts under its entry, which stays in view at the top, so that a second press closes it again
+      if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') {
+        if (sub.offsetHeight + entry.offsetHeight > menu.clientHeight) entry.scrollIntoView({ block: 'start' });
+        else sub.scrollIntoView({ block: 'nearest' });
+      }
       if (focus) {
         const first = sub.querySelector('button:not(:disabled)') as HTMLElement | null;
         if (first) first.focus();
@@ -3186,26 +3190,39 @@ export class App {
   }
 
   private fillExamples(): void {
-    // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
+    // by category, each group named by its heading; the headings are no entries, so the arrow keys pass over them
     const menu = this.$('menu-examples');
-    EXAMPLES.forEach((ex, i) => {
-      const info = exampleInfo(ex);
-      menu.appendChild(
-        el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
-          el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
-          el(this.doc, 'span', { class: 'mi-hint mi-state' }),
-          info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
-        ]),
-      );
-    });
-    // the start screen's picker names each example by its title
+    const groups = exampleGroups();
+    for (const g of groups) {
+      const headId = 'ex-cat-' + g.id;
+      const box = el(this.doc, 'div', { class: 'ex-group', role: 'group', 'aria-labelledby': headId }, [
+        el(this.doc, 'div', { id: headId, class: 'ex-cat', role: 'presentation' }, [g.label]),
+      ]);
+      for (const { example: ex, index } of g.items) {
+        // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
+        const info = exampleInfo(ex);
+        box.appendChild(
+          el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(index), title: `Open the example ${ex.name}` }, [
+            el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
+            el(this.doc, 'span', { class: 'mi-hint mi-state' }),
+            info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
+          ]),
+        );
+      }
+      menu.appendChild(box);
+    }
+    // the start screen's picker names each example by its title, under the same headings
     // (and the empty-model card's)
     for (const pick of [this.$('start-example'), this.$('ec-example')]) {
-      EXAMPLES.forEach((ex, i) => {
-        const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
-        const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [(title || ex.name) + (ex.name === FIRST_EXAMPLE ? ' (start here)' : '')]));
-      });
+      for (const g of groups) {
+        const box = el(this.doc, 'optgroup', { label: g.label });
+        for (const { example: ex, index } of g.items) {
+          const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
+          const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
+          box.appendChild(el(this.doc, 'option', { value: String(index) }, [(title || ex.name) + (ex.name === FIRST_EXAMPLE ? ' (start here)' : '')]));
+        }
+        pick.appendChild(box);
+      }
     }
   }
 

@@ -364,6 +364,11 @@ dialog#modal.palette-dialog .modal-btns { display: none; }
 .dropdown.menu .mi-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dropdown.menu > .menu-sep { height: 1px; padding: 0; margin: 4px 2px; background: var(--border); }
 .dropdown.menu > .menu-title { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* the examples by category: a heading (not an entry) in the style of the menus' other headings, and a line between the groups */
+#menu-examples .ex-group + .ex-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+#menu-examples .ex-cat { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* the arrow keys that reach a group's first example bring its heading into view with it */
+#menu-examples .ex-cat + button { scroll-margin-top: 32px; }
 /* ux2-menus: an example is its title (cut with an ellipsis when the menu is narrower) and "open · modified" when it is the open one, with a one-line subtitle under them */
 #menu-examples button { flex-wrap: wrap; }
 #menu-examples button .mi-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }

@@ -446,7 +446,7 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or **Load
-   example** for one of the fourteen built-in examples. New to NetAtlas? **New
+   example** for one of the built-in examples. New to NetAtlas? **New
    here? First steps** on the start screen opens a manual chapter that builds a
    small network step by step; *Private house* is a good example to begin with.
 4. **Explore, analyze or simulate**: switch between **Physical** and **Logical**
@@ -470,7 +470,45 @@ part of the HTML file and works offline.
 
 ### Choose an example
 
-All fourteen are listed in [examples/README.md](examples/README.md). Three good
+The built-in examples are grouped by the kind of network they show, in
+**File → Open example** and in the pickers of the start screen:
+
+**Home and campus.** One building or site and the services its users need: Wi-Fi, VLANs, address assignment, name resolution.
+
+- [`private-house.yaml`](examples/private-house.yaml): three floors, a DSL modem/router with PPPoE, Wi-Fi networks on VLANs
+- [`small-office.yaml`](examples/small-office.yaml): one firewall, one switch, Wi-Fi, a NAS and phones; staff, voice and guests apart
+- [`enterprise-campus.yaml`](examples/enterprise-campus.yaml): three tiers, controller-managed Wi-Fi, a forward proxy, the campus services
+
+**WAN and remote sites.** Sites joined over networks someone else runs: tunnels, dynamic routing, the edge router and its rules.
+
+- [`enterprise-wan.yaml`](examples/enterprise-wan.yaml): HQ and two branches over VPN tunnels, dynamic routing, two providers
+- [`edge-router.yaml`](examples/edge-router.yaml): one branch router with everything a device configuration has; the model for *Export device configuration…*
+- [`remote-sensor-site.yaml`](examples/remote-sensor-site.yaml): a flow sensor and a phone reach their control centre by GRE over IPsec, with a VPN gateway and a router at each site; NTS time and DNS from the internet
+
+**Data center and cloud.** Where the servers run: a routed fabric, virtual machines and containers, public clouds.
+
+- [`datacenter-evpn.yaml`](examples/datacenter-evpn.yaml): a spine/leaf fabric with EVPN/VXLAN
+- [`virtualization.yaml`](examples/virtualization.yaml): a hypervisor cluster, virtual machines and containers
+- [`hybrid-cloud.yaml`](examples/hybrid-cloud.yaml): a data centre joined to an AWS VPC and an Azure VNet
+
+**Security boundaries.** What may cross between networks of different trust, and what enforces it.
+
+- [`dmz-services.yaml`](examples/dmz-services.yaml): a firewall with VPN and NAT, an IPS, a reverse proxy and a load balancer
+- [`cross-domain.yaml`](examples/cross-domain.yaml): a Security gateway that breaks the protocol between two domains
+
+**Industrial and timing.** Control networks and the exact time and position they depend on.
+
+- [`ot-network.yaml`](examples/ot-network.yaml): a PLC and an HMI behind a protocol gateway, a passive IDS, MQTT
+- [`segmented-plant.yaml`](examples/segmented-plant.yaml): office, industrial DMZ, control level and two cells, separated by firewalls
+- [`timing-ptp.yaml`](examples/timing-ptp.yaml): PTP grandmasters, a boundary and a transparent clock
+- [`gnss-timing-position.yaml`](examples/gnss-timing-position.yaml): civil GPS and MilGPS receivers, PTP and NTP, position data over serial and IP
+
+**Embedded and lab systems.** Buses, serial lines, signals and power beside the IP network.
+
+- [`vme-rack.yaml`](examples/vme-rack.yaml): a VME crate with its backplane, fabric, 1553, CAN, serial and USB beside Ethernet
+- [`lab-setup.yaml`](examples/lab-setup.yaml): a motion test bench: signals, power and adapters around a small network
+
+[examples/README.md](examples/README.md) describes each one in detail. Three good
 places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |

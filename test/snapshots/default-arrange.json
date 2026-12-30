@@ -357,6 +357,135 @@
   ],
   "scene": "dc860f8b532459d6"
  },
+ "remote-sensor-site.yaml physical": {
+  "positions": [
+   "cc-calls 694 750",
+   "cc-collector 143 750",
+   "cc-line 410 83",
+   "cc-phone 427 750",
+   "cc-rtr 285 301",
+   "cc-sw 410 542",
+   "cc-vpn 538 301",
+   "ext-dns 996 452",
+   "ext-time1 1258 452",
+   "ext-time2 1502 452",
+   "inet 1240 173",
+   "ps-flow 1889 977",
+   "ps-line 1889 83",
+   "ps-phone 1889 750",
+   "ps-rtr 1765 301",
+   "ps-sw 1889 542",
+   "ps-vpn 2018 301"
+  ],
+  "scene": "841e1828ecc50274"
+ },
+ "remote-sensor-site.yaml logical": {
+  "positions": [
+   "cc-calls 1428 885",
+   "cc-collector 143 877",
+   "cc-phone 1305 1410",
+   "cc-rtr 834 1018",
+   "cc-servers 469 933",
+   "cc-voice 1201 1106",
+   "cc-vpn 136 1706",
+   "ext-dns 1607 126",
+   "ext-time1 1940 135",
+   "ext-time2 1596 383",
+   "inet 1846 420",
+   "ps-flow 2247 1088",
+   "ps-phone 3400 815",
+   "ps-rtr 2717 1034",
+   "ps-telemetry 2489 1413",
+   "ps-voice 3097 927",
+   "ps-vpn 2254 1655"
+  ],
+  "scene": "c64a1b8b1ab8efe0"
+ },
+ "segmented-plant.yaml physical": {
+  "positions": [
+   "cell1-sw 214 1659",
+   "cell2-sw 690 1659",
+   "control-sw 1184 1659",
+   "dmz-sw 708 829",
+   "eng-ws 1071 1867",
+   "files 482 1037",
+   "fw-office 708 561",
+   "fw-plant 708 1343",
+   "hist-copy 708 1037",
+   "historian 1315 1867",
+   "hmi-1 101 1867",
+   "hmi-2 577 1867",
+   "jump 934 1037",
+   "maint-ws 577 115",
+   "office-pc 839 115",
+   "office-sw 708 322",
+   "plc-1 327 1867",
+   "plc-2 803 1867"
+  ],
+  "scene": "620ecc10b284bf78"
+ },
+ "segmented-plant.yaml logical": {
+  "positions": [
+   "eng-ws 1683 1448",
+   "files 1435 673",
+   "fw-office 955 709",
+   "fw-plant 1028 1383",
+   "hist-copy 1804 673",
+   "historian 1991 1448",
+   "hmi-1 111 1524",
+   "hmi-2 891 2172",
+   "jump 1435 934",
+   "maint-ws 1140 132",
+   "net-cell1 682 1421",
+   "net-cell2 1016 1743",
+   "net-control 1361 1478",
+   "net-dmz 1079 1016",
+   "net-office 958 387",
+   "office-pc 1497 132",
+   "plc-1 370 1524",
+   "plc-2 1150 2172"
+  ],
+  "scene": "3292d711a9b1f8d1"
+ },
+ "small-office.yaml physical": {
+  "positions": [
+   "ap 1526 754",
+   "fw 1526 108",
+   "isp 259 143",
+   "laptop 1379 968",
+   "nas 1644 535",
+   "pc1 773 535",
+   "pc2 2280 535",
+   "phone1 1139 535",
+   "phone2 1914 535",
+   "printer 1404 535",
+   "sip 135 392",
+   "sw 1526 321",
+   "visitor 1745 968",
+   "web 406 392"
+  ],
+  "scene": "3cfaebe0ebed568b"
+ },
+ "small-office.yaml logical": {
+  "positions": [
+   "fw 1167 340",
+   "guest 1484 136",
+   "isp 107 353",
+   "laptop 1840 115",
+   "nas 1380 965",
+   "pc1 2331 115",
+   "pc2 922 1205",
+   "phone1 1302 1205",
+   "phone2 1611 1205",
+   "printer 835 911",
+   "sip 387 345",
+   "staff 1129 724",
+   "visitor 1960 1199",
+   "voice 897 77",
+   "web 112 609"
+  ],
+  "scene": "83527aa2236b2fef"
+ },
  "timing-ptp.yaml physical": {
   "positions": [
    "drv-b 187 1084",

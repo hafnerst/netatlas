@@ -8,7 +8,7 @@
  * the three can't drift apart.
  */
 import type { App } from './app';
-import { EXAMPLES } from '../generated/examples';
+import { exampleGroups } from './examples';
 import { STRATEGIES, STRATEGY_HINT, STRATEGY_KEYWORDS, STRATEGY_LABEL } from '../layout/strategies';
 import { FOCUS_MAX_HOPS, FOCUS_MIN_HOPS } from '../analysis/focus';
 import { docsOf } from '../diagram/doc-badges';
@@ -810,15 +810,18 @@ export function buildCommands(): Command[] {
       run: (app) => app.theme.toggle(),
     },
     // ------------------------------------------------------------- Examples
-    ...EXAMPLES.map(
-      (ex, n): Command => ({
-        id: 'example.' + n,
-        label: 'Open example: ' + ex.name,
-        group: 'Example',
-        keywords: (/^title:\s*(.+)$/m.exec(ex.text) || ['', ''])[1] + ' sample demo',
-        state: () => on(`Open the example ${ex.name}`),
-        run: (app) => void app.requestExample(n),
-      }),
+    // in the order the File menu shows them; the category finds its examples too
+    ...exampleGroups().flatMap((g) =>
+      g.items.map(
+        ({ example: ex, index: n }): Command => ({
+          id: 'example.' + n,
+          label: 'Open example: ' + ex.name,
+          group: 'Example',
+          keywords: `${(/^title:\s*(.+)$/m.exec(ex.text) || ['', ''])[1]} ${g.label} sample demo`,
+          state: () => on(`Open the example ${ex.name}`),
+          run: (app) => void app.requestExample(n),
+        }),
+      ),
     ),
   ];
   // a command that edits the model is unavailable while editing is paused, and says why

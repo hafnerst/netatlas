@@ -54,6 +54,21 @@
   "withDiagrams": "8a129cd07c5f2abcbfdc8407cde1faa0",
   "cablePlan": "4fce49a336e2ebaa5f1b63ecb50a9c99"
  },
+ "remote-sensor-site.yaml": {
+  "report": "4911dd829a2682b34b9cde9fb7a4f4c7",
+  "withDiagrams": "67c8c9264a5c65ba5d9a938dc39eb496",
+  "cablePlan": "cd8bdddcbed90b4c5dece5b84f699057"
+ },
+ "segmented-plant.yaml": {
+  "report": "be7bf245ff6b647ba2decff5c933f084",
+  "withDiagrams": "98f8dea00a42a49b6f23c6f685070a13",
+  "cablePlan": "2b59253c534a0861fa1eeb1a1d617fb9"
+ },
+ "small-office.yaml": {
+  "report": "86614314bd016e6389157d63175ce5e4",
+  "withDiagrams": "b52aa2c0e2d4903ae45d9e4c4c2f5ce3",
+  "cablePlan": "b8acad167b3cbc0755244b40816dc6f7"
+ },
  "timing-ptp.yaml": {
   "report": "3e2143295c6f362e1f07035991366bf2",
   "withDiagrams": "8455ac0caabd0aa6062d19b4febaf430",

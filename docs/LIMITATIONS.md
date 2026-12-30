@@ -1177,6 +1177,10 @@ application's configured dependencies.
   assumed (an equal split and all on one path are both evaluated). Not
   modeled: queues, delay, microbursts, QoS, hardware forwarding
   performance, the throughput a protocol achieves.
+* **A demand's packets pass every ruleset** in the simulation: a demand
+  names no port, so no row decides them, and they cross a device whose rules
+  deny everything. They show a load on its route, never that a policy permits
+  it; for that use an application, a test message or an expectation.
 * **Dependencies are what the model configures** (an application's peer, an
   MQTT client's broker, resolvers, DHCP servers, a timing source, syslog
   senders and AAA clients, as the server lists them or their settings say; a
