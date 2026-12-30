@@ -1794,11 +1794,11 @@ export class Multicast {
     return policyDecision(this.P.m, this.P.sd(dev).dev, flow);
   }
 
-  /** May a copy of a routed group's packet leave by an interface? A refused one is said, one that no rule could decide passes and is marked. */
+  /** May a copy of a routed group's packet leave by an interface? A refused one is said, one that no rule could decide, or that the device inspects, passes and is marked. */
   private copyPasses(dev: string, from: L3Iface | undefined, pkt: Pkt, to: L3Iface): boolean {
     if (!this.ruled(dev, pkt) || this.passthroughOnly(dev)) return true;
     const dec = this.mcDecision(dev, from, pkt, to);
-    if (dec && notEvaluated(dec)) this.mcUnevaluated(dev, pkt, dec.text);
+    if (dec && (notEvaluated(dec) || dec.inspect)) this.mcUnevaluated(dev, pkt, dec.text);
     if (!dec || dec.permit) return true;
     const [s, g] = [formatAddr(pkt.src), formatAddr(pkt.dst)];
     this.note(`mcout|${dev}|${s}|${g}|${to.id}`, 'drop', dev, `${dev} sends multicast for ${g} from ${s} not out of ${to.id}: ${dec.text}`);

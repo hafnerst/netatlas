@@ -463,6 +463,20 @@ test('a router’s rules decide a routed stream as they decide routed unicast, c
   assert.deepEqual(plain('\n    policy: {default_action: deny}'), ['Receiving', true]);
 });
 
+test('a stream passed by an INSPECT row is marked as not evaluated, as unicast is, at a router and at a firewall', () => {
+  for (const type of ['router', 'firewall']) {
+    for (const [action, marked] of [['INSPECT', true], ['ACCEPT', false]]) {
+      const r2 = `\n    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix: [{id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: group, d-ip: 239.1.1.1/32, d-port: "5004", p-type: UDP, dir: UNI, action: ${action}, ingress: ANY, egress: ANY, description: d, filter-group: all, source: t}]`;
+      const s = sim(NET({ r2 }).replace('  - id: r2\n    type: router', `  - id: r2\n    type: ${type}`));
+      s.runTo(30000);
+      assert.equal(status(s, 'rxa member of 239.1.1.1').state, 'Receiving', `${type}, ${action}`);
+      const said = ev(s, (e) => e.device === 'r2' && e.what === 'not evaluated' && /239\.1\.1\.1/.test(e.detail));
+      assert.equal(said.length, marked ? 1 : 0, `${type}, ${action}`);
+      if (marked) assert.match(said[0].detail, /for further inspection by the device: cm-1/);
+    }
+  }
+});
+
 test('rules and the way to the RP: a first-hop router that refuses the exit towards the RP registers nothing, and an RP that refuses the stream sends nothing down the shared tree', () => {
   const rp3 = { r1pim: 'rp: 10.255.0.3', r2pim: 'rp: 10.255.0.3' };
   const pol = (def, egress) => `\n    policy: {enabled: true, default_action: ${def}, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix: [{id: cm-1, s-host: ANY, s-ip: ANY, d-host: group, d-ip: 239.1.1.1/32, p-type: IPV4, dir: UNI, action: DENY, ingress: ANY, egress: ${egress}, filter-group: all}]`;
