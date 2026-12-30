@@ -82,7 +82,7 @@ import { PPPOE_MTU, runtimeIpv4 } from '../../model/pppoe';
 import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
 import { protocolBase } from '../../model/protocols';
-import { ND_DELAY_DEFAULT } from '../../model/sim-profiles';
+import { ND_DELAY_DEFAULT, demonstrates } from '../../model/sim-profiles';
 import { Link, Model, Relation, ifaceKey, relationDevices } from '../../model/types';
 import { deviceTypeInText } from '../../model/device-types';
 import { isGuest, vethNetwork, isContainer, isVm } from '../../model/virtual';
@@ -2882,6 +2882,8 @@ export class Engine {
         }
       }
     }
+    // (a tunnel's demonstration data is translated, but keeps no translation for others to come in by)
+    if (demonstrates(pkt.msg.protocol)) return port;
     // (each packet out refreshes its translation: RFC 4787 REQ-6; a TCP one keeps its state)
     const k = base + (port !== undefined ? port : '');
     const was = this.natGet(k);

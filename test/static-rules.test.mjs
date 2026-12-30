@@ -778,6 +778,33 @@ test('the IPsec peer that starts the connection opens the tunnel, whichever end 
   }
 });
 
+test('a tunnel’s demonstration data opens nothing: IP-in-IP, and VXLAN in IPsec, need a row or a translation for the direction that asks', () => {
+  const [OUT, BACK] = [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': PUB, 'd-ip': GW }, { 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': GW, 'd-ip': PUB }];
+  const over = (first) => (t) => t.replace(/relations: .*\n$/, `relations: [{id: x, protocol: vxlan, endpoints: ["${first}:t", "${first === 'c' ? 's' : 'c'}:t"], over: [v]}, {id: v, protocol: ipsec, endpoints: ["c:t", "s:t"]}]\n`);
+  const plain = (t) => t;
+  const noNat = (t) => t.replace(/nat_rules: \[.*?\]/, 'nat_rules: []').replace('{id: b, ip: 203.0.113.1/30}]\n', '{id: b, ip: 203.0.113.1/30}]\n    routes: [{prefix: 192.168.1.0/24, via: 198.51.100.2}]\n').replace('destination: 198.51.100.2}', 'destination: 192.168.1.10}');
+  const HOST = '192.168.1.10/32';
+  const direct = (r) => ({ ...r, ...(r['s-ip'] === PUB ? { 's-ip': HOST } : { 'd-ip': HOST }) });
+  let n = 0;
+  for (const [name, t, from, to, works] of [
+    // through the NAT: what starts inside opens the way, what starts outside finds none
+    ['IP-in-IP from inside a NAT', NATTED('ipip'), 'c', 'srv', true],
+    ['IP-in-IP from outside a NAT', NATTED('ipip', { rows: [OUT, BACK] }), 'srv', 'c:t', false],
+    ['VXLAN in IPsec from outside a NAT', over('c')(NATTED('ipsec', { rows: [OUT, BACK] })), 'srv', 'c:t', false],
+    // without a NAT: the firewall's rows for one direction don't let the other start
+    ['IP-in-IP, permitted direction', plain(noNat(NATTED('ipip', { rows: [direct(OUT)] }))), 'c', 'srv', true],
+    ['IP-in-IP, the other direction', plain(noNat(NATTED('ipip', { rows: [direct(OUT)] }))), 'srv', 'c:t', false],
+    ['IP-in-IP, both permitted', plain(noNat(NATTED('ipip', { rows: [direct(OUT), direct(BACK)] }))), 'srv', 'c:t', true],
+    ['VXLAN in IPsec, the other direction', noNat(over('s')(NATTED('ipsec', { rows: [direct(OUT)] }))), 'srv', 'c:t', false],
+    ['VXLAN in IPsec, both permitted', noNat(over('s')(NATTED('ipsec', { rows: [direct(OUT), direct(BACK)] }))), 'srv', 'c:t', true],
+  ]) {
+    const x = both(t, from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${x.sim}; ${x.c.headline}`);
+    n++;
+  }
+  assert.equal(n, 8);
+});
+
 test('a NAT row that can’t be evaluated is said in Trace path, and neither success nor failure is claimed', () => {
   const nat = (row) => `{id: nat-1, nat-type: SNAT, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan, ${row}}`;
   const any = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];

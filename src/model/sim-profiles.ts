@@ -1078,6 +1078,16 @@ export function simProfile(id: string): SimProfile | undefined {
   return BY_ID.get(id);
 }
 
+/**
+ * Is a message a tunnel's demonstration data (IP-in-IP, VXLAN …), which stands for the traffic in it? A real tunnel of these
+ * sends nothing by itself: such a packet shows the way and what the rows say, and opens nothing that other packets could
+ * use, neither a session at a stateful policy nor a NAT translation.
+ */
+export function demonstrates(protocol: string): boolean {
+  const p = BY_ID.get(protocol);
+  return !!p && p.behaviour === 'data';
+}
+
 /** The default of a profile's timer (seconds), or `fallback`. */
 export function timerDefault(p: SimProfile, key: string, fallback = 0): number {
   const t = p.timers.find((x) => x.key === key);

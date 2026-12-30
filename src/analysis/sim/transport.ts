@@ -74,6 +74,7 @@ import type { DnsAttempt } from './netsvc';
 import { capabilities } from '../../model/capabilities';
 import { profileAt } from '../separation';
 import { Listening, appListeners, boundInterfaces, deviceListening, netServiceListeners, relationServerPorts, serviceListening } from '../listeners';
+import { demonstrates } from '../../model/sim-profiles';
 import type { AppInstance } from '../../model/applications';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -2600,7 +2601,8 @@ export class Transport {
       }
       const s = tab.get(fwd) || tab.get(rev);
       if (s) {
-        s.last = this.e.now;
+        // (a tunnel's demonstration data passes with the session and doesn't keep it open)
+        if (!demonstrates(pkt.msg.protocol)) s.last = this.e.now;
         if (proto === 'tcp') {
           if (flags.indexOf('RST') >= 0) {
             tab.delete(s.key);
@@ -2673,6 +2675,7 @@ export class Transport {
       if (stateful && opening && echoReq && this.e.redirect(dev, pkt, d.redirect, d.ruleText || d.text)) {
         const flowText = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
         const s: FwSession = { key: fwd, proto, flow: flowText, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule: d.ruleId || 'redirect', timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp', redirect: d.redirect };
+        if (demonstrates(pkt.msg.protocol)) return false;
         tab.set(fwd, s);
         this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, redirected out of ${d.redirect})`);
       } else if (!stateful || opening) this.e.redirect(dev, pkt, d.redirect, d.ruleText || d.text);
@@ -2703,8 +2706,9 @@ export class Transport {
     return false;
   }
 
-  /** A stateful device's session for the flow a packet opens. */
+  /** A stateful device's session for the flow a packet opens (none for a tunnel's demonstration data: demonstrates). */
   private openSession(dev: string, key: string, pkt: Pkt, proto: 'tcp' | 'udp' | 'icmp' | 'other', sp: number, dp: number, rule: string, inIface: string, logProto: string): void {
+    if (demonstrates(pkt.msg.protocol)) return;
     const l4 = pkt.l4;
     const ipName = !l4 ? 'IP' : l4.proto === 'igmp' ? 'IGMP' : `IP protocol ${l4.num}`;
     const flow = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
