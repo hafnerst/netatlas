@@ -64,7 +64,16 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 New and optional: `service` on a [demand](#demands-traffic-demands). With it
 the rules on the way decide the demand's packets. A file valid for 0.1.15 stays
-valid and gives the same results. 0.1.15 reports the new key as an error.
+valid and gives the same results, but for the change below. 0.1.15 reports the
+new key as an error.
+
+Changed: the rules of a **router** or **Layer 3 switch** decide the multicast
+streams it routes, as they decide unicast; before, only a firewall's did. A
+model whose router has a policy and routes multicast needs a row that permits
+the group (`d-ip: 239.1.1.1/32`, its UDP port), or the stream stops there in the
+simulation. A row's `egress`, and a filter group bound to `out`, count for
+multicast too, also at a firewall, where they matched no stream before.
+Link-local groups, IGMP and PIM are decided as before.
 
 ### Changes since 0.1.14
 
@@ -1082,9 +1091,11 @@ when it might match: the decision is **not evaluated** — the simulation
 passes the traffic and marks it, Trace path and the checks say
 indeterminate. Reached is not allowed. `priority` (not the order),
 `bandwith` (Mbit/s) and `max-latency` (ms) are planning information, never
-enforced; `description`, `source` and `Comment` are text. A firewall's
-routed multicast is decided by its rows when its policy is enabled (its
-`multicast_passthrough` is then not used, with a warning). What is scoped
+enforced; `description`, `source` and `Comment` are text. Routed multicast
+is decided by the rows like routed unicast, at a router, a Layer 3 switch
+and a firewall: each copy at the interface it leaves by. (A firewall's
+`multicast_passthrough` counts only while no policy is enabled, with a
+warning.) What is scoped
 to the link (224.0.0.0/24, ff02::/16, fe80::/10) is not decided by the
 rows, and an ICMP error about a session's packet belongs to that session.
 A router's or Layer 3 switch's policy applies to what it routes; a

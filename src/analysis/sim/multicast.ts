@@ -63,7 +63,7 @@
  */
 import { IpAddr, parseAddress } from '../../model/ip';
 import { relationDevices } from '../../model/types';
-import { PolicyFlow, notEvaluated, policyDecision, policyKind } from '../policy';
+import { PolicyDecision, PolicyFlow, notEvaluated, policyDecision, policyKind } from '../policy';
 import { DEMAND_NOT_CHECKED, demandL4, demandRulesText, ruledDemand } from '../demand-service';
 import { compareAddr, formatAddr } from '../ipmath';
 import { lookup } from '../routing';
@@ -1760,30 +1760,64 @@ export class Multicast {
     this.e.recordMc(f, { dev, t: this.e.now, layer: 'l3', vlan: 0, group: formatAddr(pkt.dst), ingress: l3.id, mode: this.mcRouter(dev) ? 'Layer 3 multicast routing (PIM)' : 'Layer 3: it routes no multicast', ports, text });
   }
 
+  /** Do a device's rules decide a routed stream: at the devices whose rules decide routed unicast. (A demand that states no service is asked at firewalls only.) */
+  private ruled(dev: string, pkt: Pkt): boolean {
+    const sd = this.P.sd(dev);
+    return !!sd && (sd.caps.firewallPolicy || (!!sd.dev.policy && (pkt.msg.protocol !== 'demand' || ruledDemand(pkt.msg))));
+  }
+
+  /** Is it a firewall without an enabled policy: its multicast passthrough setting decides, not its rows? */
+  private passthroughOnly(dev: string): boolean {
+    const sd = this.P.sd(dev);
+    return !!sd && sd.caps.firewallPolicy && policyKind(this.P.m, sd.dev) !== 'explicit';
+  }
+
+  /** What the rows say of a routed group's packet from one interface out of another (analysis/policy.ts, the flow as the unicast filter's). */
+  private mcDecision(dev: string, from: L3Iface | undefined, pkt: Pkt, to: L3Iface | undefined): PolicyDecision | null {
+    const l4 = pkt.l4;
+    const proto = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
+    const flow: PolicyFlow = { src: pkt.src, dst: pkt.dst, proto };
+    if (from) flow.inIface = from.id;
+    if (to) flow.outIface = to.id;
+    if (from && from.kind === 'svi') flow.inVlan = from.vlan;
+    if (to && to.kind === 'svi') flow.outVlan = to.vlan;
+    if (l4 && l4.num !== undefined) flow.num = l4.num;
+    if (pkt.dst.version === 6) flow.ext = (pkt.ext || []).concat(pkt.frag ? [{ nh: 44 }] : []);
+    if (l4 && (proto === 'tcp' || proto === 'udp')) {
+      flow.sport = l4.sport;
+      flow.dport = l4.dport;
+    }
+    if (l4 && proto === 'icmp') {
+      if (l4.icmpType !== undefined) flow.icmpType = l4.icmpType;
+      if (l4.icmpCode !== undefined) flow.icmpCode = l4.icmpCode;
+    }
+    return policyDecision(this.P.m, this.P.sd(dev).dev, flow);
+  }
+
+  /** May a copy of a routed group's packet leave by an interface? A refused one is said, one that no rule could decide passes and is marked. */
+  private copyPasses(dev: string, from: L3Iface | undefined, pkt: Pkt, to: L3Iface): boolean {
+    if (!this.ruled(dev, pkt) || this.passthroughOnly(dev)) return true;
+    const dec = this.mcDecision(dev, from, pkt, to);
+    if (dec && notEvaluated(dec)) this.mcUnevaluated(dev, pkt, dec.text);
+    if (!dec || dec.permit) return true;
+    const [s, g] = [formatAddr(pkt.src), formatAddr(pkt.dst)];
+    this.note(`mcout|${dev}|${s}|${g}|${to.id}`, 'drop', dev, `${dev} sends multicast for ${g} from ${s} not out of ${to.id}: ${dec.text}`);
+    return false;
+  }
+
   /**
-   * A firewall's decision on routed multicast, dropped (and said) when denied: with an enabled policy its rows decide
-   * (analysis/policy.ts; multicast_passthrough is not used), else its multicast passthrough setting as before.
+   * A stream refused as it arrives, dropped and said: where the rows decide, one they refuse out of every other interface
+   * (else each copy is decided at its own exit: copyPasses); at a firewall without an enabled policy by its multicast passthrough.
    */
-  private fwMcDenied(dev: string, l3: L3Iface, pkt: Pkt, routes = true): boolean {
+  private streamDenied(dev: string, l3: L3Iface, pkt: Pkt, routes = true): boolean {
     const g = formatAddr(pkt.dst);
     const s = formatAddr(pkt.src);
     const d = this.P.m.index.devices.get(dev);
-    if (d && policyKind(this.P.m, d) === 'explicit') {
-      const l4 = pkt.l4;
-      const proto = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
-      const flow: PolicyFlow = { src: pkt.src, dst: pkt.dst, proto, inIface: l3.id };
-      if (l4 && l4.num !== undefined) flow.num = l4.num;
-      if (l4 && (proto === 'tcp' || proto === 'udp')) {
-        flow.sport = l4.sport;
-        flow.dport = l4.dport;
-      }
-      const dec = policyDecision(this.P.m, d, flow);
-      if (dec && notEvaluated(dec)) {
-        if (routes) this.mcUnevaluated(dev, pkt, dec.text);
-        return false;
-      }
-      if (!dec || dec.permit) return false;
-      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${dec.text}`);
+    if (!this.passthroughOnly(dev)) {
+      const exits: Array<L3Iface | undefined> = Array.from(this.P.sd(dev).l3.values()).filter((o) => o.id !== l3.id && o.kind !== 'loopback');
+      const said = (exits.length ? exits : [undefined]).map((o) => this.mcDecision(dev, l3, pkt, o));
+      if (said.some((x) => !x || x.permit)) return false;
+      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${(said[0] as PolicyDecision).text}`);
       return true;
     }
     if (this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) === 'on') {
@@ -1809,13 +1843,6 @@ export class Multicast {
     this.e.note('route', pkt.msg.protocol, dev, '', 'not evaluated', '', `${dev} routes multicast for ${formatAddr(pkt.dst)} from ${formatAddr(pkt.src)} (${pkt.msg.label}) unevaluated: ${why}`);
   }
 
-  /** Does a router's own ruleset decide this packet: a demand that states its service, at a device with an enabled policy? (Other routed multicast is decided at firewalls only.) */
-  private demandRuled(dev: string, pkt: Pkt): boolean {
-    if (!ruledDemand(pkt.msg)) return false;
-    const d = this.P.m.index.devices.get(dev);
-    return !!d && policyKind(this.P.m, d) === 'explicit';
-  }
-
   mroute(dev: string, l3: L3Iface, pkt: Pkt): boolean {
     if (!isMulticastIp(pkt.dst) || isLinkLocalGroup(pkt.dst)) return false;
     if (pkt.msg.protocol === 'igmp' || pkt.msg.protocol === 'pim') return false;
@@ -1825,11 +1852,11 @@ export class Multicast {
     if (!this.mcRouter(dev)) {
       // a group its own interface joined as a host (a PTP port): it takes it, and routes it nowhere (no note: nothing is lost)
       if (this.isMember(dev, l3.id, g)) return true;
-      if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt, false)) return true;
+      if (sd.caps.firewallPolicy && this.streamDenied(dev, l3, pkt, false)) return true;
       else this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
       return true;
     }
-    if ((sd.caps.firewallPolicy || this.demandRuled(dev, pkt)) && this.fwMcDenied(dev, l3, pkt)) return true;
+    if (this.ruled(dev, pkt) && this.streamDenied(dev, l3, pkt)) return true;
     if (pkt.ttl <= 1) {
       this.dropL3(`ttl1|${dev}|${s}|${g}`, dev, l3, pkt, `${dev} does not route ${pkt.msg.label} from ${s}: its TTL is 1`);
       return true;
@@ -1922,15 +1949,21 @@ export class Multicast {
     if (via === 'sg' && (isRp || (sg && sg.local))) add(star, true);
     if (via === 'star') add(star, true);
     const list = Array.from(out).sort(cmp);
-    const sig = via + ':' + list.join(',');
-    this.l3Decide(dev, l3, pkt, list.length ? `${dev} routes (${s}, ${g}) from ${l3.id} out of ${list.join(', ')} (${via === 'sg' ? 'the source’s tree' : 'the shared tree'})` : `${dev} routes (${s}, ${g}) nowhere: no outgoing interface`, list);
+    // (the rows decide each copy at its exit; the tree itself stays as PIM built it)
+    const go = list.filter((oif) => {
+      const o = sd.l3.get(oif);
+      return !o || this.copyPasses(dev, l3, pkt, o);
+    });
+    const none = list.length ? 'its rules refuse every outgoing interface' : 'no outgoing interface';
+    const sig = via + ':' + go.join(',');
+    this.l3Decide(dev, l3, pkt, go.length ? `${dev} routes (${s}, ${g}) from ${l3.id} out of ${go.join(', ')} (${via === 'sg' ? 'the source’s tree' : 'the shared tree'})` : `${dev} routes (${s}, ${g}) nowhere: ${none}`, go);
     const logE = (via === 'sg' ? sg : star) as MRoute;
     if (logE.logged !== sig) {
       logE.logged = sig;
-      this.e.note('route', 'pim', dev, '', 'forwards', '', list.length ? `${dev} forwards (${s}, ${g}) from ${l3.id} out of ${list.join(', ')} (${via === 'sg' ? 'the source’s tree' : 'the shared tree'}, TTL ${pkt.ttl} → ${pkt.ttl - 1})` : `${dev} forwards (${s}, ${g}) nowhere: no outgoing interface`);
+      this.e.note('route', 'pim', dev, '', 'forwards', '', go.length ? `${dev} forwards (${s}, ${g}) from ${l3.id} out of ${go.join(', ')} (${via === 'sg' ? 'the source’s tree' : 'the shared tree'}, TTL ${pkt.ttl} → ${pkt.ttl - 1})` : `${dev} forwards (${s}, ${g}) nowhere: ${none}`);
     }
     const sd2 = this.P.sd(dev);
-    for (const oif of list) {
+    for (const oif of go) {
       const o = sd2.l3.get(oif);
       if (!o || !this.e.isL3Up(dev, oif)) continue;
       if (o.kind === 'tunnel' && !this.tunnelCarries(dev, o, g)) continue;
@@ -1991,6 +2024,12 @@ export class Multicast {
     const src = this.P.sd(dev).l3.get(l3.id);
     const a = src ? src.addrs.find((x) => x.addr.version === rp.addr.version) : undefined;
     if (!a) return;
+    // in a Register the stream leaves towards the RP: the rows decide that exit too, once a route says which it is
+    const leaves = (): boolean => {
+      const exit = this.P.sd(dev).l3.get(this.rpf(dev, rp.addr).iif || '');
+      return !exit || this.copyPasses(dev, l3, pkt, exit);
+    };
+    if (!leaves()) return;
     const msg: Msg = { protocol: 'pim', type: 'Register', label: `PIM Register (${formatAddr(pkt.src)}, ${formatAddr(pkt.dst)})`, detail: `PIM Register from ${dev} to the RP ${formatAddr(rp.addr)} (${rp.dev}): ${pkt.msg.label} from ${formatAddr(pkt.src)}, encapsulated (unicast)`, data: { from: dev, s: formatAddr(pkt.src), g: formatAddr(pkt.dst), inner: pkt } };
     const out = this.e.newPacket(a.addr, rp.addr, '', msg);
     out.l4 = { proto: 'other', num: 103 };
@@ -1999,7 +2038,7 @@ export class Multicast {
     // the Register waits for a route to the RP (the unicast routing may still be converging)
     const d = lookup(this.P.m, dev, '', rp.addr, this.e.ctx(dev));
     if (d.kind !== 'forward' && d.kind !== 'local') {
-      this.e.waitFor(`route:${dev}||${formatAddr(rp.addr)}`, `a route to the RP ${formatAddr(rp.addr)}`, dev, msg, () => this.e.send(dev, out), `${dev}|pim|Register|${formatAddr(pkt.src)}|${formatAddr(pkt.dst)}`);
+      this.e.waitFor(`route:${dev}||${formatAddr(rp.addr)}`, `a route to the RP ${formatAddr(rp.addr)}`, dev, msg, () => leaves() && this.e.send(dev, out), `${dev}|pim|Register|${formatAddr(pkt.src)}|${formatAddr(pkt.dst)}`);
       return;
     }
     this.e.send(dev, out);
@@ -2060,13 +2099,14 @@ export class Multicast {
       return;
     }
     void l3;
-    // decapsulated, down the shared tree
+    // decapsulated, down the shared tree; the rows decide it as what came in from the first-hop router
     const sd = this.P.sd(dev);
+    const came = pkt ? sd.l3.get(this.rpf(dev, pkt.src).iif || '') : undefined;
     for (const [oif, until] of Array.from(star.oil).sort((a, b) => cmp(a[0], b[0]))) {
       if (until <= this.e.now) continue;
       const o = sd.l3.get(oif);
       if (!o || !this.e.isL3Up(dev, oif)) continue;
-      this.e.send(dev, { ...d.inner, ttl: Math.max(1, d.inner.ttl - 1) }, o);
+      if (this.copyPasses(dev, came, d.inner, o)) this.e.send(dev, { ...d.inner, ttl: Math.max(1, d.inner.ttl - 1) }, o);
     }
     void sg;
   }
