@@ -50,6 +50,8 @@ import { glyphFor } from './icons';
 import { serviceListText } from '../model/service-registry';
 import { Lanes, addLanes, newLanes, orthoRoute, simplify } from '../layout/orthogonal';
 
+const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export interface LogicalOptions {
   showLabels: boolean;
   showNetworks: boolean;
@@ -171,7 +173,8 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
   // ---- network membership
   if (opts.showNetworks) {
     const memberLanes = newLanes();
-    for (const nw of model.networks) {
+    // (by id, as the relations: a label takes the room the ones before it leave, so the file's order would show)
+    for (const nw of model.networks.slice().sort(byId)) {
       const nn = nodes.get('network:' + nw.id);
       if (!nn) continue;
       for (const m of networkMembers(model, nw.id)) {
@@ -197,7 +200,7 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
   }
 
   // ---- relations: every strand and spoke routed from the ports of the interfaces it is bound to
-  const multi: Relation[] = visible.filter((r) => isMultipoint(relationDevices(r)));
+  const multi: Relation[] = visible.filter((r) => isMultipoint(relationDevices(r))).sort(byId);
   const bundles = Array.from(relationPairs(visible).entries()).map(([key, rels]) => buildBundle(model, key, rels));
   const rows = new Map<string, Map<string, RowSpan>>();
   const netBoxes: Rect[] = [];
