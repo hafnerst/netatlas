@@ -1,30 +1,27 @@
 # NetAtlas example: an operations center with three separate networks
 #
-# Restricted, Internal and Public information are networks of different
-# confidentiality, each with its own switch, PCs and servers. Two
-# Security gateways join them in pairs; Restricted and Public information
-# have no connection. Only Internal reaches a private cloud, by IPsec.
+# Three networks of different confidentiality, each with its own switch, PCs
+# and servers. Security gateways join them in pairs; Restricted and Public
+# information have no connection. Only Internal reaches the private cloud.
 #
 # Everything that may cross a gateway:
 #   sg-res   situation reports   Restricted server -> Internal server
 #            weather data        Internal server -> Restricted server
-#   sg-pub   reports for all     Internal server -> public web server
+#   sg-pub   public reports      Internal server -> public web server
 #            weather data        weather server -> Internal server
 # Both gateways are protocol breaks: nothing passes through. A transfer ends
 # at the gateway (leg 1), and the gateway starts one of its own to the
 # receiver (leg 2). To the next network the server in between sends anew.
 # A gateway answers a ping to its own addresses; it passes none on.
 #
-# What NetAtlas doesn't judge: the confidentiality is a label. A Security
-# gateway is a model of a boundary, no certified product. Contents aren't
-# checked: that a report may leave Restricted is decided by people or by
-# systems that aren't in this model.
+# The confidentiality is a label NetAtlas doesn't judge. A Security gateway
+# is a model of a boundary, no certified product. Contents aren't checked:
+# people, or systems outside this model, decide what may leave Restricted.
 #
-# To the cloud: maps, resource planning and the archive, by HTTPS through
-# the tunnel. The cloud opens nothing towards the center. The gateways have
-# no default route: without the tunnel nothing goes out in clear text.
-# Of the line's traffic they take only each other's IPsec: ESP, and IKE on
-# UDP 500 and 4500.
+# To the cloud: maps, planning and the archive, by HTTPS through the IPsec
+# tunnel; the cloud opens nothing towards the center. The VPN gateways have
+# no default route: without the tunnel nothing goes out in clear text. From
+# the line they take only each other's ESP, and IKE on UDP 500 and 4500.
 #
 # To try: Analyze ▾ → Trace path… from res-srv to 10.10.0.1 with tcp/443
 # shows a report's two legs; from res-ws1 the same is refused, since only
@@ -172,8 +169,8 @@ devices:
           port: 443
           interval: 20s
           start: simulation_start
-        - id: notice
-          name: Situation report for the public
+        - id: public-report
+          name: Public reports
           profile: tcp_client
           peer: 10.20.0.2
           port: 443
@@ -214,7 +211,7 @@ devices:
           - {from: Internal, to: Public information}
           - {from: Public information, to: Internal}
         profiles:
-          - id: notices
+          - id: public-reports
             type: https
             listen: {interface: int0, port: 443}
             forward: {address: 10.30.0.20, port: 443}
@@ -223,15 +220,15 @@ devices:
             listen: {interface: pub0, port: 443}
             forward: {address: 10.20.0.20, port: 443}
         rules:
-          - id: notices-rule
-            description: "Situation reports for the public, from the Internal server only"
+          - id: public-reports-rule
+            description: Public reports, from the Internal server only
             from: Internal
             to: Public information
             source: 10.20.0.20
             destination: 10.30.0.20
             protocol: tcp
             ports: "443"
-            profile: notices
+            profile: public-reports
           - id: weather-rule
             description: Weather data, from the weather server only
             from: Public information
@@ -397,7 +394,7 @@ devices:
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec's data (ESP) from the other gateway
+        description: ESP from the other gateway
         filter-group: to-gateway
         source: Center rules
       - id: cm-11
@@ -412,7 +409,7 @@ devices:
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec's key exchange (IKE) from the other gateway
+        description: IKE from the other gateway
         filter-group: to-gateway
         source: Center rules
       - id: cm-5
@@ -425,7 +422,7 @@ devices:
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec's data (ESP) to the other gateway
+        description: ESP to the other gateway
         filter-group: from-gateway
         source: Center rules
       - id: cm-12
@@ -440,7 +437,7 @@ devices:
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec's key exchange (IKE) to the other gateway
+        description: IKE to the other gateway
         filter-group: from-gateway
         source: Center rules
   - id: inet
@@ -554,7 +551,7 @@ devices:
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec's data (ESP) from the other gateway
+        description: ESP from the other gateway
         filter-group: to-gateway
         source: Center rules
       - id: cm-13
@@ -569,7 +566,7 @@ devices:
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec's key exchange (IKE) from the other gateway
+        description: IKE from the other gateway
         filter-group: to-gateway
         source: Center rules
       - id: cm-10
@@ -582,7 +579,7 @@ devices:
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec's data (ESP) to the other gateway
+        description: ESP to the other gateway
         filter-group: from-gateway
         source: Center rules
       - id: cm-14
@@ -597,7 +594,7 @@ devices:
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec's key exchange (IKE) to the other gateway
+        description: IKE to the other gateway
         filter-group: from-gateway
         source: Center rules
   - id: cl-host
@@ -672,8 +669,8 @@ relations:
   - {id: report-2, protocol: https, label: Reports (leg 2), endpoints: [sg-res, int-srv], direction: unidirectional}
   - {id: weather-3, protocol: https, label: Weather (leg 1), endpoints: [int-srv, sg-res], direction: unidirectional}
   - {id: weather-4, protocol: https, label: Weather (leg 2), endpoints: [sg-res, res-srv], direction: unidirectional}
-  - {id: notice-1, protocol: https, label: Public reports (leg 1), endpoints: [int-srv, sg-pub], direction: unidirectional}
-  - {id: notice-2, protocol: https, label: Public reports (leg 2), endpoints: [sg-pub, pub-web], direction: unidirectional}
+  - {id: public-report-1, protocol: https, label: Public reports (leg 1), endpoints: [int-srv, sg-pub], direction: unidirectional}
+  - {id: public-report-2, protocol: https, label: Public reports (leg 2), endpoints: [sg-pub, pub-web], direction: unidirectional}
   - {id: weather-1, protocol: https, label: Weather (leg 1), endpoints: [pub-weather, sg-pub], direction: unidirectional}
   - {id: weather-2, protocol: https, label: Weather (leg 2), endpoints: [sg-pub, int-srv], direction: unidirectional}
 
@@ -682,7 +679,7 @@ relations:
 expectations:
   - {id: report-out, name: Reports leave Restricted, expect: available, from: res-srv/report}
   - {id: weather-in, name: Weather data reaches Restricted, expect: available, from: int-srv/weather-on}
-  - {id: notice-out, name: Reports reach the public web server, expect: available, from: int-srv/notice}
+  - {id: public-report-out, name: Public reports reach the web server, expect: available, from: int-srv/public-report}
   - {id: weather-first, name: Weather data reaches Internal, expect: available, from: pub-weather/weather}
   - {id: maps, name: Internal reaches the maps in the cloud, expect: available, from: int-ws1/maps}
   - {id: plan, name: Internal plans in the cloud, expect: available, from: int-ws1/plan}
