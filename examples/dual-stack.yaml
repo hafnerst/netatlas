@@ -16,9 +16,10 @@
 #               inside, the name works over IPv6 only: over IPv4 it leads to
 #               the firewall itself, which refuses (pc2 uses the address).
 #   protection  No NAT hides a PC in IPv6: only the rules keep it closed.
-#   start       Interfaces need up to 3 s to come up, and an IPv6 address one
-#               more, until it is known that nobody else has it: start the
-#               IPv6 applications from second 4 on.
+#   start       IPv6 is later than IPv4: an address is used once it is known
+#               that nobody else has it, and pc1 and the screens wait for an
+#               advertisement first. pc2 is ready after 4 s, pc1 after 5 s,
+#               the last screen within 20 s: start their applications then.
 #
 # A rule for one family doesn't cover the other. So cm-1 to cm-8 are four
 # pairs that say the same. To try: delete cm-8, and the website is gone over
