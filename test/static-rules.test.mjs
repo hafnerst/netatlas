@@ -717,3 +717,37 @@ test('a policy beyond a NAT decides by the translated source, not by the one the
     ['only the inside network permitted', HOME(icmp('192.168.1.0/24'), extra), false, /fw denies ICMP/],
   ], [['c', 's']]);
 });
+
+// c behind the home router's NAT has a tunnel to s's side: the firewall's rows see it with the router's address
+const [PUB, GW] = ['198.51.100.2/32', '203.0.113.2/32'];
+const NATTED = (protocol, { rows = [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': PUB, 'd-ip': GW }], first = 'c', ...more } = {}) => HOME(rows, more.extra, more.nat)
+  .replace('routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}]}', 'logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.2/30, source: e, destination: 203.0.113.2}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}, {prefix: 10.20.0.0/24, via: 10.250.0.1}]}')
+  .replace('{id: s, type: server, interfaces: [{id: e, ip: 203.0.113.2/30}]', '{id: s, type: router, interfaces: [{id: e, ip: 203.0.113.2/30}, {id: lan, ip: 10.20.0.1/24}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.1/30, source: e, destination: 198.51.100.2}]')
+  .replace('links: [', '  - {id: srv, type: server, interfaces: [{id: e, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}\nlinks: [{id: l4, a: "s:lan", b: "srv:e"}, ')
+  + `relations: [{id: v, protocol: ${protocol}, endpoints: [${first === 'c' ? '"c:t", "s:t"' : '"s:t", "c:t"'}]}]\n`;
+
+test('a tunnel through a NAT works when the end behind it opens it; what the outer end opens stops at the NAT', () => {
+  const [IN, OUT] = [['c', 'srv'], ['srv', 'c:t']];
+  const ends = (cases, pairs) => {
+    for (const [name, text, works, why] of cases) for (const [from, to] of pairs) {
+      const x = both(text, from, to);
+      assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+      if (why) assert.match(JSON.stringify([x.c.trace.paths, x.c.reverse && x.c.reverse.trace.paths]), why, `${name}, ${from} to ${to}`);
+    }
+  };
+  for (const p of ['gre', 'wireguard', 'openvpn']) ends([
+    [`${p}, opened from inside`, NATTED(p), true],
+    [`${p}, opened from outside`, NATTED(p, { first: 's' }), false, /neither translated a packet of c to it|the tunnel's outer packet/],
+    // (the firewall beyond the NAT sees the router's address, never the inside one)
+    [`${p}, only the inside address permitted`, NATTED(p, { rows: [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': '192.168.1.10/32', 'd-ip': GW }] }), false, /fw denies/],
+  ], [IN, OUT]);
+  // nothing but the traffic itself opens ESP's translation: only what starts inside gets through
+  ends([['ESP from inside', NATTED('ipsec'), true]], [IN]);
+  ends([['ESP from outside', NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false, /hr neither translated a packet of c to it/]], [OUT]);
+  // a row for TCP and UDP translates no GRE: its packets keep the inside address, and nothing gets back
+  const tcpUdp = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan}';
+  ends([['GRE by a TCP,UDP row', NATTED('gre', { nat: tcpUdp, rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false]], [IN, OUT]);
+  // and the remedy names the way out
+  const c = checkCommunication(model(NATTED('gre', { first: 's', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'c', to: 'srv', service: 'icmp' });
+  assert.match(c.remedies.map((r) => r.text).join(' '), /Let the end behind the NAT open the tunnel/);
+});
