@@ -698,6 +698,14 @@ test('capacity: an application’s answers are the way back of its requests: a s
   assert.equal(ch.after.text, '2 demands: 0 fit, 2 not carried');
 });
 
+test('capacity: requests to an address no device has are carried to its network, and whether they are answered is not known', () => {
+  const r = CA.capacityAnalysis(model(GUARDED().replace('peer: srv/web', 'peer: 10.0.2.99, port: 443')));
+  const [ans, req] = ['<', '>'].map((x) => r.demands.find((d) => d.demand.id === 'app:cli/get' + x));
+  assert.equal(req.connectivity, 'retained');
+  assert.deepEqual([ans.connectivity, ans.text], ['unknown', 'no device of the model has 10.0.2.99: whether it answers is not known']);
+  assert.equal(r.text, '2 demands: 1 fit, 1 not known (an end has no address in the model)');
+});
+
 test('capacity: an end without an address in the model is “not known”, never “not carried”; an end that is down is not carried', () => {
   const dhcp = CA.capacityAnalysis(model(GUARDED('ipv4: dhcp').replace('    routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]\n', '')));
   assert.deepEqual(dhcp.demands.map((x) => x.connectivity), ['unknown', 'unknown']);

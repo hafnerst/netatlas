@@ -220,11 +220,13 @@ const arrivals = (t: Trace): Path[] => (t.error ? [] : t.paths.filter((p) => p.e
  * connection of their own: a stateful firewall that passed the request passes them, a translated source is translated
  * back. When no request arrives there are no answers either.
  */
-function demandTrace(model: Model, d: CapDemand, ctx: RoutingCtx): { trace: Trace; unasked?: true } {
+function demandTrace(model: Model, d: CapDemand, ctx: RoutingCtx): { trace: Trace; unasked?: true; unanswered?: string } {
   const t = tracePath(model, demandRequest(model, d, ctx), ctx);
   if (!d.app || !d.app.answers || t.error) return { trace: t };
-  const back = arrivals(t).length ? returnRequest(t) : null;
-  return back ? { trace: tracePath(model, back, ctx) } : { trace: t, unasked: true };
+  if (!arrivals(t).length) return { trace: t, unasked: true };
+  const back = returnRequest(t);
+  // (an address no device of the model has: the requests get to its network, and who answers there is not known)
+  return back ? { trace: tracePath(model, back, ctx) } : { trace: t, unanswered: `no device of the model has ${t.dest ? t.dest.address : d.from}: whether it answers is not known` };
 }
 
 /** Can the demand be traced with nothing failed? (then an end that can't be traced now is down) */
@@ -328,10 +330,10 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
   if (!demands.length) return { evaluated: false, demands: [], loads: [], text: 'Capacity is not evaluated: the model states no traffic (no demands, no application with an interval)', assumptions };
   const linkUp = (id: string): boolean => !ctx.linkUp || ctx.linkUp(id);
   const loads = new Map<string, ResourceLoad>();
-  const perDemand: Array<{ d: CapDemand; trace: Trace; reached: Path[]; refused?: string; resources: CapResource[]; keys: string[] }> = [];
+  const perDemand: Array<{ d: CapDemand; trace: Trace; reached: Path[]; refused?: string; unanswered?: string; resources: CapResource[]; keys: string[] }> = [];
   for (const d of demands) {
-    const { trace: t, unasked } = demandTrace(model, d, ctx);
-    const arrived = unasked ? [] : arrivals(t);
+    const { trace: t, unasked, unanswered } = demandTrace(model, d, ctx);
+    const arrived = unasked || unanswered ? [] : arrivals(t);
     const refusal = (p: Path): string | null => (d.source === 'demand' ? refusedAtEnd(model, p, d.service) : null);
     const reached = arrived.filter((p) => !refusal(p));
     const seenAny = new Map<string, CapResource>();
@@ -353,7 +355,7 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
         }
       }
     });
-    perDemand.push({ d, trace: t, reached, refused: unasked ? 'no request reaches the peer: there is nothing to answer' : arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
+    perDemand.push({ d, trace: t, reached, unanswered, refused: unasked ? 'no request reaches the peer: there is nothing to answer' : arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
   }
   for (const ld of loads.values()) {
     const c = ld.resource.capacity;
@@ -361,7 +363,8 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
   }
   const failed = Object.keys(ctx).length > 0;
   const rank: CapVerdict[] = ['exceeds', 'distribution', 'unknown', 'fits'];
-  const results: DemandResult[] = perDemand.map(({ d, trace, reached, refused, resources, keys }) => {
+  const results: DemandResult[] = perDemand.map(({ d, trace, reached, refused, unanswered, resources, keys }) => {
+    if (unanswered) return { demand: d, connectivity: 'unknown', verdict: 'not-applicable', text: unanswered, paths: 0 };
     if (trace.error || !reached.length) {
       const stopped = trace.paths.some((p) => p.end.kind === 'stopped');
       return { demand: d, connectivity: trace.error && !stopped && !(failed && traceable(model, d)) ? 'unknown' : 'lost', verdict: 'not-applicable', text: trace.error ? trace.error : refused ? refused : 'no evaluated path reaches the destination: the demand is not carried', paths: 0 };
