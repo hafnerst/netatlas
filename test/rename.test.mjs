@@ -124,3 +124,83 @@ test('renaming any interface of any example renames what names it', () => {
   assert.ok(renamed > 700, `renamed ${renamed} interfaces`);
   assert.deepEqual(bad.slice(0, 30), [], `${bad.length} renames left problems`);
 });
+
+// Some places take names of more than one kind: a device and a port may share a name, and then renaming one
+// must leave the other.
+const SHARED = `netatlas: 1
+devices:
+  - id: inet
+    type: server
+    interfaces: [{id: eth0, ip: 192.0.2.10/24}]
+  - id: link
+    type: server
+    interfaces: [{id: eth0, ip: 10.0.0.9/24}]
+  - id: fw
+    type: switch
+    layer3: true
+    interfaces:
+      - {id: inet, routed: true, ip: 192.0.2.1/24}
+      - {id: "20", routed: true, ip: 10.0.0.1/24}
+    routes:
+      - {prefix: 198.51.100.0/24, interface: inet}
+    policy:
+      default_action: allow
+      zones:
+        - {name: outside, interfaces: [inet]}
+      filter_groups:
+        - {name: a, bind: [{at: inet, dir: in}]}
+        - {name: v, kind: vlan, bind: [{at: "20", dir: in}]}
+    communication_matrix:
+      - {id: cm-1, s-host: inet, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: ANY, p-type: IPV4, dir: UNI, action: DENY, ingress: inet, egress: "20", filter-group: a}
+    settings:
+      management:
+        interface: inet
+        sources:
+          - {service: syslog, interface: inet}
+links:
+  - {id: l1, a: "fw:inet", b: "inet:eth0"}
+  - {id: l2, a: "fw:20", b: "link:eth0"}
+views:
+  - {id: v1, name: The cable, view: physical, focus: {target: "link:l1"}}
+`;
+
+test('a name shared by a device and a port is renamed only as what was renamed', () => {
+  const fresh = () => {
+    const d = ModelDoc.fromText(SHARED, 'shared.yaml', 'file').doc;
+    d.maintainLayout = () => {};
+    assert.deepEqual(d.result.errors.map((e) => e.message), []);
+    return d;
+  };
+  const device = (d, id) => d.entities('device').find((e) => e.id === id).index;
+  const fwText = (d) => d.exportText().slice(d.exportText().indexOf('  - id: fw'), d.exportText().indexOf('links:'));
+
+  // the device "inet": its cable end and the row's host, never the firewall's port of that name
+  const a = fresh();
+  a.renameEntity('device', device(a, 'inet'), 'provider');
+  let want = fwText(fresh()).replace('s-host: inet', 's-host: provider');
+  assert.equal(fwText(a), want);
+  assert.match(a.exportText(), /b: "provider:eth0"/);
+  assert.deepEqual(a.result.errors.map((e) => e.message), []);
+
+  // the port "inet": every place of the firewall, never the device of that name
+  const b = fresh();
+  const port = b.interfaceEntries(device(b, 'fw')).find((i) => i.id === 'inet');
+  b.renameInterface(port.path, 'wan');
+  want = fwText(fresh()).replaceAll('inet', 'wan').replace('s-host: wan', 's-host: inet');
+  assert.equal(fwText(b), want);
+  assert.match(b.exportText(), /a: "fw:wan", b: "inet:eth0"/);
+  assert.deepEqual(b.result.errors.map((e) => e.message), []);
+
+  // a VLAN filter group's "at" is a VLAN, not the port "20"
+  const c = fresh();
+  c.renameInterface(c.interfaceEntries(device(c, 'fw')).find((i) => i.id === '20').path, 'lan');
+  assert.match(c.exportText(), /kind: vlan, bind: \[\{at: "20", dir: in\}\]/);
+  assert.match(c.exportText(), /egress: "?lan"?/);
+  assert.match(c.exportText(), /a: "fw:lan"/);
+
+  // a device called "link": a view's "link:l1" is the cable
+  const e = fresh();
+  e.renameEntity('device', device(e, 'link'), 'box');
+  assert.match(e.exportText(), /target: "link:l1"/);
+  assert.match(e.exportText(), /b: "box:eth0"/);
+});

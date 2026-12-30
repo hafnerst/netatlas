@@ -154,9 +154,23 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
     return (e && scalarText(e.value)) || '';
   };
 
+  /** a binding of a VLAN filter group: its `at` is a VLAN number, never an interface */
+  const atVlan = (path: Path): boolean => {
+    if (path[3] !== 'filter_groups' || path[path.length - 1] !== 'at') return false;
+    const d = devices && devices.kind === 'seq' ? devices.items[path[1] as number] : undefined;
+    const pol = d && d.kind === 'map' ? d.entries.get('policy')?.value : undefined;
+    const groups = pol && pol.kind === 'map' ? pol.entries.get('filter_groups')?.value : undefined;
+    const g = groups && groups.kind === 'seq' ? groups.items[path[4] as number] : undefined;
+    const k = g && g.kind === 'map' ? g.entries.get('kind') : undefined;
+    return !!k && (scalarText(k.value) || '').trim().toLowerCase() === 'vlan';
+  };
+
   /** the new text of one value, or null when it does not name what is asked for */
   const value = (form: Form, t: string, path: Path): ((newId: string, newIf?: string) => string) | null => {
+    // a bare interface id is no object's name, even when the two are written alike
+    if (iface === undefined && (form === 'iface' || form === 'hostiface')) return null;
     if (iface !== undefined) {
+      if (atVlan(path)) return null;
       if (form === 'iface') return path[0] === 'devices' && devAt(path[1] as number, 'id') === id && t === iface ? (_n, newIf) => newIf as string : null;
       if (form === 'hostiface') return path[0] === 'devices' && devAt(path[1] as number, 'host') === id && t === iface ? (_n, newIf) => newIf as string : null;
       if (form === 'end' || form === 'object') return t === `${id}:${iface}` ? (newId, newIf) => `${newId}:${newIf}` : null;
@@ -184,6 +198,8 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
     const c = t.indexOf(':');
     if (form === 'object' && c > 0 && t.slice(0, c) === kind && t.slice(c + 1) === id) return (newId) => `${kind}:${newId}`;
     if (kind !== 'device') return null;
+    // a view's focus reads "link:l1" as the cable, whatever a device is called (model/views.ts focusRef)
+    if (path[0] === 'views' && c > 0 && ['network', 'group', 'link', 'relation'].indexOf(t.slice(0, c)) >= 0) return null;
     const sep = form === 'object' ? /[:/]/.exec(t) : c > 0 ? { index: c } : null;
     return sep && t.slice(0, sep.index) === id ? (newId) => newId + t.slice(sep.index) : null;
   };
