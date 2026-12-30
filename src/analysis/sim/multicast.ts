@@ -2120,10 +2120,10 @@ export class Multicast {
       this.registerStop(dev, d.s, d.g);
       return;
     }
-    void l3;
     // decapsulated, down the shared tree; the rows decide it as what came in from the first-hop router
     const sd = this.P.sd(dev);
-    const came = pkt ? sd.l3.get(this.rpf(dev, pkt.src).iif || '') : undefined;
+    // (without a route back to that router: what came in by the interface the Register arrived on)
+    const came = (pkt ? sd.l3.get(this.rpf(dev, pkt.src).iif || '') : undefined) || l3 || undefined;
     for (const [oif, until] of Array.from(star.oil).sort((a, b) => cmp(a[0], b[0]))) {
       if (until <= this.e.now) continue;
       const o = sd.l3.get(oif);

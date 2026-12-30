@@ -517,6 +517,33 @@ relations: [{id: s, protocol: ipsec, endpoints: ["gw:st0", "r2:st0"], over: [l2]
   }
 });
 
+test('a VPN gateway that is the RP passes no registered stream in clear text either, whether or not it has a route back to the first-hop router', () => {
+  // (tx - r1 - gw - rx: r1 registers the source at gw, whose port c is in clear text)
+  const net = (route) => `netatlas: 1
+title: t
+devices:
+  - {id: tx, type: server, interfaces: [{id: e, ip: 10.1.0.2/24, multicast: {streams: [{group: 239.1.1.1, interval: 1s}]}}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: r1, type: router, protocols: {pim: {rp: 192.0.2.1}}, interfaces: [{id: a, ip: 10.1.0.1/24}, {id: b, ip: 192.0.2.2/30}]}
+  - id: gw
+    type: vpn_gateway
+    protocols: {pim: {rp: 192.0.2.1}}
+    services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.1.0.0/24]}}
+    interfaces: [{id: a, ip: 192.0.2.1/30}, {id: c, ip: 10.2.0.1/24}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 172.16.0.1/30, source: a, destination: 192.0.2.2}]
+    routes: [${route}]
+  - {id: rx, type: server, interfaces: [{id: e, ip: 10.2.0.2/24, multicast: {join: [239.1.1.1]}}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l1, a: "tx:e", b: "r1:a"}, {id: l2, a: "r1:b", b: "gw:a"}, {id: l3, a: "gw:c", b: "rx:e"}]
+relations: [{id: p, protocol: pim, endpoints: ["r1:b", "gw:a"]}]
+`;
+  for (const [name, route] of [['a route back', '{prefix: 10.1.0.0/24, via: 192.0.2.2}'], ['no route back', '']]) {
+    const s = sim(net(route));
+    s.runTo(30000);
+    assert.ok(ev(s, (e) => e.device === 'r1' && e.what === 'Register').length > 0, `${name}: r1 registers the source`);
+    assert.equal(status(s, 'rx member of 239.1.1.1').state, 'Joined', `${name}: nothing arrives`);
+    assert.ok(ev(s, (e) => e.kind === 'drop' && e.device === 'gw' && /forwards only to and from its VPN .* → 239\.1\.1\.1 from a to c/.test(e.detail)).length > 0, `${name}: said`);
+  }
+});
+
 test('a permitted stream asks no more exits than it needs: a router with many interfaces decides as often as one with few', () => {
   const { Multicast } = load('analysis/sim/multicast.js');
   const own = Multicast.prototype.mcDecision;
