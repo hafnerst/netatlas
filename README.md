@@ -483,7 +483,7 @@ The built-in examples are grouped by the kind of network they show, in
 
 - [`enterprise-wan.yaml`](examples/enterprise-wan.yaml): HQ and two branches over VPN tunnels, dynamic routing, two providers
 - [`edge-router.yaml`](examples/edge-router.yaml): one branch router with everything a device configuration has; the model for *Export device configuration…*
-- [`remote-sensor-site.yaml`](examples/remote-sensor-site.yaml): a pumping station whose sensor data and phone calls reach the control centre through GRE over IPsec; time by NTS and signed DNS from the internet
+- [`remote-sensor-site.yaml`](examples/remote-sensor-site.yaml): a flow sensor and a phone reach their control centre by GRE over IPsec, with a VPN gateway and a router at each site; NTS time and DNS from the internet
 
 **Data center and cloud.** Where the servers run: a routed fabric, virtual machines and containers, public clouds.
 
