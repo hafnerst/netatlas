@@ -967,3 +967,29 @@ relations: [{id: v1, protocol: ${p}, endpoints: ["c1:t", "gw:t1"]}, {id: v2, pro
     assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `${p}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
   }
 });
+
+test('an L2TP tunnel whose first handshake was lost, or whose far end restarted, is set up again: no HELLO keeps a session alive that the peer does not have', () => {
+  const text = (dhcp) => `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+  - {id: c1, type: endpoint, interfaces: [{id: e, ${dhcp ? 'ipv4: dhcp' : 'ip: 192.168.1.11/24'}}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.11/24, source: e, destination: 192.168.1.1}], routes: [{prefix: 10.20.0.0/24, interface: t}]}
+  - {id: gw, type: router, services: {dhcp: {scopes: [{network: home, range: 192.168.1.100-192.168.1.100, gateway: 192.168.1.1, dns: [192.168.1.1]}]}}, interfaces: [{id: wan, ip: 192.168.1.1/24}, {id: lan, ip: 10.20.0.1/24}], logical_interfaces: [{id: t1, type: tunnel, ip: 10.250.0.1/24, source: wan, destination: ${dhcp ? '192.168.1.100' : '192.168.1.11'}}]}
+  - {id: srv, type: server, interfaces: [{id: e, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}
+links: [{id: a, a: "c1:e", b: "gw:wan"}, {id: f, a: "gw:lan", b: "srv:e"}]
+relations: [{id: v1, protocol: l2tp, endpoints: ["c1:t", "gw:t1"]}]
+`;
+  const ping = (s) => { const t = s.sendTest({ from: 'c1', to: 'srv', kind: 'icmp' }); s.runTo(s.now + 7000); return typeof t !== 'string' && t.ok; };
+  // the client has no address yet when the simulation starts
+  const late = new Simulation(model(text(true)));
+  late.runTo(70000);
+  assert.equal(ping(late), true, 'the DHCP client’s tunnel');
+  const s = new Simulation(model(text(false)));
+  s.runTo(60000);
+  assert.equal(ping(s), true, 'before the restart');
+  assert.equal(s.powerOff('gw'), true);
+  s.runTo(100000);
+  assert.equal(s.powerOn('gw'), true);
+  s.runTo(400000);
+  assert.equal(ping(s), true, 'after the restart');
+});
