@@ -277,3 +277,29 @@ experiments:
   const res = run(m, 'e');
   assert.deepEqual(res.observations.map((o) => o.outcome), ['satisfied'], res.observations[0].actual);
 });
+
+test('a send whose target is an address leaves from that address', () => {
+  const m = model(`netatlas: 1
+devices:
+  - {id: h, type: server, interfaces: [{id: e0, ip: 10.0.0.2/24}, {id: e1, ip: 10.9.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}]}
+  - {id: r, type: router, interfaces: [{id: lan, ip: 10.0.0.1/24}, {id: far, ip: 10.2.0.1/24}]}
+  - {id: rx, type: server, interfaces: [{id: e0, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+  - {id: stub, type: server, interfaces: [{id: e0, ip: 10.9.0.2/24}]}
+links:
+  - {id: l1, a: "h:e0", b: "r:lan"}
+  - {id: l2, a: "h:e1", b: "stub:e0"}
+  - {id: l3, a: "r:far", b: "rx:e0"}
+experiments:
+  - id: e
+    name: Send
+    duration: 1min
+    settle: 30s
+    actions:
+      - {id: say, at: 1s, do: send, target: 10.9.0.1, to: rx}
+    observe:
+      - {of: send, target: say, expect: delivered}
+`);
+  const x = new EX.ExperimentRunner(m, m.experiments[0], 'fp');
+  x.runAll();
+  assert.deepEqual(x.sends.get('say').tests.map((t) => t.srcAddr), ['10.9.0.1']);
+});
