@@ -65,6 +65,8 @@
   --frame: #848d97;
   --accent: #1864ab;
   --accent-soft: #e7f0fa;
+  /* the strip behind a heading in a menu's list: grey, so it isn't taken for the entry under the pointer */
+  --head-bg: #e4e8ed;
   /* the part of the Edit tab that belongs to the selection: a tint and a bar (3:1 against the panel) */
   --marked-bg: #f4f8fd;
   --marked-bar: #1864ab;
@@ -124,6 +126,7 @@
   --frame: #737d88;
   --accent: #7fb2e5;
   --accent-soft: #22303f;
+  --head-bg: #3a424d;
   --marked-bg: #22303f;
   --marked-bar: #7fb2e5;
   --on-accent: #15181d;
@@ -364,13 +367,18 @@ dialog#modal.palette-dialog .modal-btns { display: none; }
 .dropdown.menu .mi-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dropdown.menu > .menu-sep { height: 1px; padding: 0; margin: 4px 2px; background: var(--border); }
 .dropdown.menu > .menu-title { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-/* the examples by category: a heading (not an entry) in the style of the menus' other headings, and a line between the groups */
-#menu-examples .ex-group + .ex-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
-#menu-examples .ex-cat { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-/* the arrow keys that reach a group's first example bring its heading into view with it */
-#menu-examples .ex-cat + button { scroll-margin-top: 32px; }
+/* the examples by category: a heading (not an entry) on a tinted strip, stronger than the entries' titles, its examples
+   indented under it. The strip stays at the top of the menu (-4px: over the menu's padding) while the examples of its group scroll by */
+#menu-examples .ex-group + .ex-group { margin-top: 8px; }
+#menu-examples .ex-cat { position: sticky; top: -4px; z-index: 1; margin: 2px 0 3px; padding: 5px 8px; border-radius: 5px; background: var(--head-bg); color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.3; }
+#menu-examples .ex-group button { padding-left: 20px; }
+/* an entry the arrow keys reach is never under its group's strip, and the first one brings the strip into view with it */
+#menu-examples .ex-group button { scroll-margin-top: 36px; }
+/* the same headings in the pickers of the start screen and the empty model (the list is the browser's own) */
+:is(#start-example, #ec-example) optgroup { background: var(--head-bg); color: var(--text); font-weight: 700; }
+:is(#start-example, #ec-example) option { background: var(--raised); color: var(--text); font-weight: 400; }
 /* ux2-menus: an example is its title (cut with an ellipsis when the menu is narrower) and "open · modified" when it is the open one, with a one-line subtitle under them */
-#menu-examples button { flex-wrap: wrap; }
+#menu-examples button { flex-wrap: wrap; gap: 0 8px; }
 #menu-examples button .mi-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 #menu-examples button .mi-state { flex: 0 0 auto; }
 #menu-examples button .mi-state:empty { display: none; }
