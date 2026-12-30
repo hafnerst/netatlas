@@ -20,14 +20,16 @@
 # What the file only states: which database is the main one, that b-db
 # takes its place when site A is lost, and the vote about it. b-app must then
 # use b-db: here that is a second application, which the experiment
-# starts by hand. A copy that lags behind loses its last seconds of data.
+# starts. A copy that lags behind loses its last seconds of data.
 #
 # When only the line between the sites is cut, both sites live, and both hold
 # the service address: VRRP can't tell a dead peer from a cut line. Users are
 # still served by site A alone, because OSPF leads them there. The databases
 # must not both become the main one, so each asks a third place, the witness in
-# the office: only the side that gets its vote may write. Here that is a-db:
-# the witness's answer to b-db follows the same route to site A and is lost.
+# the office. With everything up it answers both, and its vote decides nothing.
+# Once they have lost each other, only the one that gets its vote may write.
+# Here that is a-db: the witness's answer to b-db follows the same route to
+# site A and is lost.
 #
 # When site A comes back, it takes the shared addresses back at once, but its
 # database missed all changes since. A real site is therefore brought back by
@@ -35,7 +37,9 @@
 #
 # There are no firewalls in this example, to keep the failover in view.
 #
-# Simulate → Experiments… runs both outages.
+# Simulate: a-app's queries to the database run from the start. OSPF needs
+# about 45 s; after that, start "Orders" at users. Simulate → Experiments…
+# runs both outages.
 netatlas: 1
 title: Two data centers — a stated failover between an active and a standby site
 description: |
@@ -153,7 +157,7 @@ devices:
     services:
       applications:
         - {id: web, name: Orders, profile: tcp_server, port: 443}
-        - {id: sql, name: To the main database, profile: tcp_client, peer: a-db/sql, interval: 2s, retries: 0}
+        - {id: sql, name: To the main database, profile: tcp_client, peer: a-db/sql, interval: 2s, retries: 0, start: simulation_start}
     interfaces:
       - {id: eth0, ip: 10.80.20.21/24}
     routes:
@@ -289,30 +293,28 @@ failure_domains:
   - {id: lose-site-a, label: Site A, kind: site, members: [site-a]}
   - {id: lose-site-b, label: Site B, kind: site, members: [site-b]}
 
-# (Trace path doesn't follow the shared address 10.80.10.10 itself, so these
-# name the load balancer that holds it in each case)
 expectations:
-  - {id: use, name: Users reach the service at site A, expect: available, from: users, to: "a-lb:front", service: tcp/443}
-  - {id: use-no-b, name: "… without site B", expect: available, from: users, to: "a-lb:front", service: tcp/443, failure: [lose-site-b]}
+  - {id: use, name: Users reach the service at site A, expect: available, from: users, to: 10.80.10.10, service: tcp/443}
+  - {id: use-no-b, name: "… without site B", expect: available, from: users, to: 10.80.10.10, service: tcp/443, failure: [lose-site-b]}
   - id: use-no-between
     name: "… without the line between the sites"
     expect: available
     from: users
-    to: "a-lb:front"
+    to: 10.80.10.10
     service: tcp/443
     failure: [l-between]
   - id: use-no-line-a
     name: "… without line A, through site B"
     expect: available
     from: users
-    to: "a-lb:front"
+    to: 10.80.10.10
     service: tcp/443
     failure: [l-line-a]
   - id: use-no-a
     name: Users reach the service at site B without site A
     expect: available
     from: users
-    to: "b-lb:front"
+    to: 10.80.10.10
     service: tcp/443
     failure: [lose-site-a]
   - {id: b-app-after, name: "… and b-app its own database", expect: available, from: b-app/sql-after, failure: [lose-site-a]}
@@ -363,4 +365,26 @@ experiments:
       - {at: 20s, within: 20s, of: app, target: vote-b, expect: failed}
 
 views:
-  - {id: way-in, name: The users' way to the service, view: logical, devices: [users, of-rtr, a-rtr, b-rtr, a-lb, b-lb, a-app, b-app]}
+  - id: way-in
+    name: The users' way to the service
+    view: logical
+    devices: [users, of-rtr, a-rtr, b-rtr, a-lb, b-lb]
+    options: {networks: false}
+
+layout:
+  logical:
+    a-app: [-600, 850]
+    a-db: [-600, 1130]
+    a-lb: [-600, 480]
+    a-rtr: [-600, 40]
+    b-app: [600, 850]
+    b-db: [600, 1130]
+    b-lb: [600, 480]
+    b-rtr: [600, 40]
+    net-data: [0, 800]
+    net-front: [0, 300]
+    net-office: [0, -960]
+    net-transit: [0, -240]
+    of-rtr: [0, -600]
+    users: [-420, -900]
+    witness: [420, -900]
