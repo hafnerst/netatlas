@@ -400,3 +400,177 @@ test('a tunnel’s packet is traffic to the device that ends it: its input rows 
     ['GRE refused by the end', ends('gre', 'deny'), false, /r2 denies IP protocol 47 to itself/],
   ]);
 });
+
+/** the check on the simulation's own state against a ping there: [name, model, from, to, what happens first, does it work, what the reason says when not] */
+const agreeNow = (cases) => {
+  for (const [name, text, from, to, act, works, why] of cases) {
+    const m = model(text);
+    const s = new Simulation(m);
+    s.runTo(60000);
+    act(s);
+    s.runTo(100000);
+    const c = checkCommunication(m, { from, to, service: 'icmp' }, s.snapshot());
+    const r = s.sendTest({ from, to: c.to && c.to.address ? c.to.address : to, kind: 'icmp' });
+    s.runTo(110000);
+    assert.deepEqual([typeof r !== 'string' && r.ok, c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${typeof r === 'string' ? r : r.result}; ${c.headline}`);
+    if (why) assert.match(JSON.stringify([c.trace.paths, c.reverse && c.reverse.trace.paths]), why, name);
+  }
+};
+
+test('a tunnel whose outer packet has no way there or back carries nothing; only the end that sends it can put it on a declared underlay', () => {
+  const all = [out('IPV4'), back('IPV4')];
+  const noBack = (text) => text.replace('{prefix: 198.51.100.0/30, via: 203.0.113.2}, ', '');
+  const over = (text) => text.replace('"r2:tun0"]}]', '"r2:tun0"], over: [b, c]}]');
+  const beyond = (text) => text.replace('{id: b, ip: 203.0.113.2/30}', '{id: b, ip: 203.0.113.6/30}');
+  for (const p of ['', 'gre', 'ipsec', 'wireguard']) agree([[`${p || 'no relation'}, no route back`, noBack(TUNNEL(p, all)), false, /outer packet \(203\.0\.113\.1 → 198\.51\.100\.1\) does not get from r2 to r1: no route/]]);
+  agree([
+    ['no route at the sending end, but a declared underlay', over(noBack(TUNNEL('gre', all))), true],
+    ['no route on the way: a declared underlay does not help there', over(beyond(TUNNEL('gre', all))), false, /does not get from r1 to r2: no route/],
+  ]);
+  const cut = (s) => assert.ok(s.fail('link:c'));
+  agreeNow([
+    ['its line cut, without a relation', TUNNEL('', all), 'h1', 'h2', cut, false, /does not get from r1 to r2/],
+    ['its line up, without a relation', TUNNEL('', all), 'h1', 'h2', () => {}, true],
+  ]);
+});
+
+test('on the simulation’s state a default router learned from a router advertisement is the router that sent it', () => {
+  const RA = (router = '') => `netatlas: 1
+devices:
+  - {id: pc, type: endpoint, interfaces: [{id: e, ipv6: slaac}]}
+  - {id: r1, type: router, interfaces: [{id: lan, ip: ["2001:db8:1::1/64"${router}], ipv6_ra: {prefixes: ["2001:db8:1::/64"]}}, {id: srv, ip: "2001:db8:2::1/64"}]}
+  - {id: far, type: server, interfaces: [{id: e, ip: "2001:db8:2::80/64"}], routes: [{prefix: "::/0", via: "2001:db8:2::1"}]}
+links: [{id: a, a: "pc:e", b: "r1:lan"}, {id: b, a: "r1:srv", b: "far:e"}]
+`;
+  const none = () => {};
+  agreeNow([
+    ['its link-local address from its MAC', RA(), 'pc', '2001:db8:2::80', none, true],
+    ['its link-local address written', RA(', "fe80::1/64"'), 'pc', '2001:db8:2::80', none, true],
+    ['the network behind it cut', RA(), 'pc', '2001:db8:2::80', (s) => assert.ok(s.fail('link:b')), false],
+  ]);
+  const m = model(RA());
+  const s = new Simulation(m);
+  s.runTo(60000);
+  const c = checkCommunication(m, { from: 'pc', to: '2001:db8:2::80', service: 'icmp' }, s.snapshot());
+  assert.deepEqual(c.trace.paths[0].hops.map((h) => h.device), ['pc', 'r1', 'far']);
+});
+
+test('a redundancy group’s virtual address as the destination is its active member’s, on both sides, and it answers from it', () => {
+  const VIP = (p, r0 = '{id: r0, type: router, interfaces: [{id: a, ip: ["10.0.2.1/24", "2001:db8:2::1/64"]}, {id: b, ip: ["10.0.1.4/24", "2001:db8:1::4/64"]}]}') => {
+    const member = (id, n, prio) => `  - {id: ${id}, type: router, protocols: {${p}: {}}, interfaces: [{id: e, ip: ["10.0.1.${n}/24", "2001:db8:1::${n}/64"], protocols: {${p}: {group: 1, virtual_ip: 10.0.1.1, virtual_ipv6: "2001:db8:1::1"${prio}}}}], routes: [{prefix: 10.0.2.0/24, via: 10.0.1.4}, {prefix: "2001:db8:2::/64", via: "2001:db8:1::4"}]}\n`;
+    return `netatlas: 1
+devices:
+  - {id: h, type: server, interfaces: [{id: e, ip: ["10.0.2.10/24", "2001:db8:2::10/64"]}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}, {prefix: "::/0", via: "2001:db8:2::1"}]}
+  - ${r0}
+${member('r1', 2, ', priority: 200')}${member('r2', 3, '')}  - {id: g, type: server, interfaces: [{id: e, ip: 10.0.1.20/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
+  - {id: sw, type: switch, unmanaged: true, interfaces: [p1, p2, p3, p4]}
+links: [{id: l0, a: "h:e", b: "r0:a"}, {id: l1, a: "r0:b", b: "sw:p1"}, {id: l2, a: "r1:e", b: "sw:p2"}, {id: l3, a: "r2:e", b: "sw:p3"}, {id: l4, a: "g:e", b: "sw:p4"}]
+relations: [{id: v, protocol: ${p}, endpoints: ["r1:e", "r2:e"]}]
+`;
+  };
+  const ends = (c) => c.trace.paths.map((p) => `${p.end.kind} ${p.end.device}`);
+  for (const p of ['vrrp', 'hsrp', 'glbp', 'carp']) for (const [from, to] of [['h', '10.0.1.1'], ['g', '10.0.1.1'], ['r2', '10.0.1.1'], ['h', '2001:db8:1::1']]) {
+    const x = both(VIP(p), from, to);
+    assert.deepEqual([x.ping, x.c.verdict, ends(x.c)], [true, 'satisfied', ['reached r1']], `${p}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+  }
+  // who holds it now, and nobody
+  const off = (...ids) => (s) => ids.forEach((id) => s.powerOff(id));
+  agreeNow([
+    ['the active member off: the other one', VIP('vrrp'), 'h', '10.0.1.1', off('r1'), true],
+    ['every member off', VIP('vrrp'), 'h', '10.0.1.1', off('r1', 'r2'), false, /the destination 10\.0\.1\.1 does not answer on b/],
+    ['an ordinary address whose device is off', VIP('vrrp'), 'h', '10.0.1.20', off('g'), false, /the destination 10\.0\.1\.20 does not answer on b/],
+  ]);
+  // an address no device has: the model can't say who is there (not reached, and not refused either)
+  assert.equal(checkCommunication(model(VIP('vrrp')), { from: 'h', to: '10.0.1.77', service: 'icmp' }).verdict, 'beyond');
+  // a stateless policy on the way back sees the virtual address, not the member's own
+  const row = (s, d) => ({ 's-ip': s, 'd-ip': d, 'p-type': 'ICMP', action: 'ACCEPT' });
+  const at = (src) => VIP('vrrp', `id: r0\n    type: router\n    interfaces: [{id: a, ip: 10.0.2.1/24}, {id: b, ip: 10.0.1.4/24}]\n${rowPolicy('deny', [row('10.0.2.10/32', '10.0.1.1/32'), row(src, '10.0.2.10/32')], ', stateful: false').trimEnd()}`);
+  for (const [src, works] of [['10.0.1.1/32', true], ['10.0.1.2/32', false]]) {
+    const x = both(at(src), 'h', '10.0.1.1');
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `answers permitted from ${src}: ${x.sim}; ${x.c.headline}`);
+  }
+});
+
+test('a tunnel’s own packets have the ports the protocol fixes, and what a policy cannot decide about them leaves the traffic undecided', () => {
+  const from = (rows, sport) => rows.map((x) => ({ ...x, 's-port': sport }));
+  const wg = [out('UDP', { 'd-port': '51820' }), back('UDP', { 'd-port': '51820' })];
+  const ike = [out('UDP', IKE), back('UDP', IKE)];
+  const esp = [out('ESP'), back('ESP')];
+  const stateless = { extra: ', stateful: false' };
+  agree([
+    ['WireGuard by its source port', TUNNEL('wireguard', from(wg, '51820')), true],
+    ['WireGuard by another source port', TUNNEL('wireguard', from(wg, '1000')), false, /denies udp\/51820/],
+    ['IKE by its source port', TUNNEL('ipsec', [...esp, ...from(ike, '500')]), true],
+    ['IKE by another source port', TUNNEL('ipsec', [...esp, ...from(ike, '1000')]), false, /denies udp\/500/],
+    ['OpenVPN, the server’s answers by their source port', TUNNEL('openvpn', [out('UDP', { 'd-port': '1194' }), back('UDP', { 's-port': '1194' })], stateless), true],
+    ['OpenVPN, the server’s answers by a destination port they do not have', TUNNEL('openvpn', [out('UDP', { 'd-port': '1194' }), back('UDP', { 'd-port': '1194' })], stateless), false],
+  ]);
+  // not decided: the simulation passes it and marks it, the check says what it lacks — as for the same way without a tunnel
+  const unstated = (text) => text.replace(/^ {4}(policy|communication_matrix):.*\n(?: {6}.*\n)*/gm, '');
+  for (const p of ['', 'gre', 'ipsec', 'wireguard']) for (const [a, b] of [['h1', 'h2'], ['h2', 'h1']]) {
+    const x = both(unstated(TUNNEL(p, esp)), a, b);
+    assert.deepEqual([x.ping, x.c.verdict], [true, 'indeterminate'], `${p || 'no relation'}, ${a} to ${b}: ${x.sim}; ${x.c.headline}`);
+    assert.match(x.c.headline, /policy of fw is not evaluated/);
+  }
+  // the ends' own input rows as well
+  const input = TUNNEL('gre', [out('GRE'), back('GRE')]).replace('via: 172.16.0.1}]}', 'via: 172.16.0.1}], policy: {enabled: true, default_action: allow, stateful: false, filter_groups: [{name: own, kind: input, default_action: allow}]}, communication_matrix: [{id: cm-9, s-host: some-unknown-host, d-host: ANY, d-ip: ANY, dir: UNI, ingress: ANY, egress: ANY, description: d, filter-group: own, source: t, p-type: GRE, action: DENY}]}');
+  const x = both(input, 'h1', 'h2');
+  assert.deepEqual([x.ping, x.c.verdict], [true, 'indeterminate'], `${x.sim}; ${x.c.headline}`);
+});
+
+/** two equal-cost ways between the loopbacks the tunnel runs between, a firewall with its own rows on each */
+const TWO_WAYS = (protocol, rows1, rows2) => {
+  const fw = (n, rows) => `  - id: f${n}
+    type: firewall
+    interfaces: [{id: a, ip: 10.9.${n}.2/30}, {id: b, ip: 10.9.${n}.6/30}]
+    routes: [{prefix: 192.0.2.1/32, via: 10.9.${n}.1}, {prefix: 192.0.2.2/32, via: 10.9.${n}.5}]
+${rowPolicy('deny', rows).replace(/cm-/g, `cm-${n}`)}`;
+  const end = (n, far, host) => `  - {id: r${n}, type: router, interfaces: [{id: lan, ip: 10.${n}.0.1/24}, {id: w1, ip: 10.9.1.${host}/30}, {id: w2, ip: 10.9.2.${host}/30}], logical_interfaces: [{id: lo, type: loopback, ip: 192.0.2.${n}/32}, {id: tun0, type: tunnel, ip: 172.16.0.${n}/30, source: lo, destination: 192.0.2.${far}}], routes: [{prefix: 192.0.2.${far}/32, via: 10.9.1.${host === 1 ? 2 : 6}}, {prefix: 192.0.2.${far}/32, via: 10.9.2.${host === 1 ? 2 : 6}}, {prefix: 10.${far}.0.0/24, via: 172.16.0.${far}}]}
+  - {id: h${n}, type: server, interfaces: [{id: e, ip: 10.${n}.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.${n}.0.1}]}
+`;
+  return `netatlas: 1
+title: t
+devices:
+${end(1, 2, 1)}${fw(1, rows1)}${fw(2, rows2)}${end(2, 1, 5)}links: [{id: a, a: "h1:e", b: "r1:lan"}, {id: b1, a: "r1:w1", b: "f1:a"}, {id: b2, a: "r1:w2", b: "f2:a"}, {id: c1, a: "f1:b", b: "r2:w1"}, {id: c2, a: "f2:b", b: "r2:w2"}, {id: d, a: "r2:lan", b: "h2:e"}]
+relations: [{id: g, protocol: ${protocol}, endpoints: ["r1:tun0", "r2:tun0"]}]
+`;
+};
+
+test('a tunnel whose exchange is refused on one of its equal-cost ways is reachable in part: which way it takes decides whether the tunnel comes up', () => {
+  const any = (type, more = {}) => ({ 's-ip': '192.0.2.0/30', 'd-ip': '192.0.2.0/30', 'p-type': type, action: 'ACCEPT', ...more });
+  const [esp, ike] = [any('ESP'), any('UDP', IKE)];
+  const pings = [];
+  for (const [name, text, verdict] of [
+    ['both ways permit all', TWO_WAYS('ipsec', [esp, ike], [esp, ike]), 'satisfied'],
+    ['the first permits no IKE', TWO_WAYS('ipsec', [esp], [esp, ike]), 'partial'],
+    ['the second permits no IKE', TWO_WAYS('ipsec', [esp, ike], [esp]), 'partial'],
+    ['neither permits IKE', TWO_WAYS('ipsec', [esp], [esp]), 'violated'],
+  ]) for (const [from, to] of [['h1', 'h2'], ['h2', 'h1']]) {
+    const x = both(text, from, to);
+    assert.equal(x.c.verdict, verdict, `${name}, ${from} to ${to}: ${x.c.headline}`);
+    if (verdict === 'partial') {
+      assert.match(x.c.headline, /the tunnel g comes up only by some of its equal-cost ways: the first packet of r1 \(UDP 500/);
+      pings.push(x.ping);
+    } else assert.equal(x.ping, verdict === 'satisfied', `${name}, ${from} to ${to}: ${x.sim}`);
+  }
+  // (the simulation takes one of the two ways: with one of them refused it works, with the other it does not)
+  assert.deepEqual(pings.slice().sort(), [false, false, true, true]);
+});
+
+test('a stateful policy lets a tunnel’s packet back only within a session it still holds: never for VXLAN and Geneve, and for L2TP and GTP only as the answer', () => {
+  const one = (port) => [out('UDP', { 'd-port': port })];
+  const two = (port) => [...one(port), back('UDP', { 'd-port': port })];
+  // (each end from a port of its own: a packet back is a flow of its own)
+  for (const [p, port] of [['vxlan', '4789'], ['geneve', '6081']]) agree([
+    [`${p}, one direction permitted`, TUNNEL(p, one(port)), false, new RegExp(`denies udp/${port}`)],
+    [`${p}, both permitted`, TUNNEL(p, two(port)), true],
+  ]);
+  // (their Hellos come every 60 s, a session is kept for 30 s: the traffic opens its own; WireGuard and OpenVPN renew it in time)
+  for (const [p, port] of [['l2tp', '1701'], ['gtp', '2152']]) {
+    const text = TUNNEL(p, one(port));
+    agree([[`${p}, from its opening end`, text, true]], [['h1', 'h2']]);
+    agree([[`${p}, to its opening end`, text, false, new RegExp(`denies udp/${port}`)]], [['h2', 'h1']]);
+    agree([[`${p}, a session kept for longer`, text.replace('type: firewall', 'type: firewall\n    simulation: {udp_session_timeout: 2m}'), true]]);
+  }
+  for (const [p, port] of [['wireguard', '51820'], ['openvpn', '1194']]) agree([[`${p}, one direction permitted`, TUNNEL(p, one(port)), true]]);
+});

@@ -147,6 +147,15 @@ export function filtersBridged(dev: Device): boolean {
   return !!dev.policy && dev.policy.filterGroups.some((g) => g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port');
 }
 
+/** How long a stateful device keeps an idle session of UDP or of a protocol without ports, unless its simulation settings say otherwise (PAN-OS). */
+export const UDP_SESSION_TIMEOUT = 30000;
+
+/** That time at a device (ms). */
+export function udpSessionTimeout(dev: Device): number {
+  const v = dev.simulation ? dev.simulation.get('fw-udp') : undefined;
+  return typeof v === 'number' ? v : UDP_SESSION_TIMEOUT;
+}
+
 /** Is a device's policy stateful (its replies pass by the session): as written, else a firewall's sessions (`fwStateful`), else not. */
 export function policyStateful(dev: Device, fwStateful: boolean): boolean {
   if (dev.policy && dev.policy.stateful !== undefined) return dev.policy.stateful;

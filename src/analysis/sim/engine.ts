@@ -86,7 +86,7 @@ import { ND_DELAY_DEFAULT } from '../../model/sim-profiles';
 import { Link, Model, Relation, ifaceKey, relationDevices } from '../../model/types';
 import { deviceTypeInText } from '../../model/device-types';
 import { isGuest, vethNetwork, isContainer, isVm } from '../../model/virtual';
-import { compareAddr, formatAddr, inPrefix, prefixText } from '../ipmath';
+import { compareAddr, formatAddr, inPrefix, networkOf, prefixText } from '../ipmath';
 import { walkToOwner } from '../address-owner';
 import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup } from '../routing';
 import { virtualGateways } from '../identity';
@@ -1199,7 +1199,10 @@ export class Engine {
     const base = this.snapshot();
     const conn = new Map<string, Connected[]>();
     const routes = new Map<string, RibEntry[]>();
+    const locals = new Map<string, Connected[]>();
     for (const d of this.model.devices) {
+      const ll = this.linkLocalsOf(d.id);
+      if (ll.length) locals.set(d.id, ll);
       const c = this.leaseConnected(d.id);
       if (c.length) conn.set(d.id, c.map((x) => ({ ...x, net: { ...x.net, bytes: x.net.bytes.slice() }, addr: { ...x.addr, bytes: x.addr.bytes.slice() } })));
       for (const vrf of deviceVrfs(this.model, d.id)) {
@@ -1221,6 +1224,7 @@ export class Engine {
       ...base,
       leases: (device: string) => conn.get(device) || [],
       extraRoutes: (device: string, vrf: string) => routes.get(device + '\0' + vrf) || [],
+      linkLocals: (device: string) => locals.get(device) || [],
     };
     // each router's installed routes: what it had learned at its last recomputation (its own interfaces as they are now)
     const per = new Map<string, RoutingCtx>();
@@ -1233,6 +1237,18 @@ export class Engine {
     const at = this.now;
     const key = `${at}|${this.stateVersion}|${this.routingVersion}|${down.join(',')}`;
     return { at, ctx, addresses, down: down.slice().sort(cmpS), key };
+  }
+
+  /** A device's link-local addresses in use now, by interface. */
+  private linkLocalsOf(device: string): Connected[] {
+    const sd = this.net.devices.get(device);
+    const out: Connected[] = [];
+    for (const l3 of sd ? sd.l3.values() : []) {
+      if (!l3.ll) continue;
+      const addr: IpAddr = { version: 6, bytes: l3.ll.addr.bytes.slice() };
+      out.push({ device, iface: l3.id, vrf: l3.vrf, net: networkOf({ ...addr, prefix: 64 }), addr, address: l3.ll.text });
+    }
+    return out;
   }
 
   // ------------------------------------------------------------ DHCP leases (the client's side)
