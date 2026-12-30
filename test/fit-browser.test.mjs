@@ -2,7 +2,7 @@
 // DevTools protocol; skipped without one): every public example, both views, at Fit.
 //   - no box lies under the zoom bar, and every box is in the window;
 //   - zoomed out, every box shows its name (a container network's too), and
-//     the ports without a cable are not drawn over it.
+//     neither the ports without a cable nor the automatic connections' labels are drawn.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -34,6 +34,8 @@ const LOOK = `(() => {
     out.chips++;
     if (![...c.querySelectorAll('rect')].some((e) => e.checkVisibility({ visibilityProperty: true }))) out.hiddenChips++;
   }
+  out.autoLabels = [...document.querySelectorAll('.layer-auto-labels text')].length;
+  out.autoShown = [...document.querySelectorAll('.layer-auto-labels text')].filter((e) => e.checkVisibility({ visibilityProperty: true })).length;
   return out;
 })()`;
 
@@ -44,6 +46,7 @@ for (const view of ['physical', 'logical']) {
       let far = 0;
       let chips = 0;
       let cnets = 0;
+      let auto = 0;
       for (const name of examples) {
         await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.loadExampleNamed('${name}'), netatlas.setView('${view}'), true`);
         await page.settle(40);
@@ -56,12 +59,14 @@ for (const view of ['physical', 'logical']) {
           far++;
           chips += r.chips;
           assert.equal(r.hiddenChips, r.chips, `${name}: a port without a cable is drawn over the names`);
+          auto += r.autoLabels;
+          assert.equal(r.autoShown, 0, `${name}: labels too small to read`);
           cnets += await page.eval(`document.querySelectorAll('.node.cnet-net .far-text').length`);
         }
       }
       assert.ok(examples.length >= 23 && far >= 10, `${far} of ${examples.length} examples are zoomed out`);
       if (view === 'physical') assert.ok(chips > 0, 'an example has a port without a cable');
-      else assert.ok(cnets >= 2, 'an example has container networks');
+      else assert.ok(cnets >= 2 && auto > 0, 'an example has container networks, one automatic connections');
     } finally {
       await page.close();
     }
