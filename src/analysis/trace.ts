@@ -49,7 +49,7 @@ import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { autoIpv6 } from '../model/ipv6';
 import { inspectionBlock, inspectionList } from './inspection';
-import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, undecided } from './policy';
+import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, udpSessionTimeout, undecided } from './policy';
 import { dnatFor, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
 import { relationProfile } from './relation-profile';
@@ -2037,10 +2037,12 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
       return [res];
     }
     // whose session the packet belongs to at a stateful policy: the one the tunnel's opening end opened with its own
-    // packets; where nothing but the traffic opens one (IP-in-IP, plain ESP), an answer belongs to its request's
+    // packets, where they renew it before it times out; where nothing but the traffic opens one (IP-in-IP, plain ESP), an
+    // answer belongs to its request's; and where each end sends from a port of its own (VXLAN), to none
     const asked = w.answer ? w.answer.tunnels : w.outerAnswer ? w.outerAnswer.tunnels : null;
     const answers = asked ? { tunnels: asked, passed: passedBy(asked, farDevice, device) } : undefined;
-    const session = opening.by === undefined ? answers : opening.by === device ? undefined : opening.session || answers;
+    const kept = opening.session && { tunnels: opening.session.tunnels, passed: opening.session.passed.filter((d) => sessionKept(model, d, opening.every)).concat(answers ? answers.passed : []) };
+    const session = 'ports' in flow && flow.ports === 'to' ? undefined : opening.by === undefined ? answers : opening.by === device ? undefined : kept || answers;
     const inner = outerWalk(w, device, t, layers, outer, flow, session);
     const paths = walk(inner, { device, vrf: outer.vrf }, [], new Set());
     // (more equal-cost underlay paths than evaluated: their outcome is not known — said as the trace's own)
@@ -2109,6 +2111,8 @@ interface Opening {
   by?: string;
   /** that session: the devices its first packet passed, and the tunnels it took */
   session?: Walk['outerAnswer'];
+  /** how often its packets renew it (ms) */
+  every?: number;
   /** what the policies on the way of the exchange could not decide */
   undecided?: TunnelStep['undecided'];
   /** a policy refuses it on some of its equal-cost ways: whether the tunnel comes up depends on the one it takes */
@@ -2147,6 +2151,12 @@ function outerFlow(model: Model, device: string, farDevice: string, t: Interface
   // (what it carries: the traffic, or the header of the layer below it)
   const below = layers.length > 1 ? outerEnds(model, device, t, layers.slice(0, -1)) : null;
   return { num: o.num === 4 && (below ? below.dest.version : inside) === 6 ? 41 : o.num };
+}
+
+/** Does a device still hold the session of a tunnel's own packets when the next of them comes (`every`, ms)? */
+function sessionKept(model: Model, device: string, every: number | undefined): boolean {
+  const d = model.index.devices.get(device);
+  return every === undefined || !d || policyKind(model, d) !== 'explicit' || every < udpSessionTimeout(d);
 }
 
 /** The devices the outer packets from one end to the other passed. */
@@ -2256,6 +2266,8 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
     const session = exchange(own, (from, ti) => outerFlow(model, from, from === device ? farDevice : device, ti, layers, w.dest.version), true);
     if (session) {
       res.session = session;
+      const hello = relationProfile(model, own).timers.find((x) => x.key === 'hello');
+      if (hello) res.every = hello.seconds * 1000;
     }
   }
   if (!w.openings) w.openings = new Map();

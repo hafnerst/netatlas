@@ -556,3 +556,21 @@ test('a tunnel whose exchange is refused on one of its equal-cost ways is reacha
   // (the simulation takes one of the two ways: with one of them refused it works, with the other it does not)
   assert.deepEqual(pings.slice().sort(), [false, false, true, true]);
 });
+
+test('a stateful policy lets a tunnel’s packet back only within a session it still holds: never for VXLAN and Geneve, and for L2TP and GTP only as the answer', () => {
+  const one = (port) => [out('UDP', { 'd-port': port })];
+  const two = (port) => [...one(port), back('UDP', { 'd-port': port })];
+  // (each end from a port of its own: a packet back is a flow of its own)
+  for (const [p, port] of [['vxlan', '4789'], ['geneve', '6081']]) agree([
+    [`${p}, one direction permitted`, TUNNEL(p, one(port)), false, new RegExp(`denies udp/${port}`)],
+    [`${p}, both permitted`, TUNNEL(p, two(port)), true],
+  ]);
+  // (their Hellos come every 60 s, a session is kept for 30 s: the traffic opens its own; WireGuard and OpenVPN renew it in time)
+  for (const [p, port] of [['l2tp', '1701'], ['gtp', '2152']]) {
+    const text = TUNNEL(p, one(port));
+    agree([[`${p}, from its opening end`, text, true]], [['h1', 'h2']]);
+    agree([[`${p}, to its opening end`, text, false, new RegExp(`denies udp/${port}`)]], [['h2', 'h1']]);
+    agree([[`${p}, a session kept for longer`, text.replace('type: firewall', 'type: firewall\n    simulation: {udp_session_timeout: 2m}'), true]]);
+  }
+  for (const [p, port] of [['wireguard', '51820'], ['openvpn', '1194']]) agree([[`${p}, one direction permitted`, TUNNEL(p, one(port)), true]]);
+});

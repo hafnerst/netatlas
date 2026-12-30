@@ -21,6 +21,7 @@ import { Capabilities, capabilities, layer3Option } from '../../model/capabiliti
 import { parseSpeed } from '../../model/speed';
 import { DEFAULT_MAX_PATHS } from '../../model/routing-policy';
 import { PortRule, parsePorts, portRule, portsText } from '../ports';
+import { UDP_SESSION_TIMEOUT } from '../policy';
 
 export type ParamKind = 'duration' | 'count' | 'percent' | 'speed' | 'enum' | 'list';
 export type ParamValue = number | string;
@@ -291,7 +292,7 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'fw-stateful', yaml: 'stateful', label: 'Stateful', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'every current firewall', help: 'On: replies pass by its session table; off: each packet is checked alone.', device: ['firewall'] }),
   P({ key: 'fw-tcp', yaml: 'tcp_session_timeout', label: 'TCP session timeout', layer: 0, kind: 'duration', base: 's', dflt: 3600 * S, min: S, max: 604800 * S, source: 'PAN-OS (3600 s)', help: 'An established TCP session idle this long is removed.', device: ['firewall'] }),
   P({ key: 'fw-half-open', yaml: 'tcp_handshake_timeout', label: 'TCP handshake timeout', layer: 0, kind: 'duration', base: 's', dflt: 5 * S, min: S, max: 3600 * S, source: 'PAN-OS tcp-init (5 s)', help: 'A half-open session (SYN without the handshake done) is removed after it.', device: ['firewall'] }),
-  P({ key: 'fw-udp', yaml: 'udp_session_timeout', label: 'UDP session timeout', layer: 0, kind: 'duration', base: 's', dflt: 30 * S, min: S, max: 604800 * S, source: 'PAN-OS (30 s)', help: 'A UDP session idle this long is removed.', device: ['firewall'] }),
+  P({ key: 'fw-udp', yaml: 'udp_session_timeout', label: 'UDP session timeout', layer: 0, kind: 'duration', base: 's', dflt: UDP_SESSION_TIMEOUT, min: S, max: 604800 * S, source: 'PAN-OS (30 s)', help: 'A UDP session idle this long is removed.', device: ['firewall'] }),
   P({ key: 'fw-icmp', yaml: 'icmp_session_timeout', label: 'ICMP session timeout', layer: 0, kind: 'duration', base: 's', dflt: 6 * S, min: S, max: 3600 * S, source: 'PAN-OS (6 s)', help: 'An ICMP echo session idle this long is removed.', device: ['firewall'] }),
   // servers, load balancers, endpoints, monitoring
   P({ key: 'listening', yaml: 'listening', label: 'Listening services', layer: 0, kind: 'list', list: 'ports', dflt: '', zero: 'its service relations’ ports', source: 'the ports of the service relations it serves', help: 'Open ports (tcp/443, udp/53); others get a RST or port unreachable.', device: ['host', 'lb'] }),
