@@ -568,15 +568,23 @@ it.
   lets a tunnel's packets back only for a session opened that way. `initiate`
   of an IPsec peer is configuration only and doesn't change it. Rows match a
   tunnel's packets by their protocol (ESP, GRE) or by any IPv4/IPv6 row; the
-  format has no p-type for IP-in-IP. IP-in-IP has no exchange of its own, so each
-  direction needs its own row in the check; in the simulation the demonstration
+  format has no p-type for IP-in-IP. IP-in-IP, and VXLAN inside
+  IPsec, have no exchange of their own, so each direction needs its own row in the check; in the simulation the demonstration
   packets of the permitted direction open the session at a stateful firewall, and
   the other direction gets through as its answer: there the simulation is more
-  permissive than the check.
-* **Tunnels through NAT.** The end behind a source NAT must open the tunnel;
-  when the outer end is the relation's first, the check calls the tunnel
-  reachable and the simulation delivers nothing. There is no NAT traversal for
-  IPsec: ESP is translated by its addresses only.
+  permissive than the check. The input and output rows of a tunnel's end decide
+  each layer of its packets: GRE over IPsec needs a row for GRE beside those for
+  ESP and IKE.
+* **Tunnels through NAT.** The simulation translates a tunnel's outer packets by
+  the source NAT rows, so a tunnel works when the end behind the NAT sends first.
+  When the outer end opens it, or sends before a translation exists, its packets
+  don't arrive, while Trace path calls the way reachable: it doesn't ask which
+  end sent first. A port forward takes no outer packet: a VPN server that is
+  reachable only through one gets nothing in the simulation, and Trace path
+  doesn't say so. A NAT router with a WireGuard tunnel of its own reserves no port
+  for it: a WireGuard client behind it, with the same gateway, breaks both tunnels
+  in the simulation, not in Trace path. With IPsec both work: ESP is translated by
+  its addresses only (no NAT traversal).
 * **A router's or Layer 3 switch's policy filters what it routes**, not
   what it bridges within a VLAN; it is stateless unless written stateful.
   A **Layer 2 switch's** policy filters the IP packets it bridges, port to

@@ -366,7 +366,7 @@ devices:
         s-host: ANY
         s-ip: ANY
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "67"
         p-type: UDP
@@ -381,7 +381,7 @@ devices:
         s-host: ANY
         s-ip: ANY
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "547"
         p-type: UDP
@@ -395,7 +395,7 @@ devices:
       - id: cm-14
         s-host: ANY
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "133"
@@ -410,7 +410,7 @@ devices:
       - id: cm-15
         s-host: ANY
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "135"
@@ -425,7 +425,7 @@ devices:
       - id: cm-16
         s-host: ANY
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "136"

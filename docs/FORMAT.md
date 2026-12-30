@@ -4868,7 +4868,7 @@ a send, a power-on) has none.
 | `neighbor` | a device | `to` (an address, a device, an interface) | `resolved`, `unresolved` | state | its ARP or neighbor table: a complete entry |
 | `route` | a device | `to` | `present`, `absent` | state | its effective route lookup |
 | `session` | a device | `protocol` / `to` (the peer) | `established`, `down` | state | the protocol's session state |
-| `member` | a multicast router, or a host | `group` | `present`, `absent` | state | its IGMP / MLD membership table (a host: its own memberships) |
+| `member` | a multicast router or a host | `group` | `present`, `absent` | state | a router's IGMP / MLD membership table; the groups the device joined itself |
 | `timing` | a device | — / `protocol` (`ptp`, `ntp`) | `synchronized`, `unsynchronized` | state | its PTP clock state, or its NTP client's |
 | `reference` | a device | — / `protocol` (`ptp`, `ntp`) | `locked`, `holdover`, `lost` | state | the state of the clock's stated `reference` |
 | `position` | a device | | `available`, `unavailable` | state | the source, receiver, antenna and data path of its position |
@@ -6046,7 +6046,7 @@ VLANs is routed, not "access in VLAN 1").
 | `bgp-cluster-id` | error | a `cluster-id` on an eBGP session, written for both ends, not a dotted quad or number, or two different ones on one reflector | BGP relations: `cluster-id.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-rr-client` | error | an `rr-client` on an eBGP session, written for both ends, or not `true` / `false` | BGP relations: `rr-client.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-session-type` | error | iBGP between devices in different AS numbers, or eBGP within one | `ibgp`/`ebgp` relations (or `bgp` with `type`); devices: `protocols.bgp.asn` |
-| `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from, nor a NAT rule's address for it | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip` |
+| `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from, nor the address of a NAT row that carries the tunnel's outer header | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip`; NAT rules |
 | `tunnel-underlay` | warning | a tunnel whose `over` does not connect its endpoints (links join their two devices, networks their members, relations their devices) | tunnel relations: endpoints, `over` |
 | `vrf-name-case` | warning | VRF names that differ only in case (the spelling used most is taken as meant; the others are reported) | interfaces: `vrf`; routes: `vrf` |
 | `relation-vrf-mismatch` | warning | a relation between interfaces in different VRFs (only where both name a VRF: a VRF interface facing one without, as a provider edge facing a customer, is normal) | relation endpoints; interfaces: `vrf` |

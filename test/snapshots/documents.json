@@ -5,14 +5,19 @@
   "cablePlan": "44e6aa5045dca432af1654a7993c9f29"
  },
  "datacenter-evpn.yaml": {
-  "report": "ddc7cca260f75ed23090fb05facf6ed9",
-  "withDiagrams": "0f49eaabc4f98fb4cf8c610c3c00b0b0",
+  "report": "f234d72a7ff6b2e821ad8de454bcdcfb",
+  "withDiagrams": "7af061c7c5f34f35f3ba876b5c8567d3",
   "cablePlan": "e6583ac30bd98dbc40fc2d196f920b4b"
  },
  "dmz-services.yaml": {
   "report": "6a7a327b7761cc3adae94b6ac624b48d",
   "withDiagrams": "ea542d66b2a10d68777a91d97be6b315",
   "cablePlan": "73cd624cd36712ffbc95777993795508"
+ },
+ "dual-stack.yaml": {
+  "report": "9300b92b41d8ee2ce64b2cc0ae335599",
+  "withDiagrams": "22c4cb1f14010825c0f55d8164129987",
+  "cablePlan": "52198eab62dc1df0e33452849f70e8d2"
  },
  "edge-router.yaml": {
   "report": "36e8e88b1d592c2b5e9793637e4b0fc7",
@@ -44,6 +49,16 @@
   "withDiagrams": "09dc9fa1c788b7750a44b96f28a63428",
   "cablePlan": "61821272c29765bfd20aae594994669a"
  },
+ "multicast-video.yaml": {
+  "report": "3958ca81df995a2548145b05bb0683d7",
+  "withDiagrams": "83191788d5fcae20295350f5311bc35f",
+  "cablePlan": "3adbbc5cc85e75f06ffcff530a62524b"
+ },
+ "operations-center.yaml": {
+  "report": "55acc3b0b2e28ad4a6d1613641855009",
+  "withDiagrams": "9b70dbdd440ea7de9db21e61eb2e79fa",
+  "cablePlan": "876a451978599619dc8aa64cfc090cbe"
+ },
  "ot-network.yaml": {
   "report": "e59710929f7ba8700225dea94a6bfdeb",
   "withDiagrams": "e4b14078fa7c8f4714ae2a1e1be1318f",
@@ -54,9 +69,14 @@
   "withDiagrams": "8a129cd07c5f2abcbfdc8407cde1faa0",
   "cablePlan": "4fce49a336e2ebaa5f1b63ecb50a9c99"
  },
+ "remote-access.yaml": {
+  "report": "125e8c87971020f76fb97835e2a75903",
+  "withDiagrams": "f216c136548b87b612c311f6f7c959af",
+  "cablePlan": "6f15ad71c968892fa7c0de5dd7e75cef"
+ },
  "remote-sensor-site.yaml": {
-  "report": "4911dd829a2682b34b9cde9fb7a4f4c7",
-  "withDiagrams": "67c8c9264a5c65ba5d9a938dc39eb496",
+  "report": "97a603af375877def5dbdb5bb2a675aa",
+  "withDiagrams": "e290ed47609cc69274fa6b5f60b43b7f",
   "cablePlan": "cd8bdddcbed90b4c5dece5b84f699057"
  },
  "segmented-plant.yaml": {
@@ -69,10 +89,20 @@
   "withDiagrams": "b52aa2c0e2d4903ae45d9e4c4c2f5ce3",
   "cablePlan": "b8acad167b3cbc0755244b40816dc6f7"
  },
+ "smart-building.yaml": {
+  "report": "cabac1fe50e567bdbfdd03ab2cd98161",
+  "withDiagrams": "3b3e55a04301e449bbcc9ad5be78470c",
+  "cablePlan": "c3a76963c5440a12e42d806dd009954b"
+ },
  "timing-ptp.yaml": {
   "report": "3e2143295c6f362e1f07035991366bf2",
   "withDiagrams": "8455ac0caabd0aa6062d19b4febaf430",
   "cablePlan": "aa4f4b6914314e39d993ad2c84d10a1a"
+ },
+ "two-datacenters.yaml": {
+  "report": "8aa0038373cdaa869492f9d256337c6a",
+  "withDiagrams": "1c9c63ca2e5a431642498506e5bb7ba0",
+  "cablePlan": "5b101c99a0c4b74bcc31e2676579b675"
  },
  "virtualization.yaml": {
   "report": "dfd5d95a1e40fe8a6c16802d1acbdc0d",

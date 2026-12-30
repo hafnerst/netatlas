@@ -40,7 +40,8 @@ NetAtlas keeps two kinds of example models apart.
 | Embedded and lab systems | `lab-setup.yaml` | Lab setup, a motion test bench: a PC and a motion controller on Ethernet, stepper drives with step/direction signals, stages, limit switches, a photodiode and DAQ unit, a scope probing the laser trigger, a 24 V supply through a breakout box (power transit), a USB–GPIB adapter |
 
 [Why each one is in the catalog](#why-each-one-is-in-the-catalog) is below. A public example has a concise `title` and a `description`,
-loads without errors, warnings or consistency findings (each public example
+loads without errors, warnings or consistency findings (`virtualization.yaml` shows one
+finding on purpose; each public example
 is checked in both views and both themes by the released application's own
 self-test), and shows one architecture rather than a list of features.
 

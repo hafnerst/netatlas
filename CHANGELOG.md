@@ -49,7 +49,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   switch now decide the multicast streams it routes, as they decide unicast;
   before, only a firewall's did. A row's `egress` and a filter group bound to
   `out` count for multicast too, also at a firewall. **A model whose router has
-  a policy and routes multicast needs a row that permits the group.**
+  a policy and routes multicast needs a row that permits the group.** A stream
+  that an INSPECT row passes is marked as not evaluated, as unicast is.
+* **A tunnel inside a tunnel (GRE over IPsec).** The input and output rows of the
+  device that sends or ends it decide every layer, in Trace path and in the
+  simulation, and a stateful device lets the answers of each back in. **Such a
+  group needs a row for the inner tunnel's protocol beside those for ESP and
+  IKE.**
 
 * **File → Open example** and the example pickers group the examples by
   category. Links with an example's number (`#example=0`) still open the same
@@ -69,7 +75,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   instead of a routing loop. On a simulation's state it finds a default router
   learned from a router advertisement.
 * The check `tunnel-endpoint-mismatch` no longer reports a tunnel whose far end
-  is reached at its NAT address.
+  is reached at the address of a NAT row that carries the tunnel's packets.
 * Renaming a device no longer renames ports of the same name in zones, rules,
   routes and settings, nor a relation's attribute, an experiment's step or a
   view's focus of that name. Renaming a port leaves a VLAN of the same number
