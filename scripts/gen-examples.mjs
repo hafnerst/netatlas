@@ -51,6 +51,7 @@ const CATALOG_ENTRIES = [
   ['lab-setup.yaml', 'embedded'],
   ['edge-router.yaml', 'wan'],
   ['remote-sensor-site.yaml', 'wan'],
+  ['small-office.yaml', 'campus'],
   ['segmented-plant.yaml', 'industrial'],
 ];
 const CATALOG = CATALOG_ENTRIES.map(([f]) => f);
