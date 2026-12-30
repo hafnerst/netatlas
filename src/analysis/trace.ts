@@ -43,7 +43,7 @@ import { runtimeIpv4Label } from '../model/pppoe';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
-import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
+import { compareAddr, comparePrefix, formatAddr, inPrefix, linkLocal, networkOf, prefixText } from './ipmath';
 import { VirtualGateway, trackedPriority, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
@@ -838,7 +838,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
   const target = h.gateway || w.dest;
   if (h.gateway) hop.gateway = formatAddr(h.gateway);
   const conn = connectedIn(model, at.device, w.ctx).filter((c) => c.iface === h.iface);
-  const outNet = conn.filter((c) => inPrefix(c.net, target)).sort((a, b) => b.net.prefix - a.net.prefix)[0] || conn[0];
+  const outNet = conn.filter((c) => inPrefix(c.net, target)).sort((a, b) => b.net.prefix - a.net.prefix)[0] || conn.find((c) => c.addr.version === target.version) || conn[0];
   if (outNet) hop.outAddr = outNet.address.replace(/\/[0-9]+$/, '');
   // a NAT service on the way out: the translation in the hop
   const n1 = hop.notes.length;
@@ -1157,10 +1157,12 @@ function holders(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null
   // (without leased addresses the configured ones are all there are: no walk over every device per question)
   if (!ctx.leases) return (holderIndex(model).get(addrKey(a)) || []).filter((h) => h.device !== except && isUp(model, ctx, h.device, h.iface)).map((h) => ({ ...h }));
   const out: Holder[] = [];
+  // (a link-local address, made from the MAC, is known only in a state: the next hop a router advertisement gave)
+  const local = linkLocal(a) ? ctx.linkLocals : undefined;
   for (const d of model.devices) {
     if (d.id === except) continue;
-    for (const c of connectedIn(model, d.id, ctx)) {
-      if (compareAddr(c.addr, a) !== 0 || !isUp(model, ctx, d.id, c.iface)) continue;
+    for (const c of connectedIn(model, d.id, ctx).concat(local ? local(d.id) : [])) {
+      if (compareAddr(c.addr, a) !== 0 || !isUp(model, ctx, d.id, c.iface) || out.some((x) => x.device === d.id && x.iface === c.iface)) continue;
       out.push({ device: d.id, iface: c.iface, vrf: c.vrf, address: formatAddr(c.addr) });
     }
   }

@@ -433,3 +433,24 @@ test('a tunnel whose outer packet has no way there or back carries nothing; only
     ['its line up, without a relation', TUNNEL('', all), 'h1', 'h2', () => {}, true],
   ]);
 });
+
+test('on the simulation’s state a default router learned from a router advertisement is the router that sent it', () => {
+  const RA = (router = '') => `netatlas: 1
+devices:
+  - {id: pc, type: endpoint, interfaces: [{id: e, ipv6: slaac}]}
+  - {id: r1, type: router, interfaces: [{id: lan, ip: ["2001:db8:1::1/64"${router}], ipv6_ra: {prefixes: ["2001:db8:1::/64"]}}, {id: srv, ip: "2001:db8:2::1/64"}]}
+  - {id: far, type: server, interfaces: [{id: e, ip: "2001:db8:2::80/64"}], routes: [{prefix: "::/0", via: "2001:db8:2::1"}]}
+links: [{id: a, a: "pc:e", b: "r1:lan"}, {id: b, a: "r1:srv", b: "far:e"}]
+`;
+  const none = () => {};
+  agreeNow([
+    ['its link-local address from its MAC', RA(), 'pc', '2001:db8:2::80', none, true],
+    ['its link-local address written', RA(', "fe80::1/64"'), 'pc', '2001:db8:2::80', none, true],
+    ['the network behind it cut', RA(), 'pc', '2001:db8:2::80', (s) => assert.ok(s.fail('link:b')), false],
+  ]);
+  const m = model(RA());
+  const s = new Simulation(m);
+  s.runTo(60000);
+  const c = checkCommunication(m, { from: 'pc', to: '2001:db8:2::80', service: 'icmp' }, s.snapshot());
+  assert.deepEqual(c.trace.paths[0].hops.map((h) => h.device), ['pc', 'r1', 'far']);
+});
