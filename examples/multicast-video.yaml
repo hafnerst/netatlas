@@ -309,6 +309,8 @@ experiments:
       - {at: 5s, after: join, within: 30s, of: receive, target: "screen-bar:eth0", group: 239.10.10.1, min: 25, expect: received}
       - {at: 10s, after: leave, within: 60s, of: receive, target: "screen-bar:eth0", group: 239.10.10.1, expect: not received}
       - {at: 10s, after: leave, within: 60s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, min: 50, expect: received}
+      - {at: 10s, of: member, target: r-foyer, group: 239.10.10.1, expect: present}
+      - {at: 10s, of: member, target: r-foyer, group: 239.10.10.2, expect: absent}
       - {at: 0s, within: 145s, of: receive, target: "tickets:eth0", group: 239.10.10.1, expect: not received}
       - {at: 0s, within: 145s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.2, expect: not received}
       - {at: 0s, within: 145s, of: receive, target: "desk:eth0", group: 239.10.10.2, min: 130, expect: received}
@@ -321,7 +323,7 @@ experiments:
       - {id: cut, at: 20s, do: fail, target: l-hall-foyer}
     observe:
       - {at: 0s, within: 19s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, expect: received}
-      - {at: 90s, after: cut, within: 60s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, min: 50, expect: received}
+      - {at: 5s, after: cut, within: 60s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, min: 55, expect: received}
       - {at: 0s, within: 170s, of: receive, target: "desk:eth0", group: 239.10.10.1, min: 150, expect: received}
 
 # The wide shot's way, and the spare one, without the bar.
