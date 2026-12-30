@@ -330,6 +330,8 @@ interface Walk {
   svc?: TraceService | null;
   /** the walk of a tunnel's outer packet: its protocol is known — UDP to its port (svc), else an IP protocol without ports (GRE, ESP …), 'other' to a policy */
   outer?: boolean;
+  /** that protocol's number, when it has no ports: what an ESP or GRE row decides by */
+  outerNum?: number;
   /** the second leg of a protocol break: a transfer the gateway passes on, not a request of its own */
   transfer?: boolean;
   /** the walk is an answer's (`svc`: what was asked, the port it comes from) */
@@ -1661,6 +1663,7 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
     return null;
   }
   const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', inIface, outIface, ...extra };
+  if (!w.svc && w.outerNum !== undefined) flow.num = w.outerNum;
   if (extra.traffic === 'input') delete flow.outIface;
   if (extra.traffic === 'output') delete flow.inIface;
   // (an SVI's VLAN: what a vlan group of a Layer 3 switch matches on routed traffic)
@@ -1954,12 +1957,7 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
       return [res];
     }
   }
-  // the outer packet, traced — by its outermost layer's header: a layer carried over a relation between other addresses
-  // (GRE over IPsec between the WAN addresses) is routed by that relation's own ends (layerEnds), as the simulation sends it
-  let outer = w.depth < MAX_DEPTH ? outerAddresses(model, device, t) : null;
-  const topL = layers[layers.length - 1];
-  const own = outer && layers.length > 1 && topL && topL.relation ? layerEnds(model, device, topL.relation, outer.dest.version) : null;
-  if (outer && own) outer = { dest: parseAddress(own.dst) as IpAddr, src: parseAddress(own.src) as IpAddr, vrf: own.vrf };
+  const outer = w.depth < MAX_DEPTH ? outerEnds(model, device, t, layers) : null;
   if (outer) {
     const inner: Walk = {
       model,
@@ -1984,12 +1982,9 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
     // (the answer's outer packet goes back over the tunnel its request took: the same session at a stateful policy)
     const asked = w.answer ? w.answer.tunnels : w.outerAnswer ? w.outerAnswer.tunnels : null;
     if (asked) inner.outerAnswer = { tunnels: asked, passed: asked.filter((x) => x.from === farDevice && x.to === device).reduce((l: string[], x) => l.concat(x.passed), []) };
-    // (the outer packet's own transport, as the simulation sends it: the outermost layer's — UDP to its port for WireGuard,
-    // VXLAN …, so a rule permitting that port decides it; an IP protocol without ports otherwise, 'other' to a policy)
-    const top = layers[layers.length - 1];
-    const topRel = top && top.relation ? model.index.relations.get(top.relation) : undefined;
-    const o = topRel ? tunnelOuter(model, topRel.protocol) : null;
-    if (o && o.proto === 'udp') inner.svc = { proto: 'udp', port: o.port };
+    const flow = outerFlow(model, device, t, layers, w.dest.version);
+    if ('svc' in flow) inner.svc = flow.svc;
+    else inner.outerNum = flow.num;
     const paths = walk(inner, { device, vrf: outer.vrf }, [], new Set());
     // (more equal-cost underlay paths than evaluated: their outcome is not known — said as the trace's own)
     if (inner.truncated) w.truncated = true;
@@ -2033,6 +2028,37 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
   }
   res.note = `the underlay of ${t.id} is not in the model`;
   return [res];
+}
+
+type OuterEnds = { vrf: string; dest: IpAddr; src?: IpAddr };
+/** What a policy decides an outer packet by: a UDP port, or the number of an IP protocol without ports. */
+type OuterFlow = { svc: TraceService } | { num: number };
+
+/**
+ * The ends of a tunnel's outer packet, by its outermost layer's header: a layer carried over a relation between other
+ * addresses (GRE over IPsec between the WAN addresses) is routed by that relation's own ends (layerEnds), as the simulation
+ * sends it.
+ */
+function outerEnds(model: Model, device: string, t: Interface, layers: EncapLayer[]): OuterEnds | null {
+  const own = outerAddresses(model, device, t);
+  const top = layers[layers.length - 1];
+  const e = own && layers.length > 1 && top.relation ? layerEnds(model, device, top.relation, own.dest.version) : null;
+  return e ? { dest: parseAddress(e.dst) as IpAddr, src: parseAddress(e.src) as IpAddr, vrf: e.vrf } : own;
+}
+
+/**
+ * The outer packet's own transport, as the simulation sends it: the outermost layer's — UDP to its port for WireGuard,
+ * VXLAN …, an IP protocol's number otherwise (GRE where the model does not say). IP-in-IP is 4, with an IPv6 packet inside 41.
+ */
+function outerFlow(model: Model, device: string, t: Interface, layers: EncapLayer[], inside: 4 | 6): OuterFlow {
+  const top = layers[layers.length - 1];
+  const rel = top.relation ? model.index.relations.get(top.relation) : undefined;
+  const o = rel ? tunnelOuter(model, rel.protocol) : null;
+  if (!o) return { num: 47 };
+  if (o.proto === 'udp') return { svc: { proto: 'udp', port: o.port } };
+  // (what it carries: the traffic, or the header of the layer below it)
+  const below = layers.length > 1 ? outerEnds(model, device, t, layers.slice(0, -1)) : null;
+  return { num: o.num === 4 && (below ? below.dest.version : inside) === 6 ? 41 : o.num };
 }
 
 /**

@@ -23,13 +23,13 @@
 #
 # Who holds which rule (every list ends in deny):
 #   gateways: GRE's two ends into and out of the tunnel; to and from the
-#     gateway itself, only the other gateway's address.
+#     gateway itself, only IPsec with the other gateway's address.
 #   routers: between the sites the readings, call signalling and voice; to
 #     the internet DNS, NTS and NTP; from the internet nothing but answers.
 #     The sensor and the phones have no rule for each other.
-# Rows for IPsec and GRE say IPV4 between two exact addresses, not ESP or
-# GRE: Trace path can't decide a tunnel's packets by those protocols. Real
-# gateways permit ESP and UDP 500 and 4500 only, real routers GRE only.
+# The tunnels' own rows name their protocol, both ways: ESP and UDP 500 and
+# 4500 (IKE; 4500 is IKE and ESP behind NAT, which this site doesn't need)
+# between the gateways, GRE between the routers' loopbacks.
 # No gateway and no router has a default route: without the tunnel, GRE and
 # the sites' traffic have no way out and are never sent in clear text. Don't
 # add one: the missing route protects them, not the rules alone.
@@ -184,7 +184,7 @@ devices:
         s-ip: 10.255.60.1/32
         d-host: cc-rtr
         d-ip: 10.255.70.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: LAN
@@ -197,7 +197,7 @@ devices:
         s-ip: 10.255.70.1/32
         d-host: ps-rtr
         d-ip: 10.255.60.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: "ipsec:control-centre"
@@ -210,12 +210,27 @@ devices:
         s-ip: 203.0.113.2/32
         d-host: ps-vpn
         d-ip: 198.51.100.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec (IKE and ESP) from the other gateway
+        description: IPsec's data (ESP) from the other gateway
+        filter-group: to-gateway
+        source: Remote site rules
+      - id: cm-42
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ps-vpn
+        d-ip: 198.51.100.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IPsec's key exchange (IKE) from the other gateway
         filter-group: to-gateway
         source: Remote site rules
       - id: cm-4
@@ -223,12 +238,27 @@ devices:
         s-ip: 198.51.100.2/32
         d-host: cc-vpn
         d-ip: 203.0.113.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec (IKE and ESP) to the other gateway
+        description: IPsec's data (ESP) to the other gateway
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-43
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: cc-vpn
+        d-ip: 203.0.113.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: IPsec's key exchange (IKE) to the other gateway
         filter-group: from-gateway
         source: Remote site rules
   - id: ps-rtr
@@ -354,7 +384,7 @@ devices:
         s-ip: 10.255.70.1/32
         d-host: ps-rtr
         d-ip: 10.255.60.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: GATEWAY
@@ -395,7 +425,7 @@ devices:
         s-ip: 10.255.60.1/32
         d-host: cc-rtr
         d-ip: 10.255.70.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: ANY
@@ -614,7 +644,7 @@ devices:
         s-ip: 10.255.70.1/32
         d-host: ps-rtr
         d-ip: 10.255.60.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: LAN
@@ -627,7 +657,7 @@ devices:
         s-ip: 10.255.60.1/32
         d-host: cc-rtr
         d-ip: 10.255.70.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: "ipsec:pumping-station"
@@ -640,12 +670,27 @@ devices:
         s-ip: 198.51.100.2/32
         d-host: cc-vpn
         d-ip: 203.0.113.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec (IKE and ESP) from the other gateway
+        description: IPsec's data (ESP) from the other gateway
+        filter-group: to-gateway
+        source: Remote site rules
+      - id: cm-44
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: cc-vpn
+        d-ip: 203.0.113.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IPsec's key exchange (IKE) from the other gateway
         filter-group: to-gateway
         source: Remote site rules
       - id: cm-23
@@ -653,12 +698,27 @@ devices:
         s-ip: 203.0.113.2/32
         d-host: ps-vpn
         d-ip: 198.51.100.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec (IKE and ESP) to the other gateway
+        description: IPsec's data (ESP) to the other gateway
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-45
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ps-vpn
+        d-ip: 198.51.100.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: IPsec's key exchange (IKE) to the other gateway
         filter-group: from-gateway
         source: Remote site rules
   - id: cc-rtr
@@ -784,7 +844,7 @@ devices:
         s-ip: 10.255.60.1/32
         d-host: cc-rtr
         d-ip: 10.255.70.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: GATEWAY
@@ -840,7 +900,7 @@ devices:
         s-ip: 10.255.70.1/32
         d-host: ps-rtr
         d-ip: 10.255.60.1/32
-        p-type: IPV4
+        p-type: GRE
         dir: UNI
         action: ACCEPT
         ingress: ANY
