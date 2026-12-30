@@ -908,8 +908,11 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
   const ends = P.e.tunnelEnds(s.dev, s.local.l3.id);
   const hdr = s.local.l3.kind === 'tunnel' && ends.length ? P.outerL4(s.rel.id, s.dev) : undefined;
   if (!hdr) return false;
-  const e = ends[0];
-  const m = P.msg(s, type, `${s.dev} (${formatAddr(e.src)}) → ${s.peer} (${formatAddr(e.dst)}), ${hdr.proto === 'udp' ? 'UDP ' + hdr.dport : 'IP ' + hdr.num}; ${detail}`, data);
+  // (to where the peer was last heard from, when a NAT gave it another address or port than configured)
+  const heard = P.e.peerOf(s.dev, s.rel.id);
+  const e = heard && heard.addr.version === ends[0].dst.version ? { src: ends[0].src, dst: heard.addr } : ends[0];
+  const l4 = heard && hdr.proto === 'udp' ? { ...hdr, dport: heard.port } : hdr;
+  const m = P.msg(s, type, `${s.dev} (${formatAddr(e.src)}) → ${s.peer} (${formatAddr(e.dst)}), ${l4.proto === 'udp' ? 'UDP ' + l4.dport : 'IP ' + l4.num}; ${detail}`, data);
   // (logged as the message it is: its relation and, once sent, its headers belong to this line)
   P.e.note('message', s.protocol, s.dev, s.peer, type, '', m.detail, P.e.now, m);
   P.lane(s.rel, s.dev, s.peer, m, P.e.estimate(s.dev, e.dst));
@@ -918,7 +921,7 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
   const lends = P.e.layerEndsAt(s.dev, stack, e, P.e.tunnelVrf(s.dev, s.local.l3.id));
   const first: Pkt = P.e.newPacket(e.src, e.dst, lends[0].vrf, m, [s.rel.id]);
   // (its header — and each layer carrying it its own: ESP 50 …; a policy keeps them apart from another protocol's)
-  first.l4 = hdr;
+  first.l4 = l4;
   // wrapped from layer k on; a layer whose session is not up yet: it waits for it, then is wrapped in it and the rest
   const wrap = (k: number, pkt: Pkt): void => {
     for (; k < stack.length; k++) {

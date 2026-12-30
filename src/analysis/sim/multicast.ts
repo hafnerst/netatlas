@@ -693,7 +693,7 @@ export class Multicast {
   isMember(dev: string, iface: string, group: string): boolean {
     const g = parseAddress(group.trim());
     const m = this.hosts.get(dev + '|' + iface);
-    return !!g && !!m && m.has(formatAddr(g));
+    return !!g && !!m && m.has(formatAddr(g)) && this.e.deviceOn(dev);
   }
 
   /** Called when a multicast router's interface records a member's report (Network events follow joins by it). */
@@ -1799,6 +1799,7 @@ export class Multicast {
     if (!this.ruled(dev, pkt) || this.passthroughOnly(dev)) return true;
     const dec = this.mcDecision(dev, from, pkt, to);
     if (dec && (notEvaluated(dec) || dec.inspect)) this.mcUnevaluated(dev, pkt, dec.text);
+    this.mcLogged(dev, pkt, dec, to.id);
     if (!dec || dec.permit) return true;
     const [s, g] = [formatAddr(pkt.src), formatAddr(pkt.dst)];
     this.note(`mcout|${dev}|${s}|${g}|${to.id}`, 'drop', dev, `${dev} sends multicast for ${g} from ${s} not out of ${to.id}: ${dec.text}`);
@@ -1822,6 +1823,7 @@ export class Multicast {
         if (!x || x.permit) return false;
         if (!first) first = x;
       }
+      this.mcLogged(dev, pkt, first as PolicyDecision, '');
       this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${(first as PolicyDecision).text}`);
       return true;
     }
@@ -1833,6 +1835,18 @@ export class Multicast {
     }
     this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
     return true;
+  }
+
+  /** The lines of the rows that log a stream's packet (LOG_ONLY, the _LOG actions): per flow and exit, once in 10 s. */
+  private mcLogged(dev: string, pkt: Pkt, dec: PolicyDecision | null, exit: string): void {
+    for (const line of (dec && dec.logged) || []) {
+      const what = `UDP ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}`;
+      const key = `mclog|${dev}|${what}|${exit}|${line}`;
+      const last = this.noted.get(key);
+      if (last !== undefined && this.e.now - last < 10000) continue;
+      this.noted.set(key, this.e.now);
+      this.e.note('table', 'udp', dev, '', 'logged', '', `${line}: ${what} (${pkt.msg.label})`);
+    }
   }
 
   /** (source, group) flows a firewall passed unevaluated, said once each */
@@ -2601,14 +2615,16 @@ export class Multicast {
    * and any device the groups it joined itself, as a host (memberTable). A
    * router that joined the group itself knows it from the second.
    * null: the device keeps neither (a switch, a router without PIM or IGMP).
+   * A device that is powered off has no membership now; what it joins it keeps for its next start.
    */
   memberKnown(dev: string, group: string): { table: 'router' | 'host'; present: boolean } | null {
     const a = parseAddress(group);
     const key = a ? formatAddr(a) : group;
     const own = Array.from(this.rifs.values()).filter((x) => x.dev === dev);
     const joined = Array.from(this.hosts).filter(([k]) => k.slice(0, k.indexOf('|')) === dev);
-    if (own.some((x) => x.groups.has(key))) return { table: 'router', present: true };
-    if (joined.some(([, m]) => m.has(key))) return { table: 'host', present: true };
+    const on = this.e.deviceOn(dev);
+    if (own.some((x) => x.groups.has(key))) return { table: 'router', present: on };
+    if (joined.some(([, m]) => m.has(key))) return { table: 'host', present: on };
     if (own.length) return { table: 'router', present: false };
     const sd = this.P.sd(dev);
     // (a server that routes for its containers is a host all the same)

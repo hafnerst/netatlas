@@ -420,10 +420,18 @@ export class ProtocolSim implements Protocols {
 
   /** The sessions of one pair of a relation's endpoints (none: why is noted). */
   private buildPair(r: Relation, profile: SimProfile, a: string, b: string): Sess[] {
+    // IKE runs between the tunnel's outer ends: a source that is a DHCP client's has no address before its lease, even where
+    // the tunnel interface has one of its own
+    const pending = profile.behaviour === 'ike' ? [a, b].find((x) => !!this.leaseForTunnel(r, x)) : undefined;
+    if (pending) {
+      this.deferred.push({ r, profile, a, b });
+      this.e.note('wait', profile.id, a, b, 'waiting', '', `${r.id}: ${profile.label} between ${a} and ${b} waits for ${pending}'s address (${pending}:${this.leaseForTunnel(r, pending)})`, 0);
+      return [];
+    }
     // IS-IS forms its adjacency on the link itself (its PDUs are frames, not IP): the interfaces of a cable between the two,
     // whatever their IP addresses (other subnets, none at all)
     const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
-    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b);
+    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b) || (profile.behaviour === 'ike' ? this.outerSides(r, a, b) : null) || (profile.behaviour === 'session' ? this.tunnelSides(r, a, b) : null);
     if (!sides) {
       // a DHCP client without its lease yet: its sessions wait for it
       const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
@@ -443,28 +451,76 @@ export class ProtocolSim implements Protocols {
       this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
       return [];
     }
-    // IKE protects a tunnel from the outside: between the tunnel's source and destination, never inside it
+    // IKE protects a tunnel from the outside: from the tunnel's source to its destination, never inside it — and to the
+    // destination as written, which behind NAT is not the peer's own address
+    let toB = sides.b;
+    let toA = sides.a;
     if (profile.behaviour === 'ike') {
-      const outer = (x: Side, y: Side): Side => {
-        if (x.l3.kind !== 'tunnel') return x;
-        const ends = this.e.tunnelEnds(x.dev, x.l3.id);
-        const own = ends.length ? Array.from(this.sd(x.dev).l3.values()).find((l) => l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, ends[0].src) === 0)) : undefined;
-        void y;
-        return ends.length && own ? { dev: x.dev, l3: own, addr: ends[0].src } : x;
-      };
-      sides.a = outer(sides.a, sides.b);
-      sides.b = outer(sides.b, sides.a);
+      const x = this.outerSide(sides.a.dev, sides.a.l3);
+      const y = this.outerSide(sides.b.dev, sides.b.l3);
+      sides.a = x || sides.a;
+      sides.b = y || sides.b;
+      toB = x ? { ...sides.b, addr: x.to } : sides.b;
+      toA = y ? { ...sides.a, addr: y.to } : sides.a;
     }
     const opener = profile.behaviour === 'ike' ? ikeOpener(this.m, r, a, b) : a;
-    const s1 = this.add(r, profile, sides.a, sides.b, opener === a);
-    const s2 = this.add(r, profile, sides.b, sides.a, opener === b);
+    const s1 = this.add(r, profile, sides.a, toB, opener === a);
+    const s2 = this.add(r, profile, sides.b, toA, opener === b);
     if (opener === null) this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond), so the tunnel never comes up`, 0);
     return [s1, s2];
   }
 
+  /** The source interface of the relation's tunnel at a device that still waits for its address; null: none. */
+  private leaseForTunnel(r: Relation, dev: string): string | null {
+    for (const e of r.endpoints) {
+      const i = e.device === dev && e.iface !== undefined ? this.m.index.interfaces.get(dev + ':' + e.iface) : undefined;
+      const src = i && i.type === 'tunnel' && i.source ? i.source.iface : undefined;
+      if (src && !this.e.addressReady(dev, src)) return src;
+    }
+    return null;
+  }
+
+  /** The outer side of a tunnel interface: its tunnel's source address, on the interface that has it. Null: not a tunnel, or no such address. */
+  private outerSide(dev: string, tun: L3Iface): (Side & { to: IpAddr }) | null {
+    if (tun.kind !== 'tunnel') return null;
+    const ends = this.e.tunnelEnds(dev, tun.id);
+    const own = ends.length ? Array.from(this.sd(dev).l3.values()).find((l) => l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, ends[0].src) === 0)) : undefined;
+    return own ? { dev, l3: own, addr: ends[0].src, to: ends[0].dst } : null;
+  }
+
+  /**
+   * A tunnel's own packets (keepalives, handshakes) between tunnel interfaces without addresses: each side is its tunnel
+   * interface, so that they are sent as outer packets (tunnelSend), named by the address the tunnel is sourced from.
+   */
+  private tunnelSides(r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
+    if (r.category !== 'tunnel' && r.category !== 'overlay') return null;
+    const side = (dev: string): Side | null => {
+      const e = r.endpoints.find((x) => x.device === dev && x.iface !== undefined);
+      const l3 = e && this.sd(dev) ? this.sd(dev).l3.get(e.iface as string) : undefined;
+      const ends = l3 && l3.kind === 'tunnel' ? this.e.tunnelEnds(dev, l3.id) : [];
+      return l3 && ends.length ? { dev, l3, addr: ends[0].src } : null;
+    };
+    const x = side(a);
+    const y = side(b);
+    return x && y ? { a: x, b: y, shared: false } : null;
+  }
+
+  /** IKE between tunnel interfaces without addresses of their own: the outer sides are all it needs. */
+  private outerSides(r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
+    const side = (dev: string): Side | null => {
+      const e = r.endpoints.find((x) => x.device === dev && x.iface !== undefined);
+      const l3 = e && this.sd(dev) ? this.sd(dev).l3.get(e.iface as string) : undefined;
+      return l3 ? this.outerSide(dev, l3) : null;
+    };
+    const x = side(a);
+    const y = side(b);
+    return x && y ? { a: x, b: y, shared: false } : null;
+  }
+
   /** A DHCP client got its lease: the sessions of its relations that waited for it are built and start. */
   private buildDeferred(dev: string): void {
-    const ready = this.deferred.filter((x) => (x.a === dev || x.b === dev) && !this.e.waitsForLease(x.a) && !this.e.waitsForLease(x.b));
+    const waits = (x: { r: Relation; profile: SimProfile }, end: string): boolean => !!this.e.waitsForLease(end) || (x.profile.behaviour === 'ike' && !!this.leaseForTunnel(x.r, end));
+    const ready = this.deferred.filter((x) => (x.a === dev || x.b === dev) && !waits(x, x.a) && !waits(x, x.b));
     if (!ready.length) return;
     this.deferred = this.deferred.filter((x) => ready.indexOf(x) < 0);
     for (const x of ready) for (const s of this.buildPair(x.r, x.profile, x.a, x.b)) {
@@ -921,7 +977,8 @@ export class ProtocolSim implements Protocols {
     const m = this.msg(s, type, `${s.dev} (${formatAddr(src)}) → ${s.peer} (${at}), ${protoOf(s)}; ${detail}`, data);
     this.e.note('message', s.protocol, s.dev, s.peer, type, state, m.detail, this.e.now, m);
     const pkt = this.e.newPacket(src, to, s.local.l3.vrf, m, [s.rel.id], s.profile.ttl || 0);
-    pkt.l4 = this.l4Of(s);
+    const l4 = this.l4Of(s);
+    pkt.l4 = l4 && l4.proto === 'udp' && !via && s.x.replyPort !== undefined ? { ...l4, dport: s.x.replyPort as number } : l4;
     this.lane(s.rel, s.dev, s.peer, m, this.e.estimate(s.dev, to));
     this.e.send(s.dev, pkt, via ? s.local.l3 : undefined);
   }
@@ -1018,7 +1075,12 @@ export class ProtocolSim implements Protocols {
     s.heard = this.e.now;
     // a peer's packets that arrive from another address than its own were translated on the way (NAT): the answers go there,
     // as a server answers a translated client, and the NAT translates them back
-    if (pkt && !pkt.encap && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
+    if (pkt && !pkt.encap && !pkt.layer && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
+    // IKE, WireGuard and OpenVPN answer the port a message came from, too: a NAT may have given it another
+    if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || s.profile.id === 'wireguard' || s.profile.id === 'openvpn')) {
+      s.x.replyPort = pkt.l4.sport;
+      this.e.learnPeer(s.dev, s.rel.id, pkt);
+    }
     const b = this.behaviours.get(s.profile.behaviour) as Behaviour;
     b.rx(this, s, msg, pkt, l3);
     this.learn(s, msg);
@@ -1129,8 +1191,11 @@ export class ProtocolSim implements Protocols {
   outerL4(relation: string, dev: string): L4 | undefined {
     const list = this.byRel.get(relation) || [];
     const s = list.find((x) => x.dev === dev) || list[0];
-    const o = s ? tunnelOuter(this.m, s.rel.protocol) : null;
-    if (!s || !o) return undefined;
+    const rel = s ? s.rel : this.m.index.relations.get(relation);
+    const o = rel ? tunnelOuter(this.m, rel.protocol) : null;
+    if (!rel || !o) return undefined;
+    // (no session, as between tunnel ends without addresses: the header is the protocol's all the same, to its port both ways)
+    if (!s) return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: o.port, dport: o.port };
     // (UDP: from and to the ports its own packets use — WireGuard 51820 both ways, VXLAN from an ephemeral port …)
     return o.proto === 'other' ? { proto: 'other', num: o.num } : this.l4Of(s);
   }

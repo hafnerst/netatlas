@@ -994,3 +994,16 @@ test('an IPv6 stream to a routable group goes from the interface’s global addr
   const rep = ev(s, (e) => e.kind === 'message' && e.device === 'rxb' && e.what === 'Report' && e.hdr && e.hdr.l3);
   assert.ok(rep.length && rep.every((e) => /^fe80:|^::$/.test(e.hdr.l3[0].src)), rep.map((e) => e.hdr.l3[0].src).join(', '));
 });
+
+test('a row that logs writes its line for a stream it decides, permitting or refusing, once in 10 s', () => {
+  for (const type of ['router', 'firewall']) {
+    for (const action of ['ACCEPT_LOG', 'DENY_LOG']) {
+      const r2 = `\n    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix: [{id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: group, d-ip: 239.1.1.1/32, d-port: "5004", p-type: UDP, dir: UNI, action: ${action}, ingress: ANY, egress: ANY, description: d, filter-group: all, source: t}]`;
+      const s = sim(NET({ r2 }).replace('  - id: r2\n    type: router', `  - id: r2\n    type: ${type}`));
+      s.runTo(30000);
+      const lines = ev(s, (e) => e.device === 'r2' && e.what === 'logged' && /239\.1\.1\.1/.test(e.detail));
+      assert.ok(lines.length >= 1 && lines.length <= 3 * 4, `${type}, ${action}: ${lines.length}`);
+      assert.match(lines[0].detail, new RegExp(`r2 logs .*\\(cm-1, ${action}\\): UDP .* → 239\\.1\\.1\\.1`));
+    }
+  }
+});

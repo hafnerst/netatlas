@@ -258,3 +258,102 @@ test('a NAT router keeps its own ESP tunnel beside an inside host that sends ESP
   s.runTo(s.now + 10000);
   assert.equal(t.ok, true, t.result);
 });
+
+/** TUNNEL_NET with a second client behind hr, with its own tunnel at gw. */
+const TWO_CLIENTS = (protocol) => TUNNEL_NET({ protocol })
+  .replace('  - {id: srv,', `  - id: lap2
+    type: endpoint
+    interfaces: [{id: eth0, ip: 192.168.1.12/24}]
+    logical_interfaces: [{id: vpn0, type: tunnel, ip: 10.250.0.12/32, source: eth0, destination: 203.0.113.2}]
+    routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}, {prefix: 10.20.0.0/24, interface: vpn0}]
+  - {id: srv,`)
+  .replace('{id: tun-laptop, type: tunnel,', '{id: tun-lap2, type: tunnel, ip: 10.250.2.2/32, source: wan, destination: 198.51.100.20}\n      - {id: tun-laptop, type: tunnel,')
+  .replace('{prefix: 10.250.0.11/32, interface: tun-laptop}', '{prefix: 10.250.0.11/32, interface: tun-laptop}, {prefix: 10.250.0.12/32, interface: tun-lap2}')
+  .replace('{id: p3, vlans: 1}]', '{id: p3, vlans: 1}, {id: p4, vlans: 1}]')
+  .replace('relations:', '  - {id: l9, a: "lap2:eth0", b: "sw:p4"}\nrelations:')
+  .trimEnd() + `\n  - {id: vpn-lap2, protocol: ${protocol}, endpoints: ["lap2:vpn0", "gw:tun-lap2"]}\n`;
+
+/** A TCP connection to the server from each of the sources at once. */
+function together(text, sources) {
+  const s = new Simulation(model(text));
+  s.runTo(70000);
+  const tests = sources.map((from) => s.sendTest({ from, to: '10.20.0.10', kind: 'tcp', port: 443 }));
+  s.runTo(s.now + 10000);
+  for (const [k, t] of tests.entries()) assert.equal(t.ok, true, `${sources[k]}: ${t.result}`);
+}
+
+test('two WireGuard peers behind one NAT address each get their own answers', () => {
+  together(TWO_CLIENTS('wireguard'), ['laptop', 'lap2']);
+});
+
+test('a WireGuard client behind a router with its own WireGuard tunnel to the same gateway: both work', () => {
+  together(TUNNEL_NET({ protocol: 'wireguard', own: true }), ['laptop', 'pc']);
+});
+
+/** A client on the internet and a VPN server behind a router that only forwards ports to it. */
+const FORWARDED = (protocol, rule) => `netatlas: 1
+title: tunnel behind a port forward
+devices:
+  - id: laptop
+    type: endpoint
+    interfaces: [{id: eth0, ip: 198.51.100.10/24}]
+    logical_interfaces: [{id: vpn0, type: tunnel, ip: 10.250.0.2/30, source: eth0, destination: 203.0.113.2}]
+    routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}, {prefix: 10.20.0.0/24, interface: vpn0}]
+  - {id: isp, type: router, interfaces: [{id: home, ip: 198.51.100.1/24}, {id: co, ip: 203.0.113.1/30}]}
+  - id: edge
+    type: router
+    services: {nat: {enabled: true}}
+    interfaces: [{id: wan, ip: 203.0.113.2/30}, {id: lan, ip: 10.0.0.1/24}]
+    routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}]
+    nat_rules:
+      - {id: nat-1, nat-type: DNAT, s-host: ANY, d-host: vpn, nat-ip: 203.0.113.2, translation-ip: 10.0.0.2, ${rule}}
+  - id: vpn
+    type: router
+    interfaces: [{id: wan, ip: 10.0.0.2/24}, {id: lan, ip: 10.20.0.1/24}]
+    logical_interfaces: [{id: tun, type: tunnel, ip: 10.250.0.1/30, source: wan, destination: 198.51.100.10}]
+    routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}, {prefix: 10.250.0.2/32, interface: tun}]
+  - {id: srv, type: server, simulation: {listening: "tcp/443"}, interfaces: [{id: eth0, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}
+links:
+  - {id: l1, a: "laptop:eth0", b: "isp:home"}
+  - {id: l2, a: "isp:co", b: "edge:wan"}
+  - {id: l3, a: "edge:lan", b: "vpn:wan"}
+  - {id: l4, a: "vpn:lan", b: "srv:eth0"}
+relations:
+  - {id: t, protocol: ${protocol}, endpoints: ["laptop:vpn0", "vpn:tun"]}
+`;
+
+for (const [protocol, rule] of [['wireguard', 'p-type: UDP, nat-port: 51820, translation-port: 51820'], ['gre', 'p-type: ANY'], ['ipsec', 'p-type: ANY']]) {
+  test(`a port forward takes a ${protocol} tunnel's outer packets to the server behind it (static = simulated)`, () => {
+    const { c, t } = both(model(FORWARDED(protocol, rule)), 'laptop', '10.20.0.10', 443);
+    assert.equal(c.verdict, 'satisfied', c.headline);
+    assert.equal(t.ok, true, t.result);
+  });
+}
+
+test('a port forward for another port takes no tunnel packet', () => {
+  const { t } = both(model(FORWARDED('wireguard', 'p-type: UDP, nat-port: 1194, translation-port: 51820')), 'laptop', '10.20.0.10', 443);
+  assert.notEqual(t.ok, true, t.result);
+});
+
+test('a router that has no such tunnel takes nothing out of a tunnel packet sent to its address', () => {
+  // (no port forward, and edge routes the inner destination: taking the packet out there would carry the traffic in clear)
+  const text = FORWARDED('ipip', 'p-type: UDP, nat-port: 1194, translation-port: 1194')
+    .replace('routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}]', 'routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}, {prefix: 10.20.0.0/24, via: 10.0.0.2}]');
+  const s = new Simulation(model(text));
+  s.runTo(70000);
+  const t = s.sendTest({ from: 'laptop', to: '10.20.0.10', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 10000);
+  assert.notEqual(t.ok, true, t.result);
+  assert.ok(s.events().some((e) => e.device === 'edge' && /it has no tunnel that ends this/.test(e.detail)));
+});
+
+test('a tunnel end without an address still sends its keepalives, so a NAT before the other end stays open to it', () => {
+  for (const protocol of ['wireguard', 'gre', 'openvpn', 'l2tp']) {
+    const text = TUNNEL_NET({ protocol }).replace('ip: 10.250.2.1/32, ', '');
+    const s = new Simulation(model(text));
+    s.runTo(70000);
+    const t = s.sendTest({ from: 'srv', to: '10.250.0.11', kind: 'icmp' });
+    s.runTo(s.now + 10000);
+    assert.equal(t.ok, true, `${protocol}: ${t.result}`);
+  }
+});

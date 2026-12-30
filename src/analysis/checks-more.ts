@@ -18,7 +18,7 @@ import { lacpNeverForms, passivePair } from './lacp';
 import { natOf } from './nat';
 import { areaKey, parseClusterId, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
-import { encapStack, layerEnds, tunnelOuter, tunnelRelation } from './trace';
+import { encapStack, layerEnds, tracePath, tunnelOuter, tunnelRelation } from './trace';
 
 type Emit = (f: { message: string; refs: string[]; at: { ref: string; field?: string } }) => void;
 
@@ -170,15 +170,25 @@ function push<T>(m: Map<string, T[]>, name: string, v: T): void {
  * address at runtime may give any address the model does not write. Only rows that carry `outer`, the tunnel's header on
  * the wire: UDP to its port, or for a protocol without ports (GRE, ESP …) every protocol; null (not known): any row.
  */
-function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: ReturnType<typeof tunnelOuter>): boolean {
+function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: ReturnType<typeof tunnelOuter>, way: [string, string]): boolean {
   const written = (t: string): boolean => {
     const x = parseAddress(t.replace(/\/[0-9]+$/, ''));
     return !!x && compareAddr(x, address) === 0;
   };
+  // the peer's packets to the far end show what stands on the way: a NAT elsewhere translates nothing of theirs (where
+  // that way can't be traced to its end, any NAT may be on it)
+  let passed: Set<string> | null | undefined;
+  const onTheWay = (device: string): boolean => {
+    if (passed === undefined) {
+      const arrived = tracePath(model, { from: way[0], to: way[1] }).paths.filter((p) => p.end.kind === 'reached');
+      passed = arrived.length ? new Set(arrived.reduce<string[]>((all, p) => all.concat(p.hops.map((h) => h.device)), [])) : null;
+    }
+    return !passed || passed.has(device);
+  };
   return model.devices.some((d) => {
     const nat = natOf(model, d.id);
     if (!nat || nat.state !== 'on') return false;
-    return nat.rules.some((r) => {
+    const fits = nat.rules.some((r) => {
       if (r.gaps.length || !(!outer || r.anyProto || (outer.proto === 'udp' && r.protos.indexOf('udp') >= 0))) return false;
       // (a port forward of single ports: the tunnel's, on both sides)
       if (r.type === 'DNAT' && outer && outer.proto === 'udp' && !r.anyProto && (r.natPort !== outer.port || (r.translationPort !== undefined && r.translationPort !== outer.port))) return false;
@@ -191,6 +201,7 @@ function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: R
       if (out.addresses.length) return out.addresses.some(written);
       return !model.devices.some((x) => deviceInterfaces(x).some((i) => i.addresses.some(written)));
     });
+    return fits && onTheWay(d.id);
   });
 }
 
@@ -646,7 +657,8 @@ export const MORE_CHECKS: MoreCheck[] = [
             const a = parseAddress(dst.address.replace(/\/[0-9]+$/, ''));
             const own = srcAddrs.map((s) => parseAddress(s.replace(/\/[0-9]+$/, ''))).filter((v): v is IpAddr => !!v);
             // (a peer behind NAT is reached at the NAT's address for it, not at its own)
-            if (!a || !own.length || own.some((o) => compareAddr(o, a) === 0) || natStandsFor(model, a, own, outer)) continue;
+            const end = (t: typeof y): string => (t.source && t.source.iface ? `${t.device}:${t.source.iface}` : t.device);
+            if (!a || !own.length || own.some((o) => compareAddr(o, a) === 0) || natStandsFor(model, a, own, outer, [end(y), end(x)])) continue;
             why = `${dst.address} is not the address ${y.device}:${y.id} is sourced from (${srcAddrs.join(', ')})`;
           } else if (dst.device !== undefined) {
             if (dst.device !== y.device) why = `it names ${dst.device}, but the tunnel's other end is on ${y.device}`;
