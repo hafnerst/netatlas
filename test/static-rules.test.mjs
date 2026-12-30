@@ -400,3 +400,36 @@ test('a tunnel’s packet is traffic to the device that ends it: its input rows 
     ['GRE refused by the end', ends('gre', 'deny'), false, /r2 denies IP protocol 47 to itself/],
   ]);
 });
+
+/** the check on the simulation's own state against a ping there: [name, model, from, to, what happens first, does it work, what the reason says when not] */
+const agreeNow = (cases) => {
+  for (const [name, text, from, to, act, works, why] of cases) {
+    const m = model(text);
+    const s = new Simulation(m);
+    s.runTo(60000);
+    act(s);
+    s.runTo(100000);
+    const c = checkCommunication(m, { from, to, service: 'icmp' }, s.snapshot());
+    const r = s.sendTest({ from, to: c.to && c.to.address ? c.to.address : to, kind: 'icmp' });
+    s.runTo(110000);
+    assert.deepEqual([typeof r !== 'string' && r.ok, c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${typeof r === 'string' ? r : r.result}; ${c.headline}`);
+    if (why) assert.match(JSON.stringify([c.trace.paths, c.reverse && c.reverse.trace.paths]), why, name);
+  }
+};
+
+test('a tunnel whose outer packet has no way there or back carries nothing; only the end that sends it can put it on a declared underlay', () => {
+  const all = [out('IPV4'), back('IPV4')];
+  const noBack = (text) => text.replace('{prefix: 198.51.100.0/30, via: 203.0.113.2}, ', '');
+  const over = (text) => text.replace('"r2:tun0"]}]', '"r2:tun0"], over: [b, c]}]');
+  const beyond = (text) => text.replace('{id: b, ip: 203.0.113.2/30}', '{id: b, ip: 203.0.113.6/30}');
+  for (const p of ['', 'gre', 'ipsec', 'wireguard']) agree([[`${p || 'no relation'}, no route back`, noBack(TUNNEL(p, all)), false, /outer packet \(203\.0\.113\.1 → 198\.51\.100\.1\) does not get from r2 to r1: no route/]]);
+  agree([
+    ['no route at the sending end, but a declared underlay', over(noBack(TUNNEL('gre', all))), true],
+    ['no route on the way: a declared underlay does not help there', over(beyond(TUNNEL('gre', all))), false, /does not get from r1 to r2: no route/],
+  ]);
+  const cut = (s) => assert.ok(s.fail('link:c'));
+  agreeNow([
+    ['its line cut, without a relation', TUNNEL('', all), 'h1', 'h2', cut, false, /does not get from r1 to r2/],
+    ['its line up, without a relation', TUNNEL('', all), 'h1', 'h2', () => {}, true],
+  ]);
+});

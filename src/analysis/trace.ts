@@ -1989,13 +1989,15 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
     const paths = walk(inner, { device, vrf: outer.vrf }, [], new Set());
     // (more equal-cost underlay paths than evaluated: their outcome is not known — said as the trace's own)
     if (inner.truncated) w.truncated = true;
-    // every alternative of the outer packet that reaches the far end, or that a policy on the way denies: one step each
-    // (a denied one carries nothing: never "not in the model" instead)
+    // every alternative of the outer packet that reaches the far end, or that stops on the way: one step each (a stopped
+    // one carries nothing: never "not in the model" instead). Only the device that sends it can put it on the underlay its
+    // relation is written to run over, where its own routing has no way (the simulation alike)
+    const declared = !!rel && declaredUnderlay(model, rel).links.length > 0;
     const variants: TunnelStep[] = [];
     for (const p of paths) {
       const v: TunnelStep = { layers, links: [], devices: [], networks: [], relations: [], underlay: p };
-      if (p.end.kind === 'stopped' && p.end.reason === 'denied') {
-        v.stop = { reason: 'denied', detail: `the tunnel's outer packet (${inner.srcText || '?'} → ${formatAddr(outer.dest)}) is denied: ${p.end.detail}` };
+      if (p.end.kind === 'stopped' && (p.end.reason === 'denied' || !declared || p.hops.length > 1)) {
+        v.stop = { reason: p.end.reason, detail: `the tunnel's outer packet (${inner.srcText || '?'} → ${formatAddr(outer.dest)}) ${p.end.reason === 'denied' ? 'is denied' : `does not get from ${device} to ${farDevice}`}: ${p.end.detail}` };
         variants.push(v);
       } else if (p.end.kind === 'reached' && p.end.device === farDevice) {
         for (const h of p.hops) {
