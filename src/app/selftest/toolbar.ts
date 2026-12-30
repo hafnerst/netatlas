@@ -1,6 +1,6 @@
 // Self-test section "toolbar" (src/app/selftest.ts runs it; "#selftest=toolbar" runs it alone).
 import { ModelDoc } from '../../editor/document';
-import { EXAMPLES } from '../../generated/examples';
+import { EXAMPLES, EXAMPLE_CATEGORIES } from '../../generated/examples';
 import { exampleInfo } from '../../ui/examples';
 import { Interface } from '../../model/types';
 import { type SelfTestContext, inRealTime, tick } from './context';
@@ -48,13 +48,15 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     const entries = textsOf('#main-menu button');
     const mr = menu!.getBoundingClientRect();
     const labels = textsOf('#main-menu > button .mi-label');
+    // the order shown: category by category (EXAMPLE_CATEGORIES), in catalog order inside each
+    const shownExamples = EXAMPLE_CATEGORIES.map((c) => EXAMPLES.filter((e) => e.category === c.id)).reduce((a, b) => a.concat(b), []);
     check(
       'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Copy link to this model, Copy view-only link, Allow editing, Compare with model…, Close model, then "Open example" (a submenu); without a model only New and Open are available',
       !menu!.hidden && menuBtn!.getAttribute('aria-expanded') === 'true' && mr.height > 100 && mr.top >= menuBtn!.getBoundingClientRect().bottom - 1 &&
         labels.join('|') === 'New model|Open model…|Save model|Save model as…|Copy link to this model|Copy view-only link|Allow editing|Compare with model…|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
         entries.length === 10 + EXAMPLES.length && (q('#btn-allow-edit') as HTMLButtonElement).disabled && ['#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-compare-model', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
         q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-copy-link') && q('#btn-copy-link')!.nextElementSibling === q('#btn-copy-view-link') && q('#btn-copy-view-link')!.nextElementSibling === q('#btn-allow-edit') && q('#btn-allow-edit')!.nextElementSibling === q('#btn-compare-model') && q('#btn-compare-model')!.nextElementSibling === q('#btn-close') &&
-        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 14 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
+        textsOf('#menu-examples .mi-label').join() === shownExamples.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && shownExamples.length === EXAMPLES.length && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
       entries.join(' | '),
     );
     menuBtn!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -143,8 +145,15 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         'start screen: three ways to begin — New model, Open model… (also the drop target), Load example from a picker',
         /^New model/.test((newBtn.textContent || '').trim()) && /^Open model…/.test((openBtn.textContent || '').trim()) && /Choose a YAML file, or drop one here/.test(openBtn.textContent || '') && /drop one here/.test(openBtn.textContent || '') && openBtn.classList.contains('start-drop') &&
           doc.defaultView!.getComputedStyle(openBtn).borderTopStyle === 'dashed' && (q('#empty label[for="start-example"]') as HTMLElement).textContent === 'Load example' && options[0] === 'Choose an example…' && options.length === 1 + EXAMPLES.length &&
-          options.indexOf('Private house — three floors, Wi-Fi on VLANs (start here)') === 5 && options.filter((o) => /start here/.test(o)).length === 1 && loadBtn.disabled && doc.querySelectorAll('#empty .start-card').length === 3 && [newBtn, openBtn, pick].every(shownNow),
+          options.indexOf('Private house — three floors, Wi-Fi on VLANs (start here)') === 1 + shownExamples.findIndex((e) => e.name === 'private-house.yaml') && options.filter((o) => /start here/.test(o)).length === 1 && loadBtn.disabled && doc.querySelectorAll('#empty .start-card').length === 3 && [newBtn, openBtn, pick].every(shownNow),
         options.join(' | '),
+      );
+      const pickers = ['#start-example', '#ec-example'].map((id) => Array.from(doc.querySelectorAll(id + ' > optgroup')) as HTMLOptGroupElement[]);
+      check(
+        'the pickers of the start screen and of an empty model group the examples as the File menu does: the same categories in the same order, the same examples in each, every value the catalog number',
+        pickers.every((gs) => gs.map((g) => g.label).join('|') === EXAMPLE_CATEGORIES.map((c) => c.label).join('|') &&
+          gs.every((g, n) => Array.from(g.querySelectorAll('option')).map((o) => o.value).join() === EXAMPLES.map((e, i) => (e.category === EXAMPLE_CATEGORIES[n].id ? String(i) : '')).filter(Boolean).join())),
+        pickers.map((gs) => gs.map((g) => `${g.label}: ${Array.from(g.querySelectorAll('option')).map((o) => o.value).join()}`).join(' | ')).join(' / '),
       );
       check(
         'start screen: no row of example links, no file names, no fixtures, no long description; the privacy note is one short line',
@@ -289,8 +298,8 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         // pointer and touch: a press on the entry opens the submenu in place and keeps the menu; nothing depends on hovering
         const item = q('#btn-examples') as HTMLButtonElement;
         const sub = q('#menu-examples') as HTMLElement;
-        const first = q('#menu-examples [data-example="0"]') as HTMLElement;
-        const second = q('#menu-examples [data-example="1"]') as HTMLElement;
+        const shown = Array.from(sub.querySelectorAll('button')) as HTMLElement[];
+        const [first, second] = shown;
         click('#menu-btn');
         for (const type of ['pointerenter', 'mouseenter', 'mouseover', 'pointermove']) item.dispatchEvent(new MouseEvent(type, { bubbles: true }));
         const notOnHover = sub.hidden;
@@ -298,7 +307,14 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         const byPress = !sub.hidden && !fileMenu.hidden && item.getAttribute('aria-expanded') === 'true';
         const sr = sub.getBoundingClientRect();
         const mr2 = fileMenu.getBoundingClientRect();
-        const inside = sr.height > 40 && sr.top >= item.getBoundingClientRect().bottom - 1 && sr.bottom <= mr2.bottom + 0.5 && sr.left >= mr2.left && sr.right <= mr2.right + 0.5 && mr2.right <= doc.documentElement.clientWidth;
+        const ir = item.getBoundingClientRect();
+        const last = shown[shown.length - 1];
+        // the submenu can be taller than the window: the menu scrolls then, with the entry and the first example in view, and the last one within reach
+        const starts = ir.top >= mr2.top - 0.5 && first.getBoundingClientRect().bottom <= mr2.bottom + 0.5;
+        last.scrollIntoView({ block: 'nearest' });
+        const lr = last.getBoundingClientRect();
+        const reaches = lr.top >= mr2.top - 0.5 && lr.bottom <= mr2.bottom + 0.5;
+        const inside = sr.height > 40 && sr.top >= ir.bottom - 1 && starts && reaches && sr.left >= mr2.left && sr.right <= mr2.right + 0.5 && mr2.right <= doc.documentElement.clientWidth && mr2.bottom <= doc.documentElement.clientHeight;
         const sizes = [first, second].map((x) => x.getBoundingClientRect().height);
         item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
         const toggled = sub.hidden && !fileMenu.hidden && item.getAttribute('aria-expanded') === 'false';
@@ -306,9 +322,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         click('#menu-btn');
         const collapsed = fileMenu.hidden && sub.hidden && item.getAttribute('aria-expanded') === 'false';
         check(
-          '"Open example" opens its submenu (the examples) when pressed, not on hover; the submenu opens inside the menu, within the window, with equally tall entries; pressing again closes it, and it is closed when the menu closes',
+          '"Open example" opens its submenu (the examples) when pressed, not on hover; the submenu opens inside the menu, within the window (the menu scrolls to its last entry; the pressed entry stays in view), with equally tall entries; pressing again closes it, and it is closed when the menu closes',
           notOnHover && byPress && inside && sizes[0] > 24 && sizes[0] === sizes[1] && toggled && collapsed,
-          `${notOnHover} ${byPress} ${inside} ${sizes.join('/')} ${toggled} ${collapsed}`,
+          `${notOnHover} ${byPress} ${inside} (starts ${starts}, reaches ${reaches}) ${sizes.join('/')} ${toggled} ${collapsed}`,
         );
         // keyboard: arrow down onto the entry, arrow right (or Enter/Space, a click without a pointer) opens and enters the submenu
         fileBtn.focus();
@@ -328,6 +344,28 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         const back = doc.activeElement === first;
         key(doc.activeElement as HTMLElement, 'ArrowUp');
         const toEntry = doc.activeElement === item && !sub.hidden;
+        // down through every example in the order shown: the headings are passed over, and a group's first example shows its heading too
+        const walked: string[] = [];
+        const unseen: string[] = [];
+        for (const b of shown) {
+          key(doc.activeElement as HTMLElement, 'ArrowDown');
+          const at = doc.activeElement as HTMLElement;
+          walked.push(at.getAttribute('data-example') || at.id || at.tagName);
+          const box = fileMenu.getBoundingClientRect();
+          const r = at.getBoundingClientRect();
+          if (at !== b || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) unseen.push(b.textContent || '');
+        }
+        const wanted = EXAMPLE_CATEGORIES.map((c) => EXAMPLES.map((e, i) => (e.category === c.id ? String(i) : '')).filter(Boolean)).reduce((a, b) => a.concat(b), []);
+        check('the arrow keys go through the examples in the order shown, category by category, each scrolled into view; no heading takes the focus', walked.length === EXAMPLES.length && walked.join() === wanted.join() && unseen.length === 0, `${walked.join()} (${unseen.join(', ')})`);
+        // … and upwards, where the menu scrolls back: the heading above a group's first example is shown with it
+        const headless: string[] = [];
+        for (let n = shown.length - 2; n >= 0; n--) {
+          key(doc.activeElement as HTMLElement, 'ArrowUp');
+          const head = shown[n].previousElementSibling as HTMLElement;
+          if (doc.activeElement !== shown[n] || (head.classList.contains('ex-cat') && head.getBoundingClientRect().top < fileMenu.getBoundingClientRect().top - 0.5)) headless.push(shown[n].textContent || '');
+        }
+        check('… and back up: a category’s first example comes into view with its heading', shown.length === EXAMPLES.length && headless.length === 0, headless.join(', '));
+        item.focus();
         key(item, 'ArrowRight');
         key(doc.activeElement as HTMLElement, 'ArrowLeft');
         const left = sub.hidden && doc.activeElement === item && !fileMenu.hidden;
@@ -860,6 +898,15 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       const line = parseFloat(getComputedStyle(items[0].querySelector('.mi-label') as HTMLElement).lineHeight) || 18;
       const tall = items.filter((b) => (b.querySelector('.mi-label') as HTMLElement).getBoundingClientRect().height > line * 1.5);
       check('the File menu lists each example by a one-line title, with a subtitle under it', items.every((b) => b.querySelector('.mi-sub') ? (b.querySelector('.mi-sub') as HTMLElement).getBoundingClientRect().top >= (b.querySelector('.mi-label') as HTMLElement).getBoundingClientRect().bottom - 1 : true) && items.length === EXAMPLES.length && tall.length === 0, tall.map((b) => b.textContent).join(', '));
+      const groups = Array.from(document.querySelectorAll('#menu-examples > *')) as HTMLElement[];
+      const heads = groups.map((g) => g.firstElementChild as HTMLElement);
+      check(
+        'the examples stand under a heading per category: a named group each, in the categories’ order; a heading is text, no entry and not focusable',
+        heads.map((h) => h.textContent).join('|') === EXAMPLE_CATEGORIES.map((c) => c.label).join('|') &&
+          groups.every((g, n) => g.getAttribute('role') === 'group' && !!heads[n].id && g.getAttribute('aria-labelledby') === heads[n].id && heads[n].tabIndex < 0 && heads[n].getAttribute('role') === 'presentation' && heads[n].getBoundingClientRect().height > 10 &&
+            Array.from(g.children).slice(1).map((b) => `${b.tagName} ${b.getAttribute('role')} ${b.getAttribute('data-example')}`).join() === EXAMPLES.map((e, i) => (e.category === EXAMPLE_CATEGORIES[n].id ? `BUTTON menuitem ${i}` : '')).filter(Boolean).join()),
+        groups.map((g) => `${g.getAttribute('aria-labelledby')}: ${g.children.length - 1}`).join(', '),
+      );
     }
     click('#menu-examples [data-example="2"]');
     await tick(10);
