@@ -136,6 +136,13 @@ function boxOf(e: Element | null): Box | null {
   return b.w > 0 && b.h > 0 ? b : null;
 }
 
+/** The boxes of the devices, networks and buses of the drawn scene. */
+export function drawnBoxes(svg: Element): Box[] {
+  return Array.from(svg.querySelectorAll('.layer-nodes .node[data-ref] > :is(.dev-box, .net-box, .ic-bar)'))
+    .map(boxOf)
+    .filter((b): b is Box => !!b);
+}
+
 /** A drawn text, the lines it was wrapped into joined by spaces. */
 function textOf(e: Element): string {
   const lines = Array.from(e.querySelectorAll('tspan')).map((t) => t.textContent || '');
