@@ -50,7 +50,7 @@ import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { autoIpv6 } from '../model/ipv6';
 import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, udpSessionTimeout, undecided } from './policy';
-import { dnatFor, forwardsAt, hairpins, natOf, snatFor } from './nat';
+import { dnatFor, natOpen, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
 import { relationProfile } from './relation-profile';
 import type { Verdict } from './result';
@@ -114,7 +114,7 @@ export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole
 
 /** How a path ends. */
 export type PathEnd =
-  /** at the destination; `unsure`: the model does not establish the way there (a cable not drawn, a tunnel end without a known address), and why */
+  /** at the destination; `unsure`: the model does not establish the way there (a cable not drawn, a tunnel end without a known address, a NAT row that can't be evaluated), and why */
   | { kind: 'reached'; device: string; iface?: string; unsure?: { ref: string; text: string } }
   /** handed to a network the destination is in, where no device of the model has it */
   | { kind: 'delivered'; device: string; network?: string }
@@ -188,6 +188,8 @@ export interface Hop {
   undrawn?: { iface: string; text: string };
   /** the tunnel this hop takes may not be up: the interface at an end whose address is not known, and the note that says so */
   unsure?: { iface: string; text: string };
+  /** whether this device's NAT translates the traffic is open (a row that can't be evaluated, NAT not stated): why (also in `notes`) */
+  natOpen?: string;
   /** why this hop forwards as it does: the decision data the tracer used ("Why this hop?") */
   why?: HopWhy;
 }
@@ -609,6 +611,7 @@ function unsureOf(hops: Hop[]): { ref: string; text: string } | null {
   for (const h of hops) {
     const u = h.undrawn || h.unsure;
     if (u) return { ref: 'iface:' + u.iface, text: u.text };
+    if (h.natOpen) return { ref: 'device:' + h.device, text: h.natOpen };
     const below = h.underlay ? unsureOf(h.underlay.hops) : null;
     if (below) return below;
   }
@@ -2824,6 +2827,11 @@ function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: H
   // (a row is TCP, UDP, both or ANY: with a service, that one's; without one, the first that translates TCP or UDP, said so)
   const protos = w.svc ? [w.svc.proto] : w.outer ? ['other'] : ['tcp', 'udp'];
   const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((r) => !!r);
+  const open = !rule || rule.gaps.length ? protos.map((p) => natOpen(nat, inIface, outIface, w.src as IpAddr, p, w.dest)).find((x) => !!x) : undefined;
+  if (open) {
+    hop.natOpen = `whether ${dev.id} translates the source ${formatAddr(w.src)} is not known, ${open}; it is followed untranslated, as the simulation sends it`;
+    if (!rule) hop.notes.push(`NAT not simulated: ${hop.natOpen}`);
+  }
   if (!rule) return;
   if (rule.type === 'NO_NAT') {
     hop.notes.push(`NAT: the source ${formatAddr(w.src)} is not translated (${dev.id}'s NAT, ${rule.id}, NO_NAT)${rule.gaps.length ? `; the row can't be evaluated: ${rule.gaps.join('; ')}` : ''}`);

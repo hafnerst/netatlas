@@ -751,3 +751,25 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
   const c = checkCommunication(model(NATTED('gre', { first: 's', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'c', to: 'srv', service: 'icmp' });
   assert.match(c.remedies.map((r) => r.text).join(' '), /Let the end behind the NAT open the tunnel/);
 });
+
+test('a NAT row that can’t be evaluated is said in Trace path, and neither success nor failure is claimed', () => {
+  const nat = (row) => `{id: nat-1, nat-type: SNAT, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan, ${row}}`;
+  const any = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];
+  const home = (row, back = true, on = 'enabled: true') => HOME(any, '', nat(row)).replace('enabled: true}}, interfaces', `${on}}}, interfaces`)
+    .replace('{id: b, ip: 203.0.113.1/30}]\n', `{id: b, ip: 203.0.113.1/30}]\n${back ? '    routes: [{prefix: 192.168.1.0/24, via: 198.51.100.2}]\n' : ''}`);
+  for (const [name, text, ping, verdict] of [
+    ['no source, a way back exists', home('s-host: ANY'), true, 'indeterminate'],
+    // (translated, the answer would find its way: nothing is claimed about the failure either)
+    ['no source, no way back', home('s-host: ANY', false), false, 'indeterminate'],
+    ['NAT not stated to be on', home('s-host: home', true, ''), true, 'indeterminate'],
+    ['a row for another source', home('s-host: ANY, nat-ip: 192.168.1.99'), true, 'satisfied'],
+    ['NAT off', home('s-host: ANY', true, 'enabled: false'), true, 'satisfied'],
+  ]) {
+    const x = both(text, 'c', 's');
+    assert.deepEqual([x.ping, x.c.verdict], [ping, verdict], `${name}: ${x.sim}; ${x.c.headline}`);
+    const open = verdict !== 'satisfied';
+    const notes = x.c.trace.paths.flatMap((p) => p.hops.flatMap((h) => h.notes)).join('\n');
+    assert.equal(/NAT not simulated: whether hr translates/.test(notes), open, `${name}: ${notes}`);
+    assert.equal(x.c.remedies.some((r) => /Complete hr’s NAT row/.test(r.text) && r.at.ref === 'device:hr'), open, `${name}: ${JSON.stringify(x.c.remedies)}`);
+  }
+});
