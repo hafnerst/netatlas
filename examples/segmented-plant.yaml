@@ -3,10 +3,10 @@
 #
 # Levels in the manner of the Purdue model, from top to bottom: the office,
 # the industrial DMZ, site operations and control, and two cells with a PLC
-# and an HMI each. The logical view has a row for each level; in the physical
-# view the control level and the cells are side by side, each on its own port
-# of fw-plant. The example shows how the levels are kept apart; it claims no
-# conformance to IEC 62443 or any other standard.
+# and an HMI each. In both views the control level and the two cells are
+# attached to fw-plant, each at its own port, not to one another. The example
+# shows how the levels are kept apart; it claims no conformance to IEC 62443
+# or any other standard.
 #
 # Two firewalls stand between the levels: fw-office between the office and the
 # DMZ, fw-plant between the DMZ, the control level and the cells. Both deny
@@ -564,25 +564,3 @@ views:
     view: logical
     devices: [office-pc, maint-ws, hist-copy, files, eng-ws]
     options: {networks: false, routes: false}
-
-# The logical view, one row per level; the firewalls are on the left.
-layout:
-  logical:
-    fw-office: [0, 150]
-    net-office: [260, 0]
-    office-pc: [560, 0]
-    maint-ws: [1160, 0]
-    net-dmz: [260, 320]
-    hist-copy: [560, 320]
-    files: [860, 320]
-    jump: [1160, 320]
-    fw-plant: [0, 640]
-    net-control: [260, 640]
-    historian: [560, 640]
-    eng-ws: [860, 640]
-    net-cell1: [260, 960]
-    plc-1: [480, 960]
-    hmi-1: [740, 960]
-    net-cell2: [540, 1240]
-    plc-2: [1040, 960]
-    hmi-2: [1300, 960]
