@@ -477,6 +477,46 @@ test('a stream passed by an INSPECT row is marked as not evaluated, as unicast i
   }
 });
 
+test('a VPN gateway with PIM sends a stream only to and from its VPN, as it does a ping: not in clear text between its other interfaces, nor in a Register', () => {
+  // (tx - gw - r2 - rx: r2 is in clear text behind the gateway's port b, or at the far end of its tunnel)
+  const NET3 = (rp, tunnel) => `netatlas: 1
+title: t
+devices:
+  - {id: tx, type: server, interfaces: [{id: e, ip: 10.1.0.2/24, multicast: {streams: [{group: 239.1.1.1, interval: 1s}]}}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: gw
+    type: vpn_gateway
+    protocols: {pim: {rp: ${rp}}}
+    services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.1.0.0/24]}}
+    interfaces: [{id: a, ip: 10.1.0.1/24}, {id: b, ip: 192.0.2.1/30}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 172.16.0.1/30, source: b, destination: 192.0.2.2}]
+    routes: [{prefix: 10.2.0.0/24, via: ${tunnel ? '172.16.0.2' : '192.0.2.2'}}, {prefix: 10.9.9.9/32, via: ${tunnel ? '172.16.0.2' : '192.0.2.2'}}]
+  - id: r2
+    type: router
+    protocols: {pim: {rp: ${rp}}}
+    interfaces: [{id: b, ip: 192.0.2.2/30}, {id: c, ip: 10.2.0.1/24}]
+    logical_interfaces: [{id: lo0, type: loopback, ip: 10.9.9.9/32}, {id: st0, type: tunnel, ip: 172.16.0.2/30, source: b, destination: 192.0.2.1}]
+    routes: [{prefix: 10.1.0.0/24, via: ${tunnel ? '172.16.0.1' : '192.0.2.1'}}]
+  - {id: rx, type: server, interfaces: [{id: e, ip: 10.2.0.2/24, multicast: {join: [239.1.1.1]}}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l1, a: "tx:e", b: "gw:a"}, {id: l2, a: "gw:b", b: "r2:b"}, {id: l3, a: "r2:c", b: "rx:e"}]
+relations: [{id: s, protocol: ipsec, endpoints: ["gw:st0", "r2:st0"], over: [l2], simulation: {multicast_over_tunnel: "on"}}, {id: p, protocol: pim, endpoints: ["gw:${tunnel ? 'st0' : 'b'}", "r2:${tunnel ? 'st0' : 'b'}"]}]
+`;
+  // the RP is the gateway itself, or r2 (the gateway then registers the source there)
+  for (const rp of ['10.1.0.1', '10.9.9.9']) {
+    for (const tunnel of [false, true]) {
+      const tag = `RP ${rp}, ${tunnel ? 'tunnel' : 'clear text'}`;
+      const s = sim(NET3(rp, tunnel));
+      s.runTo(60000);
+      const ping = s.sendTest({ from: 'tx', to: '10.2.0.2', kind: 'icmp' });
+      s.runTo(70000);
+      assert.equal(ping.ok, tunnel, `${tag}: ping, ${ping.result}`);
+      assert.equal(status(s, 'rx member of 239.1.1.1').state === 'Receiving', tunnel, `${tag}: the stream`);
+      if (tunnel) continue;
+      assert.ok(ev(s, (e) => e.kind === 'drop' && e.device === 'gw' && /forwards only to and from its VPN .* → 239\.1\.1\.1 from a to b/.test(e.detail)).length > 0, `${tag}: said`);
+      assert.equal(ev(s, (e) => e.device === 'gw' && e.what === 'Register').length, 0, `${tag}: no Register`);
+    }
+  }
+});
+
 test('a permitted stream asks no more exits than it needs: a router with many interfaces decides as often as one with few', () => {
   const { Multicast } = load('analysis/sim/multicast.js');
   const own = Multicast.prototype.mcDecision;

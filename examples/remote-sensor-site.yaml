@@ -40,6 +40,10 @@
 # headers). They state RTP's port, so the rules decide them like the call
 # itself. The RTP applications send one packet when started, no load.
 #
+# In the simulation the sites reach each other after about 20 seconds, when
+# OSPF is up. Until then the routers drop the first readings and the calls:
+# they have no route yet. That is no fault of the rules.
+#
 # Simulate → Experiments… runs the outage of the station's line.
 netatlas: 1
 title: Remote sensor site — a pumping station and its control centre

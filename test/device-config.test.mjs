@@ -2,7 +2,7 @@
 // explicit values only, deterministic, exclusions, blockers, and the new keys hostname and admin_state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model, errorsOf, yaml, validate } from './helpers.mjs';
+import { load, model, errorsOf, yaml, validate, example, publicExampleNames } from './helpers.mjs';
 
 const DC = load('analysis/device-config.js');
 const RF = load('analysis/device-config-rulesets.js');
@@ -201,4 +201,21 @@ test('the rulesets features block: state is never defaulted, rows keep their ord
   const gap = RF.rulesetFeatures({ ...base, rows: { communication_matrix: [row('cm-1', { 'd-port': '' })], nat_rules: [] } });
   assert.deepEqual(gap.blockers, [], 'an empty field warns, it does not block');
   assert.ok(gap.notRepresented.some((f) => /not evaluated/.test(f.why)), JSON.stringify(gap.notRepresented));
+});
+
+test('every device of the public examples has a configuration to export, but those that can have none; no written row stands in its way', () => {
+  // (what a device is, not what an example wrote wrongly: an unmanaged switch; policies that have no rows yet)
+  const NONE = [/is an unmanaged switch: it has no configuration/, /act as policy and have no rows yet/, /acts as policy and has no rows yet/];
+  let exported = 0;
+  const wrong = [];
+  for (const name of publicExampleNames) {
+    const r = validate.loadModel(example(name));
+    for (const d of r.model.devices) {
+      const x = DC.exportDevice(r.model, r.errors, d.id);
+      if (x.config) exported++;
+      else wrong.push(...x.blockers.filter((b) => !NONE.some((re) => re.test(b.why))).map((b) => `${name} ${d.id} ${b.what}: ${b.why}`));
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(exported > 300, String(exported));
 });

@@ -2669,7 +2669,7 @@ export class Engine {
   }
 
   /** Does a VPN gateway forward a packet: in or out of one of its tunnels, or to or from its remote-access clients? (It says so when not.) */
-  private vpnTransit(sd: SimDevice, from: L3Iface, out: L3Iface, pkt: Pkt): boolean {
+  vpnTransit(sd: SimDevice, from: L3Iface, out: L3Iface, pkt: Pkt): boolean {
     const v = sd.dev.vpn;
     if (!v) return false;
     if (v.tunnels.indexOf(from.id) >= 0 || v.tunnels.indexOf(out.id) >= 0) return true;
