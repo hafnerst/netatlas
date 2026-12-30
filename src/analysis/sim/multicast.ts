@@ -1796,6 +1796,9 @@ export class Multicast {
 
   /** May a copy of a routed group's packet leave by an interface? A refused one is said, one that no rule could decide, or that the device inspects, passes and is marked. */
   private copyPasses(dev: string, from: L3Iface | undefined, pkt: Pkt, to: L3Iface): boolean {
+    // (a VPN gateway forwards only to and from its VPN, a group's packet as any other: never in clear text between its other interfaces)
+    const sd = this.P.sd(dev);
+    if (from && sd.caps.vpnOnlyTransit && !this.e.vpnTransit(sd, from, to, pkt)) return false;
     if (!this.ruled(dev, pkt) || this.passthroughOnly(dev)) return true;
     const dec = this.mcDecision(dev, from, pkt, to);
     if (dec && (notEvaluated(dec) || dec.inspect)) this.mcUnevaluated(dev, pkt, dec.text);
@@ -1959,7 +1962,7 @@ export class Multicast {
       const o = sd.l3.get(oif);
       return !o || this.copyPasses(dev, l3, pkt, o);
     });
-    const none = list.length ? 'its rules refuse every outgoing interface' : 'no outgoing interface';
+    const none = list.length ? 'it may send it out of none of its interfaces' : 'no outgoing interface';
     const sig = via + ':' + go.join(',');
     this.l3Decide(dev, l3, pkt, go.length ? `${dev} routes (${s}, ${g}) from ${l3.id} out of ${go.join(', ')} (${via === 'sg' ? 'the source’s tree' : 'the shared tree'})` : `${dev} routes (${s}, ${g}) nowhere: ${none}`, go);
     const logE = (via === 'sg' ? sg : star) as MRoute;
