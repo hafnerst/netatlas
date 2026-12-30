@@ -6,7 +6,7 @@
 // simulation engine (analysis/sim/experiment.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validate, load } from './helpers.mjs';
+import { validate, load, example } from './helpers.mjs';
 
 const EX = load('analysis/sim/experiment.js');
 const ME = load('model/experiments.js');
@@ -157,6 +157,42 @@ experiments:
   assert.deepEqual(outcome, { router: 'satisfied', 'router-not-absent': 'violated', 'router-v6': 'satisfied', exact: 'satisfied', before: 'satisfied', joined: 'satisfied', left: 'satisfied', host: 'satisfied', 'host-exact': 'satisfied', switch: 'indeterminate', 'no-pim': 'indeterminate' });
   assert.match(by.get('router').actual, /^239\.1\.1\.50 recorded at r \(its IGMP \/ MLD membership table\)/);
   assert.match(by.get('host').actual, /at rx \(its own memberships\)/);
+});
+
+test('member: a router that joined a group itself, and a server that routes for its containers', () => {
+  const m = model(`netatlas: 1
+title: Own memberships
+devices:
+  - {id: r, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: 10.0.0.1/24}]}
+  - {id: rj, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: 10.0.0.4/24, multicast: {join: [239.9.9.9]}}]}
+  - {id: rx, type: endpoint, interfaces: [{id: e0, ip: 10.0.0.2/24, multicast: {join: [239.1.1.50]}}]}
+  - {id: sw, type: switch, unmanaged: true, interfaces: [p1, p2, p3]}
+links:
+  - {id: l1, a: "r:lan", b: "sw:p1"}
+  - {id: l2, a: "rx:e0", b: "sw:p2"}
+  - {id: l3, a: "rj:lan", b: "sw:p3"}
+experiments:
+  - id: x
+    name: Own memberships
+    duration: 20s
+    observe:
+      - {id: own, at: 15s, of: member, target: rj, group: 239.9.9.9, expect: present}
+      - {id: learned, at: 15s, of: member, target: rj, group: 239.1.1.50, expect: present}
+      - {id: neither, at: 15s, of: member, target: rj, group: 239.9.9.8, expect: absent}
+`);
+  const got = run(m, 'x').observations.map((o) => [o.obs.id, o.outcome, o.actual]);
+  assert.deepEqual(got.map((x) => x.slice(0, 2)), [['own', 'satisfied'], ['learned', 'satisfied'], ['neither', 'satisfied']]);
+  assert.match(got[0][2], /recorded at rj \(its own memberships\)/);
+  assert.match(got[1][2], /recorded at rj \(its IGMP \/ MLD membership table\)/);
+  assert.match(got[2][2], /not recorded at rj \(its IGMP \/ MLD membership table\)/);
+
+  // ctr1 and k8s1 route for their containers and joined nothing: hosts, not devices without a table; a switch has none, nor a VM that is a router
+  const { Simulation } = load('analysis/sim/simulation.js');
+  const v = validate.loadModel(example('virtualization.yaml')).model;
+  const s = new Simulation(v);
+  s.runTo(5000);
+  for (const id of ['ctr1', 'k8s1']) assert.deepEqual(s.memberKnown(id, '239.1.1.50'), { table: 'host', present: false }, id);
+  for (const id of ['core1', 'tor1', 'vr1']) assert.equal(s.memberKnown(id, '239.1.1.50'), null, id);
 });
 
 test('the saved expectations as an observation: those the model has (all, or by id), on the run’s state, with what could not be decided — none invented', () => {
