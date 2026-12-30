@@ -247,6 +247,53 @@ test('tunnel-endpoint-mismatch and tunnel-underlay', () => {
   assert.deepEqual(found(base.replace('{id: gre-13, protocol: gre, endpoints: ["r1:tun0", "r3:tun0"], over: l13}', '{id: gre-12, protocol: gre, endpoints: [r1, r2], over: n12}'), 'tunnel-underlay'), []);
 });
 
+// a peer behind NAT is reached at the NAT's address for it: h behind nat (10.0.1.10, out as 198.51.100.20) and srv
+const NATTED = `netatlas: 1
+title: tunnel through nat
+networks:
+  - {id: home, cidr: 10.0.1.0/24}
+devices:
+  - id: nat
+    type: router
+    services: {nat: {enabled: true}}
+    interfaces: [{id: wan, ip: 198.51.100.20/24}, {id: lan, ip: 10.0.1.1/24}]
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - id: h
+    type: endpoint
+    interfaces: [{id: eth0, ip: 10.0.1.10/24}]
+    logical_interfaces: [{id: tun0, type: tunnel, source: eth0, destination: 203.0.113.2}]
+  - id: gw
+    type: router
+    interfaces: [{id: wan, ip: 203.0.113.2/30}]
+    logical_interfaces: [{id: tun0, type: tunnel, source: wan, destination: 198.51.100.20}]
+links:
+  - {id: l1, a: "h:eth0", b: "nat:lan"}
+  - {id: l2, a: "nat:wan", b: "gw:wan"}
+relations:
+  - {id: vpn, protocol: wireguard, endpoints: ["h:tun0", "gw:tun0"]}
+`;
+
+test('tunnel-endpoint-mismatch: a destination that is a NAT\u2019s address for the peer is no mismatch', () => {
+  const of = (text) => found(text, 'tunnel-endpoint-mismatch').map((f) => f.message);
+  const to = (address) => NATTED.replace('destination: 198.51.100.20}', `destination: ${address}}`);
+  assert.deepEqual(of(NATTED), []);
+  // another address is still wrong
+  assert.match(of(to('198.51.100.21'))[0], /198\.51\.100\.21 is not the address h:tun0 is sourced from \(10\.0\.1\.10\/24\)/);
+  // the NAT translates them nowhere: off, another source network, TCP only
+  assert.equal(of(NATTED.replace('nat: {enabled: true}', 'nat: {enabled: false}')).length, 1);
+  assert.equal(of(NATTED.replace('cidr: 10.0.1.0/24', 'cidr: 10.0.9.0/24')).length, 1);
+  assert.equal(of(NATTED.replace('p-type: ANY', 'p-type: TCP')).length, 1);
+  // a masquerade whose outside takes its address at runtime may give any address the model does not write
+  const dhcp = (text) => text.replace('{id: wan, ip: 198.51.100.20/24}', '{id: wan, ipv4: dhcp}');
+  assert.deepEqual(of(dhcp(NATTED)), []);
+  assert.equal(of(dhcp(to('203.0.113.2'))).length, 1);
+  // the published address of a port forward to the peer (a server behind NAT)
+  const forward = NATTED.replace('- {id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}', '- {id: nat-1, nat-type: DNAT, s-host: ANY, d-host: h, nat-ip: 198.51.100.20, translation-ip: 10.0.1.10, p-type: UDP, nat-port: 51820, translation-port: 51820}');
+  assert.deepEqual(of(forward), []);
+  assert.equal(of(forward.replace('translation-ip: 10.0.1.10', 'translation-ip: 10.0.1.11')).length, 1);
+});
+
 test('relation-vrf-mismatch: only where both ends name a VRF', () => {
   assert.deepEqual(found(base, 'relation-vrf-mismatch'), []);
   assert.match(found(base.replace('{id: e7, ip: 10.0.17.2/30, vrf: red}', '{id: e7, ip: 10.0.17.2/30, vrf: blue}'), 'relation-vrf-mismatch')[0].message, /relation bfd-7 joins interfaces in different VRFs \(r1:e7 in VRF red, r2:e7 in VRF blue\)/);
