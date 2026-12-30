@@ -4,7 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { example, load, model, publicExampleNames, cmRow, rowPolicy } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cmRow, example, load, model, publicExampleNames, root, rowPolicy, validate } from './helpers.mjs';
 
 const { checkCommunication } = load('analysis/communication.js');
 const { runChecks } = load('analysis/checks.js');
@@ -595,4 +597,24 @@ test('a stateful policy lets a tunnel’s packet back only within a session it s
     agree([[`${p}, a session kept for longer`, text.replace('type: firewall', 'type: firewall\n    simulation: {udp_session_timeout: 2m}'), true]]);
   }
   for (const [p, port] of [['wireguard', '51820'], ['openvpn', '1194']]) agree([[`${p}, one direction permitted`, TUNNEL(p, one(port)), true]]);
+});
+
+// The public remote-access example: its gateway opens nothing a tunnel user doesn't need, and nothing to the pool's addresses from elsewhere.
+test('remote-access.yaml: a pool address from the internet side is refused, and so is the gateway itself from a tunnel', () => {
+  const text = readFileSync(join(root, 'examples/remote-access.yaml'), 'utf8')
+    // a stranger beyond the provider, with a free address of the pool
+    .replace('devices:\n', 'devices:\n  - {id: spoof, type: server, interfaces: [{id: eth0, ip: 10.250.0.14/30}], routes: [{prefix: 0.0.0.0/0, via: 10.250.0.13}]}\n')
+    .replace('      - {id: web, ip: 192.0.2.1/24}\n', '      - {id: web, ip: 192.0.2.1/24}\n      - {id: spoof, ip: 10.250.0.13/30}\n    routes: [{prefix: 10.20.0.0/16, via: 203.0.113.6}]\n')
+    .replace('links:\n', 'links:\n  - {id: l-spoof, a: "spoof:eth0", b: "isp:spoof"}\n');
+  const r = validate.loadModel(text);
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  for (const [from, to, service, port, kind] of [['spoof', 'intranet', 'tcp/443', 443, 'tcp'], ['laptop-anna', '10.20.0.2', 'udp/51820', 51820, 'udp']]) {
+    const c = checkCommunication(r.model, { from, to, service });
+    assert.equal(c.verdict, 'violated', `${from} → ${to} ${service}: ${c.headline}`);
+    const s = new Simulation(r.model);
+    s.runTo(90000);
+    const t = s.sendTest({ from, to, kind, port });
+    s.runTo(s.now + 10000);
+    assert.equal(t.ok, false, `${from} → ${to} ${service}: ${t.result}`);
+  }
 });

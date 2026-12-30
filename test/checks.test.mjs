@@ -292,6 +292,15 @@ test('tunnel-endpoint-mismatch: a destination that is a NAT\u2019s address for t
   const forward = NATTED.replace('- {id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}', '- {id: nat-1, nat-type: DNAT, s-host: ANY, d-host: h, nat-ip: 198.51.100.20, translation-ip: 10.0.1.10, p-type: UDP, nat-port: 51820, translation-port: 51820}');
   assert.deepEqual(of(forward), []);
   assert.equal(of(forward.replace('translation-ip: 10.0.1.10', 'translation-ip: 10.0.1.11')).length, 1);
+  // the row carries what is on the wire: a port forward of another port is none for this tunnel
+  assert.equal(of(forward.replaceAll('51820', '53')).length, 1);
+  assert.equal(of(forward.replace('translation-port: 51820', 'translation-port: 53')).length, 1);
+  assert.deepEqual(of(forward.replace('p-type: UDP, nat-port: 51820, translation-port: 51820', 'p-type: ANY')), []);
+  // GRE is no UDP, neither through a source NAT nor through a port forward
+  const gre = (text) => text.replace('protocol: wireguard', 'protocol: gre');
+  assert.deepEqual(of(gre(NATTED)), []);
+  assert.equal(of(gre(NATTED.replace('p-type: ANY', 'p-type: UDP'))).length, 1);
+  assert.equal(of(gre(forward)).length, 1);
 });
 
 test('relation-vrf-mismatch: only where both ends name a VRF', () => {

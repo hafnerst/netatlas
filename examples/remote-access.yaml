@@ -184,7 +184,7 @@ devices:
       default_action: deny
       stateful: true
       filter_groups:
-        - {name: from-vpn, bind: [{at: ANY, dir: in}]}
+        - {name: from-vpn, bind: [{at: tun-anna, dir: in}, {at: tun-ben, dir: in}, {at: tun-chris, dir: in}]}
         - {name: to-gateway, kind: input, default_action: deny, bind: [{at: ANY}]}
     communication_matrix:
       - id: cm-1
@@ -215,21 +215,6 @@ devices:
         ingress: wan
         egress: ANY
         description: WireGuard from any home line
-        filter-group: to-gateway
-        source: remote access plan
-      - id: cm-3
-        s-host: home workers
-        s-ip: 10.250.0.0/24
-        s-port: ANY
-        d-host: ANY
-        d-ip: ANY
-        d-port: "51820"
-        p-type: UDP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: ANY
-        description: WireGuard between the tunnel addresses
         filter-group: to-gateway
         source: remote access plan
   - id: fw
@@ -442,7 +427,6 @@ expectations:
   - {id: home-no-office, name: A home worker can't reach an office PC, expect: blocked, from: laptop-ben, to: pc1, service: tcp/445}
   - {id: home-no-manage, name: A home worker can't manage the firewall, expect: blocked, from: laptop-anna, to: fw, service: tcp/443}
   - {id: home-internet, name: Anna's internet works beside the tunnel, expect: available, from: laptop-anna, to: web, service: tcp/443}
-  - {id: internet-no-inside, name: Nobody on the internet reaches the intranet, expect: blocked, from: web, to: intranet, service: tcp/443}
   - {id: office-database, name: The office reaches the database, expect: available, from: pc1, to: database, service: tcp/5432}
   - id: gateway-lost-home
     name: Without the gateway a home worker is cut off

@@ -7,8 +7,7 @@
  * A pattern is a path from the top of the file: `#` is a list item (the last `#` also matches a single value
  * written instead of the list), `*` any key, `{key}` (last) the mapping's key itself.
  */
-import { PARAMS } from '../analysis/sim/params';
-import { BUILTIN_SERVICES, ROUTER_ID_KEY } from '../model/services';
+import { ROUTER_ID_KEY } from '../model/services';
 import { parseAddress } from '../model/ip';
 import { scalarText } from '../validation/validate';
 import { YMap, YNode, strNode } from '../yaml/parse';
@@ -85,28 +84,6 @@ const RULES: Rule[] = [
   ...R('key', 'protocol', ...PROTOCOL_BLOCKS.map((b) => `${b}.{key}`)),
 ];
 
-/** The names of relation attributes that are read (beside the protocols' parameters): such a key is never a device's id. */
-const ATTR_NAMES: ReadonlySet<string> = new Set([
-  'group', 'rp', 'type', 'service-proto', 'upstream', 'peer-address', 'domain-id', 'preempt', 'reload-delay', 'primary', 'secondary',
-  ...BUILTIN_SERVICES.flatMap((x) => x.params.map((p) => p.key)),
-  ...PARAMS.filter((p) => p.level === 'relation').map((p) => p.yaml),
-]);
-
-/** The parameter keys the file's own protocols declare. */
-function ownParams(root: YMap): Set<string> {
-  const out = new Set<string>();
-  const list = root.entries.get('protocols')?.value;
-  for (const proto of list && list.kind === 'seq' ? list.items : []) {
-    const params = proto.kind === 'map' ? proto.entries.get('params')?.value : undefined;
-    for (const p of params && params.kind === 'seq' ? params.items : []) {
-      const key = p.kind === 'map' ? p.entries.get('key') : undefined;
-      const t = key && scalarText(key.value);
-      if (t) out.add(t);
-    }
-  }
-  return out;
-}
-
 /** The table as a tree over the path's segments, so a walk of the file only follows what a rule can match. */
 interface Trie {
   next: Map<string, Trie>;
@@ -177,7 +154,6 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
     return (e && scalarText(e.value)) || '';
   };
 
-  const own = ownParams(root);
   /** an experiment's observation of a step (`of: send` or `app`): its bare target is an action's id, never an object's */
   const stepId = (path: Path, t: string): boolean => {
     if (path[0] !== 'experiments' || path[2] !== 'observe' || path[4] !== 'target' || t.indexOf('/') >= 0) return false;
@@ -269,8 +245,8 @@ export function findRefs(root: YMap, q: RefQuery): Ref[] {
       if (r.kinds.indexOf(kind) < 0 || (!q.layout && r.pattern.indexOf('layout.') === 0)) continue;
       const suffix = key.length > id.length + 1 && key.endsWith('.' + id) && r.pattern.indexOf('relations.') === 0;
       if (!same(key) && !suffix) continue;
-      // (an attribute of the relation, not a device's id that happens to be written like it)
-      if (!suffix && r.pattern === 'relations.#.attrs.{key}' && (ATTR_NAMES.has(key) || own.has(key))) continue;
+      // (a bare key under attrs is the attribute's name, never a device's id: a device's value is "name.<id>" or one level down)
+      if (!suffix && r.pattern === 'relations.#.attrs.{key}') continue;
       out.push({
         path,
         write: (newId) => {
