@@ -12,6 +12,24 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* A built-in example **Remote sensor site** (`remote-sensor-site.yaml`): a
+  pumping station whose sensor data and phone calls reach a control centre
+  through GRE over IPsec, with time by NTS and a signed DNS zone from the
+  internet. NetAtlas shows DNSSEC as the model states it and verifies no
+  signature.
+* A built-in example **Small office** (`small-office.yaml`): one firewall, one
+  switch, Wi-Fi, a NAS, a printer and phones, with guests kept apart.
+* A built-in example **Segmented plant** (`segmented-plant.yaml`): office,
+  industrial DMZ, control level and two cells, separated by firewalls.
+
+### Changed
+
+* **File → Open example** and the example pickers group the examples by
+  category. Links with an example's number (`#example=0`) still open the same
+  example. README.md describes the categories and lists every example.
+
 ## [0.1.15] - 2026-12-29
 
 A release about **modelling a network as it is built**. Seven network device
