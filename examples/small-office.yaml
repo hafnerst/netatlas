@@ -37,7 +37,8 @@
 # stays inside the office. The other VLANs are IPv4 only.
 #
 # The physical view is drawn in rows (tier): the firewall, the switch, the
-# wired devices and the access point, then the Wi-Fi devices.
+# wired devices and the access point, then the Wi-Fi devices. The provider
+# router shares the firewall's row, so the Internet line crosses no cable.
 #
 # Addresses on the Internet side are documentation addresses; names and
 # passphrases are placeholders.
@@ -63,6 +64,7 @@ networks:
 
 devices:
   - id: isp
+    tier: 0
     label: Provider router
     type: router
     group: provider
