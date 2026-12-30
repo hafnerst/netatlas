@@ -773,3 +773,36 @@ test('a NAT row that can’t be evaluated is said in Trace path, and neither suc
     assert.equal(x.c.remedies.some((r) => /Complete hr’s NAT row/.test(r.text) && r.at.ref === 'device:hr'), open, `${name}: ${JSON.stringify(x.c.remedies)}`);
   }
 });
+
+test('a DHCP client’s written route and its default route wait for the lease: undecided in the configured model, decided on the simulation’s state', () => {
+  // (c has a second, written address, so its ends have addresses in the configured model too)
+  const text = (routes, dhcp = 'ipv4: dhcp') => `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+  - {id: c, type: endpoint, interfaces: [{id: e, ${dhcp}}, {id: f, ip: 10.77.0.1/24}], routes: [${routes}]}
+  - {id: hr, type: router, services: {dhcp: {scopes: [{network: home, range: 192.168.1.100-192.168.1.199, gateway: 192.168.1.1, dns: [192.168.1.1]}]}}, interfaces: [{id: lan, ip: 192.168.1.1/24}, {id: w, ip: 10.2.0.1/24}]}
+  - {id: s, type: server, interfaces: [{id: e, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l1, a: "c:e", b: "hr:lan"}, {id: l2, a: "hr:w", b: "s:e"}]
+`;
+  const via = '{prefix: 10.2.0.0/24, via: 192.168.1.1}';
+  for (const [name, routes, dhcp, before, after] of [
+    ['a written route', via, undefined, 'indeterminate', 'satisfied'],
+    ['the lease’s default route', '', undefined, 'indeterminate', 'satisfied'],
+    ['no DHCP: the next hop is on no network', via, 'ip: 192.168.9.9/24', 'violated', 'violated'],
+    ['a next hop nobody has', '{prefix: 10.2.0.0/24, via: 192.0.2.1}', undefined, 'indeterminate', null],
+  ]) {
+    const m = model(text(routes, dhcp));
+    const c = checkCommunication(m, { from: 'c', to: '10.2.0.2', service: 'icmp' });
+    assert.equal(c.verdict, before, `${name}: ${c.headline}`);
+    if (before === 'indeterminate') assert.match(c.headline, /at runtime/, name);
+    const s = new Simulation(m);
+    s.runTo(60000);
+    const now = checkCommunication(m, { from: 'c', to: '10.2.0.2', service: 'icmp' }, s.snapshot());
+    const r = s.sendTest({ from: 'c', to: '10.2.0.2', kind: 'icmp' });
+    s.runTo(70000);
+    const ping = typeof r !== 'string' && r.ok;
+    if (after) assert.deepEqual([ping, now.verdict], [after === 'satisfied', after], `${name}: ${now.headline}`);
+    else assert.equal(now.verdict, ping ? 'satisfied' : 'violated', `${name}: ${now.headline}`);
+  }
+});

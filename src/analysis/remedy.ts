@@ -78,7 +78,7 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
     case 'denied':
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
     case 'runtime-route':
-      return r(`Trace in a simulation snapshot: it knows the route ${dev.id} got with its PPPoE session`, 'device:' + dev.id);
+      return r(`Trace in a simulation snapshot: it knows the address and the routes ${dev.id} gets at runtime`, 'device:' + dev.id);
     case 'not-translated':
       if (last.why && last.why.tunnel) return r(`Let the end behind the NAT open the tunnel (its relation's first end does), or forward the tunnel's port to it there`, last.relations.length ? 'relation:' + last.relations[last.relations.length - 1] : 'device:' + dev.id);
       return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');

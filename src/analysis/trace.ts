@@ -39,7 +39,7 @@ import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
-import { runtimeIpv4Label } from '../model/pppoe';
+import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
@@ -815,6 +815,18 @@ function pppoePort(model: Model, device: string, vrf: string): string | undefine
   return i && i.id;
 }
 
+/**
+ * The device's port in the VRF that takes its address of the family at runtime (DHCP, SLAAC, DHCPv6), and has none in the
+ * state traced: with it come the network its next hops are on and, mostly, the default route.
+ */
+function leasedPort(w: Walk, device: string, vrf: string, v: 4 | 6): string | undefined {
+  if (w.ctx.leases) return undefined;
+  const d = w.model.index.devices.get(device);
+  const own = connectedIn(w.model, device, w.ctx).filter((c) => c.addr.version === v && !linkLocal(c.addr));
+  const i = d && deviceInterfaces(d).find((x) => (v === 4 ? runtimeIpv4(x) : autoIpv6(x.ipv6)) && (x.vrf || '') === (vrf || '') && isUp(w.model, w.ctx, device, x.id) && !own.some((c) => c.iface === x.id));
+  return i && i.id;
+}
+
 /** No usable route: say why (the routes that would match but can't be used, or a routing adjacency that can't form). */
 function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): Path[] {
   const { model } = w;
@@ -823,6 +835,14 @@ function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): 
     if (hop.why) hop.why.stop = detail;
     return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason, detail } }];
   };
+  // (a route whose next hop no known network holds, at a device that gets one of its networks at runtime)
+  const leased = leasedPort(w, at.device, at.vrf, w.dest.version);
+  const waits = leased ? decision.unusable.find((x) => x.reason === 'unresolved' && x.entry.via && x.entry.iface === undefined) : undefined;
+  if (waits && waits.entry.via) {
+    const r = end('runtime-route', `whether ${at.device} reaches the next hop ${formatAddr(waits.entry.via)} of its route to ${prefixText(waits.entry.net)} depends on the network ${leased} gets at runtime: a simulation or its snapshot knows it, the model alone doesn’t`);
+    if (waits.entry.route) r[0].hops[r[0].hops.length - 1].via.route = routeRef(waits.entry.route);
+    return r;
+  }
   if (decision.unusable.length) {
     const u = decision.unusable[0];
     const what = u.entry.route ? `the route ${routeText(u.entry.route)}` : u.entry.implicit ? `the ${u.entry.implicit}` : u.entry.kind === 'dynamic' ? `the ${protoLabel(model, u.entry.protocol || '')} route to ${prefixText(u.entry.net)}` : `the connected network ${prefixText(u.entry.net)}`;
@@ -843,6 +863,7 @@ function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): 
   // a PPPoE client's default route comes with its session: the model alone can't say that there is none
   const ppp = w.dest.version === 4 && !w.ctx.leases ? pppoePort(model, at.device, at.vrf) : undefined;
   if (ppp) return end('runtime-route', `the default route of ${at.device} comes with the PPPoE session of ${ppp}: a simulation or its snapshot knows it, the model alone doesn’t`);
+  if (leased) return end('runtime-route', `${at.device} has no written route to ${w.destText}, and ${leased} takes its address at runtime, with it perhaps a default route: a simulation or its snapshot knows it, the model alone doesn’t`);
   return end('no-route', `no route to ${w.destText} in ${vrfName(at.vrf)} of ${at.device}`);
 }
 
@@ -2489,7 +2510,7 @@ export const STOP_LABEL: { [r in StopReason]: string } = {
   'too-long': 'too many hops',
   denied: 'denied by policy',
   'other-device': 'reaches another device with the address',
-  'runtime-route': 'the route comes with the PPPoE session',
+  'runtime-route': 'the route is known only at runtime',
 };
 
 /** One kind of end of the evaluated paths, with how many paths end so. */
