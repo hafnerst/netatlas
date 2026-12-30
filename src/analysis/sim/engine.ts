@@ -3251,6 +3251,10 @@ export class Engine {
   private decapsulate(dev: string, at: L3Iface, pkt: Pkt): void {
     const sd = this.net.devices.get(dev) as SimDevice;
     const inner = pkt.inner as Pkt;
+    // (who passed the outer packet without a decision passed what it carries without one)
+    const marks = inner.msg.unevaluated || [];
+    const more = (pkt.msg.unevaluated || []).filter((d) => marks.indexOf(d) < 0);
+    if (more.length) inner.msg.unevaluated = marks.concat(more);
     // the tunnel interface whose source is the outer destination
     const tun = Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel' && this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel');
     if (inner.encap && inner.inner && this.ownsAddress(dev, inner.dst)) {
