@@ -38,6 +38,17 @@ test('in the simulation the gateways end IPsec, the routers GRE and OSPF, and bo
   assert.ok(s.events().some((e) => e.protocol === 'dns' && /time1\.example\.net A 192\.0\.2\.123|time1\.example\.net = 192\.0\.2\.123/.test(e.detail)), 'the external DNS service answered');
 });
 
+test('readings and calls are dropped only until OSPF is up, after about 20 seconds, as its comment says', () => {
+  assert.match(example('remote-sensor-site.yaml'), /# In the simulation the sites reach each other after about 20 seconds, when\n# OSPF is up\./);
+  const s = new Simulation(model);
+  s.runTo(120000);
+  const full = s.events().filter((e) => e.protocol === 'ospf' && e.what === 'Full').map((e) => e.t);
+  assert.equal(full.length, 2);
+  assert.ok(Math.min(...full) > 15000 && Math.max(...full) < 25000, full.join(', '));
+  const drops = s.events().filter((e) => e.kind === 'drop').map((e) => e.t);
+  assert.ok(drops.length > 0 && Math.max(...drops) < Math.max(...full), `${drops.length} drops, the last at ${Math.max(...drops)}`);
+});
+
 test('what the rules do not name is refused, in Trace path and in the simulation', () => {
   const s = new Simulation(model);
   s.runTo(60000);
