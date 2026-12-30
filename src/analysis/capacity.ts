@@ -39,7 +39,7 @@ import { bpsText } from '../model/speed';
 import { effectiveLinkBps } from '../model/cable-parts';
 import { Model } from '../model/types';
 import { RoutingCtx } from './routing';
-import { Path, Trace, TraceRequest, tracePath } from './trace';
+import { Path, Trace, TraceRequest, returnRequest, tracePath } from './trace';
 import { appAddress, egressSource, undecidedOn } from './communication';
 import { refusedAtEnd } from './demand-service';
 import { parseAddress } from '../model/ip';
@@ -199,7 +199,7 @@ function responder(model: Model, a: AppInstance, transport: string): { app?: App
  * family; the peer listener's bind interface's address, else the peer device's address of the family, as the
  * simulation's applications pick it — communication.ts appAddress; the client's address the one it sends from
  * towards that address — communication.ts egressSource, the simulation's choice, so its answers come back to the
- * address the requests left from), in the state traced.
+ * address the requests left from), in the state traced. The request also for answers: see demandTrace.
  */
 function demandRequest(model: Model, d: CapDemand, ctx: RoutingCtx): TraceRequest {
   if (!d.app) return d.service ? { from: d.from, to: d.to, service: d.service } : { from: d.from, to: d.to };
@@ -210,8 +210,25 @@ function demandRequest(model: Model, d: CapDemand, ctx: RoutingCtx): TraceReques
   const peer = x.peer.address !== undefined ? x.peer.address : x.peer.device !== undefined ? (appAddress(model, x.peer.device, x.family, x.peer.bind, ctx) || { address: fallback }).address : d.to;
   const src = parseAddress(peer) ? egressSource(model, x.client, peer, ctx) : null;
   const client = src ? `${x.client}:${src.iface}` : x.client;
-  return x.answers ? { from: peer, to: client, family: x.family } : { from: client, to: peer, family: x.family };
+  return { from: client, to: peer, family: x.family };
 }
+
+const arrivals = (t: Trace): Path[] => (t.error ? [] : t.paths.filter((p) => p.end.kind === 'reached' || p.end.kind === 'delivered'));
+
+/**
+ * The trace of a demand. An application's answers are the way back of its requests (trace.ts returnRequest), not a
+ * connection of their own: a stateful firewall that passed the request passes them, a translated source is translated
+ * back. When no request arrives there are no answers either.
+ */
+function demandTrace(model: Model, d: CapDemand, ctx: RoutingCtx): { trace: Trace; unasked?: true } {
+  const t = tracePath(model, demandRequest(model, d, ctx), ctx);
+  if (!d.app || !d.app.answers || t.error) return { trace: t };
+  const back = arrivals(t).length ? returnRequest(t) : null;
+  return back ? { trace: tracePath(model, back, ctx) } : { trace: t, unasked: true };
+}
+
+/** Can the demand be traced with nothing failed? (then an end that can't be traced now is down) */
+const traceable = (model: Model, d: CapDemand): boolean => !demandTrace(model, d, {}).trace.error;
 
 /** A cable's speed: the link's, else the smaller of its ends' (null: none written). */
 function linkSpeed(model: Model, id: string): number | null {
@@ -313,8 +330,8 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
   const loads = new Map<string, ResourceLoad>();
   const perDemand: Array<{ d: CapDemand; trace: Trace; reached: Path[]; refused?: string; resources: CapResource[]; keys: string[] }> = [];
   for (const d of demands) {
-    const t = tracePath(model, demandRequest(model, d, ctx), ctx);
-    const arrived = t.error ? [] : t.paths.filter((p) => p.end.kind === 'reached' || p.end.kind === 'delivered');
+    const { trace: t, unasked } = demandTrace(model, d, ctx);
+    const arrived = unasked ? [] : arrivals(t);
     const refusal = (p: Path): string | null => (d.source === 'demand' ? refusedAtEnd(model, p, d.service) : null);
     const reached = arrived.filter((p) => !refusal(p));
     const seenAny = new Map<string, CapResource>();
@@ -336,17 +353,18 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
         }
       }
     });
-    perDemand.push({ d, trace: t, reached, refused: arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
+    perDemand.push({ d, trace: t, reached, refused: unasked ? 'no request reaches the peer: there is nothing to answer' : arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
   }
   for (const ld of loads.values()) {
     const c = ld.resource.capacity;
     ld.verdict = c === null ? 'unknown' : ld.worst <= c ? 'fits' : ld.equal > c ? 'exceeds' : 'distribution';
   }
+  const failed = Object.keys(ctx).length > 0;
   const rank: CapVerdict[] = ['exceeds', 'distribution', 'unknown', 'fits'];
   const results: DemandResult[] = perDemand.map(({ d, trace, reached, refused, resources, keys }) => {
     if (trace.error || !reached.length) {
       const stopped = trace.paths.some((p) => p.end.kind === 'stopped');
-      return { demand: d, connectivity: trace.error && !stopped ? 'unknown' : 'lost', verdict: 'not-applicable', text: trace.error ? trace.error : refused ? refused : 'no evaluated path reaches the destination: the demand is not carried', paths: 0 };
+      return { demand: d, connectivity: trace.error && !stopped && !(failed && traceable(model, d)) ? 'unknown' : 'lost', verdict: 'not-applicable', text: trace.error ? trace.error : refused ? refused : 'no evaluated path reaches the destination: the demand is not carried', paths: 0 };
     }
     // (a stated service the rules can't decide — a policy not stated, a row by the source port: arriving is not being permitted)
     const undecided = d.source === 'demand' && d.service ? undecidedOn(trace) : [];
@@ -369,10 +387,12 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
     return out;
   });
   const n = (v: string): number => results.filter((x) => x.verdict === v).length;
-  // (not carried: no path reaches, or it can't be traced at all, an end down)
-  const lost = results.filter((x) => x.connectivity !== 'retained' && !x.undecided).length;
+  // (not carried: no path reaches, or an end is down; an end without an address in the model — a DHCP client's, a name only
+  // DNS knows — leaves it unknown)
+  const lost = results.filter((x) => x.connectivity === 'lost').length;
+  const untraced = results.filter((x) => x.connectivity === 'unknown' && !x.undecided).length;
   const open = results.filter((x) => x.undecided).length;
-  const text = `${results.length} demand${results.length === 1 ? '' : 's'}: ${n('fits')} fit${n('exceeds') ? `, ${n('exceeds')} exceed${n('exceeds') === 1 ? 's' : ''} the capacity` : ''}${n('distribution') ? `, ${n('distribution')} depend${n('distribution') === 1 ? 's' : ''} on the distribution` : ''}${n('unknown') ? `, ${n('unknown')} with insufficient information` : ''}${lost ? `, ${lost} not carried` : ''}${open ? `, ${open} not decided by the rules` : ''}`;
+  const text = `${results.length} demand${results.length === 1 ? '' : 's'}: ${n('fits')} fit${n('exceeds') ? `, ${n('exceeds')} exceed${n('exceeds') === 1 ? 's' : ''} the capacity` : ''}${n('distribution') ? `, ${n('distribution')} depend${n('distribution') === 1 ? 's' : ''} on the distribution` : ''}${n('unknown') ? `, ${n('unknown')} with insufficient information` : ''}${lost ? `, ${lost} not carried` : ''}${untraced ? `, ${untraced} not known (an end has no address in the model)` : ''}${open ? `, ${open} not decided by the rules` : ''}`;
   return { evaluated: true, demands: results, loads: Array.from(loads.values()).sort((a, b) => rank.indexOf(a.verdict) - rank.indexOf(b.verdict) || (a.resource.id < b.resource.id ? -1 : 1)), text, assumptions };
 }
 
