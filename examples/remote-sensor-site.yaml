@@ -37,7 +37,8 @@
 # Voice has a VLAN of its own at both sites. The phones' ports are access
 # ports in it: nothing is plugged in behind a phone, so no voice_vlan. A
 # call is the two demands, 80 kbit/s each way (G.711 with its RTP, UDP and IP
-# headers); the RTP applications send one packet when started, no load.
+# headers). They state RTP's port, so the rules decide them like the call
+# itself. The RTP applications send one packet when started, no load.
 #
 # Simulate → Experiments… runs the outage of the station's line.
 netatlas: 1
@@ -1119,8 +1120,14 @@ relations:
   - {id: ntp-flow, protocol: ntp, direction: unidirectional, endpoints: [ps-flow, ps-rtr]}
 
 demands:
-  - {id: call-out, label: Call to the control centre, source: ps-phone, destination: cc-phone, bandwidth: 80k, class: voice}
-  - {id: call-in, label: Call to the station, source: cc-phone, destination: ps-phone, bandwidth: 80k, class: voice}
+  - id: call-out
+    label: Call to the control centre
+    source: ps-phone
+    destination: cc-phone
+    bandwidth: 80k
+    service: udp/16384
+    class: voice
+  - {id: call-in, label: Call to the station, source: cc-phone, destination: ps-phone, bandwidth: 80k, service: udp/16384, class: voice}
 
 failure_domains:
   - {id: station-uplink, label: The station's uplink, kind: provider, members: [l-ps-wan]}

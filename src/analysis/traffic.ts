@@ -329,7 +329,7 @@ function hubFlow(c: Ctx, r: Relation, d: string, out: boolean, what: string): Fl
 function demandFlows(c: Ctx, id: string): Flow[] {
   const dm = c.model.demands.find((x) => x.id === id);
   if (!dm) return [];
-  const tr = tracePath(c.model, { from: dm.source, to: dm.destination }, c.ctx);
+  const tr = tracePath(c.model, { from: dm.source, to: dm.destination, ...(dm.service ? { service: dm.service } : {}) }, c.ctx);
   const head = { kind: 'demand' as FlowKind, of: 'demand:' + dm.id, what: dm.class || 'demand' };
   if (tr.error || !tr.paths.length) {
     const dev = tr.source ? tr.source.device : '';

@@ -154,7 +154,7 @@ export const SCHEMA = {
   /** a relation endpoint written as a mapping (the same as "device:interface") */
   endpoint: ['device', 'interface'],
   /** a traffic demand: an entry of `demands` */
-  demand: ['id', 'label', 'source', 'destination', 'bandwidth', 'class', 'description'],
+  demand: ['id', 'label', 'source', 'destination', 'bandwidth', 'service', 'class', 'description'],
   /** a shared-failure domain: an entry of `failure_domains` */
   failureDomain: ['id', 'label', 'kind', 'members', 'description'],
   /** a saved architecture expectation: an entry of `expectations` */

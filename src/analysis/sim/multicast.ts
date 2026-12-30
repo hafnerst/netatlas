@@ -64,6 +64,7 @@
 import { IpAddr, parseAddress } from '../../model/ip';
 import { relationDevices } from '../../model/types';
 import { PolicyFlow, notEvaluated, policyDecision, policyKind } from '../policy';
+import { DEMAND_NOT_CHECKED, demandL4, demandRulesText, ruledDemand } from '../demand-service';
 import { compareAddr, formatAddr } from '../ipmath';
 import { lookup } from '../routing';
 import { tunnelRelation } from '../trace';
@@ -291,6 +292,8 @@ export interface Stream {
   sport: number;
   /** its datagrams each member received, by device */
   rx: Map<string, number>;
+  /** a demand's service: every device's rules decide its datagrams by it */
+  service?: string;
   /** started by Network events: the id its datagrams carry (drawn whatever is ticked, found by their event) */
   tag?: number;
   /** when it was stopped (Stop stream) */
@@ -327,7 +330,7 @@ interface Rx {
 
 export class Multicast {
   /** a multicast demand's stated bandwidth, by "source device|group" (its stream is representative, never that load) */
-  private demandBps = new Map<string, number>();
+  private demandBps = new Map<Stream, number>();
   readonly P: ProtocolSim;
   /** joined groups by "dev|iface" */
   private hosts = new Map<string, Map<string, HostGroup>>();
@@ -459,8 +462,10 @@ export class Multicast {
       const l3 = Array.from(sd.l3.values()).find((l) => l.kind !== 'loopback' && l.kind !== 'tunnel' && l.addrs.some((a) => a.addr.version === g.version));
       if (!l3) continue;
       const ms = Math.round(Math.max(1000, Math.min(4000, 4000 / (1 + Math.log10(1 + dm.bps / 1e7)))));
-      this.addStream(sd.id, l3.id, dm.destination, 5001, ms, 1316, 'demand', 4000 + this.e.jitter(sd.id), dm.label || dm.id);
-      this.demandBps.set(sd.id + '|' + dm.destination, dm.bps);
+      const st = this.addStream(sd.id, l3.id, dm.destination, demandL4(dm.service, g.version, 0).dport as number, ms, 1316, 'demand', 4000 + this.e.jitter(sd.id), dm.label || dm.id);
+      if (typeof st === 'string') continue;
+      st.service = dm.service;
+      this.demandBps.set(st, dm.bps);
     }
   }
 
@@ -1804,6 +1809,13 @@ export class Multicast {
     this.e.note('route', pkt.msg.protocol, dev, '', 'not evaluated', '', `${dev} routes multicast for ${formatAddr(pkt.dst)} from ${formatAddr(pkt.src)} (${pkt.msg.label}) unevaluated: ${why}`);
   }
 
+  /** Does a router's own ruleset decide this packet: a demand that states its service, at a device with an enabled policy? (Other routed multicast is decided at firewalls only.) */
+  private demandRuled(dev: string, pkt: Pkt): boolean {
+    if (!ruledDemand(pkt.msg)) return false;
+    const d = this.P.m.index.devices.get(dev);
+    return !!d && policyKind(this.P.m, d) === 'explicit';
+  }
+
   mroute(dev: string, l3: L3Iface, pkt: Pkt): boolean {
     if (!isMulticastIp(pkt.dst) || isLinkLocalGroup(pkt.dst)) return false;
     if (pkt.msg.protocol === 'igmp' || pkt.msg.protocol === 'pim') return false;
@@ -1817,7 +1829,7 @@ export class Multicast {
       else this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
       return true;
     }
-    if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt)) return true;
+    if ((sd.caps.firewallPolicy || this.demandRuled(dev, pkt)) && this.fwMcDenied(dev, l3, pkt)) return true;
     if (pkt.ttl <= 1) {
       this.dropL3(`ttl1|${dev}|${s}|${g}`, dev, l3, pkt, `${dev} does not route ${pkt.msg.label} from ${s}: its TTL is 1`);
       return true;
@@ -2122,6 +2134,11 @@ export class Multicast {
     );
   }
 
+  /** What decides a demand's datagrams: its service; without one a firewall's rules still see routed multicast, as UDP to its port. */
+  private demandRules(st: Stream): string {
+    return st.service ? demandRulesText(st.service) : `${DEMAND_NOT_CHECKED}, except where a firewall routes it: there as udp/${st.port}`;
+  }
+
   private sendStream(st: Stream): void {
     if (!this.e.deviceOn(st.dev)) {
       if (st.origin === 'event') st.offMissed = (st.offMissed || 0) + 1;
@@ -2134,7 +2151,7 @@ export class Multicast {
     if (st.lastAt !== undefined) st.gap = this.e.now - st.lastAt;
     st.lastAt = this.e.now;
     const demand = st.origin === 'demand';
-    const msg: Msg = { protocol: demand ? 'demand' : 'mcast', type: 'Stream', label: `UDP → ${st.group}:${st.port}`, detail: `multicast ${demand ? 'demand ' + st.label + ', representative ' : ''}datagram ${st.sent} from ${st.dev} (${formatAddr(h.addr)}) to ${st.group}:${st.port}, ${st.size} bytes`, data: { from: st.dev, stream: st.id, n: st.sent, source: formatAddr(h.addr) } };
+    const msg: Msg = { protocol: demand ? 'demand' : 'mcast', type: 'Stream', label: `UDP → ${st.group}:${st.port}`, detail: `multicast ${demand ? 'demand ' + st.label + ', representative ' : ''}datagram ${st.sent} from ${st.dev} (${formatAddr(h.addr)}) to ${st.group}:${st.port}, ${st.size} bytes${demand ? '; ' + this.demandRules(st) : ''}`, data: { from: st.dev, stream: st.id, n: st.sent, source: formatAddr(h.addr), ...(st.service ? { service: st.service } : {}) } };
     const pkt = this.e.newPacket(h.addr, g, h.l3.vrf, msg, [], 0);
     pkt.l4 = { proto: 'udp', num: 17, sport: st.sport, dport: st.port };
     pkt.len = 8 + st.size;
@@ -2395,8 +2412,8 @@ export class Multicast {
   private status(): SessionStatus[] {
     const out: SessionStatus[] = [];
     for (const st of this.streams) {
-      const bps = st.origin === 'demand' ? this.demandBps.get(st.dev + '|' + st.group) : undefined;
-      const what = bps !== undefined ? `demand ${st.label}: ${st.sent} sent; ${representativeText(bps, st.interval, st.size + 28)}` : `${st.sent} datagrams of ${st.size} bytes, one every ${durationText(st.interval)}${st.origin === 'event' ? ' (Start stream)' : ''}`;
+      const bps = st.origin === 'demand' ? this.demandBps.get(st) : undefined;
+      const what = bps !== undefined ? `demand ${st.label}: ${st.sent} sent; ${representativeText(bps, st.interval, st.size + 28)}; ${this.demandRules(st)}` : `${st.sent} datagrams of ${st.size} bytes, one every ${durationText(st.interval)}${st.origin === 'event' ? ' (Start stream)' : ''}`;
       out.push({ protocol: st.origin === 'demand' ? 'demand' : 'mcast', name: `${st.dev} → ${st.group}:${st.port}`, device: st.dev, peer: '', state: !st.running ? 'Stopped' : st.sent ? 'Sending' : 'Waiting', detail: what, up: st.running && st.sent > 0 });
     }
     for (const [k, m] of Array.from(this.hosts).sort((a, b) => cmp(a[0], b[0]))) {

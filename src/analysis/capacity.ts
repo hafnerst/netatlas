@@ -51,6 +51,8 @@ export interface CapDemand {
   bps: number;
   /** where it is stated */
   source: 'demand' | 'application';
+  /** a demand's service: the rules on its way decide it by this (none: no rule is asked) */
+  service?: string;
   ref: string;
   /** what it assumes (an answer size its responder does not state) */
   note?: string;
@@ -115,7 +117,7 @@ export { bpsText };
 /** The traffic the model states (see the module comment), sorted by id. */
 export function capacityDemands(model: Model): CapDemand[] {
   const out: CapDemand[] = [];
-  for (const d of model.demands) out.push({ id: 'demand:' + d.id, label: d.label || d.id, from: d.source, to: d.destination, bps: d.bps, source: 'demand', ref: 'demand:' + d.id });
+  for (const d of model.demands) out.push({ id: 'demand:' + d.id, label: d.label || d.id, from: d.source, to: d.destination, bps: d.bps, source: 'demand', ref: 'demand:' + d.id, ...(d.service ? { service: d.service } : {}) });
   for (const dev of model.devices) {
     for (const a of dev.applications || []) {
       const p = appProfile(a.profile);
@@ -197,7 +199,7 @@ function responder(model: Model, a: AppInstance, transport: string): { app?: App
  * address the requests left from), in the state traced.
  */
 function demandRequest(model: Model, d: CapDemand, ctx: RoutingCtx): TraceRequest {
-  if (!d.app) return { from: d.from, to: d.to };
+  if (!d.app) return d.service ? { from: d.from, to: d.to, service: d.service } : { from: d.from, to: d.to };
   const x = d.app;
   // (a listener bound to an interface without an address of the family now — down under a failure: that interface, which the
   // tracer then says has none; never the device's other address)
