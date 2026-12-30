@@ -391,7 +391,7 @@ export function compareCapacity(before: CapacityResult, after: CapacityResult): 
     if (!b) continue;
     let change: CapacityChange['change'] = 'unchanged';
     if (a.undecided && !b.undecided) change = 'unknown';
-    else if (a.connectivity !== 'retained' && b.connectivity === 'retained') change = 'lost';
+    else if (a.connectivity !== 'retained' && !a.undecided && (b.connectivity === 'retained' || b.undecided)) change = 'lost';
     else if (a.verdict === 'exceeds' && b.verdict !== 'exceeds') change = 'overload';
     else if (a.verdict === 'distribution' && b.verdict === 'fits') change = 'distribution';
     else if (a.verdict === 'unknown' && b.verdict !== 'unknown') change = 'unknown';
