@@ -426,3 +426,9 @@ test('tunnel ends without addresses of their own send the protocol\u2019s outer 
     if (protocol === 'ipsec') assert.equal(s.sessions('r1', 'ipsec')[0].up, true);
   }
 });
+
+test('IKE from a DHCP client’s source waits for its lease, though the tunnel interfaces have addresses', () => {
+  const { s, t } = through(SITES('ipsec', { inner: true, dhcp: true }));
+  assert.equal(s.sessions('r1', 'ipsec')[0].up, true);
+  assert.equal(t.ok, true, t.result);
+});

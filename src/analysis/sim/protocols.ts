@@ -419,6 +419,14 @@ export class ProtocolSim implements Protocols {
 
   /** The sessions of one pair of a relation's endpoints (none: why is noted). */
   private buildPair(r: Relation, profile: SimProfile, a: string, b: string): Sess[] {
+    // IKE runs between the tunnel's outer ends: a source that is a DHCP client's has no address before its lease, even where
+    // the tunnel interface has one of its own
+    const pending = profile.behaviour === 'ike' ? [a, b].find((x) => !!this.leaseForTunnel(r, x)) : undefined;
+    if (pending) {
+      this.deferred.push({ r, profile, a, b });
+      this.e.note('wait', profile.id, a, b, 'waiting', '', `${r.id}: ${profile.label} between ${a} and ${b} waits for ${pending}'s address (${pending}:${this.leaseForTunnel(r, pending)})`, 0);
+      return [];
+    }
     // IS-IS forms its adjacency on the link itself (its PDUs are frames, not IP): the interfaces of a cable between the two,
     // whatever their IP addresses (other subnets, none at all)
     const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
@@ -452,6 +460,16 @@ export class ProtocolSim implements Protocols {
     return [s1, s2];
   }
 
+  /** The source interface of the relation's tunnel at a device that still waits for its address; null: none. */
+  private leaseForTunnel(r: Relation, dev: string): string | null {
+    for (const e of r.endpoints) {
+      const i = e.device === dev && e.iface !== undefined ? this.m.index.interfaces.get(dev + ':' + e.iface) : undefined;
+      const src = i && i.type === 'tunnel' && i.source ? i.source.iface : undefined;
+      if (src && !this.e.addressReady(dev, src)) return src;
+    }
+    return null;
+  }
+
   /** The outer side of a tunnel interface: its tunnel's source address, on the interface that has it. Null: not a tunnel, or no such address. */
   private outerSide(dev: string, tun: L3Iface): Side | null {
     if (tun.kind !== 'tunnel') return null;
@@ -474,7 +492,8 @@ export class ProtocolSim implements Protocols {
 
   /** A DHCP client got its lease: the sessions of its relations that waited for it are built and start. */
   private buildDeferred(dev: string): void {
-    const ready = this.deferred.filter((x) => (x.a === dev || x.b === dev) && !this.e.waitsForLease(x.a) && !this.e.waitsForLease(x.b));
+    const waits = (x: { r: Relation; profile: SimProfile }, end: string): boolean => !!this.e.waitsForLease(end) || (x.profile.behaviour === 'ike' && !!this.leaseForTunnel(x.r, end));
+    const ready = this.deferred.filter((x) => (x.a === dev || x.b === dev) && !waits(x, x.a) && !waits(x, x.b));
     if (!ready.length) return;
     this.deferred = this.deferred.filter((x) => ready.indexOf(x) < 0);
     for (const x of ready) for (const s of this.buildPair(x.r, x.profile, x.a, x.b)) {
