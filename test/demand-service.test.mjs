@@ -172,3 +172,25 @@ test('what the rules can’t decide is not claimed: a row by the source port and
   // without a service nothing changes: no rule is asked
   assert.equal(result(unstated.replace(', service: udp/16384', '')).connectivity, 'retained');
 });
+
+test('a demand in a tunnel: where the firewall on the way states no policy, it passed the tunnel’s packets without a decision, and the simulation says so', () => {
+  const tunnel = (protocol, policy) => `netatlas: 1
+devices:
+  - {id: h1, type: server, interfaces: [{id: e, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: r1, type: router, interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: wan, ip: 198.51.100.1/30}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.1/30, source: wan, destination: 203.0.113.1}], routes: [{prefix: 203.0.113.0/30, via: 198.51.100.2}, {prefix: 10.2.0.0/24, via: 172.16.0.2}]}
+  - {id: f, type: firewall, interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]${policy}}
+  - {id: r2, type: router, interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 10.2.0.1/24}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.2/30, source: wan, destination: 198.51.100.1}], routes: [{prefix: 198.51.100.0/30, via: 203.0.113.2}, {prefix: 10.1.0.0/24, via: 172.16.0.1}]}
+  - {id: h2, type: server, interfaces: [{id: e, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: a, a: "h1:e", b: "r1:lan"}, {id: b, a: "r1:wan", b: "f:a"}, {id: c, a: "f:b", b: "r2:wan"}, {id: d, a: "r2:lan", b: "h2:e"}]
+relations: [{id: g, protocol: ${protocol}, endpoints: ["r1:tun0", "r2:tun0"]}]
+demands: [{id: d, source: h1, destination: h2, bandwidth: 1M, service: udp/16384}]
+`;
+  for (const protocol of ['gre', 'ipsec', 'wireguard']) for (const [policy, end] of [
+    ['', /; sent as udp\/16384, passed without a decision at f \(/],
+    [', policy: {enabled: true, default_action: allow}', /; sent as udp\/16384, decided by the rules on its way$/],
+  ]) {
+    const r = both(tunnel(protocol, policy));
+    assert.equal(r.state, 'Delivered', `${protocol}${policy}`);
+    assert.match(r.detail, end, `${protocol}${policy}`);
+  }
+});
