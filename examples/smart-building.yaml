@@ -1,0 +1,519 @@
+# NetAtlas example: one building network for everything in the building.
+#
+# Heating and ventilation, the door locks, the cameras and the office all use
+# the same switches and the same cables. Each floor has one switch, and each
+# system has its own VLAN on it, with its server in the technical room:
+#
+#   Network    VLAN  what is in it
+#   Office     10    the PCs
+#   Heating    20    bms, two controllers in the plant room, room sensors
+#   Doors      30    access-srv and a controller at each door
+#   Cameras    40    the recorder and the cameras
+#   Management 50    mgmt-pc and the management addresses of the switches
+#
+# A system's small devices talk to their own server inside their VLAN, so the
+# switches carry that traffic and the firewall never sees it. Between the
+# VLANs the firewall fw decides, and it denies what no row permits:
+#   cm-1          the office reads the room temperatures from bms (HTTPS)
+#   cm-2 to cm-4  mgmt-pc, the one place that manages the building, opens the
+#                 web page of each system's server (HTTPS), never a controller,
+#                 a sensor or a camera itself
+#   cm-5          a door event marks the recording: access-srv to recorder
+# The small devices and the switches have no default gateway, because they
+# need nothing outside their VLAN. That isn't what keeps them in: with a
+# gateway, fw would still refuse them.
+#
+# To fw itself nothing is permitted; how it is managed is left out, and so
+# are names, time, user accounts and a way to the Internet.
+#
+# Two things to see:
+#   Apart isn't independent. The VLANs keep the systems from each other, but
+#   they share the riser cables: when the one to the upper floor fails, the
+#   room sensor, the door and the camera there all lose their server at once.
+#   The experiment "The riser to the upper floor fails" shows it.
+#   The firewall isn't in the way of the daily work: without it the heating is
+#   still read, cards are checked and cameras recorded. Only what crosses the
+#   VLANs stops. Three expectations check that.
+#
+# What a door or a heating controller does on its own without its server isn't
+# modeled. BACnet/IP and RTSP are only names here: NetAtlas simulates requests
+# and answers on their ports, not the protocols themselves. The cameras'
+# bandwidth is a demand each.
+netatlas: 1
+title: Smart building — heating, doors and cameras on one network, kept apart
+description: |
+  An office building whose heating and ventilation, door access and cameras
+  share the switches with the office: a VLAN for each system, a firewall
+  between them and one management workstation for all.
+
+groups:
+  - {id: tech-room, label: Technical room, kind: room}
+  - {id: plant, label: Plant room, kind: room}
+  - {id: ground, label: Ground floor, kind: room}
+  - {id: upper, label: Upper floor, kind: room}
+
+networks:
+  - {id: net-office, label: Office, cidr: 10.60.10.0/24, vlan: 10}
+  - {id: net-heating, label: Heating and ventilation, cidr: 10.60.20.0/24, vlan: 20}
+  - {id: net-doors, label: Door access, cidr: 10.60.30.0/24, vlan: 30}
+  - {id: net-cameras, label: Cameras, cidr: 10.60.40.0/24, vlan: 40}
+  - {id: net-mgmt, label: Management, cidr: 10.60.50.0/24, vlan: 50}
+
+devices:
+  - id: fw
+    label: fw (firewall)
+    type: firewall
+    group: tech-room
+    tier: 0
+    interfaces:
+      - {id: lan, description: "the one cable to the core switch, all five VLANs"}
+    logical_interfaces:
+      - {id: lan.10, type: virtual, vlan: 10, ip: 10.60.10.1/24}
+      - {id: lan.20, type: virtual, vlan: 20, ip: 10.60.20.1/24}
+      - {id: lan.30, type: virtual, vlan: 30, ip: 10.60.30.1/24}
+      - {id: lan.40, type: virtual, vlan: 40, ip: 10.60.40.1/24}
+      - {id: lan.50, type: virtual, vlan: 50, ip: 10.60.50.1/24}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      filter_groups:
+        - {name: between, bind: [{at: ANY, dir: in}]}
+        - {name: to-fw, kind: input, default_action: deny}
+    communication_matrix:
+      - id: cm-1
+        s-host: net-office
+        s-ip: 10.60.10.0/24
+        s-port: ANY
+        d-host: bms
+        d-ip: 10.60.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: lan.20
+        description: staff look up room temperatures
+        filter-group: between
+        source: Building network plan
+      - id: cm-2
+        s-host: mgmt-pc
+        s-ip: 10.60.50.10/32
+        s-port: ANY
+        d-host: bms
+        d-ip: 10.60.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.50
+        egress: lan.20
+        description: building management, heating and ventilation
+        filter-group: between
+        source: Building network plan
+      - id: cm-3
+        s-host: mgmt-pc
+        s-ip: 10.60.50.10/32
+        s-port: ANY
+        d-host: access-srv
+        d-ip: 10.60.30.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.50
+        egress: lan.30
+        description: building management, door access
+        filter-group: between
+        source: Building network plan
+      - id: cm-4
+        s-host: mgmt-pc
+        s-ip: 10.60.50.10/32
+        s-port: ANY
+        d-host: recorder
+        d-ip: 10.60.40.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.50
+        egress: lan.40
+        description: building management, cameras
+        filter-group: between
+        source: Building network plan
+      - id: cm-5
+        s-host: access-srv
+        s-ip: 10.60.30.10/32
+        s-port: ANY
+        d-host: recorder
+        d-ip: 10.60.40.10/32
+        d-port: "8443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.30
+        egress: lan.40
+        description: a door event marks the recording
+        filter-group: between
+        source: Building network plan
+  - id: core
+    label: core switch
+    type: switch
+    group: tech-room
+    tier: 1
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 40: enabled, 50: enabled}
+    interfaces:
+      - {id: up, vlans: [10, 20, 30, 40, 50], description: the firewall}
+      - {id: d1, vlans: [10, 20, 30, 40, 50], description: plant room}
+      - {id: d2, vlans: [10, 20, 30, 40, 50], description: ground floor}
+      - {id: d3, vlans: [10, 20, 30, 40, 50], description: upper floor}
+      - {id: p1, vlans: 20}
+      - {id: p2, vlans: 30}
+      - {id: p3, vlans: 40}
+      - {id: p4, vlans: 50}
+    logical_interfaces:
+      - {id: mgmt, type: virtual, vlan: 50, ip: 10.60.50.2/24}
+  - id: bms
+    label: bms (heating and ventilation server)
+    type: server
+    group: tech-room
+    tier: 2
+    services:
+      applications:
+        - {id: web, name: Heating and ventilation (web), profile: tcp_server, port: 443}
+        - {id: heat, name: Read the heating, profile: udp_client, peer: heating/bacnet, interval: 10s, start: simulation_start}
+        - {id: vent, name: Read the ventilation, profile: udp_client, peer: ventilation/bacnet, interval: 10s, start: simulation_start}
+        - id: temp-g
+          name: Room temperature ground floor
+          profile: udp_client
+          peer: temp-g/bacnet
+          interval: 10s
+          start: simulation_start
+        - {id: temp-u, name: Room temperature upper floor, profile: udp_client, peer: temp-u/bacnet, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.20.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.60.20.1, name: default gateway}
+  - id: access-srv
+    label: access-srv (door access server)
+    type: server
+    group: tech-room
+    tier: 2
+    services:
+      applications:
+        - {id: web, name: Door access (web), profile: tcp_server, port: 443}
+        - {id: cards, name: Card checks, profile: tcp_server, port: 8443}
+        - {id: mark, name: Mark the recording, profile: tcp_client, peer: recorder/events, interval: 20s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.30.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.60.30.1, name: default gateway}
+  - id: recorder
+    label: recorder (video recorder)
+    type: server
+    group: tech-room
+    tier: 2
+    services:
+      applications:
+        - {id: web, name: Recordings (web), profile: tcp_server, port: 443}
+        - {id: events, name: Door events, profile: tcp_server, port: 8443}
+        - {id: cam-g, name: Picture ground floor, profile: tcp_client, peer: cam-g/video, interval: 10s, start: simulation_start}
+        - {id: cam-u, name: Picture upper floor, profile: tcp_client, peer: cam-u/video, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.40.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.60.40.1, name: default gateway}
+  - id: mgmt-pc
+    label: mgmt-pc (building management)
+    type: endpoint
+    kind: pc
+    group: tech-room
+    tier: 2
+    services:
+      applications:
+        - {id: hvac, name: Heating and ventilation, profile: tcp_client, peer: bms/web, interval: 20s, start: simulation_start}
+        - {id: doors, name: Door access, profile: tcp_client, peer: access-srv/web, interval: 20s, start: simulation_start}
+        - {id: video, name: Recordings, profile: tcp_client, peer: recorder/web, interval: 20s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.50.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.60.50.1, name: default gateway}
+  - id: sw-plant
+    label: switch plant room
+    type: switch
+    group: plant
+    tier: 2
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 40: enabled, 50: enabled}
+    interfaces:
+      - {id: up, vlans: [10, 20, 30, 40, 50], description: the core switch}
+      - {id: p1, vlans: 20}
+      - {id: p2, vlans: 20}
+      - {id: p3, vlans: 30}
+    logical_interfaces:
+      - {id: mgmt, type: virtual, vlan: 50, ip: 10.60.50.3/24}
+  - id: heating
+    label: heating controller
+    type: controller
+    kind: plc
+    group: plant
+    tier: 3
+    services:
+      applications:
+        - {id: bacnet, name: BACnet/IP, profile: udp_server, port: 47808}
+    interfaces:
+      - {id: eth0, ip: 10.60.20.21/24}
+  - id: ventilation
+    label: ventilation controller
+    type: controller
+    kind: plc
+    group: plant
+    tier: 3
+    services:
+      applications:
+        - {id: bacnet, name: BACnet/IP, profile: udp_server, port: 47808}
+    interfaces:
+      - {id: eth0, ip: 10.60.20.22/24}
+  - id: door-p
+    label: door plant room
+    type: controller
+    kind: embedded
+    group: plant
+    tier: 3
+    services:
+      applications:
+        - {id: cards, name: Card check, profile: tcp_client, peer: access-srv/cards, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.30.21/24}
+  - id: sw-g
+    label: switch ground floor
+    type: switch
+    group: ground
+    tier: 2
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 40: enabled, 50: enabled}
+    interfaces:
+      - {id: up, vlans: [10, 20, 30, 40, 50], description: the core switch}
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 20}
+      - {id: p3, vlans: 30}
+      - {id: p4, vlans: 40}
+    logical_interfaces:
+      - {id: mgmt, type: virtual, vlan: 50, ip: 10.60.50.4/24}
+  - id: temp-g
+    label: room sensor ground floor
+    type: sensor
+    kind: temperature
+    group: ground
+    tier: 3
+    services:
+      applications:
+        - {id: bacnet, name: BACnet/IP, profile: udp_server, port: 47808}
+    interfaces:
+      - {id: eth0, ip: 10.60.20.23/24}
+  - id: door-g
+    label: door ground floor
+    type: controller
+    kind: embedded
+    group: ground
+    tier: 3
+    services:
+      applications:
+        - {id: cards, name: Card check, profile: tcp_client, peer: access-srv/cards, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.30.22/24}
+  - id: cam-g
+    label: camera ground floor
+    type: endpoint
+    kind: camera
+    group: ground
+    tier: 3
+    services:
+      applications:
+        - {id: video, name: Video (RTSP), profile: tcp_server, port: 554}
+    interfaces:
+      - {id: eth0, ip: 10.60.40.21/24}
+  - id: pc-g
+    type: endpoint
+    kind: pc
+    group: ground
+    tier: 3
+    services:
+      applications:
+        - {id: temps, name: Room temperatures, profile: tcp_client, peer: bms/web, interval: 20s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.10.22/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.60.10.1, name: default gateway}
+  - id: sw-u
+    label: switch upper floor
+    type: switch
+    group: upper
+    tier: 2
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 40: enabled, 50: enabled}
+    interfaces:
+      - {id: up, vlans: [10, 20, 30, 40, 50], description: the core switch}
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 20}
+      - {id: p3, vlans: 30}
+      - {id: p4, vlans: 40}
+    logical_interfaces:
+      - {id: mgmt, type: virtual, vlan: 50, ip: 10.60.50.5/24}
+  - id: temp-u
+    label: room sensor upper floor
+    type: sensor
+    kind: temperature
+    group: upper
+    tier: 3
+    services:
+      applications:
+        - {id: bacnet, name: BACnet/IP, profile: udp_server, port: 47808}
+    interfaces:
+      - {id: eth0, ip: 10.60.20.24/24}
+  - id: door-u
+    label: door upper floor
+    type: controller
+    kind: embedded
+    group: upper
+    tier: 3
+    services:
+      applications:
+        - {id: cards, name: Card check, profile: tcp_client, peer: access-srv/cards, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.30.23/24}
+  - id: cam-u
+    label: camera upper floor
+    type: endpoint
+    kind: camera
+    group: upper
+    tier: 3
+    services:
+      applications:
+        - {id: video, name: Video (RTSP), profile: tcp_server, port: 554}
+    interfaces:
+      - {id: eth0, ip: 10.60.40.22/24}
+  - id: pc-u
+    type: endpoint
+    kind: pc
+    group: upper
+    tier: 3
+    services:
+      applications:
+        - {id: temps, name: Room temperatures, profile: tcp_client, peer: bms/web, interval: 20s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.60.10.23/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.60.10.1, name: default gateway}
+
+links:
+  - {id: l-fw, a: "fw:lan", b: "core:up", speed: 1G}
+  - {id: l-plant, a: "core:d1", b: "sw-plant:up", speed: 1G}
+  - {id: l-ground, a: "core:d2", b: "sw-g:up", speed: 1G}
+  - {id: l-upper, a: "core:d3", b: "sw-u:up", speed: 1G}
+  - {id: l-bms, a: "core:p1", b: "bms:eth0", speed: 1G}
+  - {id: l-access, a: "core:p2", b: "access-srv:eth0", speed: 1G}
+  - {id: l-recorder, a: "core:p3", b: "recorder:eth0", speed: 1G}
+  - {id: l-mgmt, a: "core:p4", b: "mgmt-pc:eth0", speed: 1G}
+  - {id: l-heating, a: "sw-plant:p1", b: "heating:eth0", speed: 100M}
+  - {id: l-vent, a: "sw-plant:p2", b: "ventilation:eth0", speed: 100M}
+  - {id: l-door-p, a: "sw-plant:p3", b: "door-p:eth0", speed: 100M}
+  - {id: l-pc-g, a: "sw-g:p1", b: "pc-g:eth0", speed: 1G}
+  - {id: l-temp-g, a: "sw-g:p2", b: "temp-g:eth0", speed: 100M}
+  - {id: l-door-g, a: "sw-g:p3", b: "door-g:eth0", speed: 100M}
+  - {id: l-cam-g, a: "sw-g:p4", b: "cam-g:eth0", speed: 100M}
+  - {id: l-pc-u, a: "sw-u:p1", b: "pc-u:eth0", speed: 1G}
+  - {id: l-temp-u, a: "sw-u:p2", b: "temp-u:eth0", speed: 100M}
+  - {id: l-door-u, a: "sw-u:p3", b: "door-u:eth0", speed: 100M}
+  - {id: l-cam-u, a: "sw-u:p4", b: "cam-u:eth0", speed: 100M}
+
+# The web pages; everything else is an application of the devices, which
+# starts with the simulation.
+relations:
+  - {id: r-temps, protocol: https, label: Room temperatures, endpoints: [pc-g, bms], direction: unidirectional}
+  - {id: r-hvac, protocol: https, label: Manage the heating, endpoints: [mgmt-pc, bms], direction: unidirectional}
+  - {id: r-doors, protocol: https, label: Manage the doors, endpoints: [mgmt-pc, access-srv], direction: unidirectional}
+  - {id: r-video, protocol: https, label: View recordings, endpoints: [mgmt-pc, recorder], direction: unidirectional}
+
+demands:
+  - {id: video-g, label: Camera ground floor, source: cam-g, destination: recorder, bandwidth: 8M, class: video}
+  - {id: video-u, label: Camera upper floor, source: cam-u, destination: recorder, bandwidth: 8M, class: video}
+
+failure_domains:
+  - {id: riser-upper, label: Riser to the upper floor, kind: conduit, members: [l-upper]}
+
+expectations:
+  - {id: temps, name: Staff read the room temperatures, expect: available, from: pc-g/temps}
+  - {id: manage-hvac, name: Management reaches the heating server, expect: available, from: mgmt-pc/hvac}
+  - {id: manage-doors, name: Management reaches the door server, expect: available, from: mgmt-pc/doors}
+  - {id: manage-video, name: Management reaches the recorder, expect: available, from: mgmt-pc/video}
+  - {id: door-mark, name: A door event marks the recording, expect: available, from: access-srv/mark}
+  - {id: read-heating, name: The heating server reads the heating, expect: available, from: bms/heat}
+  - {id: card-check, name: The upper door checks a card, expect: available, from: door-u/cards}
+  - {id: record, name: The recorder gets the upper camera, expect: available, from: recorder/cam-u}
+  - id: office-no-door
+    name: The office can't reach a door
+    expect: blocked
+    from: pc-u
+    to: access-srv/web
+    enforce: boundary
+    boundary: fw
+  - id: office-no-heating
+    name: The office can't reach the heating controller
+    expect: blocked
+    from: pc-u
+    to: heating/bacnet
+    enforce: boundary
+    boundary: fw
+  - id: heating-no-door
+    name: The heating server can't reach the door server
+    expect: blocked
+    from: bms
+    to: access-srv/web
+    enforce: boundary
+    boundary: fw
+  - id: video-no-office
+    name: The recorder can't reach the office
+    expect: blocked
+    from: recorder
+    to: pc-g
+    service: tcp/443
+    enforce: boundary
+    boundary: fw
+  - {id: camera-no-door, name: A camera can't reach the door server, expect: blocked, from: cam-g, to: access-srv/cards}
+  - {id: sensor-no-video, name: A room sensor can't reach the recorder, expect: blocked, from: temp-u, to: recorder/web}
+  - id: manage-no-camera
+    name: Management goes through the recorder and not to a camera
+    expect: blocked
+    from: mgmt-pc
+    to: cam-u/video
+    enforce: boundary
+    boundary: fw
+  - {id: heating-alone, name: The heating is read without the firewall, expect: available, from: bms/heat, failure: [fw]}
+  - {id: doors-alone, name: Cards are checked without the firewall, expect: available, from: door-g/cards, failure: [fw]}
+  - {id: video-alone, name: Cameras are recorded without the firewall, expect: available, from: recorder/cam-g, failure: [fw]}
+  - id: ground-alone
+    name: The ground floor's door works without the riser to the upper floor
+    expect: available
+    from: door-g/cards
+    failure: [riser-upper]
+
+# One cable, four systems: for 60 s the upper floor is on its own.
+experiments:
+  - id: riser-outage
+    name: The riser to the upper floor fails
+    duration: 180s
+    settle: 30s
+    actions:
+      - {id: down, at: 20s, do: fail, target: riser-upper}
+      - {at: 60s, after: down, do: restore, target: riser-upper}
+    observe:
+      - {at: 15s, of: reach, target: door-u, to: access-srv/cards, expect: available}
+      - {at: 30s, after: down, of: reach, target: bms, to: temp-u/bacnet, expect: unavailable}
+      - {at: 30s, after: down, of: reach, target: door-u, to: access-srv/cards, expect: unavailable}
+      - {at: 30s, after: down, of: reach, target: recorder, to: cam-u/video, expect: unavailable}
+      - {at: 30s, after: down, of: reach, target: door-g, to: access-srv/cards, expect: available}
+      - {at: 30s, after: down, of: reach, target: mgmt-pc, to: bms/web, expect: available}
+      - {at: 80s, within: 90s, of: reach, target: door-u, to: access-srv/cards, expect: available}
+
+# One system on its own, across all floors: the same switches and cables as
+# the others.
+views:
+  - {id: doors-only, name: Door access through the building, view: physical, focus: {target: core, context: vlan, vlan: 30}}
