@@ -245,6 +245,19 @@ function portLabelBox(p: PortPos): { anchor: string; lines: PortLabelLine[]; rec
   return { anchor, lines, rect: lines.length ? unionRect(lines.map((l) => l.rect)) : { x: p.x, y: p.y, w: 0, h: 0 } };
 }
 
+/** How many of the rectangles a line runs through (a line along an edge does not count), each segment by itself. */
+function throughRects(pts: Pt[], rects: Rect[]): number {
+  let n = 0;
+  for (const r of rects) {
+    const core = { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 };
+    for (let k = 0; k + 1 < pts.length; k++) if (segmentHitsRect(pts[k], pts[k + 1], core)) n++;
+  }
+  return n;
+}
+
+/** What leading through another obstacle costs, for a cable whose shortest way crosses a port: more than any way round. */
+const ROUTE_BLOCKED_COST = 20000;
+
 /** What a cable crossing another one costs, in the choice of its way around a box: a long way round is better than a crossing. */
 export const ROUTE_CROSSING_COST = 400;
 
@@ -254,8 +267,9 @@ export const ROUTE_CROSSING_COST = 400;
  * Of the ways around a box the shortest is taken, a way that crosses one of
  * `avoid` (the other cables) costing ROUTE_CROSSING_COST more per crossing;
  * on a tie the first in a fixed order (deterministic). Used by both views.
+ * With `blocked`, every other obstacle a way leads through costs that much.
  */
-export function detour(s: Pt, e: Pt, obstacles: Rect[], depth: number, m = 12, avoid: Array<[Pt, Pt]> = []): Pt[] {
+export function detour(s: Pt, e: Pt, obstacles: Rect[], depth: number, m = 12, avoid: Array<[Pt, Pt]> = [], blocked = 0): Pt[] {
   if (depth >= 4) return [];
   let hit: Rect | null = null;
   let hitD = Infinity;
@@ -282,12 +296,12 @@ export function detour(s: Pt, e: Pt, obstacles: Rect[], depth: number, m = 12, a
     ways.push([corners[i], corners[j]], [corners[j], corners[i]]);
   }
   const usable = ways
-    .map((w, i) => ({ w, i, cost: len(s, w[0]) + (w.length > 1 ? len(w[0], w[1]) : 0) + len(w[w.length - 1], e) + (avoid.length ? ROUTE_CROSSING_COST * polylineCrossings([s, ...w, e], avoid) : 0) }))
+    .map((w, i) => ({ w, i, cost: len(s, w[0]) + (w.length > 1 ? len(w[0], w[1]) : 0) + len(w[w.length - 1], e) + (avoid.length ? ROUTE_CROSSING_COST * polylineCrossings([s, ...w, e], avoid) : 0) + (blocked ? blocked * throughRects([s, ...w, e], obstacles) : 0) }))
     .filter((x) => clear(s, x.w[0]) && clear(x.w[x.w.length - 1], e))
     .sort((p, q) => p.cost - q.cost || p.i - q.i);
   if (!usable.length) return [];
   const w = usable[0].w;
-  return [...detour(s, w[0], obstacles, depth + 1, m, avoid), ...w, ...detour(w[w.length - 1], e, obstacles, depth + 1, m, avoid)];
+  return [...detour(s, w[0], obstacles, depth + 1, m, avoid, blocked), ...w, ...detour(w[w.length - 1], e, obstacles, depth + 1, m, avoid, blocked)];
 }
 
 /**
@@ -315,7 +329,17 @@ export function cableRoute(pa: PortPos, pb: PortPos, boxes: Map<string, Rect>, p
   const covered = (r: Rect, o: Rect): boolean => r.x >= o.x && r.y >= o.y && r.x + r.w <= o.x + o.w && r.y + r.h <= o.y + o.h;
   const around = Array.from(boxes.values());
   const obstacles = around.concat(ports.filter((r) => !inside(sa, r) && !inside(sb, r) && !around.some((o) => covered(r, o))));
-  return [a, sa, ...detour(sa, sb, obstacles, 0, 12, avoid), sb, b];
+  const way = detour(sa, sb, obstacles, 0, 12, avoid);
+  // The way around one box can lead back over the ports of the cable's own device, with no bend left to go
+  // around them: such a cable (only such a one) looks for a way that is clear of every obstacle.
+  const own = [boxes.get(pa.device), boxes.get(pb.device)].filter((o): o is Rect => !!o);
+  const others = ports.filter((r) => !inside(sa, r) && !inside(sb, r) && own.some((o) => rectsOverlap(r, o)));
+  const over = throughRects([sa, ...way, sb], others);
+  if (over) {
+    const other = detour(sa, sb, obstacles, 0, 12, avoid, ROUTE_BLOCKED_COST);
+    if (throughRects([sa, ...other, sb], others) < over) return [a, sa, ...other, sb, b];
+  }
+  return [a, sa, ...way, sb, b];
 }
 
 /**
