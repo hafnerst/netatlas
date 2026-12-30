@@ -21,7 +21,8 @@
 #   cm-5          a door event marks the recording: access-srv to recorder
 # The small devices and the switches have no default gateway, because they
 # need nothing outside their VLAN. That isn't what keeps them in: with a
-# gateway, fw would still refuse them.
+# gateway, fw would still refuse them. The two expectations about a camera and
+# a room sensor hold as it is, for lack of a way out; they don't test fw.
 #
 # To fw itself nothing is permitted; how it is managed is left out, and so
 # are names, time, user accounts and a way to the Internet.
@@ -449,7 +450,7 @@ expectations:
   - {id: card-check, name: The upper door checks a card, expect: available, from: door-u/cards}
   - {id: record, name: The recorder gets the upper camera, expect: available, from: recorder/cam-u}
   - id: office-no-door
-    name: The office can't reach a door
+    name: The office can't reach the door server
     expect: blocked
     from: pc-u
     to: access-srv/web
@@ -477,8 +478,16 @@ expectations:
     service: tcp/443
     enforce: boundary
     boundary: fw
-  - {id: camera-no-door, name: A camera can't reach the door server, expect: blocked, from: cam-g, to: access-srv/cards}
-  - {id: sensor-no-video, name: A room sensor can't reach the recorder, expect: blocked, from: temp-u, to: recorder/web}
+  - id: camera-no-door
+    name: "A camera can't reach the door server (it has no gateway)"
+    expect: blocked
+    from: cam-g
+    to: access-srv/cards
+  - id: sensor-no-video
+    name: "A room sensor can't reach the recorder (it has no gateway)"
+    expect: blocked
+    from: temp-u
+    to: recorder/web
   - id: manage-no-camera
     name: Management goes through the recorder and not to a camera
     expect: blocked
