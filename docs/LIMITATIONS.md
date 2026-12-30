@@ -559,7 +559,24 @@ it.
   (an echo by its identifier) belongs to it. Exempt only what is scoped to
   the link (224.0.0.0/24, ff02::/16, fe80::/10). The path tracer applies
   the rows to a tunnel's outer packet (its source, protocol and, over UDP,
-  port); a denial there stops the tunnel.
+  its ports as the protocol fixes them); a denial there stops the tunnel, and a
+  row that can't be decided leaves the traffic in it undecided. Where the
+  exchange that opens a tunnel is refused on one of several equal-cost ways, the
+  result is partial.
+* **What opens a tunnel** is the first end of its relation: it sends IKE (UDP
+  500) for IPsec, the keepalive or handshake otherwise, and a stateful policy
+  lets a tunnel's packets back only for a session opened that way. `initiate`
+  of an IPsec peer is configuration only and doesn't change it. Rows match a
+  tunnel's packets by their protocol (ESP, GRE) or by any IPv4/IPv6 row; the
+  format has no p-type for IP-in-IP. IP-in-IP has no exchange of its own, so each
+  direction needs its own row in the check; in the simulation the demonstration
+  packets of the permitted direction open the session at a stateful firewall, and
+  the other direction gets through as its answer: there the simulation is more
+  permissive than the check.
+* **Tunnels through NAT.** The end behind a source NAT must open the tunnel;
+  when the outer end is the relation's first, the check calls the tunnel
+  reachable and the simulation delivers nothing. There is no NAT traversal for
+  IPsec: ESP is translated by its addresses only.
 * **A router's or Layer 3 switch's policy filters what it routes**, not
   what it bridges within a VLAN; it is stateless unless written stateful.
   A **Layer 2 switch's** policy filters the IP packets it bridges, port to
@@ -726,8 +743,11 @@ Network events, attributed to their event.
   no C-RP advertisements, no priorities, no group ranges); routers that
   disagree keep their own (said, and their trees do not meet); the DR is
   elected by the priorities the neighbours' Hellos announce; an RPT prune
-  acts at the next router up only, and the RP prunes the source's (S,G)
-  towards it once nothing else wants it (RFC 7761 §4.5.7); the shared
+  is sent only by a router with members of its own whose two trees arrive on
+  different interfaces, and acts at the next router up only; otherwise the RP
+  keeps receiving a stream that its receivers get on the source's tree. With
+  such a prune the RP prunes the source's (S,G) towards it once nothing else
+  wants it (RFC 7761 §4.5.7); the shared
   tree's (S,G,rpt) prune is not refreshed in the periodic Join/Prune and
   does not expire; register suppression lasts while the source sends.
 * **IGMPv3 / MLDv2.** A join is a state-change record (TO_EX, ALLOW), an
@@ -1177,10 +1197,16 @@ application's configured dependencies.
   assumed (an equal split and all on one path are both evaluated). Not
   modeled: queues, delay, microbursts, QoS, hardware forwarding
   performance, the throughput a protocol achieves.
-* **A demand's packets pass every ruleset** in the simulation: a demand
-  names no port, so no row decides them, and they cross a device whose rules
-  deny everything. They show a load on its route, never that a policy permits
-  it; for that use an application, a test message or an expectation.
+* **A demand is checked against rules only when it states its `service`.** Then
+  every ruleset on its way decides its packets, in the simulation and in the
+  design report. Without one the simulation asks no rule (a firewall that routes
+  a multicast demand sees it as `udp/5001`), and the texts say "not checked
+  against rules". A demand's packets go one way and open the flow; whether
+  something listens at the destination, or an answer comes back, is not part of
+  it: use an application, a test message or an expectation. A gateway's second
+  leg is not part of a demand either: it arrives at the gateway. A row by the
+  source port can't be decided for one, as the simulation's source port is made
+  up.
 * **Dependencies are what the model configures** (an application's peer, an
   MQTT client's broker, resolvers, DHCP servers, a timing source, syslog
   senders and AAA clients, as the server lists them or their settings say; a

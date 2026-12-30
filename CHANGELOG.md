@@ -23,12 +23,68 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   switch, Wi-Fi, a NAS, a printer and phones, with guests kept apart.
 * A built-in example **Segmented plant** (`segmented-plant.yaml`): office,
   industrial DMZ, control level and two cells, separated by firewalls.
+* A built-in example **Operations center** (`operations-center.yaml`): three
+  networks of different confidentiality that exchange only named transfers
+  through Security gateways, and a private cloud over IPsec. The
+  confidentiality is a label: NetAtlas doesn't judge it and checks no contents.
+* A built-in example **Two data centers** (`two-datacenters.yaml`): a stated
+  failover between an active and a standby site, with two experiments.
+* A built-in example **Remote access** (`remote-access.yaml`): home workers
+  behind NAT reach the company through one VPN gateway.
+* A built-in example **Dual stack** (`dual-stack.yaml`): IPv4 and IPv6 side by
+  side, a VLAN with IPv6 only, and firewall rules for each family.
+* A built-in example **Smart building** (`smart-building.yaml`): heating, doors,
+  cameras and office share one network but are kept apart.
+* A built-in example **Multicast video** (`multicast-video.yaml`): live pictures
+  in a concert hall, only where a receiver has joined.
+* `service` on a traffic demand (`tcp/443`, `udp/16384`, `icmp`): the rules on
+  its way decide it, in the simulation and in the design report. A demand
+  without one is shown as not checked against rules. At a Security gateway that
+  breaks the protocol, its transfer profiles and rules decide it; where no rule
+  can, the report says "unknown".
 
 ### Changed
+
+* **Multicast through a router with rules.** The rules of a router or Layer 3
+  switch now decide the multicast streams it routes, as they decide unicast;
+  before, only a firewall's did. A row's `egress` and a filter group bound to
+  `out` count for multicast too, also at a firewall. **A model whose router has
+  a policy and routes multicast needs a row that permits the group.**
 
 * **File → Open example** and the example pickers group the examples by
   category. Links with an example's number (`#example=0`) still open the same
   example. README.md describes the categories and lists every example.
+
+### Fixed
+
+* **Tunnels in Trace path and the communication check.** A tunnel is no longer
+  called reachable when its own packets have no way there or back, when a rule
+  denies the packets that open it, when a policy on their way isn't evaluated,
+  or when a stateful firewall holds no session for them. Rows for ESP and GRE
+  match a tunnel's packets. Where one of several equal-cost ways refuses what
+  opens the tunnel, it is partially reachable.
+* The simulation applies a device's input rules to the tunnel packets it ends,
+  and a tunnel behind a NAT router receives its replies.
+* Trace path to a VRRP, HSRP, GLBP or CARP address ends at the active member
+  instead of a routing loop. On a simulation's state it finds a default router
+  learned from a router advertisement.
+* The check `tunnel-endpoint-mismatch` no longer reports a tunnel whose far end
+  is reached at its NAT address.
+* Renaming a device no longer renames ports of the same name in zones, rules,
+  routes and settings, nor a relation's attribute, an experiment's step or a
+  view's focus of that name. Renaming a port leaves a VLAN of the same number
+  alone.
+* An experiment's `member` observation reads a multicast router's IGMP / MLD
+  table and compares the whole group address. Before, `present` always failed
+  and `absent` always passed there. A device that keeps no memberships is now
+  indeterminate.
+* An experiment's `send` from a device without a named interface leaves by the
+  route, as Send test does.
+* A multicast demand is counted at its receivers in a model without other
+  demands.
+* In the physical view, a cable that has to turn right under its own device no
+  longer crosses the port beside its own. The logical view and its draw.io page
+  place address labels the same way whatever the order of the file.
 
 ## [0.1.15] - 2026-12-29
 
