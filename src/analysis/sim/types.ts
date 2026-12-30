@@ -114,6 +114,8 @@ export interface Pkt {
   encap?: string;
   /** the encapsulation's format (encap.ts: its base protocol, "gre", "ipsec"): what it adds to the inner packet's length */
   encapProto?: string;
+  /** a layer of a tunnel that the next layer carries (the GRE packet inside ESP): the device's own rows decide it, too */
+  layer?: true;
   /** for equal-cost path selection: the same flow takes the same path */
   flow: string;
   /** the relations it rides (its session, and the tunnels it is inside), for failures of a relation */

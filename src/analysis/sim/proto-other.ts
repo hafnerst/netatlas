@@ -933,7 +933,7 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
         return;
       }
       const outer: Msg = { ...m, data: { ...(m.data || {}), outer: layer.relation ? P.e.relProtocol(layer.relation) : '' } };
-      pkt = { ...P.e.newPacket(le.src, le.dst, le.vrf, outer, pkt.rides.concat(layer.relation ? [layer.relation] : [])), inner: pkt, encap: layer.label, encapProto: layer.relation ? P.e.relProtocol(layer.relation) : 'gre' };
+      pkt = { ...P.e.newPacket(le.src, le.dst, le.vrf, outer, pkt.rides.concat(layer.relation ? [layer.relation] : [])), inner: { ...pkt, layer: true }, encap: layer.label, encapProto: layer.relation ? P.e.relProtocol(layer.relation) : 'gre' };
       pkt.l4 = (layer.relation && P.outerL4(layer.relation, s.dev)) || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
     }
     P.e.send(s.dev, pkt);

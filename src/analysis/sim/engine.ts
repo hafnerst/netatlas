@@ -3301,16 +3301,18 @@ export class Engine {
     if (more.length) inner.msg.unevaluated = marks.concat(more);
     // the tunnel interface whose source is the outer destination
     const tun = Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel' && this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel');
+    const via = tun || at;
+    // (a layer of the same tunnel arrived where its outer packet did; a tunnel inside this one, from the tunnel interface)
+    const arrived = inner.layer ? at : via;
     if (inner.encap && inner.inner && this.ownsAddress(dev, inner.dst)) {
-      this.decapsulate(dev, at, inner);
+      if (this.inputPasses(dev, arrived, inner)) this.decapsulate(dev, at, inner);
       return;
     }
-    const via = tun || at;
     // a routed group out of a tunnel: multicast routing, as if it came in on the tunnel interface
     if (isMulticastIp(inner.dst) && !inner.encap && sd.routes && this.protocols && this.protocols.mroute && this.protocols.mroute(dev, via, inner)) return;
     if (this.ownsAddress(dev, inner.dst) || isMulticastIp(inner.dst)) {
       if (inner.encap && inner.inner) this.decapsulate(dev, via, inner);
-      else this.deliverLocal(dev, this.ownsAddress(dev, inner.dst) || via, inner, via);
+      else this.deliverLocal(dev, this.ownsAddress(dev, inner.dst) || via, inner, arrived);
       return;
     }
     if (!sd.routes) return;
@@ -3486,6 +3488,10 @@ export class Engine {
     }
     // what the device sends itself: its output groups (decision 17: only when it has one)
     if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, out, out, hop.gateway || null, { traffic: 'output' })) return;
+    // (and each layer its own tunnel put into it — GRE inside ESP: a stateful device knows the answer to every one of them)
+    if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter) {
+      for (let p = pkt.inner; p && p.layer; p = p.inner) if (!this.protocols.filter(dev, p, out, out, hop.gateway || null, { traffic: 'output' })) return;
+    }
     // then source NAT on the way out (its policy saw the packet as it came, its sessions stay those of the inside addresses):
     // a container bridge's masquerade, a NAT service's PAT / SNAT, the reply of a port forward
     if (came) pkt = this.snat(dev, came.l3, out, pkt);
@@ -3826,7 +3832,7 @@ export class Engine {
       const e = ends[layers.indexOf(layer)];
       const proto = layer.relation ? this.relProtocol(layer.relation) : 'gre';
       const msg: Msg = { ...pkt.msg, label: pkt.msg.label, detail: `${pkt.msg.detail} — in ${layers.map((l) => l.label).slice(0, layers.indexOf(layer) + 1).join(' in ')} (${formatAddr(e.src)} → ${formatAddr(e.dst)})`, data: { ...(pkt.msg.data || {}), encap: (((pkt.msg.data || {}) as { encap?: string[] }).encap || []).concat([layer.label]), outer: proto } };
-      const inner: Pkt = cur;
+      const inner: Pkt = cur === pkt ? cur : { ...cur, layer: true };
       cur = { ...this.newPacket(e.src, e.dst, vrf, msg, rides.slice()), inner, encap: layer.label, encapProto: defs[layers.indexOf(layer)].def.protocol, df: inner.df };
       // (the outer header the relation's own data has — IP-in-IP 4 (an IPv6 inner packet: 41), WireGuard and VXLAN UDP to their
       // port, IPsec ESP; a tunnel without a relation: GRE)
