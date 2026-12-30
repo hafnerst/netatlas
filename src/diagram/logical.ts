@@ -168,13 +168,17 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
   const relNodes: VNode[] = [];
   const labels: VNode[] = [];
   const nodeLayer: VNode[] = [];
-  const memberLabels: Array<{ ref: string; s: Pt; e: Pt; addresses: string[] }> = [];
+  const memberLabels: Array<{ net: string; ref: string; s: Pt; e: Pt; addresses: string[] }> = [];
 
   // ---- network membership
   if (opts.showNetworks) {
     const memberLanes = newLanes();
-    // (by id, as the relations: a label takes the room the ones before it leave, so the file's order would show)
+    // (lines at right angles and labels take the room the ones before them leave: by id, or the file's order would show;
+    // what is drawn over what stays in the file's order)
+    const drawn = new Map<string, VNode[]>();
     for (const nw of model.networks.slice().sort(byId)) {
+      const lines: VNode[] = [];
+      drawn.set(nw.id, lines);
       const nn = nodes.get('network:' + nw.id);
       if (!nn) continue;
       for (const m of networkMembers(model, nw.id)) {
@@ -192,15 +196,17 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
           [s, e] = middleSegment(pts, [false, false]);
         }
         // from the device to the network (data-member: the device; the traffic animation follows it)
-        members.push(h('path', { class: 'member', 'data-ref': 'network:' + nw.id, 'data-member': m.device, d }));
+        lines.push(h('path', { class: 'member', 'data-ref': 'network:' + nw.id, 'data-member': m.device, d }));
         // every address of the device inside the network, in full
-        if (opts.showLabels) memberLabels.push({ ref: 'network:' + nw.id, s, e, addresses: memberAddresses(model, nw.id, m.device) });
+        if (opts.showLabels) memberLabels.push({ net: nw.id, ref: 'network:' + nw.id, s, e, addresses: memberAddresses(model, nw.id, m.device) });
       }
     }
+    for (const nw of model.networks) members.push(...(drawn.get(nw.id) || []));
   }
 
   // ---- relations: every strand and spoke routed from the ports of the interfaces it is bound to
-  const multi: Relation[] = visible.filter((r) => isMultipoint(relationDevices(r))).sort(byId);
+  const multi: Relation[] = visible.filter((r) => isMultipoint(relationDevices(r)));
+  const multiById = multi.slice().sort(byId);
   const bundles = Array.from(relationPairs(visible).entries()).map(([key, rels]) => buildBundle(model, key, rels));
   const rows = new Map<string, Map<string, RowSpan>>();
   const netBoxes: Rect[] = [];
@@ -210,7 +216,7 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
       if (d) rows.set(n.id, deviceRows(model, d, n));
     } else if (n.kind === 'network' && opts.showNetworks) netBoxes.push(boxRect(n, 4));
   });
-  const routes = routeLogical(model, nodes, rows, bundles, multi, netBoxes, !!opts.orthogonal);
+  const routes = routeLogical(model, nodes, rows, bundles, multiById, netBoxes, !!opts.orthogonal);
   const routeRects: Rect[] = [];
   const keepLine = (pts: Pt[], halfW: number): void => {
     for (let k = 0; k + 1 < pts.length; k++) placer.blockLine(pts[k], pts[k + 1], halfW);
@@ -367,7 +373,8 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
       });
     });
     // multipoint relations: the label beside the hub
-    for (const r of multi) {
+    const hubLabels = new Map<string, VNode[]>();
+    for (const r of multiById) {
       const hub = nodes.get('hub:' + r.id);
       if (!hub) continue;
       const def = relationStyle(model, r);
@@ -389,13 +396,19 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
         box.h,
       );
       labelRects.push(centerRect(c, box.w, box.h));
-      if (placer.leaderFrom) labels.push(leaderLine({ x: hub.cx, y: hub.cy }, centerRect(c, box.w, box.h), 'relation:' + r.id));
-      labels.push(pill('relation:' + r.id, c, box, def.color, addressLineAttrs(box.block, attrFields(r.attrs))));
+      const out: VNode[] = [];
+      hubLabels.set(r.id, out);
+      if (placer.leaderFrom) out.push(leaderLine({ x: hub.cx, y: hub.cy }, centerRect(c, box.w, box.h), 'relation:' + r.id));
+      out.push(pill('relation:' + r.id, c, box, def.color, addressLineAttrs(box.block, attrFields(r.attrs))));
     }
+    for (const r of multi) labels.push(...(hubLabels.get(r.id) || []));
   }
 
   // ---- addresses on membership lines: near the device, moved along the line where that spot is taken
+  const labelsOf = new Map<string, VNode[]>();
   for (const ml of memberLabels) {
+    const out = labelsOf.get(ml.net) || [];
+    labelsOf.set(ml.net, out);
     const box = memberLabelBox(ml.addresses);
     const w = box.w;
     const hh = box.h;
@@ -404,9 +417,10 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
     const c = placer.place(alongSegment(ml.s, ml.e, 0.22, [0, 22, 44, 70, 100, -14], [0, -st, st]).concat(alongSegment(ml.s, ml.e, 0, [w / 2 + 6, w / 2 + 20], [0, -st, st, -2 * st, 2 * st])), w, hh);
     const r = centerRect(c, w, hh);
     labelRects.push(r);
-    if (placer.leaderFrom) labels.push(leaderLine(placer.leaderFrom, r, ml.ref));
-    labels.push(textLines({ class: 'halo member-label', 'data-ref': ml.ref, 'text-anchor': 'middle' }, box.block, c.x, r.y));
+    if (placer.leaderFrom) out.push(leaderLine(placer.leaderFrom, r, ml.ref));
+    out.push(textLines({ class: 'halo member-label', 'data-ref': ml.ref, 'text-anchor': 'middle' }, box.block, c.x, r.y));
   }
+  for (const nw of model.networks) labels.push(...(labelsOf.get(nw.id) || []));
 
   // ---- static routes: a dotted line from a route's line in its table to the interface of its next hop
   const nhLines = showRoutes ? nextHopLines(model, nodes, rows, !!opts.orthogonal) : { nodes: [], points: [] };
