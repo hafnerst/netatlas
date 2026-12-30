@@ -859,3 +859,25 @@ links: [{id: l1, a: "c:e", b: "hr:lan"}, {id: l2, a: "hr:w", b: "s:e"}]
     else assert.equal(now.verdict, ping ? 'satisfied' : 'violated', `${name}: ${now.headline}`);
   }
 });
+
+test('a protocol break listens only at the interface of its transfer profile', () => {
+  const text = readFileSync(new URL('../examples/cross-domain.yaml', import.meta.url), 'utf8');
+  const m = model(text);
+  for (const [name, from, to, port, works] of [
+    ['the profile’s own address', 'red-ws', '10.10.0.1', 443, true],
+    ['the gateway’s other side', 'red-ws', '10.20.0.1', 443, false],
+    ['the gateway’s other side, from there', 'black-web', '10.20.0.1', 443, false],
+    ['its management address', 'mgmt-st', '10.99.0.1', 443, false],
+    ['a port no profile has', 'mgmt-st', '10.99.0.1', 22, false],
+  ]) {
+    const c = checkCommunication(m, { from, to, service: 'tcp/' + port });
+    const s = new Simulation(m);
+    s.runTo(60000);
+    const r = s.sendTest({ from, to, kind: 'tcp', port });
+    s.runTo(80000);
+    assert.equal(typeof r, 'object', `${name}: ${r}`);
+    assert.deepEqual([r.ok, c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${r.result}; ${c.headline}`);
+    if (!works) assert.match(r.result, /refused/, name);
+    if (/other side/.test(name)) assert.match(c.headline, /^Reachable, but TCP 443 at cdg listens on red0 only/);
+  }
+});

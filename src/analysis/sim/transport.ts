@@ -657,7 +657,10 @@ export class Transport {
     const app = proto === 'tcp' ? this.appListening.get(dev + '|' + port) : undefined;
     if (app) {
       const own = this.listening(dev);
-      return !app.h.byPorts || !own.written || portsMatch(own.rules, proto, port);
+      if (app.h.byPorts && own.written) return portsMatch(own.rules, proto, port);
+      // (a protocol break's leg 1: its transfer profile listens at one interface, whatever its relations name)
+      const only = app.h.byPorts && dst ? this.boundOnly(dev, proto, port) : null;
+      return !only || only.some((b) => this.addrOn(dev, b, dst as IpAddr));
     }
     // a routing session's port (BGP 179, LDP 646) is open only while its speaker runs there (its relations alone open nothing)
     if (proto === 'tcp' && this.sessionPorts(dev).has(port)) return false;
