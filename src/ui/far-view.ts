@@ -136,6 +136,12 @@ function boxOf(e: Element | null): Box | null {
   return b.w > 0 && b.h > 0 ? b : null;
 }
 
+/** A drawn text, the lines it was wrapped into joined by spaces. */
+function textOf(e: Element): string {
+  const lines = Array.from(e.querySelectorAll('tspan')).map((t) => t.textContent || '');
+  return lines.length ? lines.join(' ') : e.textContent || '';
+}
+
 /** The name and icon of a box, centred in it. */
 function farNode(name: string, b: Box, most: number, glyph: string | null, layer3?: boolean): VNode {
   const f = farName(name, b.w, b.h, most, glyph !== null);
@@ -176,9 +182,9 @@ export function applyFar(svg: Element, model: Model, k: number): void {
     const id = ref.slice(ref.indexOf(':') + 1);
     const d = ref.indexOf('device:') === 0 ? model.index.devices.get(id) : undefined;
     const net = ref.indexOf('network:') === 0 ? model.index.networks.get(id) : undefined;
-    // (a bus or a cable's split: the text of its bar)
-    const bar = n.querySelector(':scope > .ic-bar-label');
-    const name = d ? d.label : net ? net.label : bar ? bar.textContent : '';
+    // (a bus or a cable's split: the text of its bar; a network that is only drawn, such as a container network: its label)
+    const drawn = n.querySelector(':scope > .ic-bar-label, :scope > .net-label');
+    const name = d ? d.label : net ? net.label : drawn ? textOf(drawn) : '';
     if (!name) return;
     let bottom = b.y + b.h;
     if (d && b.h > 90) for (const o of inner) if (o !== b && o.x >= b.x && o.x + o.w <= b.x + b.w && o.y > b.y && o.y + o.h <= b.y + b.h) bottom = Math.min(bottom, o.y);
