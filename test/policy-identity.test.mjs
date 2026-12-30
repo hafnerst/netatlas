@@ -175,6 +175,13 @@ test('a stateful policy keeps portless IP protocols apart: a GRE session r1 → 
   // both ways: r1 → r2 opens IP-in-IP's own session (the rule), r2's packets pass by it
   s = new S.Simulation(model(TWO(R1R2, '{id: ipip, protocol: ipip, endpoints: ["r1:tun1", "r2:tun1"]}')));
   s.runTo(30000);
+  // (the tunnel's demonstration data opens none: it stands for traffic, and r2's is dropped until r1's traffic opens it)
+  assert.deepEqual(s.sessionTable('fw').filter((x) => x.proto === 'other').map((x) => x.flow), ['IP protocol 47 198.51.100.1 → 203.0.113.1']);
+  assert.ok(fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1/).length > 0);
+  assert.ok(!s.events().some((e) => e.kind === 'state' && e.device === 'r1' && e.protocol === 'ipip' && e.what === 'Up'));
+  const ping = s.sendTest({ from: 'r1', to: '172.16.1.2', kind: 'icmp' });
+  s.runTo(45000);
+  assert.equal(ping.ok, true, ping.result);
   assert.deepEqual(s.sessionTable('fw').filter((x) => x.proto === 'other').map((x) => x.flow), ['IP protocol 4 198.51.100.1 → 203.0.113.1', 'IP protocol 47 198.51.100.1 → 203.0.113.1']);
   assert.ok(s.events().some((e) => e.kind === 'route' && e.device === 'fw' && e.protocol === 'ipip' && /routes 203\.0\.113\.1 → 198\.51\.100\.1/.test(e.detail)), 'r2’s IP-in-IP passes by its own session');
   assert.ok(s.events().some((e) => e.kind === 'state' && e.device === 'r1' && e.protocol === 'ipip' && e.what === 'Up'));

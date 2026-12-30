@@ -618,3 +618,270 @@ test('remote-access.yaml: a pool address from the internet side is refused, and 
     assert.equal(t.ok, false, `${from} → ${to} ${service}: ${t.result}`);
   }
 });
+
+// a router or firewall f between a and b, with one group of its own kind and one row in it
+const OWN = (kind, row, type = 'firewall') => `netatlas: 1
+title: t
+devices:
+  - {id: a, type: server, interfaces: [{id: e, ip: 10.1.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: f
+    type: ${type}
+    interfaces: [{id: e, ip: 10.1.0.1/24}, {id: g, ip: 10.2.0.1/24}, {id: x, ip: 10.3.0.1/24}]
+    policy: {enabled: true, default_action: allow, stateful: true, filter_groups: [{name: own, kind: ${kind}, default_action: deny}]}
+    communication_matrix:
+${cmRow({ 'p-type': 'ICMP', action: 'ACCEPT', 'filter-group': 'own', ...row })}
+  - {id: b, type: server, interfaces: [{id: e, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+  - {id: c, type: server, interfaces: [{id: e, ip: 10.3.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.3.0.1}]}
+links: [{id: l1, a: "a:e", b: "f:e"}, {id: l2, a: "f:g", b: "b:e"}, {id: l3, a: "f:x", b: "c:e"}]
+`;
+
+test('a row about a device’s own traffic that can’t be decided leaves the check undecided, as the same row on the way does', () => {
+  const nobody = { 's-host': 'some-unknown-host', 's-ip': '""' };
+  for (const type of ['firewall', 'router']) for (const [kind, row, from, to, want] of [
+    ['input', nobody, 'a', '10.1.0.1', 'indeterminate'],
+    ['output', nobody, 'f', '10.2.0.2', 'indeterminate'],
+    ['input', {}, 'a', '10.1.0.1', 'satisfied'],
+    ['output', {}, 'f', '10.2.0.2', 'satisfied'],
+    // (an input row says nothing about what crosses the device)
+    ['input', nobody, 'a', '10.2.0.2', 'satisfied'],
+  ]) {
+    const m = model(OWN(kind, row, type));
+    const c = checkCommunication(m, { from, to, service: 'icmp' });
+    const s = new Simulation(m);
+    s.runTo(3000);
+    const r = s.sendTest({ from, to, kind: 'icmp' });
+    s.runTo(9000);
+    assert.equal(r.ok, true, `${type}, ${kind}, ${from} to ${to}: ${r.result}`);
+    const marked = s.events().some((e) => e.t >= 3000 && e.what === 'not evaluated' && e.device === 'f');
+    assert.deepEqual([c.verdict, marked], [want, want === 'indeterminate'], `${type}, ${kind}, ${from} to ${to}: ${c.headline}`);
+  }
+});
+
+test('DENY_REDIRECT in an input or output group sends the device’s own traffic out of its port on both sides: it does not arrive', () => {
+  const x = { action: 'DENY_REDIRECT', egress: 'x' };
+  for (const type of ['firewall', 'router']) for (const [kind, from, to] of [['input', 'a', '10.1.0.1'], ['output', 'f', '10.2.0.2'], ['input', 'a', '10.2.0.1']]) {
+    const r = both(OWN(kind, x, type), from, to);
+    assert.deepEqual([r.ping, r.c.verdict], [false, 'violated'], `${type}, ${kind}, ${from} to ${to}: ${r.sim}; ${r.c.headline}`);
+    assert.match(JSON.stringify(r.c.trace.paths), /redirected out of x to c:e/);
+  }
+  // (to the end the port leads to, a redirect is a way there)
+  assert.deepEqual([both(OWN('output', x), 'f', '10.3.0.2')].map((r) => [r.ping, r.c.verdict]), [[true, 'satisfied']]);
+});
+
+test('a route out of a tunnel interface without a next hop goes to the tunnel’s far end, whose rules and routes then decide', () => {
+  const all = [out('IPV4'), back('IPV4')];
+  // both routes into the tunnel name the interface only; `r2` gets more keys, `edit` changes the model
+  const by = (r2 = '', edit = (t) => t) => edit(TUNNEL('gre', all).replace(/, via: 172\.16\.0\.[12]\}/g, ', interface: tun0}').replace(/(  - \{id: r2, .*)\}\n/, `$1${r2}}\n`));
+  const rows = (action) => `, policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}, communication_matrix: [${cmRow({ id: 'cm-11', 'd-ip': '10.2.0.10/32', 'p-type': 'ICMP', action }).trim().slice(2)}]`;
+  const bare = (t) => t.replace(/type: tunnel, ip: 172\.16\.0\.[12]\/30/g, 'type: tunnel');
+  agree([
+    ['no rules', by(), true],
+    ['the far end permits it', by(rows('ACCEPT')), true],
+    ['tunnel interfaces without addresses', by('', bare), true],
+  ]);
+  agree([
+    ['the far end denies it', by(rows('DENY')), false, /r2 denies ICMP/],
+    ['… of a tunnel without addresses', by(rows('DENY'), bare), false, /r2 denies ICMP/],
+  ], [['h1', 'h2']]);
+  // (the tunnel’s far end has no way to the server that has the address: no other device takes the packet for it)
+  const lost = both(by('', (t) => t.replace('10.2.0.0/24, interface', '10.9.0.0/24, interface').replace('links: [', '  - {id: h9, type: server, interfaces: [{id: e, ip: 10.9.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}\nlinks: [')), 'h1', 'h9');
+  assert.deepEqual([lost.ping, lost.c.verdict], [false, 'violated'], `${lost.sim}; ${lost.c.headline}`);
+});
+
+test('a tunnel’s route by a next hop that another device has still comes out at the tunnel’s far end, as the packets do', () => {
+  // (172.16.0.3 is r3's, in the tunnels' subnet; r1's tunnel leads to r2)
+  const text = TUNNEL('gre', [out('IPV4'), back('IPV4')]).replace(/(172\.16\.0\.[12])\/30/g, '$1/29').replace('via: 172.16.0.2}', 'via: 172.16.0.3}')
+    .replace('links: [', '  - {id: r3, type: router, interfaces: [{id: e, ip: 10.9.0.1/24}], logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.3/29, source: e, destination: 203.0.113.1}]}\nlinks: [');
+  const deny = text.replace(/(  - \{id: r2, .*)\}\n/, `$1, policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}}\n`);
+  agree([['permitted', text, true], ['refused by the far end', deny, false, /r2 denies/]], [['h1', 'h2']]);
+});
+
+// a home behind a router with source NAT; a firewall beyond it with these rows; a server
+const HOME = (rows, extra = '', nat = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}') => `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+  - {id: c, type: server, interfaces: [{id: e, ip: 192.168.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}]}
+  - {id: hr, type: router, services: {nat: {enabled: true}}, interfaces: [{id: wan, ip: 198.51.100.2/30}, {id: lan, ip: 192.168.1.1/24}], routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}], nat_rules: [${nat}]}
+  - id: fw
+    type: firewall
+    interfaces: [{id: a, ip: 198.51.100.1/30}, {id: b, ip: 203.0.113.1/30}]
+${rowPolicy('deny', rows, extra)}  - {id: s, type: server, interfaces: [{id: e, ip: 203.0.113.2/30}], routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}]}
+links: [{id: l1, a: "c:e", b: "hr:lan"}, {id: l2, a: "hr:wan", b: "fw:a"}, {id: l3, a: "fw:b", b: "s:e"}]
+`;
+
+test('a policy beyond a NAT decides by the translated source, not by the one the packet had before', () => {
+  const icmp = (ip) => [{ 's-ip': ip, 'p-type': 'ICMP', dir: 'BI', action: 'ACCEPT' }];
+  for (const extra of ['', ', stateful: false']) agree([
+    ['the translated address permitted', HOME(icmp('198.51.100.2/32'), extra), true],
+    ['only the inside network permitted', HOME(icmp('192.168.1.0/24'), extra), false, /fw denies ICMP/],
+  ], [['c', 's']]);
+});
+
+// c behind the home router's NAT has a tunnel to s's side: the firewall's rows see it with the router's address
+const [PUB, GW] = ['198.51.100.2/32', '203.0.113.2/32'];
+const NATTED = (protocol, { rows = [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': PUB, 'd-ip': GW }], first = 'c', ...more } = {}) => HOME(rows, more.extra, more.nat)
+  .replace('routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}]}', 'logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.2/30, source: e, destination: 203.0.113.2}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}, {prefix: 10.20.0.0/24, via: 10.250.0.1}]}')
+  .replace('{id: s, type: server, interfaces: [{id: e, ip: 203.0.113.2/30}]', '{id: s, type: router, interfaces: [{id: e, ip: 203.0.113.2/30}, {id: lan, ip: 10.20.0.1/24}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.1/30, source: e, destination: 198.51.100.2}]')
+  .replace('links: [', '  - {id: srv, type: server, interfaces: [{id: e, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}\nlinks: [{id: l4, a: "s:lan", b: "srv:e"}, ')
+  + `relations: [{id: v, protocol: ${protocol}, endpoints: [${first === 'c' ? '"c:t", "s:t"' : '"s:t", "c:t"'}]}]\n`;
+
+test('a tunnel through a NAT works when the end behind it opens it; what the outer end opens stops at the NAT', () => {
+  const [IN, OUT] = [['c', 'srv'], ['srv', 'c:t']];
+  const ends = (cases, pairs) => {
+    for (const [name, text, works, why] of cases) for (const [from, to] of pairs) {
+      const x = both(text, from, to);
+      assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+      if (why) assert.match(JSON.stringify([x.c.trace.paths, x.c.reverse && x.c.reverse.trace.paths]), why, `${name}, ${from} to ${to}`);
+    }
+  };
+  for (const p of ['gre', 'wireguard', 'openvpn']) ends([
+    [`${p}, opened from inside`, NATTED(p), true],
+    [`${p}, opened from outside`, NATTED(p, { first: 's' }), false, /neither translated a packet of c to it|the tunnel's outer packet/],
+    // (the firewall beyond the NAT sees the router's address, never the inside one)
+    [`${p}, only the inside address permitted`, NATTED(p, { rows: [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': '192.168.1.10/32', 'd-ip': GW }] }), false, /fw denies/],
+  ], [IN, OUT]);
+  // nothing but the traffic itself opens ESP's translation: only what starts inside gets through
+  ends([['ESP from inside', NATTED('ipsec'), true]], [IN]);
+  ends([['ESP from outside', NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false, /hr neither translated a packet of c to it/]], [OUT]);
+  // a row for TCP and UDP translates no GRE: its packets keep the inside address, and nothing gets back
+  const tcpUdp = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan}';
+  ends([['GRE by a TCP,UDP row', NATTED('gre', { nat: tcpUdp, rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false]], [IN, OUT]);
+  // a port forward alone translates nothing on the way out: the answer goes to the inside address the far end heard, which has no route
+  const forward = (port) => `{id: nat-2, nat-type: DNAT, s-host: ANY, d-host: ANY, nat-ip: 198.51.100.2, nat-port: ${port}, translation-ip: 192.168.1.10, translation-port: ${port}, p-type: UDP, network-interface: wan}`;
+  const all = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];
+  for (const [p, port] of [['wireguard', 51820], ['openvpn', 1194]]) ends([[`${p}, a port forward without source NAT`, NATTED(p, { nat: forward(port), rows: all }), false, /does not get to c: fw has no route|no route to 192\.168\.1\.10/]], [IN, OUT]);
+  // and the remedy names the way out
+  const c = checkCommunication(model(NATTED('gre', { first: 's', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'c', to: 'srv', service: 'icmp' });
+  assert.match(c.remedies.map((r) => r.text).join(' '), /Let the end behind the NAT open the tunnel/);
+});
+
+test('the IPsec peer that starts the connection opens the tunnel, whichever end the relation names first; two that wait never bring it up', () => {
+  // (the firewall beyond the NAT permits only what comes from inside: the end behind the NAT has to open the tunnel)
+  const text = (first, c, s, more = '') => {
+    const vpn = (init, remote) => (init === null ? '' : `services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [t], protected: [10.9.9.0/24], ipsec: {peers: [{name: p, tunnel: t, auth: psk, psk: "vault:v#k", remote: ${remote}${init ? `, initiate: ${init}` : ''}${more}}]}}}, `);
+    return NATTED('ipsec', { first })
+      .replace('{id: c, type: server, ', `{id: c, type: router, ${vpn(c, '203.0.113.2')}`)
+      .replace('{id: s, type: router, ', `{id: s, type: router, ${vpn(s, '198.51.100.2')}`);
+  };
+  for (const [name, t, works] of [
+    ['no settings, inside first', text('c', null, null), true],
+    ['no settings, outside first', text('s', null, null), false],
+    ['outside first, but it only responds', text('s', 'start', 'respond'), true],
+    ['outside first and only responds, the other says nothing', text('s', '', 'respond'), true],
+    ['inside first, but it only responds', text('c', 'respond', 'start'), false],
+    ['inside first, both start', text('c', 'start', 'start'), true],
+    ['both only respond', text('c', 'respond', 'respond'), false],
+  ]) {
+    assert.match(t, name.startsWith('no settings') ? /protocol: ipsec/ : /peers/, name);
+    const x = both(t, 'c', 'srv');
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${x.sim}; ${x.c.headline}`);
+    const waits = name === 'both only respond';
+    assert.equal(/both wait for the other to start the connection/.test(JSON.stringify(x.c.trace.paths)), waits, name);
+    assert.equal(x.c.remedies.some((r) => /Let one end of the tunnel start the connection/.test(r.text)), waits, name);
+  }
+});
+
+test('a tunnel’s demonstration data opens nothing: IP-in-IP, and VXLAN in IPsec, need a row or a translation for the direction that asks', () => {
+  const [OUT, BACK] = [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': PUB, 'd-ip': GW }, { 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': GW, 'd-ip': PUB }];
+  const over = (first) => (t) => t.replace(/relations: .*\n$/, `relations: [{id: x, protocol: vxlan, endpoints: ["${first}:t", "${first === 'c' ? 's' : 'c'}:t"], over: [v]}, {id: v, protocol: ipsec, endpoints: ["c:t", "s:t"]}]\n`);
+  const plain = (t) => t;
+  const noNat = (t) => t.replace(/nat_rules: \[.*?\]/, 'nat_rules: []').replace('{id: b, ip: 203.0.113.1/30}]\n', '{id: b, ip: 203.0.113.1/30}]\n    routes: [{prefix: 192.168.1.0/24, via: 198.51.100.2}]\n').replace('destination: 198.51.100.2}', 'destination: 192.168.1.10}');
+  const HOST = '192.168.1.10/32';
+  const direct = (r) => ({ ...r, ...(r['s-ip'] === PUB ? { 's-ip': HOST } : { 'd-ip': HOST }) });
+  let n = 0;
+  for (const [name, t, from, to, works] of [
+    // through the NAT: what starts inside opens the way, what starts outside finds none
+    ['IP-in-IP from inside a NAT', NATTED('ipip'), 'c', 'srv', true],
+    ['IP-in-IP from outside a NAT', NATTED('ipip', { rows: [OUT, BACK] }), 'srv', 'c:t', false],
+    ['VXLAN in IPsec from outside a NAT', over('c')(NATTED('ipsec', { rows: [OUT, BACK] })), 'srv', 'c:t', false],
+    // without a NAT: the firewall's rows for one direction don't let the other start
+    ['IP-in-IP, permitted direction', plain(noNat(NATTED('ipip', { rows: [direct(OUT)] }))), 'c', 'srv', true],
+    ['IP-in-IP, the other direction', plain(noNat(NATTED('ipip', { rows: [direct(OUT)] }))), 'srv', 'c:t', false],
+    ['IP-in-IP, both permitted', plain(noNat(NATTED('ipip', { rows: [direct(OUT), direct(BACK)] }))), 'srv', 'c:t', true],
+    ['VXLAN in IPsec, the other direction', noNat(over('s')(NATTED('ipsec', { rows: [direct(OUT)] }))), 'srv', 'c:t', false],
+    ['VXLAN in IPsec, both permitted', noNat(over('s')(NATTED('ipsec', { rows: [direct(OUT), direct(BACK)] }))), 'srv', 'c:t', true],
+  ]) {
+    const x = both(t, from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${x.sim}; ${x.c.headline}`);
+    n++;
+  }
+  assert.equal(n, 8);
+});
+
+test('a NAT row that can’t be evaluated is said in Trace path, and neither success nor failure is claimed', () => {
+  const nat = (row) => `{id: nat-1, nat-type: SNAT, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan, ${row}}`;
+  const any = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];
+  const home = (row, back = true, on = 'enabled: true') => HOME(any, '', nat(row)).replace('enabled: true}}, interfaces', `${on}}}, interfaces`)
+    .replace('{id: b, ip: 203.0.113.1/30}]\n', `{id: b, ip: 203.0.113.1/30}]\n${back ? '    routes: [{prefix: 192.168.1.0/24, via: 198.51.100.2}]\n' : ''}`);
+  for (const [name, text, ping, verdict] of [
+    ['no source, a way back exists', home('s-host: ANY'), true, 'indeterminate'],
+    // (translated, the answer would find its way: nothing is claimed about the failure either)
+    ['no source, no way back', home('s-host: ANY', false), false, 'indeterminate'],
+    ['NAT not stated to be on', home('s-host: home', true, ''), true, 'indeterminate'],
+    ['a row for another source', home('s-host: ANY, nat-ip: 192.168.1.99'), true, 'satisfied'],
+    ['NAT off', home('s-host: ANY', true, 'enabled: false'), true, 'satisfied'],
+  ]) {
+    const x = both(text, 'c', 's');
+    assert.deepEqual([x.ping, x.c.verdict], [ping, verdict], `${name}: ${x.sim}; ${x.c.headline}`);
+    const open = verdict !== 'satisfied';
+    const notes = x.c.trace.paths.flatMap((p) => p.hops.flatMap((h) => h.notes)).join('\n');
+    assert.equal(/NAT not simulated: whether hr translates/.test(notes), open, `${name}: ${notes}`);
+    assert.equal(x.c.remedies.some((r) => /Complete hr’s NAT row/.test(r.text) && r.at.ref === 'device:hr'), open, `${name}: ${JSON.stringify(x.c.remedies)}`);
+  }
+});
+
+test('a DHCP client’s written route and its default route wait for the lease: undecided in the configured model, decided on the simulation’s state', () => {
+  // (c has a second, written address, so its ends have addresses in the configured model too)
+  const text = (routes, dhcp = 'ipv4: dhcp') => `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+  - {id: c, type: endpoint, interfaces: [{id: e, ${dhcp}}, {id: f, ip: 10.77.0.1/24}], routes: [${routes}]}
+  - {id: hr, type: router, services: {dhcp: {scopes: [{network: home, range: 192.168.1.100-192.168.1.199, gateway: 192.168.1.1, dns: [192.168.1.1]}]}}, interfaces: [{id: lan, ip: 192.168.1.1/24}, {id: w, ip: 10.2.0.1/24}]}
+  - {id: s, type: server, interfaces: [{id: e, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l1, a: "c:e", b: "hr:lan"}, {id: l2, a: "hr:w", b: "s:e"}]
+`;
+  const via = '{prefix: 10.2.0.0/24, via: 192.168.1.1}';
+  for (const [name, routes, dhcp, before, after] of [
+    ['a written route', via, undefined, 'indeterminate', 'satisfied'],
+    ['the lease’s default route', '', undefined, 'indeterminate', 'satisfied'],
+    ['no DHCP: the next hop is on no network', via, 'ip: 192.168.9.9/24', 'violated', 'violated'],
+    ['a next hop nobody has', '{prefix: 10.2.0.0/24, via: 192.0.2.1}', undefined, 'indeterminate', null],
+  ]) {
+    const m = model(text(routes, dhcp));
+    const c = checkCommunication(m, { from: 'c', to: '10.2.0.2', service: 'icmp' });
+    assert.equal(c.verdict, before, `${name}: ${c.headline}`);
+    if (before === 'indeterminate') assert.match(c.headline, /at runtime/, name);
+    const s = new Simulation(m);
+    s.runTo(60000);
+    const now = checkCommunication(m, { from: 'c', to: '10.2.0.2', service: 'icmp' }, s.snapshot());
+    const r = s.sendTest({ from: 'c', to: '10.2.0.2', kind: 'icmp' });
+    s.runTo(70000);
+    const ping = typeof r !== 'string' && r.ok;
+    if (after) assert.deepEqual([ping, now.verdict], [after === 'satisfied', after], `${name}: ${now.headline}`);
+    else assert.equal(now.verdict, ping ? 'satisfied' : 'violated', `${name}: ${now.headline}`);
+  }
+});
+
+test('a protocol break listens only at the interface of its transfer profile', () => {
+  const text = readFileSync(new URL('../examples/cross-domain.yaml', import.meta.url), 'utf8');
+  const m = model(text);
+  for (const [name, from, to, port, works] of [
+    ['the profile’s own address', 'red-ws', '10.10.0.1', 443, true],
+    ['the gateway’s other side', 'red-ws', '10.20.0.1', 443, false],
+    ['the gateway’s other side, from there', 'black-web', '10.20.0.1', 443, false],
+    ['its management address', 'mgmt-st', '10.99.0.1', 443, false],
+    ['a port no profile has', 'mgmt-st', '10.99.0.1', 22, false],
+  ]) {
+    const c = checkCommunication(m, { from, to, service: 'tcp/' + port });
+    const s = new Simulation(m);
+    s.runTo(60000);
+    const r = s.sendTest({ from, to, kind: 'tcp', port });
+    s.runTo(80000);
+    assert.equal(typeof r, 'object', `${name}: ${r}`);
+    assert.deepEqual([r.ok, c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${r.result}; ${c.headline}`);
+    if (!works) assert.match(r.result, /refused/, name);
+    if (/other side/.test(name)) assert.match(c.headline, /^Reachable, but TCP 443 at cdg listens on red0 only/);
+  }
+});

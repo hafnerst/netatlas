@@ -28,6 +28,7 @@ import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
 import { serviceRelations } from '../implied';
 import { relationProfile, upstreamOf } from '../relation-profile';
+import { ikeOpener } from '../tunnel-opener';
 import { ClientService, managementEnds } from '../service-clients';
 import type { Transport } from './transport';
 
@@ -454,8 +455,10 @@ export class ProtocolSim implements Protocols {
       sides.a = outer(sides.a, sides.b);
       sides.b = outer(sides.b, sides.a);
     }
-    const s1 = this.add(r, profile, sides.a, sides.b, true);
-    const s2 = this.add(r, profile, sides.b, sides.a, false);
+    const opener = profile.behaviour === 'ike' ? ikeOpener(this.m, r, a, b) : a;
+    const s1 = this.add(r, profile, sides.a, sides.b, opener === a);
+    const s2 = this.add(r, profile, sides.b, sides.a, opener === b);
+    if (opener === null) this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond), so the tunnel never comes up`, 0);
     return [s1, s2];
   }
 
