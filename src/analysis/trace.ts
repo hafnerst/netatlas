@@ -111,7 +111,7 @@ export function traceEndText(e: TraceEnd): string {
 
 // ------------------------------------------------------------ results
 
-export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'not-translated';
+export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'not-translated' | 'tunnel-nat';
 
 /** How a path ends. */
 export type PathEnd =
@@ -729,7 +729,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
   }
   if (decision.kind === 'local') {
     // (a tunnel whose far end is behind this device's NAT: an outer packet comes through only by a translation or a port forward)
-    if (w.outer && w.destDev !== undefined && at.device !== w.destDev && natOf(model, at.device)) return stop('not-translated', `${w.destText} is ${at.device}'s own address, and ${at.device} neither translated a packet of ${w.destDev} to it nor forwards the tunnel's port to ${w.destDev}: it takes the packet itself`);
+    if (w.outer && w.destDev !== undefined && at.device !== w.destDev && natOf(model, at.device)) return stop('tunnel-nat', `${w.destText} is ${at.device}'s own address, and no translation or port forward of ${at.device} leads to ${w.destDev}`);
     // (the destination asked for is a device, and this path ends at another one that has its address: two VRFs or segments
     // behind equal-cost next hops — this path does not reach it)
     if (w.destDev !== undefined && at.device !== w.destDev && !w.dnat) return stop('other-device', `${at.device} has ${w.destText} too: this path reaches ${at.device}, not ${w.destDev}`);
@@ -2159,7 +2159,7 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
     const variants: TunnelStep[] = [];
     for (const p of paths) {
       const v: TunnelStep = { layers, links: [], devices: [], networks: [], relations: [], underlay: p };
-      if (p.end.kind === 'stopped' && (p.end.reason === 'denied' || p.end.reason === 'not-translated' || !declared || p.hops.length > 1)) {
+      if (p.end.kind === 'stopped' && (p.end.reason === 'denied' || p.end.reason === 'tunnel-nat' || !declared || p.hops.length > 1)) {
         v.stop = { reason: p.end.reason, detail: `the tunnel's outer packet (${inner.srcText || '?'} → ${formatAddr(to)}) ${p.end.reason === 'denied' ? 'is denied' : `does not get from ${device} to ${farDevice}`}: ${p.end.detail}` };
         variants.push(v);
       } else if (p.end.kind === 'reached' && p.end.device === farDevice) {
@@ -2395,7 +2395,7 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
         res.path = denied;
       }
       // (a NAT on the way that has no translation for it: the end behind it would have to open the tunnel)
-      const lost = paths.find((p) => p.end.kind === 'stopped' && (elsewhere || p.end.reason === 'not-translated'));
+      const lost = paths.find((p) => p.end.kind === 'stopped' && (elsewhere || p.end.reason === 'tunnel-nat'));
       if (!there.length && !denied && lost && lost.end.kind === 'stopped' && !(own && from === first && first === device)) {
         res.stop = { reason: lost.end.reason, detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) does not get to ${to}: ${lost.end.detail}` };
         res.path = lost;
@@ -2532,6 +2532,7 @@ function withoutTunnels(ctx: RoutingCtx, ifaces: string[]): RoutingCtx {
 /** The stop reasons in a few words. */
 export const STOP_LABEL: { [r in StopReason]: string } = {
   'not-translated': 'the answer is not translated back',
+  'tunnel-nat': 'a NAT on the way stops the tunnel',
   'no-route': 'no route',
   unresolved: 'next hop can’t be resolved',
   'no-adjacency': 'missing adjacency',

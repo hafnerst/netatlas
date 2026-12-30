@@ -737,13 +737,13 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
   };
   for (const p of ['gre', 'wireguard', 'openvpn']) ends([
     [`${p}, opened from inside`, NATTED(p), true],
-    [`${p}, opened from outside`, NATTED(p, { first: 's' }), false, /neither translated a packet of c to it|the tunnel's outer packet/],
+    [`${p}, opened from outside`, NATTED(p, { first: 's' }), false, /no translation or port forward of hr leads to c|the tunnel's outer packet/],
     // (the firewall beyond the NAT sees the router's address, never the inside one)
     [`${p}, only the inside address permitted`, NATTED(p, { rows: [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': '192.168.1.10/32', 'd-ip': GW }] }), false, /fw denies/],
   ], [IN, OUT]);
   // nothing but the traffic itself opens ESP's translation: only what starts inside gets through
   ends([['ESP from inside', NATTED('ipsec'), true]], [IN]);
-  ends([['ESP from outside', NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false, /hr neither translated a packet of c to it/]], [OUT]);
+  ends([['ESP from outside', NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false, /no translation or port forward of hr leads to c/]], [OUT]);
   // a row for TCP and UDP translates no GRE: its packets keep the inside address, and nothing gets back
   const tcpUdp = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan}';
   ends([['GRE by a TCP,UDP row', NATTED('gre', { nat: tcpUdp, rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false]], [IN, OUT]);
@@ -753,7 +753,11 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
   for (const [p, port] of [['wireguard', 51820], ['openvpn', 1194]]) ends([[`${p}, a port forward without source NAT`, NATTED(p, { nat: forward(port), rows: all }), false, /does not get to c: fw has no route|no route to 192\.168\.1\.10/]], [IN, OUT]);
   // and the remedy names the way out
   const c = checkCommunication(model(NATTED('gre', { first: 's', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'c', to: 'srv', service: 'icmp' });
-  assert.match(c.remedies.map((r) => r.text).join(' '), /Let the end behind the NAT open the tunnel/);
+  assert.deepEqual(c.remedies.map((r) => [r.text, r.at]), [['Let c open the tunnel from behind the NAT: name it as the first end of v. Or add a port forward for the tunnel’s packets to c at hr', { ref: 'relation:v' }]]);
+  assert.match(c.headline, /a NAT on the way stops the tunnel/);
+  // (the end behind the NAT opens it already: only the traffic from outside finds no translation, and the NAT's rules are the place)
+  const esp = checkCommunication(model(NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'srv', to: 'c:t', service: 'icmp' });
+  assert.deepEqual(esp.remedies.map((r) => [r.text, r.at]), [['Start the traffic at c’s side, or add a port forward for the tunnel’s packets to c at hr', { ref: 'device:hr', field: 'nat' }]]);
 });
 
 test('the IPsec peer that starts the connection opens the tunnel, whichever end the relation names first; two that wait never bring it up', () => {
@@ -778,7 +782,7 @@ test('the IPsec peer that starts the connection opens the tunnel, whichever end 
     assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${x.sim}; ${x.c.headline}`);
     const waits = name === 'both only respond';
     assert.equal(/both wait for the other to start the connection/.test(JSON.stringify(x.c.trace.paths)), waits, name);
-    assert.equal(x.c.remedies.some((r) => /Let one end of the tunnel start the connection/.test(r.text)), waits, name);
+    assert.equal(x.c.remedies.some((r) => /Let one end of the tunnel start the connection/.test(r.text) && r.at.field === 'services.vpn.ipsec.peers[0].initiate'), waits, name);
   }
 });
 
@@ -827,7 +831,8 @@ test('a NAT row that can’t be evaluated is said in Trace path, and neither suc
     const open = verdict !== 'satisfied';
     const notes = x.c.trace.paths.flatMap((p) => p.hops.flatMap((h) => h.notes)).join('\n');
     assert.equal(/NAT not simulated: whether hr translates/.test(notes), open, `${name}: ${notes}`);
-    assert.equal(x.c.remedies.some((r) => /Complete hr’s NAT row/.test(r.text) && r.at.ref === 'device:hr'), open, `${name}: ${JSON.stringify(x.c.remedies)}`);
+    const fix = name === 'NAT not stated to be on' ? /^Turn hr’s NAT on or off/ : /^Complete the row nat-1 of hr’s NAT rules$/;
+    assert.equal(x.c.remedies.some((r) => fix.test(r.text) && r.at.ref === 'device:hr' && r.at.field === 'nat'), open, `${name}: ${JSON.stringify(x.c.remedies)}`);
   }
 });
 

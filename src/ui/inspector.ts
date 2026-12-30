@@ -1103,8 +1103,9 @@ export class Editor {
     if (d.field.indexOf('settings.') === 0) return this.byPath(wrap, '[data-cfg-id]', 'data-cfg-id', d.field.slice(9));
     if (d.field === 'attr') return near(this.byPath(wrap, 'input.g-key', 'data-p', J(scope.concat('attrs')), (e) => e.getAttribute('data-k') === d.value), '.g-row');
     if (d.field === 'dhcp') return near(this.byPath(wrap, 'button.dhcp-switch', 'data-p', J(scope)), '.field');
-    // a field inside a block ("protocols.bgp.asn")
-    return near(this.byPath(wrap, '[data-p]', 'data-p', J(scope.concat(d.field.split('.')))), '.field');
+    // a field inside a block ("protocols.bgp.asn"), or inside an entry of its list ("services.vpn.ipsec.peers[0].initiate")
+    const parts: Path = d.field.split('.').flatMap((k) => { const m = /^([^[]+)\[(\d+)\]$/.exec(k); return m ? [m[1], Number(m[2])] : [k]; });
+    return near(this.byPath(wrap, '[data-p]', 'data-p', J(scope.concat(parts))), '.field');
   }
 
   // ------------------------------------------------- a new link or relation

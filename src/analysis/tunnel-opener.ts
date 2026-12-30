@@ -30,6 +30,15 @@ function onlyResponds(model: Model, r: Relation, dev: string, other: string): bo
   return peers.length > 0 && peers.every((p) => p.get('initiate') === 'respond');
 }
 
+/** The form field that makes a device wait for the peer of this tunnel (as a check's `at.field`); null: none. */
+export function respondField(model: Model, r: Relation, dev: string, other: string): string | null {
+  const d = model.index.devices.get(dev);
+  const o = model.index.devices.get(other);
+  const set = d && d.vpn ? vpnParamSets(d.vpn).find((s) => s.block === 'ipsec') : undefined;
+  const p = d && o ? peersFor(d, r, o).find((x) => x.get('initiate') === 'respond') : undefined;
+  return set && p ? `services.vpn.ipsec.peers[${set.peers.indexOf(p)}].initiate` : null;
+}
+
 /**
  * The end that sends IKE first: the relation's first of the two, unless its settings say that it only responds
  * (`services.vpn.ipsec.peers`: `initiate: respond`), then the other. Null: both only respond, and the tunnel never comes up.
