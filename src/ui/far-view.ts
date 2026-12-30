@@ -48,12 +48,27 @@ export interface FarName {
 /** The height of a name's lines, of the font's size. */
 const tallOf = (lines: number): number => (lines - 1) * PITCH + LINE;
 
+/** Is every line of a wrapped name broken between two words (at a space, or beside one of - _ / . :), none inside a word? */
+function betweenWords(name: string, lines: readonly string[]): boolean {
+  const apart = (c: string): boolean => /[\s\-_/.:]/.test(c);
+  let at = 0;
+  for (const l of lines.slice(0, -1)) {
+    // (the wrapping drops and joins spaces: they are passed over on both sides)
+    for (const c of l.replace(/\s/g, '')) {
+      while (at < name.length && name[at] !== c) at++;
+      at++;
+    }
+    if (at < name.length && !apart(name[at - 1]) && !apart(name[at])) return false;
+  }
+  return true;
+}
+
 /** The name's lines at a size when they fit, broken only between its words; else null. */
 function linesAt(name: string, size: number, room: number, tall: number): string[] | null {
   const words = name.split(/[\s\-_/.:]+/).filter((x) => x).length;
   const lines = wrapText(name, size, room);
   // (between its words: no line that starts with the hyphen, none that holds a bracket alone; bold text is a little wider than estimated)
-  return lines.length <= Math.min(3, words) && tallOf(lines.length) * size <= tall && lines.every((l) => textWidth(l, size) * BOLD <= room && (lines.length === 1 || (l.length > 1 && /^[^\-_/.:)]/.test(l)))) ? lines : null;
+  return lines.length <= Math.min(3, words) && betweenWords(name, lines) && tallOf(lines.length) * size <= tall && lines.every((l) => textWidth(l, size) * BOLD <= room && (lines.length === 1 || (l.length > 1 && /^[^\-_/.:)]/.test(l)))) ? lines : null;
 }
 
 /** The name's lines and its icon at a size when they fit: the icon over the name or at its left, a smaller one before none. */
