@@ -618,3 +618,41 @@ test('remote-access.yaml: a pool address from the internet side is refused, and 
     assert.equal(t.ok, false, `${from} → ${to} ${service}: ${t.result}`);
   }
 });
+
+// a router or firewall f between a and b, with one group of its own kind and one row in it
+const OWN = (kind, row, type = 'firewall') => `netatlas: 1
+title: t
+devices:
+  - {id: a, type: server, interfaces: [{id: e, ip: 10.1.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: f
+    type: ${type}
+    interfaces: [{id: e, ip: 10.1.0.1/24}, {id: g, ip: 10.2.0.1/24}, {id: x, ip: 10.3.0.1/24}]
+    policy: {enabled: true, default_action: allow, stateful: true, filter_groups: [{name: own, kind: ${kind}, default_action: deny}]}
+    communication_matrix:
+${cmRow({ 'p-type': 'ICMP', action: 'ACCEPT', 'filter-group': 'own', ...row })}
+  - {id: b, type: server, interfaces: [{id: e, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+  - {id: c, type: server, interfaces: [{id: e, ip: 10.3.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.3.0.1}]}
+links: [{id: l1, a: "a:e", b: "f:e"}, {id: l2, a: "f:g", b: "b:e"}, {id: l3, a: "f:x", b: "c:e"}]
+`;
+
+test('a row about a device’s own traffic that can’t be decided leaves the check undecided, as the same row on the way does', () => {
+  const nobody = { 's-host': 'some-unknown-host', 's-ip': '""' };
+  for (const type of ['firewall', 'router']) for (const [kind, row, from, to, want] of [
+    ['input', nobody, 'a', '10.1.0.1', 'indeterminate'],
+    ['output', nobody, 'f', '10.2.0.2', 'indeterminate'],
+    ['input', {}, 'a', '10.1.0.1', 'satisfied'],
+    ['output', {}, 'f', '10.2.0.2', 'satisfied'],
+    // (an input row says nothing about what crosses the device)
+    ['input', nobody, 'a', '10.2.0.2', 'satisfied'],
+  ]) {
+    const m = model(OWN(kind, row, type));
+    const c = checkCommunication(m, { from, to, service: 'icmp' });
+    const s = new Simulation(m);
+    s.runTo(3000);
+    const r = s.sendTest({ from, to, kind: 'icmp' });
+    s.runTo(9000);
+    assert.equal(r.ok, true, `${type}, ${kind}, ${from} to ${to}: ${r.result}`);
+    const marked = s.events().some((e) => e.t >= 3000 && e.what === 'not evaluated' && e.device === 'f');
+    assert.deepEqual([c.verdict, marked], [want, want === 'indeterminate'], `${type}, ${kind}, ${from} to ${to}: ${c.headline}`);
+  }
+});

@@ -713,7 +713,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
     if (before.length > 0 && at.ingress !== undefined) {
       const why = hop.why as HopWhy;
-      if (w.outer) w.und = [];
+      w.und = [];
       const denied = networkPolicyDenied(w, d, at.ingress, '', hop.notes, { traffic: 'input' }) || carriedDenied(w, d, at.ingress, '', hop.notes, 'input');
       takeUndecided(w, why);
       if (denied) {
@@ -855,7 +855,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     const dev = model.index.devices.get(at.device) as Device;
     // (first: a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only)
     const held = w.svc && !w.outer && !w.transfer && !w.answer ? managementRefusal(model, at.device, h.iface, w.dest, w.svc.proto, w.svc.port) : null;
-    if (w.outer) w.und = [];
+    w.und = [];
     const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' }) || carriedDenied(w, dev, '', h.iface, hop.notes, 'output');
     takeUndecided(w, why);
     if (denied) {
