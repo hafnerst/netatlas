@@ -346,3 +346,14 @@ test('a router that has no such tunnel takes nothing out of a tunnel packet sent
   assert.notEqual(t.ok, true, t.result);
   assert.ok(s.events().some((e) => e.device === 'edge' && /it has no tunnel that ends this/.test(e.detail)));
 });
+
+test('a tunnel end without an address still sends its keepalives, so a NAT before the other end stays open to it', () => {
+  for (const protocol of ['wireguard', 'gre', 'openvpn', 'l2tp']) {
+    const text = TUNNEL_NET({ protocol }).replace('ip: 10.250.2.1/32, ', '');
+    const s = new Simulation(model(text));
+    s.runTo(70000);
+    const t = s.sendTest({ from: 'srv', to: '10.250.0.11', kind: 'icmp' });
+    s.runTo(s.now + 10000);
+    assert.equal(t.ok, true, `${protocol}: ${t.result}`);
+  }
+});

@@ -430,7 +430,7 @@ export class ProtocolSim implements Protocols {
     // IS-IS forms its adjacency on the link itself (its PDUs are frames, not IP): the interfaces of a cable between the two,
     // whatever their IP addresses (other subnets, none at all)
     const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
-    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b) || (profile.behaviour === 'ike' ? this.outerSides(r, a, b) : null);
+    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b) || (profile.behaviour === 'ike' ? this.outerSides(r, a, b) : null) || (profile.behaviour === 'session' ? this.tunnelSides(r, a, b) : null);
     if (!sides) {
       // a DHCP client without its lease yet: its sessions wait for it
       const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
@@ -483,6 +483,23 @@ export class ProtocolSim implements Protocols {
     const ends = this.e.tunnelEnds(dev, tun.id);
     const own = ends.length ? Array.from(this.sd(dev).l3.values()).find((l) => l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, ends[0].src) === 0)) : undefined;
     return own ? { dev, l3: own, addr: ends[0].src, to: ends[0].dst } : null;
+  }
+
+  /**
+   * A tunnel's own packets (keepalives, handshakes) between tunnel interfaces without addresses: each side is its tunnel
+   * interface, so that they are sent as outer packets (tunnelSend), named by the address the tunnel is sourced from.
+   */
+  private tunnelSides(r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
+    if (r.category !== 'tunnel' && r.category !== 'overlay') return null;
+    const side = (dev: string): Side | null => {
+      const e = r.endpoints.find((x) => x.device === dev && x.iface !== undefined);
+      const l3 = e && this.sd(dev) ? this.sd(dev).l3.get(e.iface as string) : undefined;
+      const ends = l3 && l3.kind === 'tunnel' ? this.e.tunnelEnds(dev, l3.id) : [];
+      return l3 && ends.length ? { dev, l3, addr: ends[0].src } : null;
+    };
+    const x = side(a);
+    const y = side(b);
+    return x && y ? { a: x, b: y, shared: false } : null;
   }
 
   /** IKE between tunnel interfaces without addresses of their own: the outer sides are all it needs. */
@@ -1055,9 +1072,9 @@ export class ProtocolSim implements Protocols {
     s.heard = this.e.now;
     // a peer's packets that arrive from another address than its own were translated on the way (NAT): the answers go there,
     // as a server answers a translated client, and the NAT translates them back
-    if (pkt && !pkt.encap && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
+    if (pkt && !pkt.encap && !pkt.layer && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
     // IKE, WireGuard and OpenVPN answer the port a message came from, too: a NAT may have given it another
-    if (pkt && !pkt.encap && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || s.profile.id === 'wireguard' || s.profile.id === 'openvpn')) {
+    if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || s.profile.id === 'wireguard' || s.profile.id === 'openvpn')) {
       s.x.replyPort = pkt.l4.sport;
       this.e.learnPeer(s.dev, s.rel.id, pkt);
     }
