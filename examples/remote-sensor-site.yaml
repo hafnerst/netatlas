@@ -63,7 +63,7 @@ config_profiles:
       discovery: {cdp: false}
 
 devices:
-  # the internet: the providers of both sites, a DNS service and a time server
+  # the internet: the providers of both sites, a DNS service and two time servers
   - id: inet
     label: Internet
     type: router
