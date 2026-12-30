@@ -3154,7 +3154,8 @@ export class Engine {
     if (isMulticastIp(pkt.dst) || own || bcast) {
       // (a fragment of an outer packet is reassembled first: its inner packet is decapsulated once, whole)
       if (pkt.encap && pkt.inner && !pkt.frag) {
-        this.decapsulate(dev, l3, pkt);
+        // (the tunnel's packet is traffic to the device itself: its input groups decide it before anything is taken out of it)
+        if (this.inputPasses(dev, l3, pkt)) this.decapsulate(dev, l3, pkt);
         return;
       }
       // delivered in the VRF of the interface it arrived for (its answer is routed there), not its sender's

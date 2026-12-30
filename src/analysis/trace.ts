@@ -41,7 +41,7 @@ import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabi
 import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { runtimeIpv4Label } from '../model/pppoe';
 import { lookupProtocol, protocolBase } from '../model/protocols';
-import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
+import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
 import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { VirtualGateway, trackedPriority, virtualGateways } from './identity';
@@ -52,6 +52,7 @@ import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, undecided } from './policy';
 import { dnatFor, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
+import { relationProfile } from './relation-profile';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
@@ -332,6 +333,8 @@ interface Walk {
   outer?: boolean;
   /** that protocol's number, when it has no ports: what an ESP or GRE row decides by */
   outerNum?: number;
+  /** what opening each tunnel met (openingOf), once per trace */
+  openings?: Map<string, Opening>;
   /** the second leg of a protocol break: a transfer the gateway passes on, not a request of its own */
   transfer?: boolean;
   /** the walk is an answer's (`svc`: what was asked, the port it comes from) */
@@ -521,6 +524,30 @@ function depthOf(req: TraceRequest): number {
   return (req as TraceRequest & { _depth?: number })._depth || 0;
 }
 
+/** The devices the hops pass (routed, bridged, their ends), sorted. */
+function devicesOn(hops: Hop[]): string[] {
+  const out = new Set<string>();
+  for (const h of hops) {
+    out.add(h.device);
+    h.l2.forEach((d) => out.add(d));
+  }
+  return Array.from(out).sort(cmpStr);
+}
+
+/** The tunnels the paths that arrive took (nested ones too), and what their outer packets passed. */
+function tunnelsOn(paths: Path[]): AnswerTo['tunnels'] {
+  const out: AnswerTo['tunnels'] = [];
+  const below = (hops: Hop[]): void => {
+    for (const h of hops) {
+      if (!h.underlay || h.underlay.end.kind !== 'reached') continue;
+      out.push({ from: h.device, to: h.underlay.end.device, passed: devicesOn(h.underlay.hops) });
+      below(h.underlay.hops);
+    }
+  };
+  for (const p of paths) if (p.end.kind === 'reached') below(p.hops);
+  return out;
+}
+
 /**
  * The return trace of a trace: the answer from its destination back to its source address. The answer knows what it
  * answers: a stateful policy that passed the request passes it, a stateless one decides it by its own rows (from the
@@ -540,20 +567,7 @@ export function returnRequest(t: Trace): TraceRequest | null {
     nat.unshift({ device: h.device, address: h.natTo, to: was, vrf: h.vrf });
     was = h.natTo;
   }
-  const tunnels: AnswerTo['tunnels'] = [];
-  const below = (hops: Hop[]): void => {
-    for (const h of hops) {
-      if (!h.underlay || h.underlay.end.kind !== 'reached') continue;
-      const through = new Set<string>();
-      for (const u of h.underlay.hops) {
-        through.add(u.device);
-        u.l2.forEach((d) => through.add(d));
-      }
-      tunnels.push({ from: h.device, to: h.underlay.end.device, passed: Array.from(through).sort(cmpStr) });
-      below(h.underlay.hops);
-    }
-  };
-  for (const p of t.paths) if (p.end.kind === 'reached') below(p.hops);
+  const tunnels = tunnelsOn(t.paths);
   const answer: AnswerTo = { passed: Array.from(passed).sort(cmpStr), nat, tunnels, forwards: main ? forwardsOf(main) : [] };
   if (t.request.service) answer.service = t.request.service;
   // (behind a port forward the inside end answers, from the port asked there)
@@ -1959,32 +1973,19 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
   }
   const outer = w.depth < MAX_DEPTH ? outerEnds(model, device, t, layers) : null;
   if (outer) {
-    const inner: Walk = {
-      model,
-      ctx: withoutTunnels(w.ctx, w.inside.concat(device + ':' + t.id)),
-      dest: outer.dest,
-      destText: formatAddr(outer.dest),
-      destInModel: true,
-      encap: w.encap.concat(layers),
-      depth: w.depth + 1,
-      inside: w.inside.concat(device + ':' + t.id),
-      truncated: false,
-    };
-    // (the outer packet's own source: the tunnel's source address — its interface's, or the address written — a policy on
-    // the way decides it by it, as the simulation)
-    const src = outer.src || (t.source && t.source.iface !== undefined ? (pickAddress(model, device, t.source.iface, [outer.dest.version], undefined, w.ctx) || { addr: undefined }).addr : undefined);
-    if (src) {
-      inner.src = src;
-      inner.srcText = formatAddr(src);
-    }
-    inner.srcDev = device;
-    inner.outer = true;
-    // (the answer's outer packet goes back over the tunnel its request took: the same session at a stateful policy)
-    const asked = w.answer ? w.answer.tunnels : w.outerAnswer ? w.outerAnswer.tunnels : null;
-    if (asked) inner.outerAnswer = { tunnels: asked, passed: asked.filter((x) => x.from === farDevice && x.to === device).reduce((l: string[], x) => l.concat(x.passed), []) };
     const flow = outerFlow(model, device, t, layers, w.dest.version);
-    if ('svc' in flow) inner.svc = flow.svc;
-    else inner.outerNum = flow.num;
+    const opening = openingOf(w, device, t, farDevice, layers);
+    if (opening.stop) {
+      res.stop = opening.stop;
+      if (opening.path) res.underlay = opening.path;
+      return [res];
+    }
+    // whose session the packet belongs to at a stateful policy: the one the tunnel's opening end opened with its own
+    // packets; where nothing but the traffic opens one (IP-in-IP, plain ESP), an answer belongs to its request's
+    const asked = w.answer ? w.answer.tunnels : w.outerAnswer ? w.outerAnswer.tunnels : null;
+    const answers = asked ? { tunnels: asked, passed: passedBy(asked, farDevice, device) } : undefined;
+    const session = opening.by === undefined ? answers : opening.by === device ? undefined : opening.session || answers;
+    const inner = outerWalk(w, device, t, layers, outer, flow, session);
     const paths = walk(inner, { device, vrf: outer.vrf }, [], new Set());
     // (more equal-cost underlay paths than evaluated: their outcome is not known — said as the trace's own)
     if (inner.truncated) w.truncated = true;
@@ -2034,6 +2035,17 @@ type OuterEnds = { vrf: string; dest: IpAddr; src?: IpAddr };
 /** What a policy decides an outer packet by: a UDP port, or the number of an IP protocol without ports. */
 type OuterFlow = { svc: TraceService } | { num: number };
 
+/** What opening a tunnel met on the way (openingOf). */
+interface Opening {
+  /** the end that opens the session of the tunnel's own packets (none: the traffic itself does) */
+  by?: string;
+  /** that session: the devices its first packet passed, and the tunnels it took */
+  session?: Walk['outerAnswer'];
+  /** a policy refuses the exchange, so the tunnel does not come up */
+  stop?: TunnelStep['stop'];
+  path?: Path;
+}
+
 /**
  * The ends of a tunnel's outer packet, by its outermost layer's header: a layer carried over a relation between other
  * addresses (GRE over IPsec between the WAN addresses) is routed by that relation's own ends (layerEnds), as the simulation
@@ -2059,6 +2071,120 @@ function outerFlow(model: Model, device: string, t: Interface, layers: EncapLaye
   // (what it carries: the traffic, or the header of the layer below it)
   const below = layers.length > 1 ? outerEnds(model, device, t, layers.slice(0, -1)) : null;
   return { num: o.num === 4 && (below ? below.dest.version : inside) === 6 ? 41 : o.num };
+}
+
+/** The devices the outer packets from one end to the other passed. */
+function passedBy(tunnels: AnswerTo['tunnels'], from: string, to: string): string[] {
+  return tunnels.filter((x) => x.from === from && x.to === to).reduce((l: string[], x) => l.concat(x.passed), []);
+}
+
+/** The walk of an outer packet of a tunnel; `session`: it belongs to the one another packet opened. */
+function outerWalk(w: Walk, device: string, t: Interface, layers: EncapLayer[], outer: OuterEnds, flow: OuterFlow, session?: Walk['outerAnswer']): Walk {
+  const { model } = w;
+  if (!w.openings) w.openings = new Map();
+  const inside = w.inside.concat(device + ':' + t.id);
+  const inner: Walk = {
+    model,
+    ctx: withoutTunnels(w.ctx, inside),
+    dest: outer.dest,
+    destText: formatAddr(outer.dest),
+    destInModel: true,
+    encap: w.encap.concat(layers),
+    depth: w.depth + 1,
+    inside,
+    truncated: false,
+    srcDev: device,
+    outer: true,
+    openings: w.openings,
+  };
+  // (its own source: the tunnel's source address — its interface's, or the address written — a policy on the way decides it by it)
+  const src = outer.src || (t.source && t.source.iface !== undefined ? (pickAddress(model, device, t.source.iface, [outer.dest.version], undefined, w.ctx) || { addr: undefined }).addr : undefined);
+  if (src) {
+    inner.src = src;
+    inner.srcText = formatAddr(src);
+  }
+  if ('svc' in flow) inner.svc = flow.svc;
+  else inner.outerNum = flow.num;
+  if (session) inner.outerAnswer = session;
+  return inner;
+}
+
+const FILTERS = new WeakMap<Model, boolean>();
+/** Can anything in the model deny a tunnel's own packets (once per model)? */
+function anyFilter(model: Model): boolean {
+  let v = FILTERS.get(model);
+  if (v === undefined) FILTERS.set(model, (v = model.devices.some((d) => !!d.policy || capabilities(d).securityGateway || inspectionList(model, d.id).length > 0)));
+  return v;
+}
+
+/** IKE, which brings an IPsec tunnel up before any ESP crosses it. */
+const IKE_FLOW: OuterFlow = { svc: { proto: 'udp', port: 500 } };
+
+/**
+ * How a tunnel comes up between two of its ends: what a policy on the way makes of the exchange the simulation needs before
+ * anything crosses the tunnel — IKE for IPsec, the keepalive or handshake of GRE, WireGuard … — sent by the first of the two
+ * ends in the relation (as sim/protocols.ts pairs them) and answered by the other. The first packet opens the session at a
+ * stateful policy, so the rows must permit that direction, whichever way the traffic traced goes. Only a denial stops the
+ * tunnel here: what else can fail is said by the traffic's own outer packet.
+ */
+function openingOf(w: Walk, device: string, t: Interface, farDevice: string, layers: EncapLayer[]): Opening {
+  const { model } = w;
+  if (!anyFilter(model)) return {};
+  const rels = layers.map((l) => (l.relation ? model.index.relations.get(l.relation) : undefined));
+  const key = [device, t.id, farDevice].concat(w.inside, layers.map((l) => l.relation || '')).join('\n');
+  const known = w.openings && w.openings.get(key);
+  if (known) return known;
+  const res: Opening = {};
+  const exchange = (r: Relation, flow: (from: string, ti: Interface) => OuterFlow, own: boolean): Walk['outerAnswer'] | null => {
+    const devs = relationDevices(r);
+    const first = devs.indexOf(device) <= devs.indexOf(farDevice) ? device : farDevice;
+    const second = first === device ? farDevice : device;
+    res.by = first;
+    let session: Walk['outerAnswer'];
+    for (const from of [first, second]) {
+      const to = from === first ? second : first;
+      const ti = from === device ? t : tunnelAt(model, rels[0] as Relation, from);
+      const ends = ti && outerEnds(model, from, ti, layers);
+      if (!ti || !ends) return null;
+      const f = flow(from, ti);
+      const o = outerWalk(w, from, ti, layers, ends, f, session);
+      const paths = walk(o, { device: from, vrf: ends.vrf }, [], new Set());
+      const there = paths.filter((p) => p.end.kind === 'reached' && p.end.device === to);
+      const denied = paths.find((p) => p.end.kind === 'stopped' && p.end.reason === 'denied');
+      // (the first packet of a tunnel's own session is the traffic's outer packet, when it goes that way: that one says it)
+      if (!there.length && denied && denied.end.kind === 'stopped' && !(own && from === first && first === device)) {
+        const what = 'svc' in f ? `${f.svc.proto.toUpperCase()} ${f.svc.port}` : `IP protocol ${f.num}`;
+        res.stop = { reason: 'denied', detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${what}, ${o.srcText || '?'} → ${o.destText}) is denied: ${denied.end.detail}` };
+        res.path = denied;
+      }
+      if (!there.length) return null;
+      if (from === first) session = { tunnels: tunnelsOn(there), passed: Array.from(new Set(there.reduce((l: string[], p) => l.concat(devicesOn(p.hops)), []))) };
+    }
+    return session || null;
+  };
+  const top = rels[rels.length - 1];
+  if (top && relationProfile(model, top).behaviour === 'ike') {
+    exchange(top, () => IKE_FLOW, false);
+    res.by = undefined;
+  }
+  // (the innermost layer with a session of its own: its first packet, in what carries it, is the first the policies see)
+  const own = rels.find((r) => !!r && relationProfile(model, r).behaviour === 'session');
+  if (own && !res.stop) {
+    const session = exchange(own, (from, ti) => outerFlow(model, from, ti, layers, w.dest.version), true);
+    if (session) res.session = session;
+  }
+  if (!w.openings) w.openings = new Map();
+  w.openings.set(key, res);
+  return res;
+}
+
+/** A relation's tunnel interface at a device. */
+function tunnelAt(model: Model, r: Relation, device: string): Interface | undefined {
+  for (const e of r.endpoints) {
+    const i = e.device === device && e.iface !== undefined ? model.index.interfaces.get(ifaceKey(device, e.iface)) : undefined;
+    if (i && i.type === 'tunnel') return i;
+  }
+  return undefined;
 }
 
 /**
