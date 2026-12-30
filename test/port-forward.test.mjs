@@ -258,3 +258,34 @@ test('a NAT router keeps its own ESP tunnel beside an inside host that sends ESP
   s.runTo(s.now + 10000);
   assert.equal(t.ok, true, t.result);
 });
+
+/** TUNNEL_NET with a second client behind hr, with its own tunnel at gw. */
+const TWO_CLIENTS = (protocol) => TUNNEL_NET({ protocol })
+  .replace('  - {id: srv,', `  - id: lap2
+    type: endpoint
+    interfaces: [{id: eth0, ip: 192.168.1.12/24}]
+    logical_interfaces: [{id: vpn0, type: tunnel, ip: 10.250.0.12/32, source: eth0, destination: 203.0.113.2}]
+    routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}, {prefix: 10.20.0.0/24, interface: vpn0}]
+  - {id: srv,`)
+  .replace('{id: tun-laptop, type: tunnel,', '{id: tun-lap2, type: tunnel, ip: 10.250.2.2/32, source: wan, destination: 198.51.100.20}\n      - {id: tun-laptop, type: tunnel,')
+  .replace('{prefix: 10.250.0.11/32, interface: tun-laptop}', '{prefix: 10.250.0.11/32, interface: tun-laptop}, {prefix: 10.250.0.12/32, interface: tun-lap2}')
+  .replace('{id: p3, vlans: 1}]', '{id: p3, vlans: 1}, {id: p4, vlans: 1}]')
+  .replace('relations:', '  - {id: l9, a: "lap2:eth0", b: "sw:p4"}\nrelations:')
+  .trimEnd() + `\n  - {id: vpn-lap2, protocol: ${protocol}, endpoints: ["lap2:vpn0", "gw:tun-lap2"]}\n`;
+
+/** A TCP connection to the server from each of the sources at once. */
+function together(text, sources) {
+  const s = new Simulation(model(text));
+  s.runTo(70000);
+  const tests = sources.map((from) => s.sendTest({ from, to: '10.20.0.10', kind: 'tcp', port: 443 }));
+  s.runTo(s.now + 10000);
+  for (const [k, t] of tests.entries()) assert.equal(t.ok, true, `${sources[k]}: ${t.result}`);
+}
+
+test('two WireGuard peers behind one NAT address each get their own answers', () => {
+  together(TWO_CLIENTS('wireguard'), ['laptop', 'lap2']);
+});
+
+test('a WireGuard client behind a router with its own WireGuard tunnel to the same gateway: both work', () => {
+  together(TUNNEL_NET({ protocol: 'wireguard', own: true }), ['laptop', 'pc']);
+});

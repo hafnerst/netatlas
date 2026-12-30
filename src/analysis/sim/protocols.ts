@@ -950,7 +950,8 @@ export class ProtocolSim implements Protocols {
     const m = this.msg(s, type, `${s.dev} (${formatAddr(src)}) → ${s.peer} (${at}), ${protoOf(s)}; ${detail}`, data);
     this.e.note('message', s.protocol, s.dev, s.peer, type, state, m.detail, this.e.now, m);
     const pkt = this.e.newPacket(src, to, s.local.l3.vrf, m, [s.rel.id], s.profile.ttl || 0);
-    pkt.l4 = this.l4Of(s);
+    const l4 = this.l4Of(s);
+    pkt.l4 = l4 && l4.proto === 'udp' && !via && s.x.replyPort !== undefined ? { ...l4, dport: s.x.replyPort as number } : l4;
     this.lane(s.rel, s.dev, s.peer, m, this.e.estimate(s.dev, to));
     this.e.send(s.dev, pkt, via ? s.local.l3 : undefined);
   }
@@ -1048,6 +1049,11 @@ export class ProtocolSim implements Protocols {
     // a peer's packets that arrive from another address than its own were translated on the way (NAT): the answers go there,
     // as a server answers a translated client, and the NAT translates them back
     if (pkt && !pkt.encap && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
+    // IKE, WireGuard and OpenVPN answer the port a message came from, too: a NAT may have given it another
+    if (pkt && !pkt.encap && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || s.profile.id === 'wireguard' || s.profile.id === 'openvpn')) {
+      s.x.replyPort = pkt.l4.sport;
+      this.e.learnPeer(s.dev, s.rel.id, pkt);
+    }
     const b = this.behaviours.get(s.profile.behaviour) as Behaviour;
     b.rx(this, s, msg, pkt, l3);
     this.learn(s, msg);

@@ -2870,13 +2870,14 @@ export class Engine {
     let port = sport;
     if (pat && sport !== undefined) {
       const cur = this.natGet(base + sport);
-      if (cur && !mine(cur)) {
+      // (the device's own tunnel to that peer holds its port: an inside host that uses it too gets another)
+      if ((cur && !mine(cur)) || (proto === 'udp' && this.ownTunnelPort(dev, to, pkt.dst, sport))) {
         // the same flow translated before keeps its port
         const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e) && !!this.natGet(k));
         if (again) port = Number(again[0].slice(base.length));
         else {
           let n = this.patNext.get(dev) || 1024;
-          while (this.natGet(base + n)) n = n >= 65535 ? 1024 : n + 1;
+          while (this.natGet(base + n) || (proto === 'udp' && this.ownTunnelPort(dev, to, pkt.dst, n))) n = n >= 65535 ? 1024 : n + 1;
           this.patNext.set(dev, n >= 65535 ? 1024 : n + 1);
           port = n;
         }
@@ -3050,8 +3051,8 @@ export class Engine {
     return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
   }
 
-  /** Is this outer packet for a tunnel of the device's own: between that tunnel's ends, with its outer header's protocol (and UDP port)? */
-  private ownTunnelPacket(dev: string, pkt: Pkt): boolean {
+  /** Is there a tunnel of the device's own whose outer header `is` accepts: that header's transport, and the ends it goes between? */
+  private someOwnTunnel(dev: string, is: (l4: L4, ends: { src: IpAddr; dst: IpAddr }) => boolean): boolean {
     const sd = this.net.devices.get(dev) as SimDevice;
     return Array.from(sd.l3.values()).some((t) => {
       if (t.kind !== 'tunnel') return false;
@@ -3059,14 +3060,23 @@ export class Engine {
       const layers = rel ? encapStack(this.model, rel) : [{ label: 'GRE' }];
       const top = layers[layers.length - 1];
       const o = top.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(top.relation, dev) : undefined;
-      const l4 = o || { proto: 'other', num: /ESP/i.test(top.label) ? 50 : 47 };
-      if (!pkt.l4 || pkt.l4.proto !== l4.proto || (l4.proto === 'udp' ? pkt.l4.dport !== (l4 as L4).dport : pkt.l4.num !== l4.num)) return false;
+      const l4: L4 = o || { proto: 'other', num: /ESP/i.test(top.label) ? 50 : 47 };
       return this.tunnelEnds(dev, t.id).some((e) => {
         const ends = this.layerEndsAt(dev, layers, e, this.tunnelVrf(dev, t.id));
-        const x = ends[ends.length - 1];
-        return compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0;
+        return is(l4, ends[ends.length - 1]);
       });
     });
+  }
+
+  /** Is this outer packet for a tunnel of the device's own: between that tunnel's ends, with its outer header's protocol (and UDP port)? */
+  private ownTunnelPacket(dev: string, pkt: Pkt): boolean {
+    const l4 = pkt.l4;
+    return !!l4 && this.someOwnTunnel(dev, (o, x) => l4.proto === o.proto && (o.proto === 'udp' ? l4.dport === o.dport : l4.num === o.num) && compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0);
+  }
+
+  /** Does a tunnel of the device's own send from this address and UDP port to that peer (an IPsec one: its IKE, port 500)? */
+  private ownTunnelPort(dev: string, src: IpAddr, dst: IpAddr, port: number): boolean {
+    return this.someOwnTunnel(dev, (o, x) => (o.proto === 'udp' ? o.sport === port : o.num === 50 && port === 500) && compareAddr(x.src, src) === 0 && compareAddr(x.dst, dst) === 0);
   }
 
   /** "VLAN mismatch" notes already written: "<device>:<port>|<from>|<to>" → the time (at most one every 10 s per pair). */
@@ -3291,6 +3301,22 @@ export class Engine {
     else if (this.protocols) this.protocols.ip(dev, b.l3, whole);
   }
 
+  /** Where a peer's packets last came from, by "<device>|<tunnel relation>": WireGuard and OpenVPN send there. */
+  private peerAt = new Map<string, { addr: IpAddr; port: number }>();
+
+  /** Where a relation's peer is sent to from a device: the address and port it was last heard from; undefined: as configured. */
+  peerOf(dev: string, relation: string): { addr: IpAddr; port: number } | undefined {
+    return this.peerAt.get(dev + '|' + relation);
+  }
+
+  /** A peer of a relation was heard from this address and port (a NAT may have given it both). */
+  learnPeer(dev: string, relation: string, pkt: Pkt): void {
+    const rel = this.model.index.relations.get(relation);
+    if (!rel || !pkt.l4 || pkt.l4.proto !== 'udp' || pkt.l4.sport === undefined) return;
+    const p = this.base(rel);
+    if (p === 'wireguard' || p === 'openvpn') this.peerAt.set(dev + '|' + rel.id, { addr: pkt.src, port: pkt.l4.sport });
+  }
+
   /** The tunnels a packet's outer header ends at: the inner packet continues as if it came in on the tunnel interface. */
   private decapsulate(dev: string, at: L3Iface, pkt: Pkt): void {
     const sd = this.net.devices.get(dev) as SimDevice;
@@ -3299,8 +3325,14 @@ export class Engine {
     const marks = inner.msg.unevaluated || [];
     const more = (pkt.msg.unevaluated || []).filter((d) => marks.indexOf(d) < 0);
     if (more.length) inner.msg.unevaluated = marks.concat(more);
-    // the tunnel interface whose source is the outer destination
-    const tun = Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel' && this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel');
+    // the tunnel interface of a relation the packet travels in (its key names it, whatever address NAT gave the peer), else
+    // the one whose destination is the outer source
+    const tunnels = Array.from(sd.l3.values()).filter((l) => l.kind === 'tunnel');
+    let own: L3Iface | undefined;
+    for (let k = pkt.rides.length - 1; k >= 0 && !own; k--) own = tunnels.find((l) => (tunnelRelation(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
+    const tun = own || tunnels.find((l) => this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || tunnels[0];
+    const heard = own && tunnelRelation(this.model, dev, own.id);
+    if (heard) this.learnPeer(dev, heard.id, pkt);
     const via = tun || at;
     // (a layer of the same tunnel arrived where its outer packet did; a tunnel inside this one, from the tunnel interface)
     const arrived = inner.layer ? at : via;
@@ -3829,7 +3861,9 @@ export class Engine {
   private encapsulate(dev: string, pkt: Pkt, layers: Array<{ label: string; relation?: string }>, defs: Array<{ def: EncapDef; outer: 4 | 6 }>, ends: Array<{ src: IpAddr; dst: IpAddr }>, rides: string[], vrf: string): void {
     let cur = pkt;
     for (const layer of layers) {
-      const e = ends[layers.indexOf(layer)];
+      const at = layer.relation ? this.peerOf(dev, layer.relation) : undefined;
+      const set = ends[layers.indexOf(layer)];
+      const e = at && at.addr.version === set.dst.version ? { src: set.src, dst: at.addr } : set;
       const proto = layer.relation ? this.relProtocol(layer.relation) : 'gre';
       const msg: Msg = { ...pkt.msg, label: pkt.msg.label, detail: `${pkt.msg.detail} — in ${layers.map((l) => l.label).slice(0, layers.indexOf(layer) + 1).join(' in ')} (${formatAddr(e.src)} → ${formatAddr(e.dst)})`, data: { ...(pkt.msg.data || {}), encap: (((pkt.msg.data || {}) as { encap?: string[] }).encap || []).concat([layer.label]), outer: proto } };
       const inner: Pkt = cur === pkt ? cur : { ...cur, layer: true };
@@ -3838,6 +3872,7 @@ export class Engine {
       // port, IPsec ESP; a tunnel without a relation: GRE)
       const o = layer.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(layer.relation, dev) : undefined;
       cur.l4 = o && o.proto === 'other' && o.num === 4 && inner.dst.version === 6 ? { proto: 'other', num: 41 } : o || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
+      if (at && at.addr.version === set.dst.version && cur.l4.proto === 'udp') cur.l4 = { ...cur.l4, dport: at.port };
     }
     this.forward(dev, cur, null);
   }
