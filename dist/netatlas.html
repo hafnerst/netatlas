@@ -375,6 +375,11 @@ dialog#modal.palette-dialog .modal-btns { display: none; }
 .dropdown.menu .mi-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dropdown.menu > .menu-sep { height: 1px; padding: 0; margin: 4px 2px; background: var(--border); }
 .dropdown.menu > .menu-title { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* the examples by category: a heading (not an entry) in the style of the menus' other headings, and a line between the groups */
+#menu-examples .ex-group + .ex-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+#menu-examples .ex-cat { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* the arrow keys that reach a group's first example bring its heading into view with it */
+#menu-examples .ex-cat + button { scroll-margin-top: 32px; }
 /* ux2-menus: an example is its title (cut with an ellipsis when the menu is narrower) and "open · modified" when it is the open one, with a one-line subtitle under them */
 #menu-examples button { flex-wrap: wrap; }
 #menu-examples button .mi-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
@@ -4310,8 +4315,12 @@ if (show) {
 const menu = entry.closest('.dropdown');
 if (menu)
 this.keepInWindow(menu);
-if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function')
+if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') {
+if (sub.offsetHeight + entry.offsetHeight > menu.clientHeight)
+entry.scrollIntoView({ block: 'start' });
+else
 sub.scrollIntoView({ block: 'nearest' });
+}
 if (focus) {
 const first = sub.querySelector('button:not(:disabled)');
 if (first)
@@ -6485,20 +6494,32 @@ this.openDevices(false);
 }
 fillExamples() {
 const menu = this.$('menu-examples');
-examples_1.EXAMPLES.forEach((ex, i) => {
+const groups = (0, examples_2.exampleGroups)();
+for (const g of groups) {
+const headId = 'ex-cat-' + g.id;
+const box = (0, dom_1.el)(this.doc, 'div', { class: 'ex-group', role: 'group', 'aria-labelledby': headId }, [
+(0, dom_1.el)(this.doc, 'div', { id: headId, class: 'ex-cat', role: 'presentation' }, [g.label]),
+]);
+for (const { example: ex, index } of g.items) {
 const info = (0, examples_2.exampleInfo)(ex);
-menu.appendChild((0, dom_1.el)(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
+box.appendChild((0, dom_1.el)(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(index), title: `Open the example ${ex.name}` }, [
 (0, dom_1.el)(this.doc, 'span', { class: 'mi-label' }, [info.title]),
 (0, dom_1.el)(this.doc, 'span', { class: 'mi-hint mi-state' }),
 info.subtitle ? (0, dom_1.el)(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
 ]));
-});
+}
+menu.appendChild(box);
+}
 for (const pick of [this.$('start-example'), this.$('ec-example')]) {
-examples_1.EXAMPLES.forEach((ex, i) => {
+for (const g of groups) {
+const box = (0, dom_1.el)(this.doc, 'optgroup', { label: g.label });
+for (const { example: ex, index } of g.items) {
 const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
 const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-pick.appendChild((0, dom_1.el)(this.doc, 'option', { value: String(i) }, [(title || ex.name) + (ex.name === examples_2.FIRST_EXAMPLE ? ' (start here)' : '')]));
-});
+box.appendChild((0, dom_1.el)(this.doc, 'option', { value: String(index) }, [(title || ex.name) + (ex.name === examples_2.FIRST_EXAMPLE ? ' (start here)' : '')]));
+}
+pick.appendChild(box);
+}
 }
 }
 async dialog(opts) {
@@ -56342,10 +56363,10 @@ intro: 'A model is a YAML file that describes your network. The start screen off
 steps: [
 '**New model** starts an empty model. Add objects with **+ Add** in the object list on the left.',
 '**Open model…** opens a `.yaml` / `.yml` file from this computer. You can also drop a file anywhere on the page.',
-'**Load example**: choose a built-in example and press **Load**.',
+'**Load example**: choose a built-in example, listed by category, and press **Load**.',
 ],
 notes: [
-'The same commands are in the **File** menu at any time, the examples under **File → Open example**, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
+'The same commands are in the **File** menu at any time, the examples under **File → Open example**, grouped by category, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
 'A dialog has a **Help** button in its title row: it opens this manual at the dialog’s chapter, over the dialog. Closing the manual returns to the dialog with everything you typed in it.',
 'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
 'A link can open a model too: see *Share a model as a link*.',
@@ -56375,7 +56396,7 @@ notes: [
 'A PDF has the same content as its HTML file. It is A4 only and uses the PDF viewer’s built-in fonts (Helvetica and Courier), which hold Latin text: a character they lack, such as other scripts or emoji, prints as a mark like `<U+4E2D>`, and so does an invisible or direction-changing character. A documentation link is a link only when it is an absolute `http`, `https` or `file` address; its address is printed beside it.',
 ],
 figures: [
-['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
+['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples, grouped by category.'],
 ['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG…, Export as draw.io…, Design report and Cable and port plan (each opens a submenu: HTML… or PDF…; here the design report’s is open), Cable list (CSV)… and Port list (CSV)….'],
 ],
 },
@@ -125454,6 +125475,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.FIRST_EXAMPLE = void 0;
 exports.registerInternalExamples = registerInternalExamples;
 exports.internalExamples = internalExamples;
+exports.exampleGroups = exampleGroups;
 exports.findExample = findExample;
 exports.exampleInfo = exampleInfo;
 const examples_1 = __req("generated/examples");
@@ -125466,6 +125488,10 @@ internal.push(x);
 }
 function internalExamples() {
 return internal;
+}
+function exampleGroups() {
+const all = examples_1.EXAMPLES.map((example, index) => ({ example, index }));
+return examples_1.EXAMPLE_CATEGORIES.map((c) => ({ id: c.id, label: c.label, items: all.filter((x) => x.example.category === c.id) }));
 }
 function findExample(name) {
 const i = examples_1.EXAMPLES.findIndex((e) => e.name === name);
@@ -135969,7 +135995,7 @@ exports.isMac = isMac;
 exports.keyLabel = keyLabel;
 exports.matchesKey = matchesKey;
 exports.buildCommands = buildCommands;
-const examples_1 = __req("generated/examples");
+const examples_1 = __req("ui/examples");
 const strategies_1 = __req("layout/strategies");
 const focus_1 = __req("analysis/focus");
 const doc_badges_1 = __req("diagram/doc-badges");
@@ -136729,14 +136755,14 @@ keywords: 'dark light colour color mode',
 state: (app) => on(`The theme is ${app.theme.theme === 'dark' ? 'Dark' : 'Light'}: switch to the ${app.theme.theme === 'dark' ? 'light' : 'dark'} theme`),
 run: (app) => app.theme.toggle(),
 },
-...examples_1.EXAMPLES.map((ex, n) => ({
+...(0, examples_1.exampleGroups)().flatMap((g) => g.items.map(({ example: ex, index: n }) => ({
 id: 'example.' + n,
 label: 'Open example: ' + ex.name,
 group: 'Example',
-keywords: (/^title:\s*(.+)$/m.exec(ex.text) || ['', ''])[1] + ' sample demo',
+keywords: `${(/^title:\s*(.+)$/m.exec(ex.text) || ['', ''])[1]} ${g.label} sample demo`,
 state: () => on(`Open the example ${ex.name}`),
 run: (app) => void app.requestExample(n),
-})),
+}))),
 ];
 for (const c of list) {
 if (!c.edits)
@@ -136937,7 +136963,10 @@ const html = doc.documentElement;
 const before = html.getAttribute('data-theme');
 try {
 const labels = Array.prototype.map.call(doc.querySelectorAll('#menu-examples .mi-label'), (e) => e.textContent || '');
-check('the File menu (Open example) lists the public examples by title, in the catalog order', labels.join() === examples_1.EXAMPLES.map((e) => (0, examples_2.exampleInfo)(e).title).join(), labels.join(', '));
+const byCategory = examples_1.EXAMPLE_CATEGORIES.map((c) => examples_1.EXAMPLES.filter((e) => e.category === c.id)).reduce((a, b) => a.concat(b), []);
+const heads = Array.prototype.map.call(doc.querySelectorAll('#menu-examples .ex-cat'), (e) => e.textContent || '');
+check('the File menu (Open example) lists the public examples by title, category by category', labels.length === examples_1.EXAMPLES.length && labels.join() === byCategory.map((e) => (0, examples_2.exampleInfo)(e).title).join(), labels.join(', '));
+check('… under a heading per category, in their order', heads.join('|') === examples_1.EXAMPLE_CATEGORIES.map((c) => c.label).join('|'), heads.join(', '));
 check("the start screen's example picker offers the same examples", q('#start-example').querySelectorAll('option[value]:not([value=""])').length === examples_1.EXAMPLES.length);
 check('this build carries no internal examples (they are in the test build only)', (0, examples_2.internalExamples)().length === 0, String((0, examples_2.internalExamples)().length));
 for (const theme of ['light', 'dark']) {
