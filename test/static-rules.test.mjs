@@ -885,3 +885,25 @@ test('a protocol break listens only at the interface of its transfer profile', (
     if (/other side/.test(name)) assert.match(c.headline, /^Reachable, but TCP 443 at cdg listens on red0 only/);
   }
 });
+
+test('a tunnel that the outer end opens comes in by a port forward of its outer packets: UDP by its port, GRE and IPsec only by a row for every protocol', () => {
+  const SNAT = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}';
+  const row = (what) => `{id: nat-2, nat-type: DNAT, s-host: ANY, d-host: ANY, nat-ip: 198.51.100.2, translation-ip: 192.168.1.10, network-interface: wan, ${what}}`;
+  const udp = (port) => row(`nat-port: ${port}, translation-port: ${port}, p-type: UDP`);
+  const rows = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];
+  let n = 0;
+  for (const [p, nat, works] of [
+    ['wireguard', udp(51820), true],
+    ['wireguard', udp(51821), false],
+    ['openvpn', udp(1194), true],
+    ['gre', udp(47), false],
+    ['gre', row('p-type: ANY'), true],
+    ['ipsec', udp(500), false],
+    ['ipsec', row('p-type: ANY'), true],
+  ]) {
+    const x = both(NATTED(p, { first: 's', rows, nat: `${SNAT}, ${nat}` }), 'srv', 'c:t');
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${p}, ${nat}: ${x.sim}; ${x.c.headline}`);
+    n++;
+  }
+  assert.equal(n, 7);
+});
