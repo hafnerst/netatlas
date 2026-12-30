@@ -23,9 +23,8 @@
 # To the cloud: maps, resource planning and the archive, by HTTPS through
 # the tunnel. The cloud opens nothing towards the center. The gateways have
 # no default route: without the tunnel nothing goes out in clear text.
-# Their rows for IPsec say IPV4 between two exact addresses, as Trace path
-# can't decide a tunnel's packets by ESP; real gateways permit ESP and UDP
-# 500 and 4500 only.
+# Of the line's traffic they take only each other's IPsec: ESP, and IKE on
+# UDP 500 and 4500.
 #
 # To try: Analyze ▾ → Trace path… from res-srv to 10.10.0.1 with tcp/443
 # shows a report's two legs; from res-ws1 the same is refused, since only
@@ -393,12 +392,27 @@ devices:
         s-ip: 203.0.113.2/32
         d-host: int-vpn
         d-ip: 198.51.100.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec (IKE and ESP) from the other gateway
+        description: IPsec's data (ESP) from the other gateway
+        filter-group: to-gateway
+        source: Center rules
+      - id: cm-11
+        s-host: cl-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: int-vpn
+        d-ip: 198.51.100.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IPsec's key exchange (IKE) from the other gateway
         filter-group: to-gateway
         source: Center rules
       - id: cm-5
@@ -406,12 +420,27 @@ devices:
         s-ip: 198.51.100.2/32
         d-host: cl-vpn
         d-ip: 203.0.113.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec (IKE and ESP) to the other gateway
+        description: IPsec's data (ESP) to the other gateway
+        filter-group: from-gateway
+        source: Center rules
+      - id: cm-12
+        s-host: int-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: cl-vpn
+        d-ip: 203.0.113.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: IPsec's key exchange (IKE) to the other gateway
         filter-group: from-gateway
         source: Center rules
   - id: inet
@@ -520,12 +549,27 @@ devices:
         s-ip: 198.51.100.2/32
         d-host: cl-vpn
         d-ip: 203.0.113.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: WAN
         egress: ANY
-        description: IPsec (IKE and ESP) from the other gateway
+        description: IPsec's data (ESP) from the other gateway
+        filter-group: to-gateway
+        source: Center rules
+      - id: cm-13
+        s-host: int-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: cl-vpn
+        d-ip: 203.0.113.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IPsec's key exchange (IKE) from the other gateway
         filter-group: to-gateway
         source: Center rules
       - id: cm-10
@@ -533,12 +577,27 @@ devices:
         s-ip: 203.0.113.2/32
         d-host: int-vpn
         d-ip: 198.51.100.2/32
-        p-type: IPV4
+        p-type: ESP
         dir: UNI
         action: ACCEPT
         ingress: ANY
         egress: WAN
-        description: IPsec (IKE and ESP) to the other gateway
+        description: IPsec's data (ESP) to the other gateway
+        filter-group: from-gateway
+        source: Center rules
+      - id: cm-14
+        s-host: cl-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: int-vpn
+        d-ip: 198.51.100.2/32
+        d-port: "500,4500"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: IPsec's key exchange (IKE) to the other gateway
         filter-group: from-gateway
         source: Center rules
   - id: cl-host
