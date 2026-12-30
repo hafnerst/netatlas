@@ -339,3 +339,24 @@ experiments:
   x.runAll();
   assert.deepEqual(x.sends.get('say').tests.map((t) => t.srcAddr), ['10.9.0.1']);
 });
+
+test('member: a device that is powered off has no membership now, and has it again once it runs', () => {
+  const m = model(`netatlas: 1
+title: Members
+devices:
+  - {id: r, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: 10.0.0.1/24}]}
+  - {id: rx, type: endpoint, interfaces: [{id: e0, ip: 10.0.0.2/24, multicast: {join: [239.1.1.50]}}]}
+links:
+  - {id: l1, a: "r:lan", b: "rx:e0"}
+experiments:
+  - id: x
+    name: Members
+    duration: 3min
+    actions:
+      - {at: 20s, do: power_off, target: rx, for: 30s}
+    observe:
+      - {id: off, at: 30s, of: member, target: rx, group: 239.1.1.50, expect: absent}
+      - {id: again, at: 170s, of: member, target: rx, group: 239.1.1.50, expect: present}
+`);
+  assert.deepEqual(Object.fromEntries(run(m, 'x').observations.map((o) => [o.obs.id, o.outcome])), { off: 'satisfied', again: 'satisfied' });
+});
