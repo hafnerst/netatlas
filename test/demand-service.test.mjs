@@ -8,6 +8,7 @@ import { load, model } from './helpers.mjs';
 
 const { loadModel } = load('validation/validate.js');
 const { capacityAnalysis } = load('analysis/capacity.js');
+const { whatIf } = load('analysis/whatif.js');
 const { trafficFlows } = load('analysis/traffic.js');
 const { Simulation } = load('analysis/sim/simulation.js');
 
@@ -193,4 +194,25 @@ demands: [{id: d, source: h1, destination: h2, bandwidth: 1M, service: udp/16384
     assert.equal(r.state, 'Delivered', `${protocol}${policy}`);
     assert.match(r.detail, end, `${protocol}${policy}`);
   }
+});
+
+test('a demand the rules can’t decide: its traffic flow says so, and a failure that cuts its way counts as lost', () => {
+  const text = NET(', service: udp/16384').replace(/    policy: .*\n    communication_matrix: .*\n/, '');
+  const flow = (x) => trafficFlows(model(x), null).flows.find((f) => f.of === 'demand:d');
+  const f = flow(text);
+  assert.equal(f.state, 'up');
+  assert.match(f.undecided, /^f has no policy written/);
+  assert.match(f.pathText, /; not decided whether the rules let it pass: f has no policy written/);
+  // decided, or without a service: no mark
+  for (const x of [NET(', service: udp/16384', { rows: [row('UDP', 16384)] }), text.replace(', service: udp/16384', '')]) {
+    assert.equal(flow(x).state, 'up');
+    assert.equal(flow(x).undecided, undefined);
+    assert.doesNotMatch(flow(x).pathText, /not decided/);
+  }
+  const after = (x) => {
+    const { before, changes } = whatIf(model(x), ['link:l2']).capacity;
+    return [before.demands[0].connectivity, changes[0].change];
+  };
+  assert.deepEqual(after(text), ['unknown', 'lost']);
+  assert.deepEqual(after(NET(', service: udp/16384', { rows: [row('UDP', 16384)] })), ['retained', 'lost']);
 });
