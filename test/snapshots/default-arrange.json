@@ -401,6 +401,91 @@
   ],
   "scene": "c64a1b8b1ab8efe0"
  },
+ "segmented-plant.yaml physical": {
+  "positions": [
+   "cell1-sw 214 1659",
+   "cell2-sw 690 1659",
+   "control-sw 1184 1659",
+   "dmz-sw 708 829",
+   "eng-ws 1071 1867",
+   "files 482 1037",
+   "fw-office 708 561",
+   "fw-plant 708 1343",
+   "hist-copy 708 1037",
+   "historian 1315 1867",
+   "hmi-1 101 1867",
+   "hmi-2 577 1867",
+   "jump 934 1037",
+   "maint-ws 577 115",
+   "office-pc 839 115",
+   "office-sw 708 322",
+   "plc-1 327 1867",
+   "plc-2 803 1867"
+  ],
+  "scene": "620ecc10b284bf78"
+ },
+ "segmented-plant.yaml logical": {
+  "positions": [
+   "eng-ws 1683 1448",
+   "files 1435 673",
+   "fw-office 955 709",
+   "fw-plant 1028 1383",
+   "hist-copy 1804 673",
+   "historian 1991 1448",
+   "hmi-1 111 1524",
+   "hmi-2 891 2172",
+   "jump 1435 934",
+   "maint-ws 1140 132",
+   "net-cell1 682 1421",
+   "net-cell2 1016 1743",
+   "net-control 1361 1478",
+   "net-dmz 1079 1016",
+   "net-office 958 387",
+   "office-pc 1497 132",
+   "plc-1 370 1524",
+   "plc-2 1150 2172"
+  ],
+  "scene": "d0ed018fc8b2af30"
+ },
+ "small-office.yaml physical": {
+  "positions": [
+   "ap 960 754",
+   "fw 960 108",
+   "isp 971 1293",
+   "laptop 813 968",
+   "nas 1078 535",
+   "pc1 207 535",
+   "pc2 1714 535",
+   "phone1 573 535",
+   "phone2 1348 535",
+   "printer 838 535",
+   "sip 847 1542",
+   "sw 960 321",
+   "visitor 1179 968",
+   "web 1118 1542"
+  ],
+  "scene": "b3fd3a4169be4df2"
+ },
+ "small-office.yaml logical": {
+  "positions": [
+   "fw 452 340",
+   "guest 769 136",
+   "isp 770 1790",
+   "laptop 1125 115",
+   "nas 665 965",
+   "pc1 1616 115",
+   "pc2 207 1205",
+   "phone1 587 1205",
+   "phone2 896 1205",
+   "printer 120 911",
+   "sip 1050 1782",
+   "staff 414 724",
+   "visitor 1245 1199",
+   "voice 182 77",
+   "web 775 2046"
+  ],
+  "scene": "854b4c8bb11a286a"
+ },
  "timing-ptp.yaml physical": {
   "positions": [
    "drv-b 187 1084",
