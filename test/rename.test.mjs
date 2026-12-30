@@ -232,6 +232,11 @@ test('a relation\u2019s attribute named like a device keeps its name', () => {
   const e = alike('cost', extra.replace('area: 0, cost: 10', 'area: 0, cost: {cost: 10, p1: 20}, hello.cost: 5'));
   rename(e, 'cost', 'box');
   assert.match(e.exportText(), /cost: \{box: 10, p1: 20\}, hello\.box: 5/);
+  // whatever the name: one the code reads or not, a bare key is the attribute's name
+  const f = alike('key', extra.replaceAll('cost:l1', 'key:l1').replace('area: 0, cost: 10', 'area: 0, key: 7'));
+  rename(f, 'key', 'box');
+  assert.match(f.exportText(), /attrs: \{area: 0, key: 7\}/);
+  assert.match(f.exportText(), /endpoints: \["box:l1", "p1:eth0"\]/);
 });
 
 test('an experiment\u2019s observation of a step names the step, not a device written like it', () => {
