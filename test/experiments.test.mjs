@@ -206,3 +206,34 @@ test('the editor’s steps: a kind chosen is kept while the step is incomplete; 
   d.setExperimentScope(0, 'entire', '');
   assert.deepEqual(e().scope, { kind: 'entire', value: '' });
 });
+
+test('a send from a device named without an interface leaves where Send test would: the routes choose, not the first written address', () => {
+  // the sender’s first written address is on a port that leads nowhere; its way out takes a lease
+  const m = model(`netatlas: 1
+networks:
+  - {id: home, cidr: 10.0.0.0/24}
+devices:
+  - id: r
+    type: router
+    services: {dhcp: {scopes: [{network: home, range: 10.0.0.100-10.0.0.120, gateway: 10.0.0.1, dns: 10.0.0.1}]}}
+    interfaces: [{id: lan, ip: 10.0.0.1/24}, {id: far, ip: 10.2.0.1/24}]
+  - {id: h, type: server, interfaces: [{id: e0, ipv4: dhcp}, {id: e1, ip: 10.9.0.1/24}]}
+  - {id: rx, type: server, interfaces: [{id: e0, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+  - {id: stub, type: server, interfaces: [{id: e0, ip: 10.9.0.2/24}]}
+links:
+  - {id: l1, a: "h:e0", b: "r:lan"}
+  - {id: l2, a: "h:e1", b: "stub:e0"}
+  - {id: l3, a: "r:far", b: "rx:e0"}
+experiments:
+  - id: e
+    name: Send
+    duration: 1min
+    settle: 30s
+    actions:
+      - {id: say, at: 1s, do: send, target: h, to: rx}
+    observe:
+      - {of: send, target: say, expect: delivered}
+`);
+  const res = run(m, 'e');
+  assert.deepEqual(res.observations.map((o) => o.outcome), ['satisfied'], res.observations[0].actual);
+});
