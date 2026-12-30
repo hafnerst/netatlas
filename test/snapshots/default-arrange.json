@@ -445,46 +445,46 @@
    "plc-1 370 1524",
    "plc-2 1150 2172"
   ],
-  "scene": "d0ed018fc8b2af30"
+  "scene": "3292d711a9b1f8d1"
  },
  "small-office.yaml physical": {
   "positions": [
-   "ap 960 754",
-   "fw 960 108",
-   "isp 971 1293",
-   "laptop 813 968",
-   "nas 1078 535",
-   "pc1 207 535",
-   "pc2 1714 535",
-   "phone1 573 535",
-   "phone2 1348 535",
-   "printer 838 535",
-   "sip 847 1542",
-   "sw 960 321",
-   "visitor 1179 968",
-   "web 1118 1542"
+   "ap 1526 754",
+   "fw 1526 108",
+   "isp 259 143",
+   "laptop 1379 968",
+   "nas 1644 535",
+   "pc1 773 535",
+   "pc2 2280 535",
+   "phone1 1139 535",
+   "phone2 1914 535",
+   "printer 1404 535",
+   "sip 135 392",
+   "sw 1526 321",
+   "visitor 1745 968",
+   "web 406 392"
   ],
-  "scene": "b3fd3a4169be4df2"
+  "scene": "3cfaebe0ebed568b"
  },
  "small-office.yaml logical": {
   "positions": [
-   "fw 452 340",
-   "guest 769 136",
-   "isp 770 1790",
-   "laptop 1125 115",
-   "nas 665 965",
-   "pc1 1616 115",
-   "pc2 207 1205",
-   "phone1 587 1205",
-   "phone2 896 1205",
-   "printer 120 911",
-   "sip 1050 1782",
-   "staff 414 724",
-   "visitor 1245 1199",
-   "voice 182 77",
-   "web 775 2046"
+   "fw 1167 340",
+   "guest 1484 136",
+   "isp 107 353",
+   "laptop 1840 115",
+   "nas 1380 965",
+   "pc1 2331 115",
+   "pc2 922 1205",
+   "phone1 1302 1205",
+   "phone2 1611 1205",
+   "printer 835 911",
+   "sip 387 345",
+   "staff 1129 724",
+   "visitor 1960 1199",
+   "voice 897 77",
+   "web 112 609"
   ],
-  "scene": "854b4c8bb11a286a"
+  "scene": "83527aa2236b2fef"
  },
  "timing-ptp.yaml physical": {
   "positions": [
