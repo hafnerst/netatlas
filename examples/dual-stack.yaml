@@ -4,18 +4,21 @@
 # and the screens have IPv6 only. All addresses are documentation or private
 # ones. What differs between the families:
 #
-#   addresses   IPv4: private inside, by DHCP. IPv6: public everywhere; the
-#               staff form theirs from the firewall's advertisements (SLAAC),
-#               the screens get them by DHCPv6. The default gateway comes
-#               from DHCP in IPv4, from the advertisement alone in IPv6.
+#   addresses   IPv4: private inside, by DHCP. IPv6: public everywhere; pc1
+#               forms its own from the firewall's advertisements (SLAAC), the
+#               screens get theirs by DHCPv6. (pc2 has fixed addresses.) The
+#               default gateway comes from DHCP in IPv4, from the
+#               advertisement alone in IPv6.
 #   NAT         IPv4 only. From outside the website is the firewall's address
 #               and a port forward (nat-2); in IPv6 it is its own address.
 #   names       www.company.example has an A and an AAAA record, and they
-#               name different machines: the firewall, and the server.
+#               name different machines: the firewall, and the server. So
+#               inside, the name works over IPv6 only: over IPv4 it leads to
+#               the firewall itself, which refuses (pc2 uses the address).
 #   protection  No NAT hides a PC in IPv6: only the rules keep it closed.
-#   start       An IPv6 address is used once the device knows that nobody
-#               else has it (one second): what starts 3 s after the
-#               simulation still finds none. So start the applications later.
+#   start       Interfaces need up to 3 s to come up, and an IPv6 address one
+#               more, until it is known that nobody else has it: start the
+#               IPv6 applications from second 4 on.
 #
 # A rule for one family doesn't cover the other. So cm-1 to cm-8 are four
 # pairs that say the same. To try: delete cm-8, and the website is gone over
@@ -468,6 +471,7 @@ devices:
         - {id: news6, name: News over IPv6, profile: tcp_client, peer: news.example.net, port: 443, interval: 20s, ip_version: 6}
     interfaces:
       - {id: eth0, ipv4: dhcp, ipv6: slaac}
+  # fixed addresses, so that the expectations below can name it
   - id: pc2
     type: endpoint
     kind: pc
@@ -538,8 +542,8 @@ links:
   - {id: l-11, a: "screen1:eth0", b: "sw:p4", speed: 1G}
   - {id: l-12, a: "screen2:eth0", b: "sw:p5", speed: 1G}
 
-# The screens have no line in the logical view: their addresses are known at
-# runtime only.
+# pc1 and the screens have no line to a network in the logical view: their
+# addresses are known at runtime only.
 relations:
   - {id: r-news, protocol: https, label: News, endpoints: [pc1, ext-news], direction: unidirectional}
 
