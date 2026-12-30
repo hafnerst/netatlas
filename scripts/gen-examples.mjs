@@ -53,6 +53,7 @@ const CATALOG_ENTRIES = [
   ['remote-sensor-site.yaml', 'wan'],
   ['small-office.yaml', 'campus'],
   ['segmented-plant.yaml', 'industrial'],
+  ['operations-center.yaml', 'security'],
 ];
 const CATALOG = CATALOG_ENTRIES.map(([f]) => f);
 const badCategory = CATALOG_ENTRIES.filter(([, c]) => !CATEGORIES.some((x) => x.id === c)).map(([f]) => f);

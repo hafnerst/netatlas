@@ -1,0 +1,706 @@
+# NetAtlas example: an operations center with three separate networks
+#
+# Restricted, Internal and Public information are networks of different
+# confidentiality, each with its own switch, PCs and servers. Two
+# Security gateways join them in pairs; Restricted and Public information
+# have no connection. Only Internal reaches a private cloud, by IPsec.
+#
+# Everything that may cross a gateway:
+#   sg-res   situation reports   Restricted server -> Internal server
+#            weather data        Internal server -> Restricted server
+#   sg-pub   reports for all     Internal server -> public web server
+#            weather data        weather server -> Internal server
+# Both gateways are protocol breaks: nothing passes through. A transfer ends
+# at the gateway (leg 1), and the gateway starts one of its own to the
+# receiver (leg 2). To the next network the server in between sends anew.
+# A gateway answers a ping to its own addresses; it passes none on.
+#
+# What NetAtlas doesn't judge: the confidentiality is a label. A Security
+# gateway is a model of a boundary, no certified product. Contents aren't
+# checked: that a report may leave Restricted is decided by people or by
+# systems that aren't in this model.
+#
+# To the cloud: maps, resource planning and the archive, by HTTPS through
+# the tunnel. The cloud opens nothing towards the center. The gateways have
+# no default route: without the tunnel nothing goes out in clear text.
+# Their rows for IPsec say IPV4 between two exact addresses, as Trace path
+# can't decide a tunnel's packets by ESP; real gateways permit ESP and UDP
+# 500 and 4500 only.
+#
+# To try: Analyze ▾ → Trace path… from res-srv to 10.10.0.1 with tcp/443
+# shows a report's two legs; from res-ws1 the same is refused, since only
+# the server may send. Simulate ▾ → Start simulation… runs the transfers,
+# Simulate → Experiments… the loss of the line to the cloud.
+netatlas: 1
+title: Operations center — three separate networks and a private cloud
+description: |
+  Restricted, Internal and Public information exchange only named transfers,
+  through Security gateways; Internal alone reaches a private cloud by IPsec.
+  Confidentiality is a label here: NetAtlas doesn't judge it or check contents.
+
+groups:
+  - {id: restricted, label: Restricted, kind: zone}
+  - {id: internal, label: Internal, kind: zone}
+  - {id: public-info, label: Public information, kind: zone}
+  - {id: provider, label: Internet, kind: provider}
+  - {id: cloud, label: Private cloud, kind: cloud}
+
+networks:
+  - {id: net-restricted, label: Restricted, cidr: 10.10.0.0/24, vlan: 10}
+  - {id: net-internal, label: Internal, cidr: 10.20.0.0/24, vlan: 20}
+  - {id: net-public, label: Public information, cidr: 10.30.0.0/24, vlan: 30}
+  - {id: net-cloud, label: Private cloud, cidr: 10.80.0.0/24, vlan: 80}
+
+devices:
+  # Restricted: the situation is put together here
+  - id: res-ws1
+    type: endpoint
+    kind: pc
+    group: restricted
+    services:
+      applications:
+        - {id: work, name: Situation picture, profile: tcp_client, peer: res-srv/situation, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.10.0.11/24}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.10.0.1, name: Internal}
+  - id: res-ws2
+    type: endpoint
+    kind: pc
+    group: restricted
+    services:
+      applications:
+        - {id: work, name: Situation picture, profile: tcp_client, peer: res-srv/situation, interval: 10s}
+    interfaces:
+      - {id: eth0, ip: 10.10.0.12/24}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.10.0.1, name: Internal}
+  - id: res-srv
+    type: server
+    group: restricted
+    services:
+      applications:
+        - {id: situation, name: Situation picture, profile: tcp_server, port: 443}
+        - id: report
+          name: Situation report for Internal
+          profile: tcp_client
+          peer: 10.10.0.1
+          port: 443
+          interval: 20s
+          start: simulation_start
+    interfaces:
+      - {id: eth0, ip: 10.10.0.20/24}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.10.0.1, name: Internal}
+  - id: res-sw
+    type: switch
+    group: restricted
+    igmp_mld_snooping: {10: enabled}
+    interfaces:
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 10}
+      - {id: p3, vlans: 10}
+      - {id: p4, vlans: 10}
+  # between Restricted and Internal
+  - id: sg-res
+    type: security_gateway
+    services:
+      separation:
+        implementation: protocol_break
+        domains:
+          - {name: Restricted, interfaces: [res0]}
+          - {name: Internal, interfaces: [int0]}
+        directions:
+          - {from: Restricted, to: Internal}
+          - {from: Internal, to: Restricted}
+        profiles:
+          - id: reports
+            type: https
+            listen: {interface: res0, port: 443}
+            forward: {address: 10.20.0.20, port: 443}
+          - id: weather
+            type: https
+            listen: {interface: int0, port: 443}
+            forward: {address: 10.10.0.20, port: 443}
+        rules:
+          - id: reports-rule
+            description: Situation reports, from the Restricted server only
+            from: Restricted
+            to: Internal
+            source: 10.10.0.20
+            destination: 10.20.0.20
+            protocol: tcp
+            ports: "443"
+            profile: reports
+          - id: weather-rule
+            description: Weather data, from the Internal server only
+            from: Internal
+            to: Restricted
+            source: 10.20.0.20
+            destination: 10.10.0.20
+            protocol: tcp
+            ports: "443"
+            profile: weather
+    interfaces:
+      - {id: res0, ip: 10.10.0.1/24}
+      - {id: int0, ip: 10.20.0.1/24}
+  # Internal: planning, and the only way to the private cloud
+  - id: int-ws1
+    type: endpoint
+    kind: pc
+    group: internal
+    services:
+      applications:
+        - {id: work, name: Planning files, profile: tcp_client, peer: int-srv/files, interval: 10s, start: simulation_start}
+        - {id: maps, name: Maps from the cloud, profile: tcp_client, peer: cl-maps/web, interval: 10s, start: simulation_start}
+        - {id: plan, name: Resource planning in the cloud, profile: tcp_client, peer: cl-plan/web, interval: 10s}
+    interfaces:
+      - {id: eth0, ip: 10.20.0.11/24}
+    routes:
+      - {prefix: 10.10.0.0/24, via: 10.20.0.1, name: Restricted}
+      - {prefix: 10.30.0.0/24, via: 10.20.0.2, name: Public information (the gateway forwards nothing)}
+      - {prefix: 10.80.0.0/24, via: 10.20.0.3, name: the private cloud}
+  - id: int-srv
+    type: server
+    group: internal
+    services:
+      applications:
+        - {id: files, name: Planning files, profile: tcp_server, port: 443}
+        - id: weather-on
+          name: Weather data for Restricted
+          profile: tcp_client
+          peer: 10.20.0.1
+          port: 443
+          interval: 20s
+          start: simulation_start
+        - id: notice
+          name: Situation report for the public
+          profile: tcp_client
+          peer: 10.20.0.2
+          port: 443
+          interval: 20s
+          start: simulation_start
+        - id: archive
+          name: Archive copy to the cloud
+          profile: tcp_client
+          peer: cl-archive/intake
+          interval: 30s
+          start: simulation_start
+    interfaces:
+      - {id: eth0, ip: 10.20.0.20/24}
+    routes:
+      - {prefix: 10.10.0.0/24, via: 10.20.0.1, name: Restricted}
+      - {prefix: 10.30.0.0/24, via: 10.20.0.2, name: Public information (the gateway forwards nothing)}
+      - {prefix: 10.80.0.0/24, via: 10.20.0.3, name: the private cloud}
+  - id: int-sw
+    type: switch
+    group: internal
+    igmp_mld_snooping: {20: enabled}
+    interfaces:
+      - {id: p1, vlans: 20}
+      - {id: p2, vlans: 20}
+      - {id: p3, vlans: 20}
+      - {id: p4, vlans: 20}
+      - {id: p5, vlans: 20}
+  # between Internal and Public information
+  - id: sg-pub
+    type: security_gateway
+    services:
+      separation:
+        implementation: protocol_break
+        domains:
+          - {name: Internal, interfaces: [int0]}
+          - {name: Public information, interfaces: [pub0]}
+        directions:
+          - {from: Internal, to: Public information}
+          - {from: Public information, to: Internal}
+        profiles:
+          - id: notices
+            type: https
+            listen: {interface: int0, port: 443}
+            forward: {address: 10.30.0.20, port: 443}
+          - id: weather
+            type: https
+            listen: {interface: pub0, port: 443}
+            forward: {address: 10.20.0.20, port: 443}
+        rules:
+          - id: notices-rule
+            description: "Situation reports for the public, from the Internal server only"
+            from: Internal
+            to: Public information
+            source: 10.20.0.20
+            destination: 10.30.0.20
+            protocol: tcp
+            ports: "443"
+            profile: notices
+          - id: weather-rule
+            description: Weather data, from the weather server only
+            from: Public information
+            to: Internal
+            source: 10.30.0.30
+            destination: 10.20.0.20
+            protocol: tcp
+            ports: "443"
+            profile: weather
+    interfaces:
+      - {id: int0, ip: 10.20.0.2/24}
+      - {id: pub0, ip: 10.30.0.1/24}
+  # Public information: what anybody may read
+  - id: pub-ws
+    type: endpoint
+    kind: pc
+    group: public-info
+    services:
+      applications:
+        - {id: read, name: Public reports, profile: tcp_client, peer: pub-web/site, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.11/24}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.30.0.1, name: Internal}
+      - {prefix: 10.10.0.0/24, via: 10.30.0.1, name: Restricted (the gateway forwards nothing)}
+  - id: pub-web
+    type: server
+    group: public-info
+    services:
+      applications:
+        - {id: site, name: Public reports, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.20/24}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.30.0.1, name: Internal}
+      - {prefix: 10.10.0.0/24, via: 10.30.0.1, name: Restricted (the gateway forwards nothing)}
+  - id: pub-weather
+    type: server
+    group: public-info
+    services:
+      applications:
+        - id: weather
+          name: Weather data for Internal
+          profile: tcp_client
+          peer: 10.30.0.1
+          port: 443
+          interval: 20s
+          start: simulation_start
+    interfaces:
+      - {id: eth0, ip: 10.30.0.30/24}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.30.0.1, name: Internal}
+      - {prefix: 10.10.0.0/24, via: 10.30.0.1, name: Restricted (the gateway forwards nothing)}
+  - id: pub-sw
+    type: switch
+    group: public-info
+    igmp_mld_snooping: {30: enabled}
+    interfaces:
+      - {id: p1, vlans: 30}
+      - {id: p2, vlans: 30}
+      - {id: p3, vlans: 30}
+      - {id: p4, vlans: 30}
+  # the way to the private cloud: IPsec between two VPN gateways
+  - id: int-vpn
+    type: vpn_gateway
+    role: border
+    group: internal
+    services:
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [st0]
+        protected: [10.20.0.0/24]
+        ipsec:
+          peers:
+            - name: private-cloud
+              tunnel: st0
+              ike_version: 2
+              auth: psk
+              psk: "vault:vpn/private-cloud#psk"
+              local_id: 198.51.100.2
+              remote_id: 203.0.113.2
+              local_subnets: [10.20.0.0/24]
+              remote_subnets: [10.80.0.0/24]
+              encryption: aes-256-gcm
+              integrity: sha-384
+              dh_group: 20
+              pfs: 20
+              initiate: start
+    interfaces:
+      - {id: wan, ip: 198.51.100.2/30, description: internet line}
+      - {id: lan, ip: 10.20.0.3/24}
+    logical_interfaces:
+      - {id: st0, type: tunnel, ip: 169.254.80.1/30, mtu: 1400, tcp_mss: 1360, source: wan, destination: 203.0.113.2}
+    routes:
+      - {prefix: 203.0.113.2/32, via: 198.51.100.1, name: the other gateway}
+      - {prefix: 10.80.0.0/24, via: 169.254.80.2, name: "the private cloud, through IPsec only"}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      zones:
+        - {name: WAN, interfaces: [wan]}
+        - {name: LAN, interfaces: [lan]}
+        - {name: VPN, interfaces: [st0]}
+      filter_groups:
+        - {name: through-vpn, kind: forward}
+        - {name: to-gateway, kind: input, default_action: deny}
+        - {name: from-gateway, kind: output, default_action: deny}
+    communication_matrix:
+      - id: cm-1
+        s-host: net-internal
+        s-ip: 10.20.0.0/24
+        s-port: ANY
+        d-host: cl-maps
+        d-ip: 10.80.0.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: LAN
+        egress: VPN
+        description: maps
+        filter-group: through-vpn
+        source: Center rules
+      - id: cm-2
+        s-host: net-internal
+        s-ip: 10.20.0.0/24
+        s-port: ANY
+        d-host: cl-plan
+        d-ip: 10.80.0.20/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: LAN
+        egress: VPN
+        description: resource planning
+        filter-group: through-vpn
+        source: Center rules
+      - id: cm-3
+        s-host: int-srv
+        s-ip: 10.20.0.20/32
+        s-port: ANY
+        d-host: cl-archive
+        d-ip: 10.80.0.30/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: LAN
+        egress: VPN
+        description: the server's archive copy
+        filter-group: through-vpn
+        source: Center rules
+      - id: cm-4
+        s-host: cl-vpn
+        s-ip: 203.0.113.2/32
+        d-host: int-vpn
+        d-ip: 198.51.100.2/32
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IPsec (IKE and ESP) from the other gateway
+        filter-group: to-gateway
+        source: Center rules
+      - id: cm-5
+        s-host: int-vpn
+        s-ip: 198.51.100.2/32
+        d-host: cl-vpn
+        d-ip: 203.0.113.2/32
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: IPsec (IKE and ESP) to the other gateway
+        filter-group: from-gateway
+        source: Center rules
+  - id: inet
+    label: Internet
+    type: router
+    group: provider
+    role: provider
+    interfaces:
+      - {id: center, ip: 198.51.100.1/30}
+      - {id: cloud, ip: 203.0.113.1/30}
+  - id: cl-vpn
+    type: vpn_gateway
+    role: border
+    group: cloud
+    services:
+      vpn:
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [st0]
+        protected: [10.80.0.0/24]
+        ipsec:
+          peers:
+            - name: operations-center
+              tunnel: st0
+              ike_version: 2
+              auth: psk
+              psk: "vault:vpn/private-cloud#psk"
+              local_id: 203.0.113.2
+              remote_id: 198.51.100.2
+              local_subnets: [10.80.0.0/24]
+              remote_subnets: [10.20.0.0/24]
+              encryption: aes-256-gcm
+              integrity: sha-384
+              dh_group: 20
+              pfs: 20
+              initiate: respond
+    interfaces:
+      - {id: wan, ip: 203.0.113.2/30, description: internet line}
+      - {id: lan, description: to the hypervisor}
+    logical_interfaces:
+      - {id: lan.80, type: virtual, vlan: 80, ip: 10.80.0.1/24}
+      - {id: st0, type: tunnel, ip: 169.254.80.2/30, mtu: 1400, tcp_mss: 1360, source: wan, destination: 198.51.100.2}
+    routes:
+      - {prefix: 198.51.100.2/32, via: 203.0.113.1, name: the other gateway}
+      - {prefix: 10.20.0.0/24, via: 169.254.80.1, name: "the Internal network, through IPsec only"}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      zones:
+        - {name: WAN, interfaces: [wan]}
+        - {name: LAN, interfaces: [lan.80]}
+        - {name: VPN, interfaces: [st0]}
+      filter_groups:
+        - {name: through-vpn, kind: forward}
+        - {name: to-gateway, kind: input, default_action: deny}
+        - {name: from-gateway, kind: output, default_action: deny}
+    communication_matrix:
+      - id: cm-6
+        s-host: net-internal
+        s-ip: 10.20.0.0/24
+        s-port: ANY
+        d-host: cl-maps
+        d-ip: 10.80.0.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: "ipsec:operations-center"
+        egress: LAN
+        description: maps
+        filter-group: through-vpn
+        source: Center rules
+      - id: cm-7
+        s-host: net-internal
+        s-ip: 10.20.0.0/24
+        s-port: ANY
+        d-host: cl-plan
+        d-ip: 10.80.0.20/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: "ipsec:operations-center"
+        egress: LAN
+        description: resource planning
+        filter-group: through-vpn
+        source: Center rules
+      - id: cm-8
+        s-host: int-srv
+        s-ip: 10.20.0.20/32
+        s-port: ANY
+        d-host: cl-archive
+        d-ip: 10.80.0.30/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: "ipsec:operations-center"
+        egress: LAN
+        description: the server's archive copy
+        filter-group: through-vpn
+        source: Center rules
+      - id: cm-9
+        s-host: int-vpn
+        s-ip: 198.51.100.2/32
+        d-host: cl-vpn
+        d-ip: 203.0.113.2/32
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: WAN
+        egress: ANY
+        description: IPsec (IKE and ESP) from the other gateway
+        filter-group: to-gateway
+        source: Center rules
+      - id: cm-10
+        s-host: cl-vpn
+        s-ip: 203.0.113.2/32
+        d-host: int-vpn
+        d-ip: 198.51.100.2/32
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: IPsec (IKE and ESP) to the other gateway
+        filter-group: from-gateway
+        source: Center rules
+  - id: cl-host
+    label: cl-host (hypervisor)
+    type: server
+    group: cloud
+    services:
+      hypervisor:
+        platform: kvm
+        vswitches:
+          - name: br0
+            type: standard
+            uplinks: [eth0]
+            teaming: active_standby
+            port_groups:
+              - {name: Services, vlans: 80}
+    interfaces: [eth0]
+  # an MTU of 1400: their answers fit into the tunnel
+  - id: cl-maps
+    type: vm
+    host: cl-host
+    services:
+      applications:
+        - {id: web, name: Maps, profile: tcp_server, port: 443}
+    logical_interfaces:
+      - {id: eth0, type: vnic, port_group: Services, mac: "52:54:00:80:00:10", ip: 10.80.0.10/24, mtu: 1400}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.80.0.1, name: the Internal network}
+  - id: cl-plan
+    type: vm
+    host: cl-host
+    services:
+      applications:
+        - {id: web, name: Resource planning, profile: tcp_server, port: 443}
+    logical_interfaces:
+      - {id: eth0, type: vnic, port_group: Services, mac: "52:54:00:80:00:20", ip: 10.80.0.20/24, mtu: 1400}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.80.0.1, name: the Internal network}
+  - id: cl-archive
+    type: vm
+    host: cl-host
+    services:
+      applications:
+        - {id: intake, name: Archive, profile: tcp_server, port: 443}
+    logical_interfaces:
+      - {id: eth0, type: vnic, port_group: Services, mac: "52:54:00:80:00:30", ip: 10.80.0.30/24, mtu: 1400}
+    routes:
+      - {prefix: 10.20.0.0/24, via: 10.80.0.1, name: the Internal network}
+
+links:
+  - {id: l-1, a: "res-ws1:eth0", b: "res-sw:p1", speed: 1G}
+  - {id: l-2, a: "res-ws2:eth0", b: "res-sw:p2", speed: 1G}
+  - {id: l-3, a: "res-srv:eth0", b: "res-sw:p3", speed: 1G}
+  - {id: l-4, a: "res-sw:p4", b: "sg-res:res0", speed: 1G}
+  - {id: l-5, a: "sg-res:int0", b: "int-sw:p1", speed: 1G}
+  - {id: l-6, a: "int-ws1:eth0", b: "int-sw:p2", speed: 1G}
+  - {id: l-7, a: "int-srv:eth0", b: "int-sw:p3", speed: 1G}
+  - {id: l-8, a: "int-sw:p4", b: "sg-pub:int0", speed: 1G}
+  - {id: l-9, a: "int-sw:p5", b: "int-vpn:lan", speed: 1G}
+  - {id: l-10, a: "sg-pub:pub0", b: "pub-sw:p1", speed: 1G}
+  - {id: l-11, a: "pub-ws:eth0", b: "pub-sw:p2", speed: 1G}
+  - {id: l-12, a: "pub-web:eth0", b: "pub-sw:p3", speed: 1G}
+  - {id: l-13, a: "pub-weather:eth0", b: "pub-sw:p4", speed: 1G}
+  - {id: l-line, a: "int-vpn:wan", b: "inet:center", speed: 1G}
+  - {id: l-15, a: "inet:cloud", b: "cl-vpn:wan", speed: 1G}
+  - {id: l-16, a: "cl-vpn:lan", b: "cl-host:eth0", speed: 1G}
+
+# the tunnel, and the two legs of each transfer
+relations:
+  - {id: cloud-tunnel, protocol: ipsec, label: IPsec, endpoints: ["int-vpn:st0", "cl-vpn:st0"], over: [l-line, l-15]}
+  - {id: report-1, protocol: https, label: Reports (leg 1), endpoints: [res-srv, sg-res], direction: unidirectional}
+  - {id: report-2, protocol: https, label: Reports (leg 2), endpoints: [sg-res, int-srv], direction: unidirectional}
+  - {id: weather-3, protocol: https, label: Weather (leg 1), endpoints: [int-srv, sg-res], direction: unidirectional}
+  - {id: weather-4, protocol: https, label: Weather (leg 2), endpoints: [sg-res, res-srv], direction: unidirectional}
+  - {id: notice-1, protocol: https, label: Public reports (leg 1), endpoints: [int-srv, sg-pub], direction: unidirectional}
+  - {id: notice-2, protocol: https, label: Public reports (leg 2), endpoints: [sg-pub, pub-web], direction: unidirectional}
+  - {id: weather-1, protocol: https, label: Weather (leg 1), endpoints: [pub-weather, sg-pub], direction: unidirectional}
+  - {id: weather-2, protocol: https, label: Weather (leg 2), endpoints: [sg-pub, int-srv], direction: unidirectional}
+
+# What the separation promises. A blocked one names the device that has to
+# refuse it (boundary): a missing route wouldn't count.
+expectations:
+  - {id: report-out, name: Reports leave Restricted, expect: available, from: res-srv/report}
+  - {id: weather-in, name: Weather data reaches Restricted, expect: available, from: int-srv/weather-on}
+  - {id: notice-out, name: Reports reach the public web server, expect: available, from: int-srv/notice}
+  - {id: weather-first, name: Weather data reaches Internal, expect: available, from: pub-weather/weather}
+  - {id: maps, name: Internal reaches the maps in the cloud, expect: available, from: int-ws1/maps}
+  - {id: plan, name: Internal plans in the cloud, expect: available, from: int-ws1/plan}
+  - {id: archive, name: The Internal server fills the archive, expect: available, from: int-srv/archive}
+  - id: ws-no-report
+    name: A Restricted workstation can't send reports
+    expect: blocked
+    from: res-ws1
+    to: "sg-res:res0"
+    service: tcp/443
+    enforce: boundary
+    boundary: sg-res
+  - id: no-direct
+    name: Internal can't open Restricted directly
+    expect: blocked
+    from: int-ws1
+    to: res-srv/situation
+    enforce: boundary
+    boundary: sg-res
+  - id: public-no-internal
+    name: Public information can't open Internal
+    expect: blocked
+    from: pub-ws
+    to: int-srv/files
+    enforce: boundary
+    boundary: sg-pub
+  - id: public-no-restricted
+    name: Public information can't reach Restricted
+    expect: blocked
+    from: pub-ws
+    to: res-srv/situation
+    enforce: boundary
+    boundary: sg-pub
+  - id: cloud-no-internal
+    name: The cloud can't open Internal
+    expect: blocked
+    from: cl-maps
+    to: int-srv/files
+    enforce: boundary
+    boundary: cl-vpn
+  - id: ws-no-archive
+    name: A workstation can't reach the archive
+    expect: blocked
+    from: int-ws1
+    to: cl-archive/intake
+    enforce: boundary
+    boundary: int-vpn
+  - {id: line-lost-maps, name: Without the line there are no maps, expect: blocked, from: int-ws1/maps, failure: [l-line]}
+  - {id: line-lost-local, name: Internal works on without the cloud, expect: available, from: int-ws1/work, failure: [l-line]}
+  - {id: line-lost-report, name: Reports go on without the cloud, expect: available, from: res-srv/report, failure: [l-line]}
+
+# The line to the cloud fails for 60 s: no maps, but local work and the
+# transfers between the networks go on. Then the tunnel comes back.
+experiments:
+  - id: cloud-line-lost
+    name: The line to the cloud fails
+    duration: 180s
+    settle: 60s
+    actions:
+      - {id: work, at: 0s, do: send, target: int-ws1, to: int-srv/files, count: 16, interval: 10s}
+      - {id: report, at: 0s, do: send, target: res-srv, to: "sg-res:res0", service: tcp/443, count: 16, interval: 10s}
+      - {id: weather, at: 0s, do: send, target: pub-weather, to: "sg-pub:pub0", service: tcp/443, count: 16, interval: 10s}
+      - {id: line, at: 20s, do: fail, target: l-line}
+      - {at: 60s, after: line, do: restore, target: l-line}
+    observe:
+      - {at: 15s, of: reach, target: int-ws1, to: cl-maps/web, expect: available}
+      - {at: 30s, after: line, of: reach, target: int-ws1, to: cl-maps/web, expect: unavailable}
+      - {at: 30s, after: line, of: reach, target: int-ws1, to: int-srv/files, expect: available}
+      - {at: 30s, after: line, of: reach, target: res-srv, to: "sg-res:res0", service: tcp/443, expect: available}
+      - {at: 70s, after: line, within: 60s, of: reach, target: int-ws1, to: cl-maps/web, expect: available}
+      - {of: send, target: work, expect: delivered}
+      - {of: send, target: report, expect: delivered}
+      - {of: send, target: weather, expect: delivered}
+
+views:
+  - id: transfers
+    name: The transfers between the networks
+    view: logical
+    devices: [res-srv, sg-res, int-srv, sg-pub, pub-web, pub-weather]
+    options: {networks: false, routes: false}
