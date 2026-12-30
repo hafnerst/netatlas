@@ -1,0 +1,332 @@
+# NetAtlas example: live video in a concert hall, sent by multicast.
+#
+# Two stage cameras send their picture once each, to a group address. Whoever
+# wants a picture joins its group, and the network copies the stream only
+# where the paths to the receivers part:
+#
+#   239.10.10.1  the wide shot   cam-wide    vision desk, recorder, foyer screen
+#   239.10.10.2  the close shot  cam-close   vision desk only
+#
+# The screen at the bar has joined nothing at the start: it comes and goes.
+#
+# Between the networks PIM (sparse mode) builds the paths. The rendezvous
+# point is r-hall's loopback, 10.70.255.1: a receiver's router first asks
+# there, then takes the shortest path to the camera. The four routers stand in
+# a ring and OSPF chooses the way; the cable between r-control and r-foyer has
+# a higher cost and is the spare one.
+#
+# Inside a network IGMP does the rest. The router is the querier: it asks
+# regularly who wants which group (here every 20 s), and the receivers answer.
+# The switches listen (IGMP snooping) and learn two kinds of ports: where the
+# router is, and where a member of a group is. A stream goes to these ports
+# only. Three places to look at in the foyer:
+#   tickets   is on the same switch and in the same VLAN as screen-foyer, but
+#             has joined nothing: its port gets no stream
+#   sw-bar    gets the wide shot from sw-foyer only while screen-bar is a
+#             member, and for a few seconds after it leaves, until the router
+#             has asked whether anyone is left
+#   the close shot  has no member in the foyer, so it never gets there; in the
+#             simulation it keeps reaching r-hall, the rendezvous point,
+#             and stops there
+#
+# Simulate ▾ → Start simulation… shows the streams. They reach the receivers
+# after about 45 s, once OSPF knows the ways. Network events → Join
+# multicast group and Leave multicast group, with screen-bar and 239.10.10.1,
+# let the screen at the bar come and go; the experiment "The screen at the bar
+# joins and leaves" does that and counts what arrives. The second experiment
+# cuts the foyer's cable, and the wide shot comes back by the spare way.
+# The desk steers the cameras by ordinary connections; start them, once the
+# streams arrive, with Start application (desk/steer, desk/steer-close).
+#
+# The simulation sends one packet per second and stream to show the way; a
+# real stream has hundreds, and its bandwidth isn't modeled here. Multicast has
+# no receipt: that nothing got lost on the way is not checked by anyone. Any
+# host may join any group; who may see a picture is not decided here.
+netatlas: 1
+title: Multicast video — live pictures in a concert hall, only where wanted
+description: |
+  Two stage cameras send by multicast across four routers (PIM sparse mode,
+  OSPF) to a vision desk, a recorder and the foyer's screens. IGMP snooping
+  keeps the streams away from every port without a member.
+
+groups:
+  - {id: stage, label: Stage, kind: room}
+  - {id: machine-room, label: Machine room, kind: room}
+  - {id: control-room, label: Control room, kind: room}
+  - {id: foyer, label: Foyer and bar, kind: room}
+
+networks:
+  - {id: net-stage, label: Stage, cidr: 10.70.10.0/24, vlan: 10}
+  - {id: net-control, label: Control room, cidr: 10.70.20.0/24, vlan: 20}
+  - {id: net-foyer, label: Foyer, cidr: 10.70.30.0/24, vlan: 30}
+
+devices:
+  - id: r-stage
+    label: r-stage (router)
+    type: router
+    group: machine-room
+    tier: 1
+    simulation: {igmp_query_interval: 20}
+    protocols:
+      ospf: {router_id: 10.70.255.2}
+      pim: {mode: sparse, rp: 10.70.255.1}
+    interfaces:
+      - {id: lan, ip: 10.70.10.1/24}
+      - {id: hall, ip: 10.70.0.2/30}
+      - {id: control, ip: 10.70.0.5/30}
+  - id: r-hall
+    label: r-hall (router, rendezvous point)
+    type: router
+    group: machine-room
+    tier: 2
+    protocols:
+      ospf: {router_id: 10.70.255.1}
+      pim: {mode: sparse, rp: 10.70.255.1}
+    interfaces:
+      - {id: stage, ip: 10.70.0.1/30}
+      - {id: foyer, ip: 10.70.0.9/30}
+    logical_interfaces:
+      - {id: Lo0, type: loopback, ip: 10.70.255.1/32}
+  - id: r-control
+    label: r-control (router)
+    type: router
+    group: machine-room
+    tier: 2
+    simulation: {igmp_query_interval: 20}
+    protocols:
+      ospf: {router_id: 10.70.255.3}
+      pim: {mode: sparse, rp: 10.70.255.1}
+    interfaces:
+      - {id: lan, ip: 10.70.20.1/24}
+      - {id: stage, ip: 10.70.0.6/30}
+      - {id: foyer, ip: 10.70.0.13/30}
+  - id: r-foyer
+    label: r-foyer (router)
+    type: router
+    group: machine-room
+    tier: 3
+    simulation: {igmp_query_interval: 20}
+    protocols:
+      ospf: {router_id: 10.70.255.4}
+      pim: {mode: sparse, rp: 10.70.255.1}
+    interfaces:
+      - {id: lan, ip: 10.70.30.1/24}
+      - {id: hall, ip: 10.70.0.10/30}
+      - {id: control, ip: 10.70.0.14/30}
+  - id: sw-stage
+    label: switch stage
+    type: switch
+    group: stage
+    tier: 0
+    igmp_mld_snooping: {10: enabled}
+    interfaces:
+      - {id: up, vlans: 10, description: r-stage}
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 10}
+  - id: cam-wide
+    label: cam-wide (wide shot)
+    type: endpoint
+    kind: camera
+    group: stage
+    tier: 0
+    services:
+      applications:
+        - {id: remote, name: Remote control, profile: tcp_server, port: 8080}
+    interfaces:
+      - id: eth0
+        ip: 10.70.10.11/24
+        multicast:
+          streams:
+            - {group: 239.10.10.1, port: 5004, interval: 1s}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.10.1, name: default gateway}
+  - id: cam-close
+    label: cam-close (close shot)
+    type: endpoint
+    kind: camera
+    group: stage
+    tier: 0
+    services:
+      applications:
+        - {id: remote, name: Remote control, profile: tcp_server, port: 8080}
+    interfaces:
+      - id: eth0
+        ip: 10.70.10.12/24
+        multicast:
+          streams:
+            - {group: 239.10.10.2, port: 5004, interval: 1s}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.10.1, name: default gateway}
+  - id: sw-control
+    label: switch control room
+    type: switch
+    group: control-room
+    tier: 3
+    igmp_mld_snooping: {20: enabled}
+    interfaces:
+      - {id: up, vlans: 20, description: r-control}
+      - {id: p1, vlans: 20}
+      - {id: p2, vlans: 20}
+  - id: desk
+    label: desk (vision desk)
+    type: endpoint
+    kind: pc
+    group: control-room
+    tier: 4
+    services:
+      applications:
+        - {id: steer, name: Steer the wide camera, profile: tcp_client, peer: cam-wide/remote, interval: 20s}
+        - id: steer-close
+          name: Steer the close camera
+          profile: tcp_client
+          peer: cam-close/remote
+          interval: 20s
+    interfaces:
+      - {id: eth0, ip: 10.70.20.11/24, multicast: {join: [239.10.10.1, 239.10.10.2]}}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.20.1, name: default gateway}
+  - id: recorder
+    label: recorder (records the wide shot)
+    type: server
+    group: control-room
+    tier: 4
+    interfaces:
+      - {id: eth0, ip: 10.70.20.12/24, multicast: {join: [239.10.10.1]}}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.20.1, name: default gateway}
+  - id: sw-foyer
+    label: switch foyer
+    type: switch
+    group: foyer
+    tier: 4
+    igmp_mld_snooping: {30: enabled}
+    interfaces:
+      - {id: up, vlans: 30, description: r-foyer}
+      - {id: p1, vlans: 30}
+      - {id: p2, vlans: 30}
+      - {id: bar, vlans: 30, description: the switch at the bar}
+  - id: screen-foyer
+    label: screen-foyer (always on)
+    type: endpoint
+    kind: media
+    group: foyer
+    tier: 5
+    interfaces:
+      - {id: eth0, ip: 10.70.30.11/24, multicast: {join: [239.10.10.1]}}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.30.1, name: default gateway}
+  - id: tickets
+    label: tickets (ticket desk, no video)
+    type: endpoint
+    kind: pc
+    group: foyer
+    tier: 5
+    interfaces:
+      - {id: eth0, ip: 10.70.30.21/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.30.1, name: default gateway}
+  - id: sw-bar
+    label: switch bar
+    type: switch
+    group: foyer
+    tier: 5
+    igmp_mld_snooping: {30: enabled}
+    interfaces:
+      - {id: up, vlans: 30, description: the switch in the foyer}
+      - {id: p1, vlans: 30}
+  - id: screen-bar
+    label: screen-bar (comes and goes)
+    type: endpoint
+    kind: media
+    group: foyer
+    tier: 6
+    interfaces:
+      - {id: eth0, ip: 10.70.30.12/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.70.30.1, name: default gateway}
+
+links:
+  - {id: l-cam-wide, a: "sw-stage:p1", b: "cam-wide:eth0", speed: 1G}
+  - {id: l-cam-close, a: "sw-stage:p2", b: "cam-close:eth0", speed: 1G}
+  - {id: l-stage, a: "sw-stage:up", b: "r-stage:lan", speed: 1G}
+  - {id: l-stage-hall, a: "r-stage:hall", b: "r-hall:stage", medium: fiber, speed: 10G}
+  - {id: l-stage-control, a: "r-stage:control", b: "r-control:stage", medium: fiber, speed: 10G}
+  - {id: l-hall-foyer, a: "r-hall:foyer", b: "r-foyer:hall", medium: fiber, speed: 10G}
+  - {id: l-spare, a: "r-control:foyer", b: "r-foyer:control", medium: fiber, speed: 10G, label: spare}
+  - {id: l-control, a: "r-control:lan", b: "sw-control:up", speed: 1G}
+  - {id: l-desk, a: "sw-control:p1", b: "desk:eth0", speed: 1G}
+  - {id: l-recorder, a: "sw-control:p2", b: "recorder:eth0", speed: 1G}
+  - {id: l-foyer, a: "r-foyer:lan", b: "sw-foyer:up", speed: 1G}
+  - {id: l-screen-foyer, a: "sw-foyer:p1", b: "screen-foyer:eth0", speed: 1G}
+  - {id: l-tickets, a: "sw-foyer:p2", b: "tickets:eth0", speed: 1G}
+  - {id: l-bar, a: "sw-foyer:bar", b: "sw-bar:up", speed: 1G}
+  - {id: l-screen-bar, a: "sw-bar:p1", b: "screen-bar:eth0", speed: 1G}
+
+relations:
+  - {id: ospf-stage-hall, protocol: ospf, endpoints: ["r-stage:hall", "r-hall:stage"], over: l-stage-hall, attrs: {area: 0, cost: 10}}
+  - id: ospf-stage-control
+    protocol: ospf
+    endpoints: ["r-stage:control", "r-control:stage"]
+    over: l-stage-control
+    attrs: {area: 0, cost: 10}
+  - {id: ospf-hall-foyer, protocol: ospf, endpoints: ["r-hall:foyer", "r-foyer:hall"], over: l-hall-foyer, attrs: {area: 0, cost: 10}}
+  - id: ospf-spare
+    protocol: ospf
+    label: spare
+    endpoints: ["r-control:foyer", "r-foyer:control"]
+    over: l-spare
+    attrs: {area: 0, cost: 100}
+  - {id: pim-stage-hall, protocol: pim, endpoints: ["r-stage:hall", "r-hall:stage"], over: l-stage-hall}
+  - {id: pim-stage-control, protocol: pim, endpoints: ["r-stage:control", "r-control:stage"], over: l-stage-control}
+  - {id: pim-hall-foyer, protocol: pim, endpoints: ["r-hall:foyer", "r-foyer:hall"], over: l-hall-foyer}
+  - {id: pim-spare, protocol: pim, endpoints: ["r-control:foyer", "r-foyer:control"], over: l-spare}
+
+# What expectations can check is the way there and back, which the cameras'
+# remote control uses. Who receives a stream is observed in the experiments.
+expectations:
+  - {id: steer-wide, name: The desk steers the wide camera, expect: available, from: desk/steer}
+  - {id: steer-close, name: The desk steers the close camera, expect: available, from: desk/steer-close}
+  - id: foyer-spare
+    name: The foyer reaches the stage without its main cable
+    expect: available
+    from: screen-foyer
+    to: cam-wide
+    service: icmp
+    failure: [l-hall-foyer]
+
+experiments:
+  - id: bar-joins
+    name: The screen at the bar joins and leaves
+    duration: 150s
+    settle: 60s
+    actions:
+      - {id: steer, at: 0s, do: start_app, target: desk/steer}
+      - {id: join, at: 20s, do: join, target: "screen-bar:eth0", group: 239.10.10.1}
+      - {id: leave, at: 60s, do: leave, target: "screen-bar:eth0", group: 239.10.10.1}
+    observe:
+      - {at: 0s, within: 19s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, expect: received}
+      - {at: 0s, within: 19s, of: receive, target: "screen-bar:eth0", group: 239.10.10.1, expect: not received}
+      - {at: 5s, after: join, within: 30s, of: receive, target: "screen-bar:eth0", group: 239.10.10.1, min: 25, expect: received}
+      - {at: 10s, after: leave, within: 60s, of: receive, target: "screen-bar:eth0", group: 239.10.10.1, expect: not received}
+      - {at: 10s, after: leave, within: 60s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, min: 50, expect: received}
+      - {at: 0s, within: 145s, of: receive, target: "tickets:eth0", group: 239.10.10.1, expect: not received}
+      - {at: 0s, within: 145s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.2, expect: not received}
+      - {at: 0s, within: 145s, of: receive, target: "desk:eth0", group: 239.10.10.2, min: 130, expect: received}
+      - {of: app, target: steer, expect: delivered}
+  - id: foyer-cable
+    name: The foyer's cable fails and the spare takes over
+    duration: 180s
+    settle: 60s
+    actions:
+      - {id: cut, at: 20s, do: fail, target: l-hall-foyer}
+    observe:
+      - {at: 0s, within: 19s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, expect: received}
+      - {at: 90s, after: cut, within: 60s, of: receive, target: "screen-foyer:eth0", group: 239.10.10.1, min: 50, expect: received}
+      - {at: 0s, within: 170s, of: receive, target: "desk:eth0", group: 239.10.10.1, min: 150, expect: received}
+
+# The wide shot's way, and the spare one, without the bar.
+views:
+  - id: wide-shot
+    name: The way of the wide shot
+    view: physical
+    devices: [cam-wide, sw-stage, r-stage, r-hall, r-control, r-foyer, sw-control, desk, recorder, sw-foyer, screen-foyer]
