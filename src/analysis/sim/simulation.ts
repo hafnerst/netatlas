@@ -841,6 +841,11 @@ export class Simulation {
     return this.multicast.memberTable(dev);
   }
 
+  /** Is a group in a device's membership table: a multicast router's, or a host's own? null: it keeps none. */
+  memberKnown(dev: string, group: string): { table: 'router' | 'host'; present: boolean } | null {
+    return this.multicast.memberKnown(dev, group);
+  }
+
   mrouteTable(dev: string): GridTable {
     return this.multicast.mrouteTable(dev);
   }

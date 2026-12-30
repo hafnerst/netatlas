@@ -119,6 +119,46 @@ test('scope: a run of a group runs only it (and what it needs); a step outside i
   assert.match(validate.loadModel(lan + 'experiments:\n  - id: x\n    name: X\n    duration: 10s\n    scope: {group: nowhere}\n    observe:\n      - {of: device, target: src, expect: on}\n').warnings.map((w) => w.message).join(), /"nowhere" is no group of the model/);
 });
 
+test('member: a router’s IGMP / MLD table, by the exact group; a host’s own memberships; a device that keeps neither is indeterminate', () => {
+  const m = model(`netatlas: 1
+title: Members
+devices:
+  - {id: r, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: [10.0.0.1/24, "2001:db8::1/64"]}]}
+  - {id: plain, type: router, interfaces: [{id: lan, ip: 10.0.0.3/24}]}
+  - {id: rx, type: endpoint, interfaces: [{id: e0, ip: [10.0.0.2/24, "2001:db8::2/64"], multicast: {join: [239.1.1.50, "ff0e::50"]}}]}
+  - {id: sw, type: switch, unmanaged: true, interfaces: [p1, p2, p3]}
+links:
+  - {id: l1, a: "r:lan", b: "sw:p1"}
+  - {id: l2, a: "rx:e0", b: "sw:p2"}
+  - {id: l3, a: "plain:lan", b: "sw:p3"}
+experiments:
+  - id: x
+    name: Members
+    duration: 40s
+    actions:
+      - {id: late, at: 20s, do: join, target: "rx:e0", group: 239.1.1.7}
+      - {id: gone, at: 30s, do: leave, target: "rx:e0", group: 239.1.1.7}
+    observe:
+      - {id: router, at: 15s, of: member, target: r, group: 239.1.1.50, expect: present}
+      - {id: router-not-absent, at: 15s, of: member, target: r, group: 239.1.1.50, expect: absent}
+      - {id: router-v6, at: 15s, of: member, target: r, group: "FF0E:0::50", expect: present}
+      - {id: exact, at: 15s, of: member, target: r, group: 239.1.1.5, expect: absent}
+      - {id: before, at: 15s, of: member, target: r, group: 239.1.1.7, expect: absent}
+      - {id: joined, at: 20s, within: 5s, of: member, target: r, group: 239.1.1.7, expect: present}
+      - {id: left, at: 30s, within: 10s, of: member, target: r, group: 239.1.1.7, expect: absent}
+      - {id: host, at: 15s, of: member, target: rx, group: 239.1.1.50, expect: present}
+      - {id: host-exact, at: 15s, of: member, target: rx, group: 239.1.1.5, expect: absent}
+      - {id: switch, at: 15s, of: member, target: sw, group: 239.1.1.50, expect: absent}
+      - {id: no-pim, at: 15s, of: member, target: plain, group: 239.1.1.50, expect: absent}
+`);
+  const r = run(m, 'x');
+  const by = new Map(r.observations.map((o) => [o.obs.id, o]));
+  const outcome = Object.fromEntries(Array.from(by, ([k, o]) => [k, o.outcome]));
+  assert.deepEqual(outcome, { router: 'satisfied', 'router-not-absent': 'violated', 'router-v6': 'satisfied', exact: 'satisfied', before: 'satisfied', joined: 'satisfied', left: 'satisfied', host: 'satisfied', 'host-exact': 'satisfied', switch: 'indeterminate', 'no-pim': 'indeterminate' });
+  assert.match(by.get('router').actual, /^239\.1\.1\.50 recorded at r \(its IGMP \/ MLD membership table\)/);
+  assert.match(by.get('host').actual, /at rx \(its own memberships\)/);
+});
+
 test('the saved expectations as an observation: those the model has (all, or by id), on the run’s state, with what could not be decided — none invented', () => {
   const guard = `netatlas: 1
 title: Guarded
