@@ -71,7 +71,7 @@ test('File menu: New model, Open model…, Save model, Save model as…, Close m
   const outside = header.replace(menu, '');
   for (const gone of ['id="btn-new"', 'id="open"', 'id="btn-save"', 'id="btn-save-as"', 'id="btn-download"', 'id="examples"', '<select']) assert.ok(!outside.includes(gone), gone);
   // the examples are filled in from the embedded files, one entry each, with a place for the "open · modified" state
-  assert.match(app, /const menu = this\.\$\('menu-examples'\);\s+EXAMPLES\.forEach/);
+  assert.match(app, /const menu = this\.\$\('menu-examples'\);\s+const groups = exampleGroups\(\);\s+for \(const g of groups\) \{/);
   assert.match(app, /el\(this\.doc, 'span', \{ class: 'mi-hint mi-state' \}\)/);
   // each by its human title (exampleInfo) with a one-line subtitle
   assert.match(app, /const info = exampleInfo\(ex\);/);
@@ -348,7 +348,7 @@ test('start screen: name, one sentence, three ways to begin; no link row, no lon
   assert.match(start, /<p class="start-note muted small">Your files stay on this computer\.<\/p>/);
   // the picker is filled from the user-facing examples only, by title
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
-  assert.match(app, /for \(const pick of \[this\.\$\('start-example'\), this\.\$\('ec-example'\)\]\) \{\s*EXAMPLES\.forEach/);
+  assert.match(app, /for \(const pick of \[this\.\$\('start-example'\), this\.\$\('ec-example'\)\]\) \{\s*for \(const g of groups\) \{\s*const box = el\(this\.doc, 'optgroup', \{ label: g\.label \}\);/);
   assert.doesNotMatch(app, /FIXTURES/);
   // drops are always taken over by the page, and replacing unsaved work is confirmed
   assert.match(app, /doc\.addEventListener\('dragover', \(e\) => \{\s*e\.preventDefault\(\);/);
@@ -556,6 +556,26 @@ test('File → Open example: each example by its human title with a one-line sub
   assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'netatlas: 1\ntitle: Enterprise campus — three tiers and Wi-Fi\n' }), { title: 'Enterprise campus', subtitle: 'Three tiers and Wi-Fi' });
   assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'title: Cross-domain boundary (protocol break)\n' }), { title: 'Cross-domain boundary', subtitle: 'Protocol break' });
   assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'netatlas: 1\n' }), { title: 'x.yaml', subtitle: '' });
+});
+
+test('the examples are grouped by category, in the categories’ order and catalog order inside; the number stays the catalog’s', () => {
+  const { EXAMPLES, EXAMPLE_CATEGORIES } = load('generated/examples.js');
+  const { exampleGroups } = load('ui/examples.js');
+  const groups = exampleGroups();
+  assert.deepEqual(groups.map((g) => [g.id, g.label]), EXAMPLE_CATEGORIES.map((c) => [c.id, c.label]));
+  const all = groups.flatMap((g) => g.items);
+  // every example exactly once, with its own number and in its own category
+  assert.deepEqual(all.map((x) => x.index).sort((a, b) => a - b), EXAMPLES.map((_, i) => i));
+  for (const x of all) assert.equal(x.example, EXAMPLES[x.index]);
+  for (const g of groups) {
+    assert.ok(g.items.length > 0, `${g.id}: not empty`);
+    assert.ok(g.items.every((x, n) => x.example.category === g.id && (n === 0 || x.index > g.items[n - 1].index)), g.id);
+  }
+  // the command palette offers them in the same order, each found by its category; its id keeps the number
+  const commands = load('ui/commands.js').buildCommands().filter((c) => c.group === 'Example');
+  assert.deepEqual(commands.map((c) => c.id), all.map((x) => `example.${x.index}`));
+  const labels = groups.flatMap((g) => g.items.map(() => g.label));
+  commands.forEach((c, n) => assert.ok(c.keywords.includes(labels[n]), `${c.id}: ${labels[n]}`));
 });
 
 test('no id is used twice in the page’s markup', () => {

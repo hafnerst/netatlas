@@ -5,7 +5,7 @@
  * (npm run build, then build/netatlas-test.html#selftest; scripts/browser-selftest.mjs).
  * The result is written to the page as JSON, as the full self-test's is.
  */
-import { EXAMPLES } from '../generated/examples';
+import { EXAMPLES, EXAMPLE_CATEGORIES } from '../generated/examples';
 import { App } from '../ui/app';
 import { exampleInfo, internalExamples } from '../ui/examples';
 import { drawnProblems } from './drawn-check';
@@ -41,7 +41,10 @@ export async function runPublicSelfTest(app: App, doc: Document): Promise<Check[
   try {
     // the catalog: the File menu and the start screen offer the public examples, and this build has no others
     const labels = Array.prototype.map.call(doc.querySelectorAll('#menu-examples .mi-label'), (e: Element) => e.textContent || '') as string[];
-    check('the File menu (Open example) lists the public examples by title, in the catalog order', labels.join() === EXAMPLES.map((e) => exampleInfo(e).title).join(), labels.join(', '));
+    const byCategory = EXAMPLE_CATEGORIES.map((c) => EXAMPLES.filter((e) => e.category === c.id)).reduce((a, b) => a.concat(b), []);
+    const heads = Array.prototype.map.call(doc.querySelectorAll('#menu-examples .ex-cat'), (e: Element) => e.textContent || '') as string[];
+    check('the File menu (Open example) lists the public examples by title, category by category', labels.length === EXAMPLES.length && labels.join() === byCategory.map((e) => exampleInfo(e).title).join(), labels.join(', '));
+    check('… under a heading per category, in their order', heads.join('|') === EXAMPLE_CATEGORIES.map((c) => c.label).join('|'), heads.join(', '));
     check("the start screen's example picker offers the same examples", (q('#start-example') as HTMLSelectElement).querySelectorAll('option[value]:not([value=""])').length === EXAMPLES.length);
     check('this build carries no internal examples (they are in the test build only)', internalExamples().length === 0, String(internalExamples().length));
     // every public example, both themes: valid, both views drawn without overlaps

@@ -51,10 +51,10 @@ const MANUAL: Section[] = [
     steps: [
       '**New model** starts an empty model. Add objects with **+ Add** in the object list on the left.',
       '**Open model…** opens a `.yaml` / `.yml` file from this computer. You can also drop a file anywhere on the page.',
-      '**Load example**: choose a built-in example and press **Load**.',
+      '**Load example**: choose a built-in example, listed by category, and press **Load**.',
     ],
     notes: [
-      'The same commands are in the **File** menu at any time, the examples under **File → Open example**, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
+      'The same commands are in the **File** menu at any time, the examples under **File → Open example**, grouped by category, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
       'A dialog has a **Help** button in its title row: it opens this manual at the dialog’s chapter, over the dialog. Closing the manual returns to the dialog with everything you typed in it.',
       'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
       'A link can open a model too: see *Share a model as a link*.',
@@ -84,7 +84,7 @@ const MANUAL: Section[] = [
       'A PDF has the same content as its HTML file. It is A4 only and uses the PDF viewer’s built-in fonts (Helvetica and Courier), which hold Latin text: a character they lack, such as other scripts or emoji, prints as a mark like `<U+4E2D>`, and so does an invisible or direction-changing character. A documentation link is a link only when it is an absolute `http`, `https` or `file` address; its address is printed beside it.',
     ],
     figures: [
-      ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
+      ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples, grouped by category.'],
       ['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG…, Export as draw.io…, Design report and Cable and port plan (each opens a submenu: HTML… or PDF…; here the design report’s is open), Cable list (CSV)… and Port list (CSV)….'],
     ],
   },
