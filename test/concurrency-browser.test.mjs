@@ -54,8 +54,10 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       let mark = null;
       for (let i = 0; i < 240; i++) {
         if (i) await wait(250);
+        // (asked before the badge is read: the last candidate can start between the two calls, and a badge read first would be the old one)
+        const started = await page.eval(STARTED);
         mark = await page.eval(MARK);
-        if (mark && (await page.eval(STARTED))) break;
+        if (mark && started) break;
       }
       assert.ok(mark, 'the core’s badge');
       assert.deepEqual([mark.text, mark.role], ['VLAN 20 · Querier (startup)', 'starting']);
