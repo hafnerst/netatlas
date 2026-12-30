@@ -3334,6 +3334,11 @@ export class Engine {
     const tun = own || tunnels.find((l) => this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || tunnels[0];
     const heard = own && tunnelRelation(this.model, dev, own.id);
     if (heard) this.learnPeer(dev, heard.id, pkt);
+    // (only an end of the tunnel takes anything out: a packet that merely reaches one of the device's addresses is not its own)
+    if (!tun && !pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] as Array<{ device: string }> }).endpoints.some((e) => e.device === dev))) {
+      this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `dropped at ${dev}: it has no tunnel that ends this ${pkt.encap} packet from ${formatAddr(pkt.src)} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-routed' }, pkt) });
+      return;
+    }
     const via = tun || at;
     // (a layer of the same tunnel arrived where its outer packet did; a tunnel inside this one, from the tunnel interface)
     const arrived = inner.layer ? at : via;

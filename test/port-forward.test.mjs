@@ -304,7 +304,7 @@ devices:
     type: router
     services: {nat: {enabled: true}}
     interfaces: [{id: wan, ip: 203.0.113.2/30}, {id: lan, ip: 10.0.0.1/24}]
-    routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}, {prefix: 10.20.0.0/24, via: 10.0.0.2}]
+    routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}]
     nat_rules:
       - {id: nat-1, nat-type: DNAT, s-host: ANY, d-host: vpn, nat-ip: 203.0.113.2, translation-ip: 10.0.0.2, ${rule}}
   - id: vpn
@@ -333,4 +333,16 @@ for (const [protocol, rule] of [['wireguard', 'p-type: UDP, nat-port: 51820, tra
 test('a port forward for another port takes no tunnel packet', () => {
   const { t } = both(model(FORWARDED('wireguard', 'p-type: UDP, nat-port: 1194, translation-port: 51820')), 'laptop', '10.20.0.10', 443);
   assert.notEqual(t.ok, true, t.result);
+});
+
+test('a router that has no such tunnel takes nothing out of a tunnel packet sent to its address', () => {
+  // (no port forward, and edge routes the inner destination: taking the packet out there would carry the traffic in clear)
+  const text = FORWARDED('ipip', 'p-type: UDP, nat-port: 1194, translation-port: 1194')
+    .replace('routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}]', 'routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}, {prefix: 10.20.0.0/24, via: 10.0.0.2}]');
+  const s = new Simulation(model(text));
+  s.runTo(70000);
+  const t = s.sendTest({ from: 'laptop', to: '10.20.0.10', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 10000);
+  assert.notEqual(t.ok, true, t.result);
+  assert.ok(s.events().some((e) => e.device === 'edge' && /it has no tunnel that ends this/.test(e.detail)));
 });
