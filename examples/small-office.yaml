@@ -18,9 +18,18 @@
 #   cm-2  staff may open anything on the Internet
 #   cm-3  the phones reach their provider, and nothing else
 #   cm-4  guests reach the Internet, and by cm-1 nothing in the office
-# cm-1 covers traffic through the firewall, not to it: every VLAN uses the
-# firewall's own addresses for DHCP and DNS. Its input filter group drops what
-# the Internet line sends to the firewall itself.
+#
+# Traffic to the firewall itself is decided by its input filter groups, not by
+# the rows above; what no row accepts is dropped:
+#   from-internet  nothing from the Internet line
+#   from-lan       from every VLAN DHCP, DNS and ping (cm-5 to cm-9); IPv6
+#                  router and neighbor discovery on the staff VLAN, the one
+#                  with IPv6 (cm-10 to cm-12); SSH and HTTPS from staff only
+#                  (cm-13, cm-14)
+# The simulation opens a session at a stateful firewall only for TCP, UDP and
+# an echo request, so it logs the PCs' router solicitations as dropped although
+# cm-10 accepts them. The PCs then take their address from the firewall's
+# unsolicited advertisements.
 #
 # Dual stack: the staff VLAN is IPv4 and IPv6 (fd00:10::/64, a unique local
 # prefix): NAS and printer have static addresses, the PCs form theirs from the
@@ -124,6 +133,7 @@ devices:
       filter_groups:
         - {name: transit, bind: [{at: ANY, dir: in}]}
         - {name: from-internet, kind: input, default_action: deny, bind: [{at: wan}]}
+        - {name: from-lan, kind: input, default_action: deny, bind: [{at: lan.10}, {at: lan.20}, {at: lan.30}]}
     communication_matrix:
       - id: cm-1
         s-host: own VLANs
@@ -187,6 +197,156 @@ devices:
         filter-group: transit
         source: office network plan
         relation: guest-web
+      - id: cm-5
+        s-host: any
+        s-ip: ANY
+        s-port: ANY
+        d-host: fw
+        d-ip: ANY
+        d-port: "67"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: DHCP from every VLAN
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-6
+        s-host: any
+        s-ip: ANY
+        s-port: ANY
+        d-host: fw
+        d-ip: ANY
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: DNS from every VLAN
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-7
+        s-host: any
+        s-ip: ANY
+        s-port: ANY
+        d-host: fw
+        d-ip: ANY
+        d-port: "53"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: DNS over TCP from every VLAN
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-8
+        s-host: any
+        s-ip: ANY
+        d-host: fw
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "8"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: ping the gateway
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-9
+        s-host: any
+        s-ip: ANY
+        d-host: fw
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "128"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: ping the gateway over IPv6
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-10
+        s-host: any
+        s-ip: ANY
+        d-host: fw
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "133"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: ANY
+        description: IPv6 router solicitation
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-11
+        s-host: any
+        s-ip: ANY
+        d-host: fw
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "135"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: ANY
+        description: IPv6 neighbor solicitation
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-12
+        s-host: any
+        s-ip: ANY
+        d-host: fw
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "136"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: ANY
+        description: IPv6 neighbor advertisement
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-13
+        s-host: staff
+        s-ip: 192.168.10.0/24
+        s-port: ANY
+        d-host: fw
+        d-ip: ANY
+        d-port: "22,443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: ANY
+        description: staff manage the firewall
+        filter-group: from-lan
+        source: office network plan
+      - id: cm-14
+        s-host: staff
+        s-ip: fd00:10::/64
+        s-port: ANY
+        d-host: fw
+        d-ip: ANY
+        d-port: "22,443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: ANY
+        description: staff manage it over IPv6
+        filter-group: from-lan
+        source: office network plan
     nat_rules:
       - {id: nat-1, nat-type: SNAT, s-host: staff, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan.10}
       - {id: nat-2, nat-type: SNAT, s-host: voice, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan.20}
@@ -335,6 +495,7 @@ expectations:
   - {id: guest-web, name: Guests reach the Internet, expect: available, from: visitor, to: web, service: tcp/443}
   - {id: guest-no-nas, name: Guests can't reach the NAS, expect: blocked, from: visitor, to: nas, service: tcp/445}
   - {id: guest-no-printer, name: Guests can't reach the printer, expect: blocked, from: visitor, to: printer, service: tcp/631}
+  - {id: guest-no-mgmt, name: Guests can't manage the firewall, expect: blocked, from: visitor, to: fw, service: tcp/443, enforce: policy}
 
 # The guest network on its own, from the guest's phone to the Internet. The
 # devices are listed: a VLAN focus would leave out the guest's phone, which
