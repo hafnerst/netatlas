@@ -1,0 +1,343 @@
+# NetAtlas example: a small office of about ten people, a plain template to
+# copy: one Internet line, one firewall, one switch, one access point.
+#
+# The firewall (fw) is the gateway of all three VLANs, their DHCP server and
+# the office's DNS server (office.example, everything else forwarded to the
+# provider). The one cable to the switch is a trunk that carries them; its
+# logical interfaces lan.10, lan.20 and lan.30 are the gateways.
+#
+#   Network  VLAN  subnet            what is in it
+#   Staff    10    192.168.10.0/24   PCs, laptop, NAS, printer, Wi-Fi "Office"
+#   Voice    20    192.168.20.0/24   the two VoIP phones
+#   Guests   30    192.168.30.0/24   Wi-Fi "Office-Guest"
+#
+# The NAS and the printer are in the staff VLAN, so the switch carries that
+# traffic and the firewall never sees it. What the firewall decides (default
+# action: deny), in order:
+#   cm-1  nothing goes from one of the office's VLANs to another
+#   cm-2  staff may open anything on the Internet
+#   cm-3  the phones reach their provider, and nothing else
+#   cm-4  guests reach the Internet, and by cm-1 nothing in the office
+# cm-1 covers traffic through the firewall, not to it: every VLAN uses the
+# firewall's own addresses for DHCP and DNS. Its input filter group drops what
+# the Internet line sends to the firewall itself.
+#
+# Dual stack: the staff VLAN is IPv4 and IPv6 (fd00:10::/64, a unique local
+# prefix): NAS and printer have static addresses, the PCs form theirs from the
+# firewall's router advertisements. The provider gives no IPv6 here, so IPv6
+# stays inside the office. The other VLANs are IPv4 only.
+#
+# The physical view is drawn in rows (tier): the firewall, the switch, the
+# wired devices and the access point, then the Wi-Fi devices.
+#
+# Addresses on the Internet side are documentation addresses; names and
+# passphrases are placeholders.
+netatlas: 1
+title: Small office — one firewall, staff, voice and guest VLANs
+description: |
+  An office of about ten people: one Internet line, a firewall with NAT,
+  DHCP and DNS, one switch and one access point, a NAS, a printer, PCs, two
+  VoIP phones and a guest Wi-Fi, on three VLANs.
+
+groups:
+  - id: office
+    label: Office
+    kind: building
+  - id: provider
+    label: Provider and Internet
+    kind: provider
+
+networks:
+  - {id: staff, label: Staff, cidr: 192.168.10.0/24, vlan: 10}
+  - {id: voice, label: Voice, cidr: 192.168.20.0/24, vlan: 20}
+  - {id: guest, label: Guests, cidr: 192.168.30.0/24, vlan: 30}
+
+devices:
+  - id: isp
+    label: Provider router
+    type: router
+    group: provider
+    services:
+      dns:
+        zones:
+          - {name: example.net}
+    interfaces:
+      - {id: office, ip: 203.0.113.1/30}
+      - {id: voip, ip: 198.51.100.1/24}
+      - {id: web, ip: 192.0.2.1/24}
+  - id: sip
+    label: sip (telephony provider)
+    type: server
+    group: provider
+    services:
+      applications:
+        - {id: sip, name: SIP, profile: udp_server, port: 5060}
+    interfaces:
+      - {id: eth0, ip: 198.51.100.10/24}
+    dns_names:
+      - {name: sip.example.net, interfaces: [eth0]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1}
+  - id: web
+    label: web (a web site)
+    type: server
+    group: provider
+    services:
+      applications:
+        - {id: site, name: Web site, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 192.0.2.80/24}
+    dns_names:
+      - {name: www.example.net, interfaces: [eth0]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.0.2.1}
+  - id: fw
+    tier: 0
+    label: fw (office firewall)
+    type: firewall
+    role: edge
+    group: office
+    services:
+      nat:
+        enabled: true
+      dhcp:
+        scopes:
+          - {network: staff, range: 192.168.10.100-192.168.10.199, gateway: 192.168.10.1, dns: [192.168.10.1], domain: office.example}
+          - {network: voice, range: 192.168.20.100-192.168.20.199, gateway: 192.168.20.1, dns: [192.168.20.1]}
+          - {network: guest, range: 192.168.30.100-192.168.30.199, gateway: 192.168.30.1, dns: [192.168.30.1]}
+      dns:
+        zones:
+          - {name: office.example}
+        forwarders: [203.0.113.1]
+    interfaces:
+      - {id: wan, ip: 203.0.113.2/30, description: the Internet line}
+      - {id: lan, description: trunk to the switch}
+    logical_interfaces:
+      - {id: lan.10, type: virtual, vlan: 10, ip: [192.168.10.1/24, fd00:10::1/64], ipv6_ra: {prefixes: [fd00:10::/64]}}
+      - {id: lan.20, type: virtual, vlan: 20, ip: 192.168.20.1/24}
+      - {id: lan.30, type: virtual, vlan: 30, ip: 192.168.30.1/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 203.0.113.1, name: default gateway}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: transit, bind: [{at: ANY, dir: in}]}
+        - {name: from-internet, kind: input, default_action: deny, bind: [{at: wan}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: own VLANs
+        s-ip: 192.168.0.0/16
+        s-port: ANY
+        d-host: own VLANs
+        d-ip: 192.168.0.0/16
+        d-port: ANY
+        p-type: IPV4
+        dir: UNI
+        action: DENY
+        ingress: ANY
+        egress: ANY
+        description: no traffic between the VLANs
+        filter-group: transit
+        source: office network plan
+      - id: cm-2
+        s-host: staff
+        s-ip: 192.168.10.0/24
+        s-port: ANY
+        d-host: Internet
+        d-ip: ANY
+        d-port: ANY
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: wan
+        description: staff reach the Internet
+        filter-group: transit
+        source: office network plan
+        relation: staff-web
+      - id: cm-3
+        s-host: voice
+        s-ip: 192.168.20.0/24
+        s-port: ANY
+        d-host: sip
+        d-ip: 198.51.100.10/32
+        d-port: ANY
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.20
+        egress: wan
+        description: phones reach their provider
+        filter-group: transit
+        source: office network plan
+      - id: cm-4
+        s-host: guest
+        s-ip: 192.168.30.0/24
+        s-port: ANY
+        d-host: Internet
+        d-ip: ANY
+        d-port: ANY
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.30
+        egress: wan
+        description: guests reach the Internet
+        filter-group: transit
+        source: office network plan
+        relation: guest-web
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: staff, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan.10}
+      - {id: nat-2, nat-type: SNAT, s-host: voice, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan.20}
+      - {id: nat-3, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan.30}
+  - id: sw
+    tier: 1
+    label: switch
+    type: switch
+    group: office
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled}
+    interfaces:
+      - {id: up, vlans: [10, 20, 30], description: to the firewall}
+      - {id: ap, vlans: [10, 30], description: the access point}
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 10}
+      - {id: p3, vlans: 10}
+      - {id: p4, vlans: 10}
+      - {id: p5, vlans: 20}
+      - {id: p6, vlans: 20}
+  - id: ap
+    tier: 2
+    label: access point
+    type: ap
+    group: office
+    services:
+      wireless:
+        networks:
+          - {id: office, ssid: Office, vlan: 10, radio: radio0, security: wpa3_sae, passphrase: "<office-passphrase>"}
+          - {id: guest, ssid: Office-Guest, vlan: 30, radio: radio0, security: wpa2_psk, passphrase: "<guest-passphrase>"}
+    interfaces:
+      - {id: eth0, vlans: [10, 30]}
+      - {id: radio0}
+  - id: nas
+    tier: 2
+    label: nas (file server)
+    type: storage
+    kind: nas
+    group: office
+    services:
+      storage:
+        protocols: [smb]
+    interfaces:
+      - {id: eth0, ip: [192.168.10.10/24, fd00:10::10/64]}
+    dns_names:
+      - {name: nas.office.example, interfaces: [eth0]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.10.1, name: default gateway}
+  - id: printer
+    tier: 2
+    type: endpoint
+    kind: printer
+    group: office
+    services:
+      applications:
+        - {id: ipp, name: Printing (IPP), profile: tcp_server, port: 631}
+    interfaces:
+      - {id: eth0, ip: [192.168.10.11/24, fd00:10::11/64]}
+    dns_names:
+      - {name: printer.office.example, interfaces: [eth0]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.10.1, name: default gateway}
+  - id: pc1
+    tier: 2
+    type: endpoint
+    kind: pc
+    group: office
+    simulation:
+      test_traffic: "on"
+      test_targets: "nas.office.example tcp/445, printer.office.example tcp/631, www.example.net tcp/443"
+      test_interval: 10
+    interfaces:
+      - {id: eth0, ipv4: dhcp, ipv6: slaac}
+  - id: pc2
+    tier: 2
+    type: endpoint
+    kind: pc
+    group: office
+    interfaces:
+      - {id: eth0, ipv4: dhcp, ipv6: slaac}
+  - id: laptop
+    tier: 3
+    type: endpoint
+    kind: pc
+    group: office
+    interfaces:
+      - {id: wlan0, ipv4: dhcp, ipv6: slaac}
+  - id: phone1
+    tier: 2
+    type: endpoint
+    kind: voip
+    group: office
+    services:
+      applications:
+        - {id: sip, name: SIP registration, profile: udp_client, peer: sip/sip, interval: 30s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ipv4: dhcp}
+  - id: phone2
+    tier: 2
+    type: endpoint
+    kind: voip
+    group: office
+    services:
+      applications:
+        - {id: sip, name: SIP registration, profile: udp_client, peer: sip/sip, interval: 30s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ipv4: dhcp}
+  - id: visitor
+    tier: 3
+    label: visitor (guest)
+    type: endpoint
+    kind: mobile
+    group: office
+    simulation: {test_traffic: "on", test_targets: "www.example.net tcp/443, 192.168.10.10 tcp/445", test_interval: 10}
+    interfaces:
+      - {id: wlan0, ipv4: dhcp}
+
+links:
+  - {id: l-line, a: "fw:wan", b: "isp:office", medium: fiber, speed: 300M, label: Internet line}
+  - {id: l-isp-sip, a: "isp:voip", b: "sip:eth0", medium: fiber, speed: 1G}
+  - {id: l-isp-web, a: "isp:web", b: "web:eth0", medium: fiber, speed: 1G}
+  - {id: l-fw-sw, a: "fw:lan", b: "sw:up", speed: 1G}
+  - {id: l-sw-ap, a: "sw:ap", b: "ap:eth0", speed: 1G}
+  - {id: l-pc1, a: "sw:p1", b: "pc1:eth0", speed: 1G}
+  - {id: l-pc2, a: "sw:p2", b: "pc2:eth0", speed: 1G}
+  - {id: l-nas, a: "sw:p3", b: "nas:eth0", speed: 1G}
+  - {id: l-printer, a: "sw:p4", b: "printer:eth0", speed: 1G}
+  - {id: l-phone1, a: "sw:p5", b: "phone1:eth0", speed: 1G}
+  - {id: l-phone2, a: "sw:p6", b: "phone2:eth0", speed: 1G}
+  - {id: w-laptop, a: "ap:radio0", b: "laptop:wlan0", medium: wireless, wireless_network: office}
+  - {id: w-visitor, a: "ap:radio0", b: "visitor:wlan0", medium: wireless, wireless_network: guest}
+
+relations:
+  - {id: staff-web, protocol: https, label: Internet (staff), endpoints: [pc1, web]}
+  - {id: guest-web, protocol: https, label: Internet (guests), endpoints: [visitor, web]}
+
+# The rules above as design checks (`expectations`). Most hosts take their
+# address by DHCP, so in the configured model the checks that start or end at
+# one are indeterminate; evaluate them on a simulation snapshot (Start
+# simulation, then Evaluate).
+expectations:
+  - {id: staff-nas, name: Staff reach the NAS, expect: available, from: pc1, to: nas, service: tcp/445}
+  - {id: staff-printer, name: Staff reach the printer, expect: available, from: pc1, to: printer, service: tcp/631}
+  - {id: staff-web, name: Staff reach the Internet, expect: available, from: pc1, to: web, service: tcp/443}
+  - {id: phone-provider, name: A phone reaches its provider, expect: available, from: phone1, to: sip, service: udp/5060}
+  - {id: phone-no-web, name: A phone reaches nothing else on the Internet, expect: blocked, from: phone1, to: web, service: tcp/443}
+  - {id: guest-web, name: Guests reach the Internet, expect: available, from: visitor, to: web, service: tcp/443}
+  - {id: guest-no-nas, name: Guests can't reach the NAS, expect: blocked, from: visitor, to: nas, service: tcp/445}
+  - {id: guest-no-printer, name: Guests can't reach the printer, expect: blocked, from: visitor, to: printer, service: tcp/631}
+
+# The guest network on its own, from the guest's phone to the Internet. The
+# devices are listed: a VLAN focus would leave out the guest's phone, which
+# takes its address at runtime.
+views:
+  - {id: guest-net, name: The guest network, view: physical, devices: [visitor, ap, sw, fw, isp, web]}
