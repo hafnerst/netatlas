@@ -203,7 +203,7 @@ devices:
         s-host: any
         s-ip: ANY
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "67"
         p-type: UDP
@@ -218,7 +218,7 @@ devices:
         s-host: any
         s-ip: ANY
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "53"
         p-type: UDP
@@ -233,7 +233,7 @@ devices:
         s-host: any
         s-ip: ANY
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "53"
         p-type: TCP
@@ -247,7 +247,7 @@ devices:
       - id: cm-8
         s-host: any
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "8"
@@ -262,7 +262,7 @@ devices:
       - id: cm-9
         s-host: any
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "128"
@@ -277,7 +277,7 @@ devices:
       - id: cm-10
         s-host: any
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "133"
@@ -292,7 +292,7 @@ devices:
       - id: cm-11
         s-host: any
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "135"
@@ -307,7 +307,7 @@ devices:
       - id: cm-12
         s-host: any
         s-ip: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         p-type: ICMP
         p-option-type: "136"
@@ -323,7 +323,7 @@ devices:
         s-host: staff
         s-ip: 192.168.10.0/24
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "22,443"
         p-type: TCP
@@ -338,7 +338,7 @@ devices:
         s-host: staff
         s-ip: fd00:10::/64
         s-port: ANY
-        d-host: fw
+        d-host: ANY
         d-ip: ANY
         d-port: "22,443"
         p-type: TCP
