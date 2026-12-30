@@ -422,7 +422,7 @@ export class ProtocolSim implements Protocols {
     // IS-IS forms its adjacency on the link itself (its PDUs are frames, not IP): the interfaces of a cable between the two,
     // whatever their IP addresses (other subnets, none at all)
     const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
-    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b);
+    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b) || (profile.behaviour === 'ike' ? this.outerSides(r, a, b) : null);
     if (!sides) {
       // a DHCP client without its lease yet: its sessions wait for it
       const lease = [a, b].find((x) => !!this.e.waitsForLease(x));
@@ -444,19 +444,32 @@ export class ProtocolSim implements Protocols {
     }
     // IKE protects a tunnel from the outside: between the tunnel's source and destination, never inside it
     if (profile.behaviour === 'ike') {
-      const outer = (x: Side, y: Side): Side => {
-        if (x.l3.kind !== 'tunnel') return x;
-        const ends = this.e.tunnelEnds(x.dev, x.l3.id);
-        const own = ends.length ? Array.from(this.sd(x.dev).l3.values()).find((l) => l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, ends[0].src) === 0)) : undefined;
-        void y;
-        return ends.length && own ? { dev: x.dev, l3: own, addr: ends[0].src } : x;
-      };
-      sides.a = outer(sides.a, sides.b);
-      sides.b = outer(sides.b, sides.a);
+      sides.a = this.outerSide(sides.a.dev, sides.a.l3) || sides.a;
+      sides.b = this.outerSide(sides.b.dev, sides.b.l3) || sides.b;
     }
     const s1 = this.add(r, profile, sides.a, sides.b, true);
     const s2 = this.add(r, profile, sides.b, sides.a, false);
     return [s1, s2];
+  }
+
+  /** The outer side of a tunnel interface: its tunnel's source address, on the interface that has it. Null: not a tunnel, or no such address. */
+  private outerSide(dev: string, tun: L3Iface): Side | null {
+    if (tun.kind !== 'tunnel') return null;
+    const ends = this.e.tunnelEnds(dev, tun.id);
+    const own = ends.length ? Array.from(this.sd(dev).l3.values()).find((l) => l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, ends[0].src) === 0)) : undefined;
+    return own ? { dev, l3: own, addr: ends[0].src } : null;
+  }
+
+  /** IKE between tunnel interfaces without addresses of their own: the outer sides are all it needs. */
+  private outerSides(r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
+    const side = (dev: string): Side | null => {
+      const e = r.endpoints.find((x) => x.device === dev && x.iface !== undefined);
+      const l3 = e && this.sd(dev) ? this.sd(dev).l3.get(e.iface as string) : undefined;
+      return l3 ? this.outerSide(dev, l3) : null;
+    };
+    const x = side(a);
+    const y = side(b);
+    return x && y ? { a: x, b: y, shared: false } : null;
   }
 
   /** A DHCP client got its lease: the sessions of its relations that waited for it are built and start. */
@@ -1126,8 +1139,11 @@ export class ProtocolSim implements Protocols {
   outerL4(relation: string, dev: string): L4 | undefined {
     const list = this.byRel.get(relation) || [];
     const s = list.find((x) => x.dev === dev) || list[0];
-    const o = s ? tunnelOuter(this.m, s.rel.protocol) : null;
-    if (!s || !o) return undefined;
+    const rel = s ? s.rel : this.m.index.relations.get(relation);
+    const o = rel ? tunnelOuter(this.m, rel.protocol) : null;
+    if (!rel || !o) return undefined;
+    // (no session, as between tunnel ends without addresses: the header is the protocol's all the same, to its port both ways)
+    if (!s) return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: o.port, dport: o.port };
     // (UDP: from and to the ports its own packets use — WireGuard 51820 both ways, VXLAN from an ephemeral port …)
     return o.proto === 'other' ? { proto: 'other', num: o.num } : this.l4Of(s);
   }
