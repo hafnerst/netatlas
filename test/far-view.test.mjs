@@ -38,6 +38,22 @@ test('a name breaks between its words only: no line starts with the hyphen, none
   }
 });
 
+test('a long word is never broken inside: the name gets smaller, or is cut with an ellipsis', () => {
+  // (as drawn before: "Carri / er PE", "(Secon / d floor)", "(Basem / ent)")
+  for (const name of ['Carrier PE', 'Access point (Second floor)', 'Core switch (Basement)', 'Kerngeschäftsanwendung 12', 'a  b\u00a0supercalifragilistic']) {
+    const words = name.split(/[\s\-_/.:]+/);
+    let several = 0;
+    for (let w = 40; w <= 220; w += 5) {
+      for (const h of [40, 70, 110]) {
+        const f = farName(name, w, h, 40);
+        if (f.lines.length > 1) several++;
+        if (f.lines.length > 1) for (const l of f.lines) for (const part of l.split(/[\s\-_/.:]+/).filter((x) => x)) assert.ok(words.includes(part), `${name} at ${w}×${h}: ${JSON.stringify(f.lines)}`);
+      }
+    }
+    assert.ok(several > 0, `${name}: some box takes it in several lines`);
+  }
+});
+
 test('a name no box can hold is cut with an ellipsis; a limit-sized name stays fast', () => {
   const f = farName('x'.repeat(200), 80, 40, 40);
   assert.equal(f.lines.length, 1);

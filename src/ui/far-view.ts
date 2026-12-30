@@ -48,12 +48,27 @@ export interface FarName {
 /** The height of a name's lines, of the font's size. */
 const tallOf = (lines: number): number => (lines - 1) * PITCH + LINE;
 
+/** Is every line of a wrapped name broken between two words (at a space, or beside one of - _ / . :), none inside a word? */
+function betweenWords(name: string, lines: readonly string[]): boolean {
+  const apart = (c: string): boolean => /[\s\-_/.:]/.test(c);
+  let at = 0;
+  for (const l of lines.slice(0, -1)) {
+    // (the wrapping drops and joins spaces: they are passed over on both sides)
+    for (const c of l.replace(/\s/g, '')) {
+      while (at < name.length && name[at] !== c) at++;
+      at++;
+    }
+    if (at < name.length && !apart(name[at - 1]) && !apart(name[at])) return false;
+  }
+  return true;
+}
+
 /** The name's lines at a size when they fit, broken only between its words; else null. */
 function linesAt(name: string, size: number, room: number, tall: number): string[] | null {
   const words = name.split(/[\s\-_/.:]+/).filter((x) => x).length;
   const lines = wrapText(name, size, room);
   // (between its words: no line that starts with the hyphen, none that holds a bracket alone; bold text is a little wider than estimated)
-  return lines.length <= Math.min(3, words) && tallOf(lines.length) * size <= tall && lines.every((l) => textWidth(l, size) * BOLD <= room && (lines.length === 1 || (l.length > 1 && /^[^\-_/.:)]/.test(l)))) ? lines : null;
+  return lines.length <= Math.min(3, words) && betweenWords(name, lines) && tallOf(lines.length) * size <= tall && lines.every((l) => textWidth(l, size) * BOLD <= room && (lines.length === 1 || (l.length > 1 && /^[^\-_/.:)]/.test(l)))) ? lines : null;
 }
 
 /** The name's lines and its icon at a size when they fit: the icon over the name or at its left, a smaller one before none. */
@@ -121,6 +136,19 @@ function boxOf(e: Element | null): Box | null {
   return b.w > 0 && b.h > 0 ? b : null;
 }
 
+/** The boxes of the devices, networks and buses of the drawn scene. */
+export function drawnBoxes(svg: Element): Box[] {
+  return Array.from(svg.querySelectorAll('.layer-nodes .node[data-ref] > :is(.dev-box, .net-box, .ic-bar)'))
+    .map(boxOf)
+    .filter((b): b is Box => !!b);
+}
+
+/** A drawn text, the lines it was wrapped into joined by spaces. */
+function textOf(e: Element): string {
+  const lines = Array.from(e.querySelectorAll('tspan')).map((t) => t.textContent || '');
+  return lines.length ? lines.join(' ') : e.textContent || '';
+}
+
 /** The name and icon of a box, centred in it. */
 function farNode(name: string, b: Box, most: number, glyph: string | null, layer3?: boolean): VNode {
   const f = farName(name, b.w, b.h, most, glyph !== null);
@@ -161,9 +189,9 @@ export function applyFar(svg: Element, model: Model, k: number): void {
     const id = ref.slice(ref.indexOf(':') + 1);
     const d = ref.indexOf('device:') === 0 ? model.index.devices.get(id) : undefined;
     const net = ref.indexOf('network:') === 0 ? model.index.networks.get(id) : undefined;
-    // (a bus or a cable's split: the text of its bar)
-    const bar = n.querySelector(':scope > .ic-bar-label');
-    const name = d ? d.label : net ? net.label : bar ? bar.textContent : '';
+    // (a bus or a cable's split: the text of its bar; a network that is only drawn, such as a container network: its label)
+    const drawn = n.querySelector(':scope > .ic-bar-label, :scope > .net-label');
+    const name = d ? d.label : net ? net.label : drawn ? textOf(drawn) : '';
     if (!name) return;
     let bottom = b.y + b.h;
     if (d && b.h > 90) for (const o of inner) if (o !== b && o.x >= b.x && o.x + o.w <= b.x + b.w && o.y > b.y && o.y + o.h <= b.y + b.h) bottom = Math.min(bottom, o.y);

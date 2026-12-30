@@ -658,6 +658,56 @@ test('capacity: an IPv6 application is traced in IPv6 — its way (the slow cabl
   assert.equal(CA.capacityAnalysis(v4).demands.find((x) => x.demand.id === 'app:cli/get<').demand.bps, 100 * 8 * 10);
 });
 
+const GUARDED = (cli = 'ip: 10.0.1.2/24') => `netatlas: 1
+title: a client and its server with a stateful firewall between them
+devices:
+  - id: cli
+    type: endpoint
+    interfaces: [{id: eth0, ${cli}}]
+    routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]
+    services: {applications: [{id: get, name: Get, profile: tcp_client, peer: srv/web, interval: 1s, start: simulation_start, request_size: 100}]}
+  - id: fw
+    type: firewall
+    interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: 10.0.1.0/24, s-port: ANY, d-host: ANY, d-ip: 10.0.2.0/24, d-port: 443, p-type: TCP, action: ACCEPT, filter-group: transit}
+    policy: {enabled: true, default_action: deny, stateful: true, filter_groups: [{name: transit, bind: [{at: ANY, dir: in}]}]}
+  - id: srv
+    type: server
+    interfaces: [{id: eth0, ip: 10.0.2.2/24}]
+    routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}]
+    services: {applications: [{id: web, name: Web, profile: tcp_server, port: 443, response_size: 1000}]}
+links:
+  - {id: l1, a: "cli:eth0", b: "fw:in", speed: 1G}
+  - {id: l2, a: "fw:out", b: "srv:eth0", speed: 1G}
+`;
+
+test('capacity: an application’s answers are the way back of its requests: a stateful firewall that lets the request pass carries them, as in the simulation', () => {
+  const m = model(GUARDED());
+  const r = CA.capacityAnalysis(m);
+  assert.equal(r.text, '2 demands: 2 fit');
+  const ans = r.demands.find((x) => x.demand.id === 'app:cli/get<');
+  assert.equal(ans.ends, 'srv:eth0 10.0.2.2 → cli:eth0 10.0.1.2');
+  const s = new S.Simulation(m);
+  s.runTo(10000);
+  const run = s.apps.runs.find((x) => x.dev === 'cli');
+  assert.ok(run.tests.length >= 5 && run.tests.every((x) => x.ok));
+  // the server's cable failed: neither is carried, the answers have no request
+  const ch = W.whatIf(m, ['l2']).capacity;
+  assert.deepEqual(ch.changes.map((x) => x.change), ['lost', 'lost']);
+  assert.equal(ch.after.text, '2 demands: 0 fit, 2 not carried');
+});
+
+test('capacity: an end without an address in the model is “not known”, never “not carried”; an end that is down is not carried', () => {
+  const dhcp = CA.capacityAnalysis(model(GUARDED('ipv4: dhcp').replace('    routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]\n', '')));
+  assert.deepEqual(dhcp.demands.map((x) => x.connectivity), ['unknown', 'unknown']);
+  assert.equal(dhcp.text, '2 demands: 0 fit, 2 not known (an end has no address in the model)');
+  const m = model(GUARDED());
+  const off = W.whatIf(m, ['device:cli']).capacity;
+  assert.deepEqual(off.after.demands.map((x) => x.connectivity), ['lost', 'lost']);
+  assert.equal(off.after.text, '2 demands: 0 fit, 2 not carried');
+});
+
 test('capacity: an application client with a loopback — its transfer is traced from the address it sends from (the egress interface’s, as the simulation sends), and its answers back to that address; not “not carried” because the loopback is unrouted', () => {
   const t = `netatlas: 1
 title: cap source

@@ -355,8 +355,9 @@ test('cloud groups: region, VPC and VNet with their provider; VMs and containers
   const types = load('model/types.js');
   assert.equal(types.groupKindText(vpc), 'VPC · AWS');
   assert.equal(types.groupKindText(m.groups.find((x) => x.id === 'az-weu')), 'Cloud region · Azure');
-  for (const id of ['web-1', 'app-1', 'jobs']) {
+  for (const [id, group] of [['web-1', 'vpc-prod'], ['web-2', 'vpc-prod'], ['app-1', 'vnet-app'], ['jobs', 'vnet-app']]) {
     const d = m.index.devices.get(id);
+    assert.equal(d.group, group, `${id} stays in its cloud group`);
     assert.ok(d.cloudInstance && d.host === undefined && d.interfaces.length === 1, id);
   }
   assert.equal(T.tracePath(m, { from: 'dc-pc', to: 'app-1' }).paths[0].end.kind, 'reached');
