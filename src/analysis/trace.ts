@@ -53,6 +53,7 @@ import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, 
 import { dnatFor, natOpen, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
 import { relationProfile } from './relation-profile';
+import { ikeOpener } from './tunnel-opener';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
@@ -2336,12 +2337,17 @@ const IKE_FLOW: OuterFlow = { svc: { proto: 'udp', port: 500 }, ports: 'same' };
 /**
  * How a tunnel comes up between two of its ends: what a policy on the way makes of the exchange the simulation needs before
  * anything crosses the tunnel — IKE for IPsec, the keepalive or handshake of GRE, WireGuard … — sent by the first of the two
- * ends in the relation (as sim/protocols.ts pairs them) and answered by the other. The first packet opens the session at a
+ * ends in the relation, for IKE by the one that starts it (tunnel-opener.ts, as sim/protocols.ts pairs them), and answered by the other. The first packet opens the session at a
  * stateful policy, so the rows must permit that direction, whichever way the traffic traced goes. Only a denial stops the
  * tunnel here: what else can fail is said by the traffic's own outer packet.
  */
 function openingOf(w: Walk, device: string, t: Interface, farDevice: string, layers: EncapLayer[]): Opening {
   const { model } = w;
+  const outermost = layers[layers.length - 1];
+  const ike = outermost && outermost.relation ? model.index.relations.get(outermost.relation) : undefined;
+  if (ike && relationProfile(model, ike).behaviour === 'ike' && ikeOpener(model, ike, device, farDevice) === null) {
+    return { stop: { reason: 'down', detail: `the tunnel ${ike.id} does not come up: ${device} and ${farDevice} both wait for the other to start the connection (initiate: respond)` } };
+  }
   if (!anyFilter(model) && !anyNat(model)) return {};
   const rels = layers.map((l) => (l.relation ? model.index.relations.get(l.relation) : undefined));
   const key = [device, t.id, farDevice].concat(w.inside, layers.map((l) => l.relation || '')).join('\n');
@@ -2350,7 +2356,7 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
   const res: Opening = {};
   const exchange = (r: Relation, flow: (from: string, ti: Interface) => OuterFlow, own: boolean): Walk['outerAnswer'] | null => {
     const devs = relationDevices(r);
-    const first = devs.indexOf(device) <= devs.indexOf(farDevice) ? device : farDevice;
+    const first = (own ? null : ikeOpener(model, r, device, farDevice)) || (devs.indexOf(device) <= devs.indexOf(farDevice) ? device : farDevice);
     const second = first === device ? farDevice : device;
     res.by = first;
     let session: Walk['outerAnswer'];

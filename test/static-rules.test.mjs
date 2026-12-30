@@ -752,6 +752,32 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
   assert.match(c.remedies.map((r) => r.text).join(' '), /Let the end behind the NAT open the tunnel/);
 });
 
+test('the IPsec peer that starts the connection opens the tunnel, whichever end the relation names first; two that wait never bring it up', () => {
+  // (the firewall beyond the NAT permits only what comes from inside: the end behind the NAT has to open the tunnel)
+  const text = (first, c, s, more = '') => {
+    const vpn = (init, remote) => (init === null ? '' : `services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [t], protected: [10.9.9.0/24], ipsec: {peers: [{name: p, tunnel: t, auth: psk, psk: "vault:v#k", remote: ${remote}${init ? `, initiate: ${init}` : ''}${more}}]}}}, `);
+    return NATTED('ipsec', { first })
+      .replace('{id: c, type: server, ', `{id: c, type: router, ${vpn(c, '203.0.113.2')}`)
+      .replace('{id: s, type: router, ', `{id: s, type: router, ${vpn(s, '198.51.100.2')}`);
+  };
+  for (const [name, t, works] of [
+    ['no settings, inside first', text('c', null, null), true],
+    ['no settings, outside first', text('s', null, null), false],
+    ['outside first, but it only responds', text('s', 'start', 'respond'), true],
+    ['outside first and only responds, the other says nothing', text('s', '', 'respond'), true],
+    ['inside first, but it only responds', text('c', 'respond', 'start'), false],
+    ['inside first, both start', text('c', 'start', 'start'), true],
+    ['both only respond', text('c', 'respond', 'respond'), false],
+  ]) {
+    assert.match(t, name.startsWith('no settings') ? /protocol: ipsec/ : /peers/, name);
+    const x = both(t, 'c', 'srv');
+    assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `${name}: ${x.sim}; ${x.c.headline}`);
+    const waits = name === 'both only respond';
+    assert.equal(/both wait for the other to start the connection/.test(JSON.stringify(x.c.trace.paths)), waits, name);
+    assert.equal(x.c.remedies.some((r) => /Let one end of the tunnel start the connection/.test(r.text)), waits, name);
+  }
+});
+
 test('a NAT row that can’t be evaluated is said in Trace path, and neither success nor failure is claimed', () => {
   const nat = (row) => `{id: nat-1, nat-type: SNAT, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan, ${row}}`;
   const any = [{ 'p-type': 'IPV4', action: 'ACCEPT' }];

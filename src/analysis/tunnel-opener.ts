@@ -1,0 +1,43 @@
+/**
+ * Which end opens an IPsec tunnel: one definition for the path trace and the simulation. Pure.
+ */
+import { parseAddress } from '../model/ip';
+import { Device, Model, Relation, deviceInterfaces, relationDevices } from '../model/types';
+import { VpnValues, vpnParamSets } from '../model/vpn-params';
+import { formatAddr } from './ipmath';
+
+/** The IPsec peer a device writes for a relation's tunnel to `other`: the one of its tunnel interface, else the one with an address of `other`. */
+function peersFor(d: Device, r: Relation, other: Device): VpnValues[] {
+  const set = d.vpn ? vpnParamSets(d.vpn).find((s) => s.block === 'ipsec') : undefined;
+  if (!set) return [];
+  const own = r.endpoints.filter((e) => e.device === d.id && e.iface !== undefined).map((e) => e.iface);
+  const theirs = new Set(deviceInterfaces(other).flatMap((i) => i.addresses).map((t) => parseAddress(t.split('/')[0])).filter((x) => !!x).map((x) => formatAddr(x!)));
+  const remote = (p: VpnValues): boolean | undefined => {
+    const a = typeof p.get('remote') === 'string' ? parseAddress(String(p.get('remote'))) : null;
+    return a ? theirs.has(formatAddr(a)) : undefined;
+  };
+  const byTunnel = set.peers.filter((p) => p.has('tunnel') && own.indexOf(String(p.get('tunnel'))) >= 0);
+  // (several peers on one tunnel interface: the one with an address of the other end)
+  if (byTunnel.length > 1) return byTunnel.filter((p) => remote(p));
+  return byTunnel.length ? byTunnel : set.peers.filter((p) => !p.has('tunnel') && remote(p));
+}
+
+/** Does a device only wait for the peer (`initiate: respond`)? Not when its settings leave open which peer is meant. */
+function onlyResponds(model: Model, r: Relation, dev: string, other: string): boolean {
+  const d = model.index.devices.get(dev);
+  const o = model.index.devices.get(other);
+  const peers = d && o ? peersFor(d, r, o) : [];
+  return peers.length > 0 && peers.every((p) => p.get('initiate') === 'respond');
+}
+
+/**
+ * The end that sends IKE first: the relation's first of the two, unless its settings say that it only responds
+ * (`services.vpn.ipsec.peers`: `initiate: respond`), then the other. Null: both only respond, and the tunnel never comes up.
+ */
+export function ikeOpener(model: Model, r: Relation, a: string, b: string): string | null {
+  const devs = relationDevices(r);
+  const first = devs.indexOf(a) <= devs.indexOf(b) ? a : b;
+  const second = first === a ? b : a;
+  if (!onlyResponds(model, r, first, second)) return first;
+  return onlyResponds(model, r, second, first) ? null : second;
+}

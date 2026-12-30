@@ -74,13 +74,14 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       return r(`${dev.id} does not route: use a router as the next hop${before ? ` of ${before.device}` : ''}`, before && before.via.route ? before.via.route : 'device:' + (before ? before.device : dev.id), before && before.via.route ? 'via' : 'routes');
     }
     case 'down':
+      if (/\(initiate: respond\)$/.test(e.detail)) return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + dev.id);
       return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
     case 'denied':
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
     case 'runtime-route':
       return r(`Trace in a simulation snapshot: it knows the address and the routes ${dev.id} gets at runtime`, 'device:' + dev.id);
     case 'not-translated':
-      if (last.why && last.why.tunnel) return r(`Let the end behind the NAT open the tunnel (its relation's first end does), or forward the tunnel's port to it there`, last.relations.length ? 'relation:' + last.relations[last.relations.length - 1] : 'device:' + dev.id);
+      if (last.why && last.why.tunnel) return r(`Let the end behind the NAT open the tunnel (its relation's first end does, or for IPsec the one that is not set to wait for the peer), or forward the tunnel's port to it there`, last.relations.length ? 'relation:' + last.relations[last.relations.length - 1] : 'device:' + dev.id);
       return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
     case 'other-device':
       return r(`Give ${dest} to one device only, or keep the two in separate VRFs on every router on the way`, 'device:' + dev.id);
