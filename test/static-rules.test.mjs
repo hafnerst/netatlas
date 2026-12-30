@@ -490,3 +490,30 @@ relations: [{id: v, protocol: ${p}, endpoints: ["r1:e", "r2:e"]}]
     assert.deepEqual([x.ping, x.c.verdict], [works, works ? 'satisfied' : 'violated'], `answers permitted from ${src}: ${x.sim}; ${x.c.headline}`);
   }
 });
+
+test('a tunnel’s own packets have the ports the protocol fixes, and what a policy cannot decide about them leaves the traffic undecided', () => {
+  const from = (rows, sport) => rows.map((x) => ({ ...x, 's-port': sport }));
+  const wg = [out('UDP', { 'd-port': '51820' }), back('UDP', { 'd-port': '51820' })];
+  const ike = [out('UDP', IKE), back('UDP', IKE)];
+  const esp = [out('ESP'), back('ESP')];
+  const stateless = { extra: ', stateful: false' };
+  agree([
+    ['WireGuard by its source port', TUNNEL('wireguard', from(wg, '51820')), true],
+    ['WireGuard by another source port', TUNNEL('wireguard', from(wg, '1000')), false, /denies udp\/51820/],
+    ['IKE by its source port', TUNNEL('ipsec', [...esp, ...from(ike, '500')]), true],
+    ['IKE by another source port', TUNNEL('ipsec', [...esp, ...from(ike, '1000')]), false, /denies udp\/500/],
+    ['OpenVPN, the server’s answers by their source port', TUNNEL('openvpn', [out('UDP', { 'd-port': '1194' }), back('UDP', { 's-port': '1194' })], stateless), true],
+    ['OpenVPN, the server’s answers by a destination port they do not have', TUNNEL('openvpn', [out('UDP', { 'd-port': '1194' }), back('UDP', { 'd-port': '1194' })], stateless), false],
+  ]);
+  // not decided: the simulation passes it and marks it, the check says what it lacks — as for the same way without a tunnel
+  const unstated = (text) => text.replace(/^ {4}(policy|communication_matrix):.*\n(?: {6}.*\n)*/gm, '');
+  for (const p of ['', 'gre', 'ipsec', 'wireguard']) for (const [a, b] of [['h1', 'h2'], ['h2', 'h1']]) {
+    const x = both(unstated(TUNNEL(p, esp)), a, b);
+    assert.deepEqual([x.ping, x.c.verdict], [true, 'indeterminate'], `${p || 'no relation'}, ${a} to ${b}: ${x.sim}; ${x.c.headline}`);
+    assert.match(x.c.headline, /policy of fw is not evaluated/);
+  }
+  // the ends' own input rows as well
+  const input = TUNNEL('gre', [out('GRE'), back('GRE')]).replace('via: 172.16.0.1}]}', 'via: 172.16.0.1}], policy: {enabled: true, default_action: allow, stateful: false, filter_groups: [{name: own, kind: input, default_action: allow}]}, communication_matrix: [{id: cm-9, s-host: some-unknown-host, d-host: ANY, d-ip: ANY, dir: UNI, ingress: ANY, egress: ANY, description: d, filter-group: own, source: t, p-type: GRE, action: DENY}]}');
+  const x = both(input, 'h1', 'h2');
+  assert.deepEqual([x.ping, x.c.verdict], [true, 'indeterminate'], `${x.sim}; ${x.c.headline}`);
+});

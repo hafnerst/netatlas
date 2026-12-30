@@ -336,6 +336,8 @@ interface Walk {
   outer?: boolean;
   /** that protocol's number, when it has no ports: what an ESP or GRE row decides by */
   outerNum?: number;
+  /** its ports, when it has them: from and to the protocol's port, or by a client to it, or by its server back to the client */
+  outerPorts?: OuterPorts;
   /** what opening each tunnel met (openingOf), once per trace */
   openings?: Map<string, Opening>;
   /** the second leg of a protocol break: a transfer the gateway passes on, not a request of its own */
@@ -709,7 +711,9 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
     if (before.length > 0 && at.ingress !== undefined) {
       const why = hop.why as HopWhy;
+      if (w.outer) w.und = [];
       const denied = networkPolicyDenied(w, d, at.ingress, '', hop.notes, { traffic: 'input' });
+      takeUndecided(w, why);
       if (denied) {
         hop.via = { kind: 'none', text: denied };
         why.policy.push(denied);
@@ -812,6 +816,12 @@ function routingVrf(model: Model, m: { relation: string; to: string }): string {
   return e && e.iface !== undefined ? ifaceVrf(model, m.to, e.iface) : '';
 }
 
+/** What the policies of a hop could not decide goes into its why. */
+function takeUndecided(w: Walk, why: HopWhy): void {
+  if (w.und && w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
+  w.und = undefined;
+}
+
 /** Follow one next hop of a decision. */
 function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Set<string>): Path[] {
   const { model } = w;
@@ -825,8 +835,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     const n0 = hop.notes.length;
     w.und = [];
     const denied = forwardDenied(w, dev, at.ingress, h.iface, hop.notes);
-    if (w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
-    w.und = undefined;
+    takeUndecided(w, why);
     for (const n of hop.notes.slice(n0)) why.policy.push(n);
     if (denied) {
       hop.via = { kind: 'none', text: denied };
@@ -844,7 +853,9 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     const dev = model.index.devices.get(at.device) as Device;
     // (first: a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only)
     const held = w.svc && !w.outer && !w.transfer && !w.answer ? managementRefusal(model, at.device, h.iface, w.dest, w.svc.proto, w.svc.port) : null;
+    if (w.outer) w.und = [];
     const denied = held || networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
+    takeUndecided(w, why);
     if (denied) {
       hop.via = { kind: 'none', text: denied };
       why.policy.push(denied);
@@ -936,6 +947,11 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       for (const r of t.relations) if (hk.relations.indexOf(r) < 0) hk.relations.push(r);
       if (t.underlay) hk.underlay = t.underlay;
       if (t.note) hk.notes.push(t.note);
+      // (what a policy could not decide about the tunnel's own packets leaves the traffic in it undecided as well)
+      if (t.undecided && t.undecided.length) {
+        wk.policyUndecided = (wk.policyUndecided || []).concat(t.undecided);
+        for (const u of t.undecided) wk.policy.push(`the tunnel's own packets: ${u.text}`);
+      }
       if (t.unsure) {
         hk.unsure = t.unsure;
         hk.notes.push(t.unsure.text);
@@ -963,8 +979,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     if (hv.note) hop.notes.push(hv.note);
     w.und = [];
     const seg = l2Segment(model, w.ctx, { device: at.device, iface: h.iface }, { device: next.device, iface: next.iface }, vlan, (dev, inPort, outPort, notes) => crossDenied(w, dev, inPort, outPort, notes, vlan));
-    if (w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
-    w.und = undefined;
+    takeUndecided(w, why);
     if (seg.kind === 'none' && seg.denied && w.redir) {
       const r = w.redir;
       w.redir = undefined;
@@ -1725,7 +1740,11 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
       flow.sport = asked.port;
       flow.toClient = true;
     }
-  } else if (w.svc && w.svc.proto !== 'icmp') flow.dport = w.svc.port;
+  } else if (w.svc && w.svc.proto !== 'icmp') {
+    if (w.outerPorts === 'same' || w.outerPorts === 'server') flow.sport = w.svc.port;
+    if (w.outerPorts === 'server') flow.toClient = true;
+    else flow.dport = w.svc.port;
+  }
   const d = policyDecision(w.model, dev, flow, !!w.svc || !!w.outer);
   if (!d) return null;
   // DENY_REDIRECT: not denied, sent out of a port of the device instead — the caller follows it (redirectHops)
@@ -1869,6 +1888,8 @@ interface TunnelStep {
   /** the tunnel may not be up: an end's address is not known */
   unsure?: { iface: string; text: string };
   stop?: { reason: StopReason; detail: string };
+  /** what the policies on the way of the tunnel's own packets could not decide */
+  undecided?: HopWhy['policyUndecided'];
 }
 
 /** The tunnel relation at an interface (category tunnel or overlay), the first by id. */
@@ -2005,7 +2026,7 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
   }
   const outer = w.depth < MAX_DEPTH ? outerEnds(model, device, t, layers) : null;
   if (outer) {
-    const flow = outerFlow(model, device, t, layers, w.dest.version);
+    const flow = outerFlow(model, device, farDevice, t, layers, w.dest.version);
     const opening = openingOf(w, device, t, farDevice, layers);
     if (opening.stop) {
       res.stop = opening.stop;
@@ -2038,6 +2059,7 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
           for (const n of h.networks) if (v.networks.indexOf(n) < 0) v.networks.push(n);
           for (const r of h.relations) if (v.relations.indexOf(r) < 0) v.relations.push(r);
         }
+        v.undecided = undecidedOn([p], opening.undecided);
         variants.push(v);
       }
     }
@@ -2067,7 +2089,14 @@ function tunnelSteps(w: Walk, device: string, t: Interface, farDevice: string): 
 
 type OuterEnds = { vrf: string; dest: IpAddr; src?: IpAddr };
 /** What a policy decides an outer packet by: a UDP port, or the number of an IP protocol without ports. */
-type OuterFlow = { svc: TraceService } | { num: number };
+type OuterFlow = { svc: TraceService; ports: OuterPorts } | { num: number };
+
+/**
+ * The ports of a tunnel's UDP packets, as the simulation sends them (SimProfile.ports): 'same' — from and to the protocol's
+ * port (IKE, WireGuard, L2TP, GTP-U); 'to' — each end from a port of its own to it (VXLAN, Geneve), so a packet of one end
+ * is no answer to the other's; else the end that opens it is the client, the other its server (OpenVPN).
+ */
+type OuterPorts = 'same' | 'to' | 'client' | 'server';
 
 /** What opening a tunnel met on the way (openingOf). */
 interface Opening {
@@ -2075,6 +2104,8 @@ interface Opening {
   by?: string;
   /** that session: the devices its first packet passed, and the tunnels it took */
   session?: Walk['outerAnswer'];
+  /** what the policies on the way of the exchange could not decide */
+  undecided?: TunnelStep['undecided'];
   /** a policy refuses the exchange, so the tunnel does not come up */
   stop?: TunnelStep['stop'];
   path?: Path;
@@ -2096,12 +2127,16 @@ function outerEnds(model: Model, device: string, t: Interface, layers: EncapLaye
  * The outer packet's own transport, as the simulation sends it: the outermost layer's — UDP to its port for WireGuard,
  * VXLAN …, an IP protocol's number otherwise (GRE where the model does not say). IP-in-IP is 4, with an IPv6 packet inside 41.
  */
-function outerFlow(model: Model, device: string, t: Interface, layers: EncapLayer[], inside: 4 | 6): OuterFlow {
+function outerFlow(model: Model, device: string, farDevice: string, t: Interface, layers: EncapLayer[], inside: 4 | 6): OuterFlow {
   const top = layers[layers.length - 1];
   const rel = top.relation ? model.index.relations.get(top.relation) : undefined;
   const o = rel ? tunnelOuter(model, rel.protocol) : null;
   if (!o) return { num: 47 };
-  if (o.proto === 'udp') return { svc: { proto: 'udp', port: o.port } };
+  if (o.proto === 'udp') {
+    const devs = relationDevices(rel as Relation);
+    const ports: OuterPorts = relationProfile(model, rel as Relation).ports || (devs.indexOf(device) <= devs.indexOf(farDevice) ? 'client' : 'server');
+    return { svc: { proto: 'udp', port: o.port }, ports };
+  }
   // (what it carries: the traffic, or the header of the layer below it)
   const below = layers.length > 1 ? outerEnds(model, device, t, layers.slice(0, -1)) : null;
   return { num: o.num === 4 && (below ? below.dest.version : inside) === 6 ? 41 : o.num };
@@ -2137,7 +2172,10 @@ function outerWalk(w: Walk, device: string, t: Interface, layers: EncapLayer[], 
     inner.src = src;
     inner.srcText = formatAddr(src);
   }
-  if ('svc' in flow) inner.svc = flow.svc;
+  if ('svc' in flow) {
+    inner.svc = flow.svc;
+    inner.outerPorts = flow.ports;
+  }
   else inner.outerNum = flow.num;
   if (session) inner.outerAnswer = session;
   return inner;
@@ -2152,7 +2190,7 @@ function anyFilter(model: Model): boolean {
 }
 
 /** IKE, which brings an IPsec tunnel up before any ESP crosses it. */
-const IKE_FLOW: OuterFlow = { svc: { proto: 'udp', port: 500 } };
+const IKE_FLOW: OuterFlow = { svc: { proto: 'udp', port: 500 }, ports: 'same' };
 
 /**
  * How a tunnel comes up between two of its ends: what a policy on the way makes of the exchange the simulation needs before
@@ -2187,11 +2225,11 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       const denied = paths.find((p) => p.end.kind === 'stopped' && p.end.reason === 'denied');
       // (the first packet of a tunnel's own session is the traffic's outer packet, when it goes that way: that one says it)
       if (!there.length && denied && denied.end.kind === 'stopped' && !(own && from === first && first === device)) {
-        const what = 'svc' in f ? `${f.svc.proto.toUpperCase()} ${f.svc.port}` : `IP protocol ${f.num}`;
-        res.stop = { reason: 'denied', detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${what}, ${o.srcText || '?'} → ${o.destText}) is denied: ${denied.end.detail}` };
+        res.stop = { reason: 'denied', detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) is denied: ${denied.end.detail}` };
         res.path = denied;
       }
       if (!there.length) return null;
+      res.undecided = undecidedOn(there, res.undecided);
       if (from === first) session = { tunnels: tunnelsOn(there), passed: Array.from(new Set(there.reduce((l: string[], p) => l.concat(devicesOn(p.hops)), []))) };
     }
     return session || null;
@@ -2204,12 +2242,26 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
   // (the innermost layer with a session of its own: its first packet, in what carries it, is the first the policies see)
   const own = rels.find((r) => !!r && relationProfile(model, r).behaviour === 'session');
   if (own && !res.stop) {
-    const session = exchange(own, (from, ti) => outerFlow(model, from, ti, layers, w.dest.version), true);
-    if (session) res.session = session;
+    const session = exchange(own, (from, ti) => outerFlow(model, from, from === device ? farDevice : device, ti, layers, w.dest.version), true);
+    if (session) {
+      res.session = session;
+    }
   }
   if (!w.openings) w.openings = new Map();
   w.openings.set(key, res);
   return res;
+}
+
+/** What a tunnel's own packets are, in words. */
+function flowText(f: OuterFlow): string {
+  return 'svc' in f ? `${f.svc.proto.toUpperCase()} ${f.svc.port}` : `IP protocol ${f.num}`;
+}
+
+/** What the policies on some paths could not decide, each once, added to a list. */
+function undecidedOn(paths: Path[], to: TunnelStep['undecided'] = []): NonNullable<TunnelStep['undecided']> {
+  const out = to.slice();
+  for (const p of paths) for (const h of p.hops) for (const u of (h.why && h.why.policyUndecided) || []) if (!out.some((x) => x.device === u.device && x.text === u.text)) out.push(u);
+  return out;
 }
 
 /** A relation's tunnel interface at a device. */
