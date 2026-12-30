@@ -2995,16 +2995,9 @@ export class Engine {
         return { ...pkt, dst: e.inside, vrf: e.vrf, l4: { ...(pkt.l4 as L4), quote } };
       }
     }
+    const reply = this.natReply(dev, pkt);
+    if (reply) return reply;
     const dport = natPort(pkt.l4, 'dst');
-    const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
-    // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
-    const back = this.natGet(k, true);
-    if (back) {
-      this.natTcp(back, pkt.l4, true);
-      const moved = back.port !== undefined && back.port !== dport;
-      this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
-      return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
-    }
     // a DNAT row of p-type ANY: the whole address, whatever the protocol
     const every = nat ? dnatFor(nat, inIface, pkt.dst, proto, dport) : null;
     if (every && every.anyProto && every.translationIp) {
@@ -3041,6 +3034,39 @@ export class Engine {
       }
     }
     return null;
+  }
+
+  /** The reply to a packet this device translated, translated back to its inside address and port; else null. */
+  private natReply(dev: string, pkt: Pkt): Pkt | null {
+    const proto = pkt.l4 ? pkt.l4.proto : '';
+    const dport = natPort(pkt.l4, 'dst');
+    const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
+    // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
+    const back = this.natGet(k, true);
+    if (!back) return null;
+    this.natTcp(back, pkt.l4, true);
+    const moved = back.port !== undefined && back.port !== dport;
+    this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
+    return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
+  }
+
+  /** Is this outer packet for a tunnel of the device's own: between that tunnel's ends, with its outer header's protocol (and UDP port)? */
+  private ownTunnelPacket(dev: string, pkt: Pkt): boolean {
+    const sd = this.net.devices.get(dev) as SimDevice;
+    return Array.from(sd.l3.values()).some((t) => {
+      if (t.kind !== 'tunnel') return false;
+      const rel = tunnelRelation(this.model, dev, t.id);
+      const layers = rel ? encapStack(this.model, rel) : [{ label: 'GRE' }];
+      const top = layers[layers.length - 1];
+      const o = top.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(top.relation, dev) : undefined;
+      const l4 = o || { proto: 'other', num: /ESP/i.test(top.label) ? 50 : 47 };
+      if (!pkt.l4 || pkt.l4.proto !== l4.proto || (l4.proto === 'udp' ? pkt.l4.dport !== (l4 as L4).dport : pkt.l4.num !== l4.num)) return false;
+      return this.tunnelEnds(dev, t.id).some((e) => {
+        const ends = this.layerEndsAt(dev, layers, e, this.tunnelVrf(dev, t.id));
+        const x = ends[ends.length - 1];
+        return compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0;
+      });
+    });
   }
 
   /** "VLAN mismatch" notes already written: "<device>:<port>|<from>|<to>" → the time (at most one every 10 s per pair). */
@@ -3160,8 +3186,10 @@ export class Engine {
       return;
     }
     // to a container host's address: a reply to a translated packet, or to a published port, goes on to its container
-    if (own && !bcast && !isMulticastIp(pkt.dst) && !pkt.encap) {
-      const back = this.dnat(dev, l3.id, pkt);
+    // (an outer packet may answer one the device translated: unless it is for a tunnel of its own, the reply goes back
+    // through NAT. A port forward takes no outer packet, as in Trace path.)
+    if (own && !bcast && !isMulticastIp(pkt.dst)) {
+      const back = !pkt.encap ? this.dnat(dev, l3.id, pkt) : this.ownTunnelPacket(dev, pkt) ? null : this.natReply(dev, pkt);
       if (back) {
         this.forward(dev, back, { l3, frame });
         return;

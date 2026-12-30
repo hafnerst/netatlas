@@ -603,6 +603,9 @@ export class ExperimentRunner {
           return;
         }
         const plan = { delivery: 'unicast' as const, ...h.prefill, count: a.count, interval: a.interval !== undefined ? a.interval / 1000 : undefined };
+        // (a device named without an interface: the simulation's routes choose where it leaves, as for Send test — never
+        // the interface the static check happened to take)
+        if (a.target.indexOf(':') < 0) delete plan.via;
         if ((plan.count || 1) > 1 && plan.interval === undefined) plan.interval = 1;
         const r = s.sendPlan(plan);
         if (typeof r === 'string') log(false, r);

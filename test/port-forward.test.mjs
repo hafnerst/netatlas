@@ -175,3 +175,86 @@ test('a trace without a service says which ports the device forwards', () => {
   // a device that forwards nothing there says nothing
   assert.doesNotMatch(T.tracePath(model(HAIRPIN({ hairpin: '' })), { from: 'near', to: '203.0.113.1' }).paths[0].hops.flatMap((h) => h.notes).join('\n'), /give the service/);
 });
+
+// Tunnels through NAT: an outer packet that answers a translated one is translated back, like any reply; one for a tunnel
+// of the NAT router's own is decapsulated there.
+
+/**
+ * pc, laptop — hr (source NAT) — isp — gw — srv. `own`: hr ends a tunnel to gw for its LAN. `client`: the laptop ends one
+ * of its own to gw, through hr's NAT. gw's end of the laptop's tunnel has an address only for WireGuard, whose data takes
+ * its UDP header then; for IPsec it has none, so IKE is not simulated (it would answer the laptop's private address).
+ */
+const TUNNEL_NET = ({ protocol, own = false, client = true }) => `netatlas: 1
+title: tunnels through nat
+networks:
+  - {id: home, cidr: 192.168.1.0/24}
+devices:
+  - {id: isp, type: router, interfaces: [{id: home, ip: 198.51.100.1/24}, {id: co, ip: 203.0.113.1/30}]}
+  - id: hr
+    type: router
+    services: {nat: {enabled: true}}
+    interfaces: [{id: wan, ip: 198.51.100.20/24}, {id: lan, ip: 192.168.1.1/24}]
+${own ? '    logical_interfaces: [{id: tun-gw, type: tunnel, ip: 10.250.1.1/30, source: wan, destination: 203.0.113.2}]\n' : ''}    routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}${own ? ', {prefix: 10.20.0.0/24, interface: tun-gw}' : ''}]
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - {id: pc, type: server, interfaces: [{id: eth0, ip: 192.168.1.20/24}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}]}
+  - id: laptop
+    type: endpoint
+    interfaces: [{id: eth0, ip: 192.168.1.10/24}]
+${client ? '    logical_interfaces: [{id: vpn0, type: tunnel, ip: 10.250.0.11/32, source: eth0, destination: 203.0.113.2}]\n' : ''}    routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}${client ? ', {prefix: 10.20.0.0/24, interface: vpn0}' : ''}]
+  - id: gw
+    type: router
+    interfaces: [{id: wan, ip: 203.0.113.2/30}, {id: lan, ip: 10.20.0.1/24}]
+    logical_interfaces:
+      - {id: tun-laptop, type: tunnel, ${protocol === 'wireguard' ? 'ip: 10.250.2.1/32, ' : ''}source: wan, destination: 198.51.100.20}
+${own ? '      - {id: tun-hr, type: tunnel, ip: 10.250.1.2/30, source: wan, destination: 198.51.100.20}\n' : ''}    routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}, {prefix: 10.250.0.11/32, interface: tun-laptop}${own ? ', {prefix: 192.168.1.0/24, interface: tun-hr}' : ''}]
+  - {id: srv, type: server, simulation: {listening: "tcp/443"}, interfaces: [{id: eth0, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}
+  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+links:
+  - {id: l1, a: "pc:eth0", b: "sw:p1"}
+  - {id: l2, a: "laptop:eth0", b: "sw:p2"}
+  - {id: l3, a: "hr:lan", b: "sw:p3"}
+  - {id: l4, a: "hr:wan", b: "isp:home"}
+  - {id: l5, a: "isp:co", b: "gw:wan"}
+  - {id: l6, a: "gw:lan", b: "srv:eth0"}
+relations:
+  - {id: vpn-laptop, protocol: ${protocol}, endpoints: [${client ? '"laptop:vpn0", ' : 'laptop, '}"gw:tun-laptop"]}
+${own ? `  - {id: vpn-hr, protocol: ${protocol}, endpoints: ["hr:tun-gw", "gw:tun-hr"]}\n` : ''}`;
+
+for (const protocol of ['wireguard', 'ipsec']) {
+  // WireGuard's data is UDP 51820, which source NAT translates by its ports; ESP has none: the translation is known by the
+  // two addresses and "no ports" alone, so of two inside hosts with ESP to one peer the last to send gets the answers
+  test(`a ${protocol} client behind source NAT gets its answers (static = simulated)`, () => {
+    const m = model(TUNNEL_NET({ protocol }));
+    const { c, t } = both(m, 'laptop', '10.20.0.10', 443);
+    assert.equal(c.verdict, 'satisfied', c.headline);
+    assert.equal(t.ok, true, t.result);
+    const s = new Simulation(m);
+    s.runTo(70000);
+    s.sendTest({ from: 'laptop', to: '10.20.0.10', kind: 'tcp', port: 443 });
+    s.runTo(s.now + 10000);
+    const back = s.events().find((e) => e.device === 'hr' && e.what === 'NAT reply');
+    assert.ok(back, 'hr translates the outer packet back');
+    assert.match(back.detail, /destination 198\.51\.100\.20 → 192\.168\.1\.10/);
+  });
+
+  test(`a NAT router decapsulates its own ${protocol} tunnel (static = simulated)`, () => {
+    const { c, t } = both(model(TUNNEL_NET({ protocol, own: true, client: false })), 'pc', '10.20.0.10', 443);
+    assert.equal(c.verdict, 'satisfied', c.headline);
+    assert.equal(t.ok, true, t.result);
+  });
+}
+
+// (ESP only: a WireGuard client would share UDP 51820 with the router's handshake, and translation reserves no port for the
+// device's own traffic)
+test('a NAT router keeps its own ESP tunnel beside an inside host that sends ESP to the same peer', () => {
+  // (the laptop's packets put the same outside address, peer and "no ports" into hr's translations)
+  const s = new Simulation(model(TUNNEL_NET({ protocol: 'ipsec', own: true })));
+  s.runTo(70000);
+  s.sendTest({ from: 'laptop', to: '10.20.0.10', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 10000);
+  assert.ok(s.events().some((e) => e.device === 'hr' && e.what === 'PAT' && /192\.168\.1\.10 → 198\.51\.100\.20 \(TCP \[S\]/.test(e.detail)), 'the laptop\u2019s ESP passed hr\u2019s NAT');
+  const t = s.sendTest({ from: 'pc', to: '10.20.0.10', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 10000);
+  assert.equal(t.ok, true, t.result);
+});
