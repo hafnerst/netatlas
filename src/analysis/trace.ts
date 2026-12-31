@@ -39,7 +39,7 @@ import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
-import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
+import { pppoeServer, runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
@@ -831,6 +831,13 @@ function leasedPort(w: Walk, device: string, vrf: string, v: 4 | 6): string | un
   return i && i.id;
 }
 
+/** The next hop of a PPPoE client, at the port of the concentrator that the client's line reaches. */
+function accessPortOf<T extends { device: string; iface: string; vrf: string }>(model: Model, ctx: RoutingCtx, from: { device: string; iface: string }, next: T): T {
+  const server = pppoeServer(model.index.devices.get(next.device) as Device);
+  const port = server && server.interfaces.find((i) => l2Segment(model, ctx, from, { device: next.device, iface: i }, undefined).kind === 'ok');
+  return port ? { ...next, iface: port, vrf: ifaceVrf(model, next.device, port) } : next;
+}
+
 /** No usable route: say why (the routes that would match but can't be used, or a routing adjacency that can't form). */
 function noRoute(w: Walk, at: At, hop: Hop, before: Hop[], decision: Decision): Path[] {
   const { model } = w;
@@ -1014,6 +1021,8 @@ function stepOn(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: 
     why.stop = detail;
     return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'unresolved', detail } }];
   }
+  // a PPPoE session ends at the concentrator: what is sent to it arrives at its access port, whichever of its addresses is the next hop
+  if (iface && runtimeIpv4Label(iface) === 'PPPoE') next = accessPortOf(model, w.ctx, { device: at.device, iface: h.iface }, next);
   // between the two: a tunnel's underlay, or the cables
   if (iface && iface.type === 'tunnel') {
     // (each of the outer packet's equal-cost alternatives is one of this path's: the path branches here, every alternative
