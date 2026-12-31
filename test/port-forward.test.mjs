@@ -222,8 +222,7 @@ relations:
 ${own ? `  - {id: vpn-hr, protocol: ${protocol}, endpoints: ["hr:tun-gw", "gw:tun-hr"]}\n` : ''}`;
 
 for (const protocol of ['wireguard', 'ipsec']) {
-  // WireGuard's data is UDP 51820, which source NAT translates by its ports; ESP has none: the translation is known by the
-  // two addresses and "no ports" alone, so of two inside hosts with ESP to one peer the last to send gets the answers
+  // WireGuard's data is UDP 51820, IPsec's behind a NAT UDP 4500: source NAT translates both by their ports
   test(`a ${protocol} client behind source NAT gets its answers (static = simulated)`, () => {
     const m = model(TUNNEL_NET({ protocol }));
     const { c, t } = both(m, 'laptop', '10.20.0.10', 443);
@@ -253,7 +252,7 @@ test('a NAT router keeps its own ESP tunnel beside an inside host that sends ESP
   s.runTo(70000);
   s.sendTest({ from: 'laptop', to: '10.20.0.10', kind: 'tcp', port: 443 });
   s.runTo(s.now + 10000);
-  assert.ok(s.events().some((e) => e.device === 'hr' && e.what === 'PAT' && /192\.168\.1\.10 → 198\.51\.100\.20 \(TCP \[S\]/.test(e.detail)), 'the laptop\u2019s ESP passed hr\u2019s NAT');
+  assert.ok(s.events().some((e) => e.device === 'hr' && e.what === 'PAT' && /192\.168\.1\.10:4500 → 198\.51\.100\.20:\d+ .*\(TCP \[S\]/.test(e.detail)), 'the laptop\u2019s ESP, in UDP 4500, passed hr\u2019s NAT');
   const t = s.sendTest({ from: 'pc', to: '10.20.0.10', kind: 'tcp', port: 443 });
   s.runTo(s.now + 10000);
   assert.equal(t.ok, true, t.result);
@@ -330,6 +329,11 @@ for (const [protocol, rule] of [['wireguard', 'p-type: UDP, nat-port: 51820, tra
   });
 }
 
+test('two IPsec peers behind one NAT address, and one behind a router with its own tunnel, get their answers at the same time', () => {
+  together(WITH_IKE(TWO_CLIENTS('ipsec')), ['laptop', 'lap2']);
+  together(WITH_IKE(TUNNEL_NET({ protocol: 'ipsec', own: true })), ['laptop', 'pc']);
+});
+
 test('a port forward for another port takes no tunnel packet', () => {
   const { t } = both(model(FORWARDED('wireguard', 'p-type: UDP, nat-port: 1194, translation-port: 51820')), 'laptop', '10.20.0.10', 443);
   assert.notEqual(t.ok, true, t.result);
@@ -361,7 +365,7 @@ test('a tunnel end without an address still sends its keepalives, so a NAT befor
 /** gw's end of the laptop's IPsec tunnel has an address too, so IKE is simulated on every tunnel. */
 const WITH_IKE = (text) => text.replace('{id: tun-laptop, type: tunnel, ', '{id: tun-laptop, type: tunnel, ip: 10.250.2.1/32, ');
 
-/** The IKE sessions are up, and each source in turn gets its answer (ESP has no ports: of two at once, one is heard). */
+/** The IKE sessions are up, and each source in turn gets its answer. */
 function inTurn(text, sources, sessions) {
   const s = new Simulation(model(text));
   s.runTo(70000);
@@ -377,7 +381,7 @@ test('two IPsec clients behind one NAT address both set up IKE, and each gets it
   inTurn(WITH_IKE(TWO_CLIENTS('ipsec')), ['laptop', 'lap2', 'laptop'], [['laptop', 'gw'], ['lap2', 'gw']]);
 });
 
-test('a router keeps its own IPsec tunnel’s IKE beside a client behind it with one to the same gateway', () => {
-  // (the client itself gets no answers there: a stated limit)
-  inTurn(WITH_IKE(TUNNEL_NET({ protocol: 'ipsec', own: true })), ['pc'], [['hr', 'gw'], ['laptop', 'gw']]);
+test('a router keeps its own IPsec tunnel’s IKE beside a client behind it with one to the same gateway, and both get their answers', () => {
+  // (the router's own ESP goes without UDP, the client's behind it in UDP 4500: from ports of its own, as the router uses 500 and 4500)
+  inTurn(WITH_IKE(TUNNEL_NET({ protocol: 'ipsec', own: true })), ['pc', 'laptop', 'pc'], [['hr', 'gw'], ['laptop', 'gw']]);
 });
