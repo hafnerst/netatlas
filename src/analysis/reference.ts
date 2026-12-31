@@ -156,37 +156,56 @@ interface PowerEnd {
   ic: string;
   key: string;
 }
+/** Supplies of a device that get power together: from the load ends of their transit group, or from any of the device's. */
+interface PowerGroup {
+  device: string;
+  supplies: PowerEnd[];
+}
 interface PowerNet {
-  /** every device's load ends, and its supply ends with the load ends that feed each (none: the device's own power does) */
+  /** every device's load ends */
   loads: Map<string, PowerEnd[]>;
-  supplies: Map<string, Array<PowerEnd & { from: PowerEnd[] }>>;
-  /** by line, the devices with a load on it */
-  fedBy: Map<string, string[]>;
+  /** the groups without a load end: the sources */
+  sources: PowerGroup[];
+  /** by line, the load ends on it, each with the groups it feeds */
+  onLine: Map<string, Array<{ end: PowerEnd; device: string; feeds: PowerGroup[] }>>;
   /** the devices with power lines that have power in the model as it is, sorted (antennas left out) */
   fed: string[];
 }
 
 function powerNetOf(model: Model): PowerNet {
   return kept(model, NOTHING, 'power-net', () => {
-    const net: PowerNet = { loads: new Map(), supplies: new Map(), fedBy: new Map(), fed: [] };
+    const net: PowerNet = { loads: new Map(), sources: [], onLine: new Map(), fed: [] };
     for (const d of model.devices) {
-      const loads: PowerEnd[] = [];
-      const supplies: PowerEnd[] = [];
+      const loads = new Map<string, PowerEnd>();
+      const supplies: Array<PowerEnd & { port: string }> = [];
       for (const p of d.opaquePorts) {
         const key = `${d.id}:${p.id}`;
         const at = attachmentOf(model.index, key);
         if (!at || at.ic.class !== 'power') continue;
-        if (at.a.role === 'load') loads.push({ ic: at.ic.id, key });
-        else if (at.a.role === 'supply') supplies.push({ ic: at.ic.id, key });
+        if (at.a.role === 'load') loads.set(p.id, { ic: at.ic.id, key });
+        else if (at.a.role === 'supply') supplies.push({ ic: at.ic.id, key, port: p.id });
       }
-      const byKey = (a: PowerEnd, b: PowerEnd): number => cmp(a.key, b.key);
-      if (loads.length) net.loads.set(d.id, loads.sort(byKey));
-      for (const l of loads) net.fedBy.set(l.ic, (net.fedBy.get(l.ic) || []).concat(d.id));
-      if (supplies.length)
-        net.supplies.set(d.id, supplies.sort(byKey).map((x) => {
-          const group = d.opaqueTransit.find((g) => g.ports.indexOf(x.key.slice(d.id.length + 1)) >= 0);
-          return { ...x, from: group ? loads.filter((l) => group.ports.indexOf(l.key.slice(d.id.length + 1)) >= 0) : [] };
-        }));
+      if (loads.size) net.loads.set(d.id, Array.from(loads.values()).sort((a, b) => cmp(a.key, b.key)));
+      // the supplies by what feeds them: their transit group's load ends when it has any, else all of the device's
+      const groupOf = new Map<string, number>();
+      d.opaqueTransit.forEach((g, i) => g.ports.forEach((x) => groupOf.has(x) || groupOf.set(x, i)));
+      const fedGroups = new Set(d.opaqueTransit.map((_, i) => i).filter((i) => d.opaqueTransit[i].ports.some((x) => loads.has(x))));
+      const groups = new Map<number, PowerGroup>();
+      for (const s of supplies) {
+        const i = groupOf.get(s.port);
+        const k = i !== undefined && fedGroups.has(i) ? i : -1;
+        if (!groups.has(k)) groups.set(k, { device: d.id, supplies: [] });
+        (groups.get(k) as PowerGroup).supplies.push(s);
+      }
+      const feeds = new Map<string, PowerGroup[]>();
+      groups.forEach((g, k) => {
+        if (!loads.size) net.sources.push(g);
+        for (const x of k < 0 ? loads.keys() : d.opaqueTransit[k].ports) if (loads.has(x)) feeds.set(x, (feeds.get(x) || []).concat(g));
+      });
+      loads.forEach((end, x) => {
+        if (!net.onLine.has(end.ic)) net.onLine.set(end.ic, []);
+        (net.onLine.get(end.ic) as unknown[]).push({ end, device: d.id, feeds: feeds.get(x) || [] });
+      });
     }
     if (net.loads.size) {
       const live = liveLines(net, NOTHING);
@@ -198,27 +217,20 @@ function powerNetOf(model: Model): PowerNet {
 
 /**
  * The power lines with power, followed from the sources on: a supply without a feed of its own is a source, any other
- * passes on what reaches it. So supplies in a ring never keep each other up, and every line is looked at once.
+ * passes on what reaches it. So supplies in a ring never keep each other up. Every group gets power once and every load
+ * end is looked at once: the cost grows with the ends, not with a device's loads times its supplies.
  */
 function liveLines(net: PowerNet, loss: ReferenceLoss): Set<string> {
   const live = new Set<string>();
-  const queue: string[] = [];
-  const reaches = (l: PowerEnd): boolean => live.has(l.ic) && !cutText(l.ic, l.key, loss);
-  const feed = (dev: string): void => {
-    if (has(loss.devices, dev)) return;
-    const loads = net.loads.get(dev) || [];
-    for (const s of net.supplies.get(dev) || []) {
-      if (live.has(s.ic) || cutText(s.ic, s.key, loss)) continue;
-      const need = s.from.length ? s.from : loads;
-      if (need.length && !need.some(reaches)) continue;
-      live.add(s.ic);
-      queue.push(s.ic);
-    }
+  const on = new Set<PowerGroup>();
+  const power = (g: PowerGroup): void => {
+    if (on.has(g) || has(loss.devices, g.device)) return;
+    on.add(g);
+    for (const s of g.supplies) if (!cutText(s.ic, s.key, loss)) live.add(s.ic);
   };
-  net.supplies.forEach((_, dev) => {
-    if (!net.loads.has(dev)) feed(dev);
-  });
-  for (let i = 0; i < queue.length; i++) for (const d of net.fedBy.get(queue[i]) || []) feed(d);
+  net.sources.forEach(power);
+  // (a set is walked in the order it is filled, what is added on the way included)
+  for (const ic of live) for (const l of net.onLine.get(ic) || []) if (!cutText(ic, l.end.key, loss)) l.feeds.forEach(power);
   return live;
 }
 

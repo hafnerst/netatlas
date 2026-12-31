@@ -4789,7 +4789,14 @@ export class Engine {
     const sd = this.net.devices.get(dev);
     if (!sd) return false;
     if (this.off.has(dev)) {
-      if (!this.booting.has(dev)) return false;
+      if (!this.booting.has(dev)) {
+        // off for lack of power, now switched off by hand too: it stays off when the power is back
+        if (why !== '' || !this.unpowered.delete(dev)) return false;
+        this.userStopped.add(dev);
+        this.note('link', 'link', dev, '', 'Powered off', 'off', `${dev} is switched off while it has no power: it stays off when the power is back`);
+        this.stateVersion++;
+        return true;
+      }
       // powered off again while booting
       this.booting.delete(dev);
       this.note('link', 'link', dev, '', 'Powered off', 'off', `${dev} is powered off again while booting`);

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { load, model, withClock } from './helpers.mjs';
 
 const F = load('analysis/failure.js');
+const R = load('analysis/reference.js');
 const O = load('analysis/onoff.js');
 const S = load('analysis/sim/simulation.js');
 const FT = load('analysis/sim/failover-time.js');
@@ -78,7 +79,11 @@ test('in the simulation the power comes back in order, and a device switched off
   s.powerOff('hv');
   s.powerOff('psu1');
   assert.match(s.deviceState('srv').text || JSON.stringify(s.deviceState('srv')), /no power \(pdu is off\)/);
+  // off for lack of power, then switched off by hand: it stays off; switched on again without power it waits, and never boots
+  assert.equal(s.powerOff('srv'), true);
+  assert.equal(s.netEvents().find((e) => e.ref === 'device:srv').hosted, undefined);
   assert.equal(s.powerOn('srv'), true, 'switched on without power: it waits');
+  assert.ok(s.events().some((e) => e.what === 'Waits for its power') && s.deviceState('srv').state === 'off', 'it says what it waits for');
   s.runTo(s.now + 300000);
   assert.equal(s.deviceState('srv').state, 'off');
   assert.ok(s.netEvents().some((e) => e.ref === 'device:srv' && e.hosted && /no power/.test(e.state)));
@@ -132,4 +137,35 @@ test('a long chain of supplies stays fast (each line looked at once)', () => {
   assert.equal(down(m, ['device:b0']).length, n);
   const ms = performance.now() - t0;
   assert.ok(ms < 4000, `${Math.round(ms)} ms`);
+});
+
+test('a device with many loads and supplies in one group: the group gets power once, whatever arrives', () => {
+  // 38 boxes, each fed over 80 lines from sources and feeding 50 lines of the next one (the shape a review found slow)
+  const boxes = 38;
+  const L = 80;
+  const S = 50;
+  let d = '';
+  let ic = '';
+  let src = 0;
+  for (let b = 0; b < boxes; b++) {
+    const ports = [...Array(L).keys()].map((i) => `l${i}`).concat([...Array(S).keys()].map((i) => `s${i}`));
+    d += `  - {id: b${b}, type: connection_box, interfaces: [${ports.map((x) => `{id: ${x}, stack: opaque}`).join(', ')}], opaque_transit: [{ports: [${ports.join(', ')}]}]}\n`;
+    for (let i = 0; i < L; i++) ic += `  - {id: f${b}-${i}, class: power, topology: point_to_point, technology: {name: DC}, endpoints: [{port: "p${src++ % 20}:o${b}-${i}", role: supply}, {port: "b${b}:l${i}", role: load}]}\n`;
+  }
+  const outs = [...Array(20).keys()].map(() => []);
+  for (let k = 0, b = 0; b < boxes; b++) for (let i = 0; i < L; i++) outs[k++ % 20].push(`{id: o${b}-${i}, stack: opaque}`);
+  outs.forEach((o, i) => (d += `  - {id: p${i}, type: power, interfaces: [${o.join(', ')}]}\n`));
+  let sink = 0;
+  for (let b = 0; b < boxes; b++) for (let i = 0; i < S / 10; i++) {
+    d += `  - {id: x${sink}, type: sensor, interfaces: [{id: a, stack: opaque}]}\n`;
+    ic += `  - {id: g${sink}, class: power, topology: point_to_point, technology: {name: DC}, endpoints: [{port: "b${b}:s${i}", role: supply}, {port: "x${sink++}:a", role: load}]}\n`;
+  }
+  const m = model(`netatlas: 1\ndevices:\n${d}interconnects:\n${ic}`);
+  down(m, ['device:p0']);
+  const t0 = performance.now();
+  for (let i = 0; i < 20; i++) assert.deepEqual(R.powerlessUnder(m, { devices: new Set([`p${i}`]) }).size, 0);
+  const all = R.powerlessUnder(m, { devices: new Set([...Array(20).keys()].map((i) => `p${i}`)) });
+  const ms = performance.now() - t0;
+  assert.equal(all.size, boxes + sink);
+  assert.ok(ms < 1000, `${Math.round(ms)} ms for 21 states`);
 });

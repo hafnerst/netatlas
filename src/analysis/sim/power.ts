@@ -25,13 +25,14 @@ export class PowerSim {
     }));
     if (!this.any) return;
     e.onPower = () => this.sync();
-    e.powerLack = (dev) => this.lacking().get(dev) || null;
+    // (asked about one that is off: would it have power if it were on?)
+    e.powerLack = (dev) => this.lacking(dev).get(dev) || null;
   }
 
-  /** The devices without power now (why), from what is off for another reason. */
-  private lacking(): Map<string, string> {
+  /** The devices without power now (why), from what is off for another reason; `asked` counts as on. */
+  private lacking(asked?: string): Map<string, string> {
     const e = this.e;
-    const devices = new Set(this.m.devices.map((d) => d.id).filter((d) => !e.deviceOn(d) && !e.unpowered.has(d)));
+    const devices = new Set(this.m.devices.map((d) => d.id).filter((d) => d !== asked && !e.deviceOn(d) && !e.unpowered.has(d)));
     const o = this.opaque;
     return powerlessUnder(this.m, { devices, interconnects: new Set(o.failed), detached: new Set(o.detached), ports: new Set(o.shut) });
   }

@@ -632,8 +632,9 @@ it.
   client otherwise picks it at run time); the simulation decides it per packet,
   from a port it picks itself (49152 and up), which a send can't be given. A
   saved expectation, a demand, the communication matrix and a service's
-  dependencies give none, so such a row stays undecided there. Trace path takes
-  a source NAT to keep the port; the simulation's gives another only while a
+  dependencies give none, so such a row stays undecided there. Trace path takes a
+  source NAT to keep the port, which a real one often doesn't: behind a NAT that
+  changes it, an answer decided by such a row doesn't hold; the simulation's gives another only while a
   different flow holds it. LOG_ONLY and the _LOG actions write a log line in
   the simulation; nothing else is logged.
 * **DENY_REDIRECT sends the packet as it is** to the far end of its port's
