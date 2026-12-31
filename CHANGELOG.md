@@ -79,8 +79,9 @@ corrected (see *Changed* and *Fixed*).
   row or switch, or the VPN peer that has to start the connection.
 * **File → Open example** and the example pickers group the examples by
   category. The category headings stand out on a strip that stays in view, with
-  the examples indented under them. Links with an example's number (`#example=0`) still open the same
-  example. README.md describes the categories and lists every example.
+  the examples indented under them. Links with an example's number
+  (`#example=0`) still open the same example. README.md describes the categories
+  and lists every example.
 
 ### Fixed
 
@@ -160,6 +161,13 @@ corrected (see *Changed* and *Fixed*).
 * In the physical view, a cable that has to turn right under its own device no
   longer crosses the port beside its own. The logical view and its draw.io page
   place address labels the same way whatever the order of the file.
+
+### Known limitations
+
+As in [0.1.15](#0115---2026-12-29). IPsec has no NAT traversal (UDP 4500), and a
+VPN gateway's `remote_access` `pool` starts no client sessions. Tunnel peers that
+share one address are shown as indeterminate, not decided. See
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## [0.1.15] - 2026-12-29
 
