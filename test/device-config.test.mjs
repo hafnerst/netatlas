@@ -219,3 +219,12 @@ test('every device of the public examples has a configuration to export, but tho
   assert.deepEqual(wrong, []);
   assert.ok(exported > 300, String(exported));
 });
+
+test('the data-center example’s MLAG pair exports the VLAN interface and address it talks over', () => {
+  const m = model(example('datacenter-evpn.yaml'));
+  for (const [leaf, address] of [['leaf1', '10.255.255.2'], ['leaf2', '10.255.255.1']]) {
+    const r = DC.buildDeviceConfig(m, leaf);
+    assert.deepEqual([DC.dcPlain(r.config).mlag.peer_interface, DC.dcPlain(r.config).mlag.peer_address], ['Vlan99', address], leaf);
+    assert.deepEqual(r.notRepresented.filter((f) => f.what.startsWith('mlag.')), [], leaf);
+  }
+});

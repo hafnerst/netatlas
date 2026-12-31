@@ -357,3 +357,27 @@ test('a tunnel end without an address still sends its keepalives, so a NAT befor
     assert.equal(t.ok, true, `${protocol}: ${t.result}`);
   }
 });
+
+/** gw's end of the laptop's IPsec tunnel has an address too, so IKE is simulated on every tunnel. */
+const WITH_IKE = (text) => text.replace('{id: tun-laptop, type: tunnel, ', '{id: tun-laptop, type: tunnel, ip: 10.250.2.1/32, ');
+
+/** The IKE sessions are up, and each source in turn gets its answer (ESP has no ports: of two at once, one is heard). */
+function inTurn(text, sources, sessions) {
+  const s = new Simulation(model(text));
+  s.runTo(70000);
+  for (const [dev, peer] of sessions) assert.equal((s.sessions(dev, 'ipsec').find((x) => x.peer === peer) || {}).state, 'Established', `${dev} → ${peer}`);
+  for (const from of sources) {
+    const t = s.sendTest({ from, to: '10.20.0.10', kind: 'tcp', port: 443 });
+    s.runTo(s.now + 10000);
+    assert.equal(t.ok, true, `${from}: ${t.result}`);
+  }
+}
+
+test('two IPsec clients behind one NAT address both set up IKE, and each gets its answers', () => {
+  inTurn(WITH_IKE(TWO_CLIENTS('ipsec')), ['laptop', 'lap2', 'laptop'], [['laptop', 'gw'], ['lap2', 'gw']]);
+});
+
+test('a router keeps its own IPsec tunnel’s IKE beside a client behind it with one to the same gateway', () => {
+  // (the client itself gets no answers there: a stated limit)
+  inTurn(WITH_IKE(TUNNEL_NET({ protocol: 'ipsec', own: true })), ['pc'], [['hr', 'gw'], ['laptop', 'gw']]);
+});
