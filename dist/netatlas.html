@@ -608,7 +608,8 @@ button.ref:hover { text-decoration: underline; }
 /* seen from far away (ui/far-view.ts): the name and the icon of each box; what could not be read is hidden */
 .far-name { pointer-events: none; }
 .far-text { font-weight: 600; }
-svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .layer-auto-labels, svg.far .group-kind { visibility: hidden; }
+.scene .far-title text { stroke-width: .3em; }
+svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .layer-auto-labels, svg.far .group-kind, svg.far .group-label:has(> .far-title) > .group-title { visibility: hidden; }
 .dev-sub { font-size: 10.5px; fill: var(--muted) !important; }
 /* a switch's layer: "L2" / "L3" in a framed badge over the icon's corner (text and frame, not colour) */
 .dev-badge rect { fill: var(--panel); stroke: var(--text); stroke-width: 1; }
@@ -57358,7 +57359,7 @@ intro: 'Every model has two diagrams. Switch between them in the **View** group 
 steps: [
 '**Physical** (`P`) shows devices, ports and cables, inside their locations.',
 '**Logical** (`L`) shows relations such as tunnels and routing sessions, networks and loopbacks.',
-'Drag the background or use the arrow keys to pan (with objects selected in the Edit workspace, the arrow keys move them instead). Zoom with the mouse wheel, `+` / `−`, or **Fit** (`0`) to see everything. From far away each box shows only its name and icon, as large as it can; zoom in for addresses, ports and labels. Exports always have every text.',
+'Drag the background or use the arrow keys to pan (with objects selected in the Edit workspace, the arrow keys move them instead). Zoom with the mouse wheel, `+` / `−`, or **Fit** (`0`) to see everything. From far away each box shows only its name and icon, as large as it can, and the titles of groups are larger too; zoom in for addresses, ports and labels. Exports always have every text.',
 'Hover over an object for a short summary. A selection is kept when you switch views; when the other view does not draw the object, its header in **Edit** says so and **Show in Physical** (or **Logical**) takes you to it.',
 'Every address is written in the diagram. A device\'s box lists its interfaces, each with its name and then its addresses (IPv4, then IPv6), VLAN, VRF, MAC address and tunnel ends. Networks show their prefix, cables their cable ID, and addresses kept in attributes (such as a VRRP virtual address) are written next to their object.',
 'Every relation starts at the **port** of the interface it names: a solid bar on the side of the device box, beside that interface\'s row, with the interface\'s name next to it (for a tunnel also its source, after `src:`). A relation that names only the device starts at the hollow port beside the device\'s name. In the physical view a cable ends at the port it is plugged into, and the member ports of a LAG sit in a bracket named by the LAG.',
@@ -103718,6 +103719,7 @@ exports.farStep = farStep;
 exports.nameRoom = nameRoom;
 exports.farSize = farSize;
 exports.farName = farName;
+exports.farTitles = farTitles;
 exports.drawnBoxes = drawnBoxes;
 exports.wireGaps = wireGaps;
 exports.clearFar = clearFar;
@@ -103809,6 +103811,74 @@ const n = (a) => Number(e.getAttribute(a));
 const b = { x: n('x'), y: n('y'), w: n('width'), h: n('height') };
 return b.w > 0 && b.h > 0 ? b : null;
 }
+const TITLE_LEAST = 13;
+const TITLE_CLEAR = 5;
+const TITLE_ABOVE = 0.45;
+const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const holds = (a, b) => a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
+function wrappings(name) {
+const flat = name.replace(/\s+/g, ' ').trim();
+const at = 10;
+const wideOf = (lines) => (lines.reduce((m, l) => Math.max(m, (0, text_1.textWidth)(l, at)), 0) / at) * BOLD;
+const best = [{ lines: [flat], wide: wideOf([flat]) }];
+const full = best[0].wide * at;
+for (let i = 0; i < 14; i++) {
+const lines = linesAt(flat, at, full * (0.95 - i * 0.045), Infinity);
+if (!lines || lines.length < 2)
+continue;
+const wide = wideOf(lines);
+const old = best[lines.length - 1];
+if (!old || wide < old.wide)
+best[lines.length - 1] = { lines, wide };
+}
+return best.filter((x) => x);
+}
+function titleAt(b, ways, size, taken) {
+const way = ways.find((x) => x.wide * size <= b.w - 2 * TITLE_CLEAR);
+if (!way)
+return null;
+const w = way.wide * size;
+const h = tallOf(way.lines.length) * size;
+const left = b.x + Math.min(14, (b.w - w) / 2);
+for (let i = 0; i <= 8; i++) {
+const y = b.y + 5 - (i / 8) * (5 + TITLE_ABOVE * h);
+for (const x of [left, b.x + b.w - (left - b.x) - w, b.x + (b.w - w) / 2]) {
+const t = { x, y, w, h };
+if (!taken.some((o) => hits(t, o)))
+return { ...t, lines: way.lines, size };
+}
+}
+return null;
+}
+function farTitles(frames, boxes, k) {
+const most = Math.floor(NAME_PX / k);
+const wide = (o) => ({ x: o.x - TITLE_CLEAR, y: o.y - TITLE_CLEAR, w: o.w + 2 * TITLE_CLEAR, h: o.h + 2 * TITLE_CLEAR });
+const around = frames.map((f) => ({ x: f.box.x, y: f.box.y - 4 * most, w: f.box.w, h: 8 * most }));
+const wideBoxes = boxes.map(wide);
+const wideFrames = frames.map((f) => wide(f.box));
+const near = frames.map((f, i) => {
+const band = around[i];
+return wideBoxes.filter((o) => hits(o, band)).concat(wideFrames.filter((o, j) => j !== i && hits(o, band) && !holds(frames[j].box, f.box)));
+});
+const ways = frames.map((f) => wrappings(f.name));
+const largest = (i, from, taken) => {
+for (let size = from; size >= TITLE_LEAST; size--) {
+const t = titleAt(frames[i].box, ways[i], size, taken);
+if (t)
+return t;
+}
+return null;
+};
+const rooms = frames.map((_, i) => (largest(i, most, near[i]) || { size: TITLE_LEAST }).size);
+const size = Math.max(TITLE_LEAST, farSize(rooms, rooms, k));
+const placed = [];
+return frames.map((_, i) => {
+const t = largest(i, size, near[i].concat(placed.filter((o) => hits(o, around[i]))));
+if (t)
+placed.push(t);
+return t;
+});
+}
 function drawnBoxes(svg) {
 return Array.from(svg.querySelectorAll('.layer-nodes .node[data-ref] > :is(.dev-box, .net-box, .ic-bar)'))
 .map(boxOf)
@@ -103882,12 +103952,29 @@ icon ? (0, icons_1.deviceIcon)(glyph, f.over ? b.x + b.w / 2 - icon / 2 : left, 
 }
 function clearFar(root) {
 root.classList.remove('far');
-const old = root.querySelectorAll('.far-name');
+const old = root.querySelectorAll('.far-name, .far-title');
 for (let i = 0; i < old.length; i++)
 old[i].remove();
 const wires = root.querySelectorAll('.vwire[stroke-dasharray]');
 for (let i = 0; i < wires.length; i++)
 wires[i].removeAttribute('stroke-dasharray');
+}
+function enlargeTitles(svg, model, boxes, k) {
+const drawn = new Map(Array.from(svg.querySelectorAll('.group[data-ref]')).map((g) => [g.getAttribute('data-ref'), boxOf(g.querySelector(':scope > .group-box'))]));
+const frames = [];
+for (const label of Array.from(svg.querySelectorAll('.layer-labels > .group-label[data-ref]'))) {
+const ref = label.getAttribute('data-ref');
+const g = model.index.groups.get(ref.slice(ref.indexOf(':') + 1));
+const box = drawn.get(ref);
+if (g && box)
+frames.push({ name: g.label, box, label });
+}
+farTitles(frames, boxes, k).forEach((t, i) => {
+if (!t)
+return;
+const text = (l, n) => (0, scene_1.h)('text', { class: 'halo far-text', 'font-size': t.size, x: Math.round(t.x * 10) / 10, y: Math.round((t.y + (n * PITCH + 0.93) * t.size) * 10) / 10 }, l);
+frames[i].label.appendChild((0, dom_1.materialize)((0, scene_1.h)('g', { class: 'far-title', 'aria-hidden': 'true' }, t.lines.map(text)), svg.ownerDocument, true));
+});
 }
 function applyFar(svg, model, k) {
 clearFar(svg);
@@ -103923,6 +104010,7 @@ const roomsOf = (icon) => deciding.map((x) => nameRoom(x.name, x.b.w, x.b.h, mos
 const size = farSize(roomsOf(false), roomsOf(true), k);
 for (const { n, name, b, d } of named)
 n.appendChild((0, dom_1.materialize)(farNode(name, b, size, d ? (0, icons_1.typeGlyph)(d.type, d.layer3) : null, d && d.layer3), svg.ownerDocument, true));
+enlargeTitles(svg, model, inner, k);
 const wires = Array.from(svg.querySelectorAll('.layer-vwires path.vwire'));
 if (!wires.length)
 return;

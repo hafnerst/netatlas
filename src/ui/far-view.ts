@@ -4,8 +4,9 @@
  * limit each box shows only its name and its icon; every other text is hidden
  * (styles.css, `svg.far`). The names of one picture have one size, the largest
  * that nearly every box can hold (`farSize`): a size per box made equal
- * devices look unequal. Screen only: App.buildExport removes it, and nothing
- * of the layout changes.
+ * devices look unequal. The titles of the groups' frames are enlarged the same
+ * way, in the room around the frame's top edge (`farTitles`). Screen only:
+ * App.buildExport removes it, and nothing of the layout changes.
  */
 import { textWidth, wrapText } from '../layout/text';
 import { deviceIcon, typeGlyph } from '../diagram/icons';
@@ -138,6 +139,101 @@ function boxOf(e: Element | null): Box | null {
   return b.w > 0 && b.h > 0 ? b : null;
 }
 
+/** A frame's title at the size it is drawn at from near (layout/sizes.ts, GROUP_TITLE_SIZE): never smaller from far away. */
+const TITLE_LEAST = 13;
+/** The room kept free between a title and what is drawn beside it (a port stands out of its box by less). */
+const TITLE_CLEAR = 5;
+/** The part of a title's height that may stand above its frame's top edge: the larger part shows whose title it is. */
+const TITLE_ABOVE = 0.45;
+
+export interface FarFrame {
+  name: string;
+  box: Box;
+}
+
+export interface FarTitle extends Box {
+  lines: string[];
+  size: number;
+}
+
+const hits = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
+
+/** A title in one, two or three lines, and the width of the widest for a font of size 1. */
+interface Wrapped {
+  lines: string[];
+  wide: number;
+}
+
+/** The ways to write a title, broken only between its words: for each number of lines the narrowest. The size plays no part, so this is done once. */
+function wrappings(name: string): Wrapped[] {
+  const flat = name.replace(/\s+/g, ' ').trim();
+  const at = 10;
+  const wideOf = (lines: readonly string[]): number => (lines.reduce((m, l) => Math.max(m, textWidth(l, at)), 0) / at) * BOLD;
+  const best: Wrapped[] = [{ lines: [flat], wide: wideOf([flat]) }];
+  const full = best[0].wide * at;
+  for (let i = 0; i < 14; i++) {
+    const lines = linesAt(flat, at, full * (0.95 - i * 0.045), Infinity);
+    if (!lines || lines.length < 2) continue;
+    const wide = wideOf(lines);
+    const old = best[lines.length - 1];
+    if (!old || wide < old.wide) best[lines.length - 1] = { lines, wide };
+  }
+  return best.filter((x) => x);
+}
+
+/** Where a title of a size has room at its frame's top edge: inside first, then partly above it; at the left, the right, the middle. */
+function titleAt(b: Box, ways: readonly Wrapped[], size: number, taken: readonly Box[]): FarTitle | null {
+  // (in as few lines as the frame's width allows)
+  const way = ways.find((x) => x.wide * size <= b.w - 2 * TITLE_CLEAR);
+  if (!way) return null;
+  const w = way.wide * size;
+  const h = tallOf(way.lines.length) * size;
+  const left = b.x + Math.min(14, (b.w - w) / 2);
+  for (let i = 0; i <= 8; i++) {
+    const y = b.y + 5 - (i / 8) * (5 + TITLE_ABOVE * h);
+    for (const x of [left, b.x + b.w - (left - b.x) - w, b.x + (b.w - w) / 2]) {
+      const t = { x, y, w, h };
+      if (!taken.some((o) => hits(t, o))) return { ...t, lines: way.lines, size };
+    }
+  }
+  return null;
+}
+
+/**
+ * The titles of the frames (outermost first) at the zoom `k`: one size for all of them where they have the room, like the
+ * boxes' names, and none smaller than from near. They keep clear of the boxes, of frames beside or inside their own and of
+ * each other. Null: no free place, the title stays as it is drawn from near.
+ */
+export function farTitles(frames: readonly FarFrame[], boxes: readonly Box[], k: number): Array<FarTitle | null> {
+  const most = Math.floor(NAME_PX / k);
+  const wide = (o: Box): Box => ({ x: o.x - TITLE_CLEAR, y: o.y - TITLE_CLEAR, w: o.w + 2 * TITLE_CLEAR, h: o.h + 2 * TITLE_CLEAR });
+  // (what a title can meet at all: near the frame's top edge)
+  const around = frames.map((f) => ({ x: f.box.x, y: f.box.y - 4 * most, w: f.box.w, h: 8 * most }));
+  const wideBoxes = boxes.map(wide);
+  const wideFrames = frames.map((f) => wide(f.box));
+  const near = frames.map((f, i) => {
+    const band = around[i];
+    return wideBoxes.filter((o) => hits(o, band)).concat(wideFrames.filter((o, j) => j !== i && hits(o, band) && !holds(frames[j].box, f.box)));
+  });
+  const ways = frames.map((f) => wrappings(f.name));
+  const largest = (i: number, from: number, taken: readonly Box[]): FarTitle | null => {
+    for (let size = from; size >= TITLE_LEAST; size--) {
+      const t = titleAt(frames[i].box, ways[i], size, taken);
+      if (t) return t;
+    }
+    return null;
+  };
+  const rooms = frames.map((_, i) => (largest(i, most, near[i]) || { size: TITLE_LEAST }).size);
+  const size = Math.max(TITLE_LEAST, farSize(rooms, rooms, k));
+  const placed: Box[] = [];
+  return frames.map((_, i) => {
+    const t = largest(i, size, near[i].concat(placed.filter((o) => hits(o, around[i]))));
+    if (t) placed.push(t);
+    return t;
+  });
+}
+
 /** The boxes of the devices, networks and buses of the drawn scene. */
 export function drawnBoxes(svg: Element): Box[] {
   return Array.from(svg.querySelectorAll('.layer-nodes .node[data-ref] > :is(.dev-box, .net-box, .ic-bar)'))
@@ -220,10 +316,27 @@ function farNode(name: string, b: Box, most: number, glyph: string | null, layer
 /** Take the far names out of a picture (a render from near; an export). */
 export function clearFar(root: Element): void {
   root.classList.remove('far');
-  const old = root.querySelectorAll('.far-name');
+  const old = root.querySelectorAll('.far-name, .far-title');
   for (let i = 0; i < old.length; i++) old[i].remove();
   const wires = root.querySelectorAll('.vwire[stroke-dasharray]');
   for (let i = 0; i < wires.length; i++) wires[i].removeAttribute('stroke-dasharray');
+}
+
+/** The titles of the frames, enlarged: each in its label's own group, so that a press on it is one on the frame's title. */
+function enlargeTitles(svg: Element, model: Model, boxes: readonly Box[], k: number): void {
+  const drawn = new Map(Array.from(svg.querySelectorAll('.group[data-ref]')).map((g) => [g.getAttribute('data-ref'), boxOf(g.querySelector(':scope > .group-box'))]));
+  const frames: Array<FarFrame & { label: Element }> = [];
+  for (const label of Array.from(svg.querySelectorAll('.layer-labels > .group-label[data-ref]'))) {
+    const ref = label.getAttribute('data-ref') as string;
+    const g = model.index.groups.get(ref.slice(ref.indexOf(':') + 1));
+    const box = drawn.get(ref);
+    if (g && box) frames.push({ name: g.label, box, label });
+  }
+  farTitles(frames, boxes, k).forEach((t, i) => {
+    if (!t) return;
+    const text = (l: string, n: number): VNode => h('text', { class: 'halo far-text', 'font-size': t.size, x: Math.round(t.x * 10) / 10, y: Math.round((t.y + (n * PITCH + 0.93) * t.size) * 10) / 10 }, l);
+    frames[i].label.appendChild(materialize(h('g', { class: 'far-title', 'aria-hidden': 'true' }, t.lines.map(text)), svg.ownerDocument as Document, true));
+  });
 }
 
 /** Show the diagram in `svg` as seen from far away (step 0: from near). */
@@ -257,6 +370,7 @@ export function applyFar(svg: Element, model: Model, k: number): void {
   const roomsOf = (icon: boolean): number[] => deciding.map((x) => nameRoom(x.name, x.b.w, x.b.h, most, icon));
   const size = farSize(roomsOf(false), roomsOf(true), k);
   for (const { n, name, b, d } of named) n.appendChild(materialize(farNode(name, b, size, d ? typeGlyph(d.type, d.layer3) : null, d && d.layer3), svg.ownerDocument as Document, true));
+  enlargeTitles(svg, model, inner, k);
   const wires = Array.from(svg.querySelectorAll('.layer-vwires path.vwire'));
   if (!wires.length) return;
   const rooms = Array.from(svg.querySelectorAll('.layer-nodes .far-name')).flatMap(nameRooms);

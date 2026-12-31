@@ -1534,8 +1534,9 @@ dependencies, to each device's configuration export and to the findings.
 * **Zoomed out below 60 %** the screen shows only the name and icon of each
   box; addresses, port names and cable labels are hidden until you zoom in.
   The names have one size where the boxes allow it: a box without the room
-  has a slightly smaller name, and a long name is cut with "…". Exports are
-  not affected.
+  has a slightly smaller name, and a long name is cut with "…". The titles of
+  groups are enlarged the same way, at the top edge of their frames; a frame
+  without the room keeps a smaller title. Exports are not affected.
 * **Lists of suggestions** draw at most 100 choices at once; type to narrow
   them.
 * **Labels** keep clear of nodes, group titles and each other, not of lines
