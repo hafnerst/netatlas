@@ -154,12 +154,20 @@ test('port_sides with all four edges, and a side equal to the automatic one, cha
 });
 
 test('without the keys, the layout input of every public example has no portSides (its signature, layout and scenes are as before: test/default-arrange.test.mjs pins them)', () => {
+  // the public examples that write one of the keys: only they may have it in their layout input, and they must
+  const WRITES = ['remote-sensor-site.yaml'];
+  let without = 0;
   for (const name of publicExampleNames) {
-    const s = sessionOf(example(name));
+    const text = example(name);
+    const s = sessionOf(text);
     const m = s.viewModel('physical');
-    assert.equal(PS.portSideMap(m).size, 0, name);
-    assert.ok(!('portSides' in I.layoutInput(m)), name);
+    const writes = WRITES.includes(name);
+    assert.equal(/^\s+(- )?port_sides:|[{,] ?side: ?(left|right|top|bottom)\b/m.test(text), writes, `${name}: writes a port's side`);
+    assert.equal(PS.portSideMap(m).size > 0, writes, name);
+    assert.equal('portSides' in I.layoutInput(m), writes, name);
+    if (!writes) without++;
   }
+  assert.equal(without, publicExampleNames.length - WRITES.length);
 });
 
 test('deterministic: the devices, interfaces and links in reverse order give the same ports', () => {
