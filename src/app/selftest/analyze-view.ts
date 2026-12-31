@@ -22,7 +22,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
       app.analyzeTask() === 'analyze' && switches().length === m.failureDomains.length + m.devices.length + m.links.length && switches().every((s) => s.getAttribute('aria-checked') === 'true') && !!q('#ws-an-right #onoff-breaks-h') && !!q('#ws-an-right #onoff-weak-h') && !!q('#ws-an-dock #an-addressing') && !q('[data-an-task]'),
       `${switches().length} switches / ${m.failureDomains.length + m.devices.length + m.links.length}`,
     );
-    check('nothing is off: the empty state says so, there is no banner, the chips count All, Devices, Cables and Off 0', /Everything is on\. Turn something off to see what breaks\./.test(q('#ws-an-right')!.textContent || '') && !q('#onoff-banner .onoff-banner') && (q('[data-onoff-chip="off"]')!.textContent || '') === 'Off 0' && (q('[data-onoff-chip="all"]')!.textContent || '') === `All ${m.devices.length + m.links.length}` && (q('[data-onoff-chip="devices"]')!.textContent || '') === `Devices ${m.devices.length}`);
+    check('nothing is off: the empty state says so, there is no banner, the chips count All, Domains, Devices, Cables and Off 0', /Everything is on\. Turn something off to see what breaks\./.test(q('#ws-an-right')!.textContent || '') && !q('#onoff-banner .onoff-banner') && (q('[data-onoff-chip="off"]')!.textContent || '') === 'Off 0' && (q('[data-onoff-chip="all"]')!.textContent || '') === `All ${m.failureDomains.length + m.devices.length + m.links.length}` && (q('[data-onoff-chip="domains"]')!.textContent || '') === `Domains ${m.failureDomains.length}` && (q('[data-onoff-chip="devices"]')!.textContent || '') === `Devices ${m.devices.length}`);
     // a failure domain: one switch for all its members, partly off when a member is back on, and the lines about services and requirements
     const dom = 'domain:hq-core-room';
     sw(dom).focus();
@@ -30,7 +30,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     await tick();
     const whole = [app.offRefs().join(), sw(dom).getAttribute('aria-checked'), sw('device:hq-core1').getAttribute('aria-checked'), doc.activeElement === sw(dom)].join(' ');
     check('a failure domain has one switch at the top of the list: it turns its members off together and keeps the focus', switches()[0].getAttribute('data-onoff') === dom && whole === 'device:hq-core1,device:hq-core2 false false true', whole);
-    check('What breaks names each requirement that is no longer met, with its reason', !!q('#ws-an-right [data-break-req="fw-logs"]') && /no longer met: ./.test(q('#ws-an-right [data-break-req="fw-logs"]')!.textContent || ''), (q('[data-onoff-served]') || { textContent: 'nothing' }).textContent || '');
+    check('What breaks names each requirement that is no longer met, with its reason', !!q('#ws-an-right [data-break-req="fw-logs"]') && /No longer met: “.+” ./.test(q('#ws-an-right [data-break-req="fw-logs"]')!.textContent || ''), (q('[data-onoff-served]') || { textContent: 'nothing' }).textContent || '');
     sw('device:hq-core1').click();
     await tick();
     check('with a part of the domain back on, its switch is on and says how much is off', sw(dom).getAttribute('aria-checked') === 'true' && /1 of 2 off/.test(sw(dom).textContent || ''), sw(dom).textContent || '');

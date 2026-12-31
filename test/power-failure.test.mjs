@@ -97,7 +97,7 @@ test('What breaks and Weak spots name the devices without power; the failover ti
   const m = model(NET);
   const i = O.onOffImpact(m, ['device:psu1']);
   assert.deepEqual(i.lostDevices, ['hv', 'pdu', 'srv']);
-  assert.match(O.impactSentence(i, m), /3 devices lost \(hv, pdu, srv\), 3 of them without power/);
+  assert.match(O.impactSentence(i, m), /3 devices lost \(hv, pdu, srv\), all without power/);
   assert.ok(i.pairs.lost > 0);
   const spots = F.singlePointsOfFailure(m);
   assert.deepEqual(spots.find((s) => s.ref === 'device:psu1').powerless, ['hv', 'pdu', 'srv']);

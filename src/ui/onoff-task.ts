@@ -529,7 +529,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       const who = `${s.devices.slice(0, NAMES_SHOWN).map(name).join(', ')}${s.devices.length > NAMES_SHOWN ? ', …' : ''}`;
       lines.push(el(doc, 'li', { class: `is-${s.state}`, 'data-break': s.kind }, [el(doc, 'strong', {}, [serviceBreakText(s)]), ` (${who})`]));
     }
-    for (const r of b.requirements.slice(0, REQS_SHOWN)) lines.push(el(doc, 'li', { class: 'is-lost', 'data-break-req': r.id }, [el(doc, 'strong', {}, [`Requirement ${r.name || r.id} ${r.isolation ? 'violated' : 'no longer met'}`]), r.reason ? `: ${r.reason}` : '']));
+    for (const r of b.requirements.slice(0, REQS_SHOWN)) lines.push(el(doc, 'li', { class: 'is-lost', 'data-break-req': r.id }, [el(doc, 'strong', {}, [`${r.isolation ? 'No longer kept apart' : 'No longer met'}: “${r.name || r.id}”`]), r.reason ? ` ${r.reason}` : '']));
     if (b.requirements.length > REQS_SHOWN) lines.push(el(doc, 'li', { class: 'muted' }, [`… and ${plural(b.requirements.length - REQS_SHOWN, 'more requirement')}`]));
     if (b.undecided) lines.push(el(doc, 'li', { class: 'muted' }, [`${b.undecided} service${b.undecided === 1 ? '' : 's'} or requirement${b.undecided === 1 ? '' : 's'} can't be determined`]));
     if (!lines.length) return el(doc, 'p', { class: 'small onoff-served-none', 'data-onoff-served': 'none' }, ['No service or requirement of the model is lost for a device that is still up.']);
