@@ -32,7 +32,7 @@ const LOOK = `(() => {
     if (r.left < win.left - 1 || r.right > win.right + 1 || r.top < win.top - 1 || r.bottom > win.bottom + 1) out.outside.push(n.dataset.ref);
     if (far && ![...n.querySelectorAll(':scope > .far-name .far-text')].some((t) => t.textContent.trim())) out.nameless.push(n.dataset.ref);
   }
-  out.titles = { n: 0, small: [], covered: [], dead: [] };
+  out.titles = { n: 0, small: [], covered: [], dead: [], outside: [] };
   const rect = (e) => e.getBoundingClientRect();
   const meet = (a, b) => a.left + 1 < b.right && b.left + 1 < a.right && a.top + 1 < b.bottom && b.top + 1 < a.bottom;
   const labels = [...document.querySelectorAll('.layer-labels > .group-label')];
@@ -46,6 +46,7 @@ const LOOK = `(() => {
     const others = drawn.concat(shown.flatMap((s, j) => (j === i ? [] : s.map(rect))));
     if (shown[i].some((t) => others.some((o) => meet(rect(t), o)))) out.titles.covered.push(name);
     const r = shown[i].length ? rect(shown[i][0]) : null;
+    if (shown[i].some((t) => rect(t).left < win.left || rect(t).right > win.right || rect(t).top < win.top)) out.titles.outside.push(name);
     const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     if (!hit || hit.closest('.group-label') !== g) out.titles.dead.push(name);
   });
@@ -79,7 +80,7 @@ for (const view of ['physical', 'logical']) {
           far++;
           chips += r.chips;
           titles += r.titles.n;
-          assert.deepEqual([r.titles.small, r.titles.covered, r.titles.dead], [[], [], []], `${name}: group titles too small, covered, not to be pressed`);
+          assert.deepEqual([r.titles.small, r.titles.covered, r.titles.dead, r.titles.outside], [[], [], [], []], `${name}: group titles too small, covered, not to be pressed, outside the window`);
           assert.equal(r.hiddenChips, r.chips, `${name}: a port without a cable is drawn over the names`);
           auto += r.autoLabels;
           assert.equal(r.autoShown, 0, `${name}: labels too small to read`);
