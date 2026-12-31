@@ -23,14 +23,16 @@ export interface RequirementBreak {
   name: string;
   /** "blocked" traffic that now passes, or something required that no longer works */
   isolation: boolean;
+  /** its own source is off or down itself (listed last: that follows from what is off) */
+  sourceDown: boolean;
   reason: string;
 }
 
 export interface Breaks {
   services: ServiceBreak[];
   requirements: RequirementBreak[];
-  /** services and requirements the model does not decide under this failure (they were decided before, or a provider is gone) */
-  undecided: number;
+  /** services and requirements the model does not decide under this failure though they were met without it, by name */
+  undecided: string[];
   /** how many services and requirements the model states at all */
   stated: number;
 }
@@ -56,11 +58,11 @@ function baselineOf(model: Model): Baseline {
 /** What the failure `res` of `refs` does to the services and requirements the model states. */
 export function serviceBreaks(model: Model, refs: string[], res: FailureResult): Breaks {
   const base = baselineOf(model);
-  const out: Breaks = { services: [], requirements: [], undecided: 0, stated: base.deps.length + model.expectations.length };
+  const out: Breaks = { services: [], requirements: [], undecided: [], stated: base.deps.length + model.expectations.length };
   const by = new Map<string, Set<string>>();
   const changes = compareDependencies(model, base.deps, base.states, res.ctx, new Set(failureRefs(res).keys()), (d) => res.devices.get(d) === 'down');
   for (const c of changes) {
-    if (c.change === 'indeterminate' && c.before.verdict === 'satisfied') out.undecided++;
+    if (c.change === 'indeterminate' && c.before.verdict === 'satisfied') out.undecided.push(c.dep.text);
     if (c.change !== 'unavailable' && c.change !== 'degraded') continue;
     const k = `${c.change === 'unavailable' ? 'lost' : 'degraded'} ${c.dep.kind}`;
     by.set(k, (by.get(k) || new Set<string>()).add(c.dep.consumer));
@@ -80,10 +82,10 @@ export function serviceBreaks(model: Model, refs: string[], res: FailureResult):
   model.expectations.forEach((e, i) => {
     const after = evaluateExpectation(model, { ...e, failure: e.failure.concat(refs) }, null, under);
     const c = expChange(base.reqs[i], after).change;
-    if (c === 'availability-lost' || c === 'isolation-violated') out.requirements.push({ id: e.id, name: e.name, isolation: c === 'isolation-violated', reason: after.reason });
-    else if (c === 'indeterminate' && base.reqs[i].verdict === 'satisfied') out.undecided++;
+    if (c === 'availability-lost' || c === 'isolation-violated') out.requirements.push({ id: e.id, name: e.name, isolation: c === 'isolation-violated', sourceDown: !!after.unavailable && after.unavailable.end === 'source', reason: after.reason });
+    else if (c === 'indeterminate' && base.reqs[i].verdict === 'satisfied') out.undecided.push(e.name || e.id);
   });
-  out.requirements.sort((a, b) => cmp(a.id, b.id));
+  out.requirements.sort((a, b) => Number(a.sourceDown) - Number(b.sourceDown) || cmp(a.id, b.id));
   return out;
 }
 

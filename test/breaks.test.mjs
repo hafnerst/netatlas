@@ -54,9 +54,13 @@ test('a name server off: who has no other loses the service, a requirement about
   const r = breaks(m, ['device:ns']);
   assert.deepEqual(r.services.map((s) => [B.serviceBreakText(s), s.devices]), [['Name resolution lost for 1 device', ['a']]]);
   assert.deepEqual(r.requirements.map((x) => [x.id, x.isolation]), [['a-ns', false]]);
+  // the requirement whose own source is off comes last
+  assert.deepEqual(breaks(m, ['device:a', 'device:ns']).requirements.map((x) => x.sourceDown), [true, true]);
+  const swapped = model(NET.replace('{id: a-b,', '{id: b-ns, name: b reaches the name server, expect: available, from: b, to: ns}\n  - {id: a-b,'));
+  assert.deepEqual(breaks(swapped, ['device:a', 'device:ns']).requirements.map((x) => [x.id, x.sourceDown]), [['b-ns', false], ['a-b', true], ['a-ns', true]]);
   // a device that is off itself is not "without a service"
   assert.deepEqual(breaks(m, ['device:ns', 'device:a']).services, []);
-  assert.deepEqual(breaks(m, ['device:ns2']), { services: [], requirements: [], undecided: 0, stated: r.stated });
+  assert.deepEqual(breaks(m, ['device:ns2']), { services: [], requirements: [], undecided: [], stated: r.stated });
 });
 
 test('the lines say what the what-if finds, for every device of every example with services or requirements', () => {
@@ -72,7 +76,7 @@ test('the lines say what the what-if finds, for every device of every example wi
       const want = new Set(w.deps.filter((x) => x.change === 'unavailable').map((x) => `${x.dep.kind} ${x.dep.consumer}`));
       const got = r.services.filter((s) => s.state === 'lost').flatMap((s) => s.devices.map((c) => `${s.kind} ${c}`));
       assert.deepEqual(got.sort(), Array.from(want).sort(), `${f}: ${d}`);
-      assert.deepEqual(r.requirements.map((x) => x.id), w.expectations.filter((x) => x.change === 'availability-lost' || x.change === 'isolation-violated').map((x) => x.after.id).sort(), `${f}: ${d}`);
+      assert.deepEqual(r.requirements.map((x) => x.id).sort(), w.expectations.filter((x) => x.change === 'availability-lost' || x.change === 'isolation-violated').map((x) => x.after.id).sort(), `${f}: ${d}`);
       compared++;
       lost += got.length;
     }

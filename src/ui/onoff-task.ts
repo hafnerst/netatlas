@@ -346,7 +346,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     const doc = this.host.doc;
     const items = this.items();
     const count = (c: OnOffChip): number => (c === 'all' ? items.length : c === 'domains' ? items.filter((i) => i.domain).length : c === 'devices' ? items.filter((i) => i.ref.indexOf('device:') === 0).length : c === 'cables' ? items.filter((i) => i.cable).length : this.off.size);
-    const search = el(doc, 'input', { type: 'search', id: 'onoff-search', placeholder: 'Find a device or cable…', 'aria-label': 'Find a device or cable', 'aria-controls': 'onoff-list', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+    const search = el(doc, 'input', { type: 'search', id: 'onoff-search', placeholder: 'Find a device, cable or domain…', 'aria-label': 'Find a device, cable or failure domain', 'aria-controls': 'onoff-list', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     search.value = this.filter;
     search.addEventListener('input', () => {
       this.filter = search.value;
@@ -531,7 +531,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     }
     for (const r of b.requirements.slice(0, REQS_SHOWN)) lines.push(el(doc, 'li', { class: 'is-lost', 'data-break-req': r.id }, [el(doc, 'strong', {}, [`${r.isolation ? 'No longer kept apart' : 'No longer met'}: “${r.name || r.id}”`]), r.reason ? ` ${r.reason}` : '']));
     if (b.requirements.length > REQS_SHOWN) lines.push(el(doc, 'li', { class: 'muted' }, [`… and ${plural(b.requirements.length - REQS_SHOWN, 'more requirement')}`]));
-    if (b.undecided) lines.push(el(doc, 'li', { class: 'muted' }, [`${b.undecided} service${b.undecided === 1 ? '' : 's'} or requirement${b.undecided === 1 ? '' : 's'} can't be determined`]));
+    if (b.undecided.length) lines.push(el(doc, 'li', { class: 'muted' }, [`Can't be determined: ${b.undecided.slice(0, NAMES_SHOWN).map((x) => `“${x}”`).join(', ')}${b.undecided.length > NAMES_SHOWN ? ` and ${b.undecided.length - NAMES_SHOWN} more` : ''}`]));
     if (!lines.length) return el(doc, 'p', { class: 'small onoff-served-none', 'data-onoff-served': 'none' }, ['No service or requirement of the model is lost for a device that is still up.']);
     return el(doc, 'ul', { class: 'onoff-served', 'data-onoff-served': '', 'aria-label': 'Services and requirements' }, lines);
   }
