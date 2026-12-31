@@ -162,7 +162,8 @@ test('without the keys, the layout input of every public example has no portSide
     const s = sessionOf(text);
     const m = s.viewModel('physical');
     const writes = WRITES.includes(name);
-    assert.equal(/^\s+(- )?port_sides:|[{,] ?side: ?(left|right|top|bottom)\b/m.test(text), writes, `${name}: writes a port's side`);
+    const keys = /^\s+(- )?port_sides:/m.test(text) || /[{,] ?side: ?(left|right|top|bottom)\b/.test(text);
+    assert.equal(keys, writes, `${name}: writes a port's side`);
     assert.equal(PS.portSideMap(m).size > 0, writes, name);
     assert.equal('portSides' in I.layoutInput(m), writes, name);
     if (!writes) without++;
