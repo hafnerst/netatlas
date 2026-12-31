@@ -543,6 +543,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     if (!b) return '';
     const bits = b.services.map(serviceBreakText);
     if (b.requirements.length) bits.push(`${plural(b.requirements.length, 'requirement')} no longer met`);
+    if (b.notEvaluated) bits.push(`${plural(b.notEvaluated, 'requirement')} not evaluated`);
     return bits.length ? ` ${bits.join('; ')}.` : '';
   }
 
