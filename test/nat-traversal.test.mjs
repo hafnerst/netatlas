@@ -196,7 +196,7 @@ ${srcs.map(([ip, type], k) => `      - {id: cm-${k + 101}, s-host: ANY, s-ip: ${
   ], [IN]);
   // GRE between loopbacks, over an IPsec relation between the outside interfaces
   const loops = NET({ over: true })
-    .replace('source: e, destination: 203.0.113.2}]', 'source: lo, destination: 10.255.0.2}, {id: lo, type: loopback, ip: 10.255.0.1/32}]').replace('{prefix: 10.20.0.0/24, via: 10.250.0.1}', '{prefix: 10.20.0.0/24, via: 10.250.0.1}')
+    .replace('source: e, destination: 203.0.113.2}]', 'source: lo, destination: 10.255.0.2}, {id: lo, type: loopback, ip: 10.255.0.1/32}]')
     .replace('source: e, destination: 198.51.100.2}]', 'source: lo, destination: 10.255.0.1}, {id: lo, type: loopback, ip: 10.255.0.2/32}]')
     .replace('{id: v, protocol: ipsec, endpoints: ["c:t", "gw:t"]', '{id: v, protocol: ipsec, endpoints: ["c:e", "gw:e"]');
   agree([['GRE between loopbacks', loops, true]]);
