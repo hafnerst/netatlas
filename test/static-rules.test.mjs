@@ -1059,3 +1059,19 @@ test('two peers behind one NAT address with the same protocol without ports: whi
   assert.equal(pairWay(m, 'c1', '10.20.0.10').state, 'unsure');
   assert.equal(pairWay(m, 'c1', '10.20.0.10', { up: (d) => d !== 'c2' }).state, 'ok');
 });
+
+test('one tunnel destination for two peers of WireGuard, OpenVPN and L2TP: the hub answers the one heard last, so neither is called reachable', () => {
+  for (const p of ['wireguard', 'openvpn', 'l2tp']) for (const nat of [true, false]) {
+    const text = PEERS(p, p, { hub: true, nat });
+    assert.notDeepEqual(together(text), [true, true], `${p} nat ${nat}`);
+    for (const from of ['c1', 'c2']) {
+      const { c } = both(text, from, 'srv');
+      assert.equal(c.verdict, 'indeterminate', `${p}, ${from}, nat ${nat}: ${c.headline}`);
+      assert.match(JSON.stringify(c.layers), /gw has one tunnel destination \(\S+\) for both c\d and c\d in v, and sends to the one it heard from last/);
+      assert.ok(c.remedies.some((r) => /a tunnel relation each/.test(r.text)), JSON.stringify(c.remedies));
+    }
+    // a relation and an interface each: both work, together too
+    assert.deepEqual(together(PEERS(p, p, { nat })), [true, true], `${p}, two interfaces, nat ${nat}`);
+    assert.equal(both(PEERS(p, p, { nat }), 'c1', 'srv').c.verdict, 'satisfied');
+  }
+});

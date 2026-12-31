@@ -2183,7 +2183,9 @@ function seenFrom(w: Walk, s: TunnelSender, far: string): SeenFrom | null {
  * packets tells the two apart.
  * - A protocol without ports (GRE, IP-in-IP, ESP) behind one NAT address: the NAT has one translation for that protocol and
  *   far end, which leads to the peer that sent last.
- * The simulation does so (engine.ts natTable); which peer sent last is not decided statically.
+ * - One that answers where its peer was heard from (WireGuard, OpenVPN, L2TP): an end keeps one such address per relation and
+ *   destination, so two peers that share it, behind a NAT or not, take each other's answers.
+ * The simulation does both (engine.ts natTable, peerAt); which peer sent last is not decided statically.
  */
 function rivalOf(w: Walk, device: string, t: Interface, farDevice: string): TunnelStep['unsure'] {
   const { model } = w;
@@ -2193,13 +2195,14 @@ function rivalOf(w: Walk, device: string, t: Interface, farDevice: string): Tunn
   const back = rel ? tunnelAt(model, rel, farDevice) : far && far.device === farDevice ? model.index.interfaces.get(ifaceKey(farDevice, far.iface)) : undefined;
   if (!back || back.type !== 'tunnel') return undefined;
   const layers = rel ? encapStack(model, rel) : [{ label: `tunnel ${t.id}` }];
+  const own = rel && layers.length === 1 && followsPeer(protocolBase(model.protocols, rel.protocol)) ? rel : undefined;
   for (const [peer, pt, end, et] of [[device, t, farDevice, back], [farDevice, back, device, t]] as Array<[string, Interface, string, Interface]>) {
     const mine = outerEnds(model, peer, pt, layers);
     const to = outerEnds(model, end, et, layers);
     if (!mine || !to) continue;
     const others = (tunnelSenders(model).get(formatAddr(mine.dest)) || []).filter((s) => s.device !== peer && s.device !== end);
     if (!others.length) continue;
-    const text = sharedNat(w, peer, pt, end, to.dest, layers, others);
+    const text = own ? sharedPeer(w, own, peer, pt, end, et, others) : sharedNat(w, peer, pt, end, to.dest, layers, others);
     if (text) return text;
   }
   return undefined;
@@ -2221,6 +2224,33 @@ function sharedNat(w: Walk, peer: string, pt: Interface, end: string, to: IpAddr
       iface: ifaceKey(peer, pt.id),
       text: `${end} reaches both ${peer} and ${s.device} at ${formatAddr(to)}, and ${flowText(flow)} has no ports by which ${at} could tell their tunnels apart: it hands what ${end} sends to one of them, so whether the tunnel of ${peer} works is not known`,
       fix: `Give ${peer} and ${s.device} an outside address each at ${at}, or let their tunnels go to different addresses of ${end}`,
+    };
+  }
+  return undefined;
+}
+
+/** Another peer of the relation whose packets an end takes in on the same tunnel destination, so that it answers the one heard last. */
+function sharedPeer(w: Walk, rel: Relation, peer: string, pt: Interface, end: string, et: Interface, others: TunnelSender[]): TunnelStep['unsure'] {
+  const { model } = w;
+  const d = model.index.devices.get(end);
+  const theirs = others.filter((s) => s.layers.length === 1 && s.layers[0].relation === rel.id);
+  if (!d || !theirs.length) return undefined;
+  // (as the simulation takes them out: the end's tunnel of the relation to the address they come from, else its first one)
+  const tunnels = deviceInterfaces(d).filter((i) => i.type === 'tunnel' && (tunnelRelation(model, end, i.id) || { id: '' }).id === rel.id);
+  const destOf = (i: Interface | undefined): IpAddr | undefined => (i ? (outerAddresses(model, end, i) || { dest: undefined }).dest : undefined);
+  const slot = (seen: SeenFrom): IpAddr | undefined => destOf(tunnels.find((i) => ((x) => !!x && compareAddr(x, seen.address) === 0)(destOf(i))) || tunnels[0]);
+  const self = (tunnelSenders(model).get(formatAddr((outerAddresses(model, peer, pt) as OuterEnds).dest)) || []).find((s) => s.device === peer && s.t.id === pt.id);
+  const seen = self && seenFrom(w, self, end);
+  const mine = seen ? slot(seen) : destOf(et);
+  if (!mine) return undefined;
+  for (const s of theirs) {
+    const x = seenFrom(w, s, end);
+    const its = x && slot(x);
+    if (!its || compareAddr(its, mine) !== 0) continue;
+    return {
+      iface: ifaceKey(end, et.id),
+      text: `${end} has one tunnel destination (${formatAddr(mine)}) for both ${peer} and ${s.device} in ${rel.id}, and sends to the one it heard from last, so whether the tunnel of ${peer} works is not known`,
+      fix: `Give ${peer} and ${s.device} a tunnel relation each, with a tunnel interface of its own at ${end}`,
     };
   }
   return undefined;
