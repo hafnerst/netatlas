@@ -123,7 +123,8 @@ take part in it:
   firewalls' rule bases, NAT, VPN gateways, IDS/IPS inspection, and
   Security gateways between two domains.
 - **Tunnels and overlays**: IPsec, GRE, WireGuard, VXLAN/EVPN and others,
-  each over the underlay it names.
+  each over the underlay it names, also through the tunnel of other devices
+  (GRE between routers inside the IPsec of their VPN gateways).
 - **Services and applications**: DHCP, DNS, NTP, PTP, syslog, AAA,
   monitoring, and applications (TCP and UDP clients and listeners,
   periodic messages, MQTT 5.0).
@@ -284,7 +285,7 @@ the network. [docs/FORMAT.md](docs/FORMAT.md#device-types) lists every kind.
 |---|---|---|---|
 | Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | Without a written policy its traffic is not evaluated; no application identification, TLS inspection, user identities or vendor rule syntax |
 | IDS/IPS (`ids_ips`) | Inspection | **Inline**: passes traffic between paired ports and may block it; **Passive**: receives copies from a TAP and alerts | Matches protocols and ports only; no signatures or payload inspection |
-| VPN gateway (`vpn_gateway`) | VPN termination | Terminates its VPN tunnels; forwards only to and from them | No plain transit; remote-access client logins are not simulated |
+| VPN gateway (`vpn_gateway`) | VPN termination | Terminates its VPN tunnels; forwards only to and from them; may give the devices behind it the time (NTP) | No plain transit; remote-access client logins are not simulated |
 | Security gateway (`security_gateway`) | Cross-domain boundary | Transfers between exactly two domains what its policy permits, as a filtering bridge, a filtering router or a protocol break | A model of a boundary, not of a product; transfers nothing until its implementation is chosen; a protocol break models HTTPS requests, DNS queries and syslog only |
 
 ### Compute
@@ -485,7 +486,7 @@ The built-in examples are grouped by the kind of network they show, in
 
 - [`enterprise-wan.yaml`](examples/enterprise-wan.yaml): HQ and two branches over VPN tunnels, dynamic routing, two providers
 - [`edge-router.yaml`](examples/edge-router.yaml): one branch router with everything a device configuration has; the model for *Export device configuration…*
-- [`remote-sensor-site.yaml`](examples/remote-sensor-site.yaml): a flow sensor and a phone reach their control centre by GRE over IPsec, with a VPN gateway and a router at each site; NTS time and DNS from the internet
+- [`remote-sensor-site.yaml`](examples/remote-sensor-site.yaml): a flow sensor and a phone reach their control centre by GRE inside IPsec; only the VPN gateways are on the internet, with a router behind each; NTS time and a signed DNS zone from outside
 - [`remote-access.yaml`](examples/remote-access.yaml): three home workers reach the company by WireGuard through one VPN gateway; a firewall decides what they reach
 
 **Data center and cloud.** Where the servers run: a routed fabric, virtual machines and containers, public clouds.
