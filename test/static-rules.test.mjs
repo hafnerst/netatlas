@@ -1033,3 +1033,29 @@ test('two inside hosts with tunnels of different protocols without ports share n
     assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `${from} to ${to}: ${x.sim}; ${x.c.headline}`);
   }
 });
+
+test('two peers behind one NAT address with the same protocol without ports: which one gets the answers is not decided, and the check says why', () => {
+  for (const p of ['gre', 'ipip', 'ipsec']) {
+    const text = PEERS(p);
+    assert.notDeepEqual(together(text), [true, true], p);
+    for (const from of ['c1', 'c2']) {
+      const { c } = both(text, from, 'srv');
+      assert.equal(c.verdict, 'indeterminate', `${p}, ${from}: ${c.headline}`);
+      const said = JSON.stringify(c.layers);
+      assert.match(said, /gw reaches both c1 and c2|gw reaches both c2 and c1/);
+      assert.match(said, /has no ports by which hr could tell their tunnels apart/);
+      assert.ok(c.remedies.some((r) => /an outside address each at hr/.test(r.text)), JSON.stringify(c.remedies));
+    }
+    // (an address of its own at the gateway, or none of them translated: nothing is shared)
+    for (const o of [{ second: '203.0.113.3' }, { nat: false }]) {
+      if (o.nat === false) o.second = '203.0.113.2';
+      const free = PEERS(p, p, o);
+      assert.deepEqual(together(free), [true, true], `${p} ${JSON.stringify(o)}`);
+      for (const from of ['c1', 'c2']) assert.equal(both(free, from, 'srv').c.verdict, 'satisfied', `${p}, ${from}, ${JSON.stringify(o)}`);
+    }
+  }
+  // the other peer's tunnel is down: nobody is in the way
+  const m = model(PEERS('gre'));
+  assert.equal(pairWay(m, 'c1', '10.20.0.10').state, 'unsure');
+  assert.equal(pairWay(m, 'c1', '10.20.0.10', { up: (d) => d !== 'c2' }).state, 'ok');
+});

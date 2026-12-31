@@ -62,6 +62,7 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
   const last: Hop | undefined = p.hops[p.hops.length - 1];
   const r = (text: string, ref: string, field?: string): Remedy => ({ way, text, at: field !== undefined ? { ref, field } : { ref } });
   if (e.kind === 'reached' && e.unsure && e.unsure.ref.indexOf('device:') === 0) return natRemedy(e.unsure.ref.slice(7), e.unsure.text, way);
+  if (e.kind === 'reached' && e.unsure && e.unsure.fix !== undefined) return r(e.unsure.fix, e.unsure.ref);
   if (e.kind === 'reached') return e.unsure ? r(e.unsure.text.indexOf('has no cable') >= 0 ? `${e.unsure.ref.slice(6)} has no cable: connect it` : `${e.unsure.ref.slice(6)} has no address in the model: give it one, or trace in a simulation snapshot, which knows the address it got`, e.unsure.ref, e.unsure.text.indexOf('has no cable') >= 0 ? undefined : 'ip') : null;
   if (e.kind !== 'stopped' || !last) return null;
   const dev = model.index.devices.get(e.device);
