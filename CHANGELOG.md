@@ -31,6 +31,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * Rule import: **Use the row order of the file** takes the file's order with
   the ticked rows; the review shows which rules move and which pairs may then
   decide the same traffic differently.
+* **NAT traversal for IPsec.** Where a NAT is between the two ends of an IPsec
+  tunnel, IKE and ESP go on in UDP 4500, as real devices do, in Trace path, the
+  checks and the simulation. There is nothing to set. Firewalls on the way then
+  need rows for UDP 500 and 4500 instead of ESP, a waiting gateway behind the
+  NAT needs port forwards of both, and each packet is 8 bytes larger. Several
+  clients behind one NAT can have tunnels to the same gateway. **Results
+  change** for models with a NAT between the ends of an IPsec tunnel.
 * The diagram works by keyboard. `Tab` or `F6` brings a ring onto an object; the arrow keys take it to the nearest box, group title,
   cable or relation, `Page Down` / `Page Up` through all of them. `Enter` does what a click does, `Shift+F10` opens the menu,
   `Ctrl` + an arrow key moves the object, `Esc` takes the ring away. A screen reader hears each object's name, type and state.
@@ -45,10 +52,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 * **Results of existing models can change:** a device goes off with its last
   modeled supply (only GNSS receivers and antennas followed it before), and a
-  tunnel whose two ends write settings that can't agree no longer comes up.
+  tunnel whose two ends write settings that can't agree no longer comes up. With a
+  NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
+  4500, no longer ESP.
 
 ### Fixed
 
+* The simulation sent the IKE messages of a tunnel interface without an address
+  of its own to the peer's inside address. They go to the tunnel's
+  `destination` now.
 * Zoomed out below 60 %, the titles of groups (locations, racks, sites) are
   enlarged like the names of the boxes. They kept their size before and were
   too small to read, 3 to 7 pixels in the built-in examples at Fit.

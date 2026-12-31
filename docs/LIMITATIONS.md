@@ -457,7 +457,9 @@ what the advertisements it received told it (below).
   IKE requests are retransmitted on strongSwan's schedule; either side
   rekeys by its own lifetime — the responder halfway between the
   initiator's rekey time and its lifetime's end (no simultaneous rekeying,
-  no nonce comparison). NAT-T is not modelled.
+  no nonce comparison). NAT traversal is always on: no
+  setting turns it off, and IKE and ESP go in UDP 4500 only where a NAT is on
+  the way.
 * **A cold start** learns nothing before an adjacency forms: a router's
   first tables hold its connected and static routes only.
 * **Equal-cost paths** are all listed (up to 16 end to end; each router
@@ -473,8 +475,8 @@ what the advertisements it received told it (below).
   flow takes is the simulation's forwarding choice — otherwise its `over:`
   chain is followed as written. A tunnel's own packets (GRE keepalives,
   WireGuard handshakes …) and its data go between its outer ends with the
-  protocol's outer header: GRE and mGRE 47, IP-in-IP 4, IPsec ESP 50 (no
-  NAT traversal), UDP to the protocol's port for WireGuard, OpenVPN, L2TP,
+  protocol's outer header: GRE and mGRE 47, IP-in-IP 4, IPsec ESP 50
+  (behind a NAT inside UDP 4500), UDP to the protocol's port for WireGuard, OpenVPN, L2TP,
   GTP-U, VXLAN and Geneve (IPv6 inside IP-in-IP: 41); other tunnels' outer
   header is not stated (GRE assumed). A tunnel's outer packets are routed in
   the VRF of its source interface. A tunnel interface follows its session's
@@ -577,27 +579,26 @@ it.
   comes up. Where both may start, the first end of the relation does, and
   `traffic` counts as `start`. Rows match a tunnel's packets by their protocol
   (ESP, GRE) or by any IPv4/IPv6 row; the format has no p-type for IP-in-IP.
-  IP-in-IP, and VXLAN inside IPsec, have no exchange of their own: the traffic
+  IP-in-IP, and VXLAN inside
+  IPsec without a NAT on the way, have no exchange of their own: the traffic
   itself opens the session, so each direction that starts traffic needs its own
   row. The input and output rows of a tunnel's end decide each layer of its
   packets: GRE over IPsec needs a row for GRE beside those for ESP and IKE.
 * **Tunnels through NAT.** A tunnel's outer packets are translated by the source
   NAT rows, so the end behind the NAT has to open it, or a port forward has to
-  take its packets: UDP by the port; GRE, ESP and IP-in-IP only by a row for
-  every protocol. Without a source NAT row beside the port forward, a tunnel's
+  take its packets: UDP by the port, IPsec by
+  UDP 500 and 4500; GRE and IP-in-IP only by a row for every protocol. Without a source NAT row beside the port forward, a tunnel's
   first packet leaves with its inside address and later ones with the
   forward's: Trace path decides the rows by the first. An L2TP keepalive comes
   every 60 s and a firewall keeps a UDP session for 30 s: in between, the
   simulation can still let an answer in that Trace path calls denied.
-* **No NAT traversal** (UDP 4500): ESP is translated by its addresses only. Of
-  two inside hosts with ESP to one peer, the last to send gets the answers; a
-  client behind a router with its own IPsec tunnel to the same gateway gets
-  none; and ESP from the far side doesn't pass a source NAT until the inside has
-  sent ESP.
-* **Several tunnel peers that take each other's answers** are not decided: behind
-  one NAT address with a protocol without ports (GRE, IP-in-IP, ESP), or on one
-  tunnel destination of a WireGuard, OpenVPN or L2TP hub. Trace path says that
-  they share it; the simulation answers the one that sent last.
+* **Several tunnel peers that take each other's answers** are not decided:
+  behind one NAT address with a protocol without ports (GRE, IP-in-IP), or on
+  one tunnel destination of a WireGuard, OpenVPN or L2TP hub, or of an IPsec
+  hub whose peers are behind one NAT. Trace path says that they share it; the
+  simulation answers the one that sent last.
+* **GRE over WireGuard between the same ends, through a NAT:** Trace path calls
+  it reachable, but in the simulation it gets no answer.
 * **At most six tunnels of other devices are drawn around a tunnel.** A deeper
   one, and one whose `over` doesn't say which end is on which side, is drawn
   between its own devices.

@@ -70,6 +70,8 @@ change, because more of what a file already says is evaluated:
 * The parameters of `services.vpn.ipsec` and `wireguard` that both ends of a
   tunnel write are compared (*VPN parameters*); before, they were configuration
   only.
+* With a NAT between the two ends of an IPsec tunnel, IKE and ESP go on in UDP
+  4500 (*NAT traversal*): rows on the way need UDP 500 and 4500 instead of ESP.
 
 ### Changes since 0.1.15
 
