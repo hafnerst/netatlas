@@ -2,7 +2,9 @@
 // DevTools protocol; skipped without one): every public example, both views, at Fit.
 //   - no box lies under the zoom bar, and every box is in the window;
 //   - zoomed out, every box shows its name (a container network's too), and
-//     neither the ports without a cable nor the automatic connections' labels are drawn.
+//     neither the ports without a cable nor the automatic connections' labels are drawn;
+//   - the titles of the groups' frames are large enough to read, on no box and on no
+//     other title, and a press on one is a press on the frame's title.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -30,6 +32,23 @@ const LOOK = `(() => {
     if (r.left < win.left - 1 || r.right > win.right + 1 || r.top < win.top - 1 || r.bottom > win.bottom + 1) out.outside.push(n.dataset.ref);
     if (far && ![...n.querySelectorAll(':scope > .far-name .far-text')].some((t) => t.textContent.trim())) out.nameless.push(n.dataset.ref);
   }
+  out.titles = { n: 0, small: [], covered: [], dead: [] };
+  const rect = (e) => e.getBoundingClientRect();
+  const meet = (a, b) => a.left + 1 < b.right && b.left + 1 < a.right && a.top + 1 < b.bottom && b.top + 1 < a.bottom;
+  const labels = [...document.querySelectorAll('.layer-labels > .group-label')];
+  const shown = labels.map((g) => [...g.querySelectorAll('text')].filter((e) => e.checkVisibility({ visibilityProperty: true })));
+  const zoom = rect(document.querySelector('.dev-box')).width / document.querySelector('.dev-box').getBBox().width;
+  const drawn = [...document.querySelectorAll('.layer-nodes .node > :is(.dev-box, .net-box, .ic-bar)')].map(rect);
+  if (far) labels.forEach((g, i) => {
+    out.titles.n++;
+    const name = g.dataset.ref;
+    if (!shown[i].length || shown[i].some((t) => parseFloat(getComputedStyle(t).fontSize) * zoom < 8.9)) out.titles.small.push(name);
+    const others = drawn.concat(shown.flatMap((s, j) => (j === i ? [] : s.map(rect))));
+    if (shown[i].some((t) => others.some((o) => meet(rect(t), o)))) out.titles.covered.push(name);
+    const r = shown[i].length ? rect(shown[i][0]) : null;
+    const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit || hit.closest('.group-label') !== g) out.titles.dead.push(name);
+  });
   for (const c of document.querySelectorAll('.layer-ports .port-chip')) {
     out.chips++;
     if (![...c.querySelectorAll('rect')].some((e) => e.checkVisibility({ visibilityProperty: true }))) out.hiddenChips++;
@@ -47,6 +66,7 @@ for (const view of ['physical', 'logical']) {
       let chips = 0;
       let cnets = 0;
       let auto = 0;
+      let titles = 0;
       for (const name of examples) {
         await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.loadExampleNamed('${name}'), netatlas.setView('${view}'), true`);
         await page.settle(40);
@@ -58,6 +78,8 @@ for (const view of ['physical', 'logical']) {
         if (r.far) {
           far++;
           chips += r.chips;
+          titles += r.titles.n;
+          assert.deepEqual([r.titles.small, r.titles.covered, r.titles.dead], [[], [], []], `${name}: group titles too small, covered, not to be pressed`);
           assert.equal(r.hiddenChips, r.chips, `${name}: a port without a cable is drawn over the names`);
           auto += r.autoLabels;
           assert.equal(r.autoShown, 0, `${name}: labels too small to read`);
@@ -65,6 +87,7 @@ for (const view of ['physical', 'logical']) {
         }
       }
       assert.ok(examples.length >= 23 && far >= 10, `${far} of ${examples.length} examples are zoomed out`);
+      assert.ok(titles >= 30, `${titles} group titles are looked at`);
       if (view === 'physical') assert.ok(chips > 0, 'an example has a port without a cable');
       else assert.ok(cnets >= 2 && auto > 0, 'an example has container networks, one automatic connections');
     } finally {

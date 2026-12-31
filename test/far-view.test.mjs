@@ -1,7 +1,7 @@
 // The diagram seen from far away (src/ui/far-view.ts): each box shows its name and icon, the names at one size.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FAR_BELOW, farName, farSize, farStep, nameRoom, wireGaps } from '../build/js/ui/far-view.js';
+import { FAR_BELOW, farName, farSize, farStep, farTitles, nameRoom, wireGaps } from '../build/js/ui/far-view.js';
 import { textWidth } from '../build/js/layout/text.js';
 
 test('from near nothing changes; far away the names are sized again only at each step of the zoom', () => {
@@ -96,4 +96,53 @@ test('a wire inside a host is interrupted where a far name stands on it, and now
   assert.equal(wireGaps(down, [room(50, 30, 100, 20), room(50, 15, 100, 20)]), '15 35 11 0');
   assert.equal(wireGaps(down, [room(50, 40, 100, 10), room(50, 10, 100, 10)]), '10 10 20 10 11 0');
   assert.equal(wireGaps([[0, 0], [100, 0], [100, 60]], [room(50, 20, 100, 20)]), '120 20 21 0');
+});
+
+const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+test('the titles of frames are as large as the names, at about one size, in the room at their frame\'s top edge', () => {
+  const k = 0.3;
+  const frames = [
+    { name: 'House', box: { x: 0, y: 0, w: 900, h: 700 } },
+    { name: 'First floor (above the basement)', box: { x: 26, y: 60, w: 300, h: 300 } },
+    { name: 'Basement', box: { x: 400, y: 60, w: 460, h: 600 } },
+  ];
+  const boxes = [{ x: 52, y: 116, w: 240, h: 90 }, { x: 430, y: 116, w: 400, h: 200 }];
+  const titles = farTitles(frames, boxes, k);
+  assert.equal(titles.length, 3);
+  const sizes = titles.map((t) => t.size);
+  assert.ok(Math.max(...sizes) <= Math.min(...sizes) * 1.2, JSON.stringify(titles));
+  titles.forEach((t, i) => {
+    const b = frames[i].box;
+    assert.ok(t.size * k >= 8.5 && t.size * k <= 13, `${t.size}`);
+    assert.ok(!boxes.some((o) => over(t, o)), `${frames[i].name} stands on a box`);
+    assert.ok(!titles.some((o, j) => j !== i && over(t, o)), `${frames[i].name} stands on another title`);
+    assert.ok(t.x >= b.x && t.x + t.w <= b.x + b.w && b.y - t.y < t.h / 2, `${frames[i].name}: within its frame's sides, more than half of it inside`);
+    assert.equal(t.lines.join(' '), frames[i].name, 'never cut');
+  });
+});
+
+test('a frame without the room has a smaller title, never one smaller than from near; without any place it keeps the one it has', () => {
+  // a box right under the title's ordinary place, another frame right above
+  const tight = [{ name: 'Rack', box: { x: 0, y: 0, w: 200, h: 300 } }, { name: 'Above', box: { x: 0, y: -400, w: 200, h: 394 } }];
+  const [t] = farTitles(tight, [{ x: 20, y: 30, w: 160, h: 200 }], 0.25);
+  assert.ok(t && t.size >= 13 && t.size < 52, JSON.stringify(t));
+  assert.ok(!over(t, { x: 20, y: 30, w: 160, h: 200 }) && !over(t, tight[1].box));
+  assert.equal(farTitles([tight[0]], [{ x: -50, y: -50, w: 400, h: 200 }], 0.25)[0], null);
+  assert.deepEqual(farTitles([], [], 0.25), []);
+});
+
+test('the titles of a large diagram are placed fast', () => {
+  const frames = [];
+  const boxes = [];
+  for (let i = 0; i < 400; i++) {
+    const [x, y] = [(i % 20) * 420, Math.floor(i / 20) * 420];
+    frames.push({ name: `Rack ${i} with a rather long name (${i})`, box: { x, y, w: 400, h: 400 } });
+    for (let j = 0; j < 5; j++) boxes.push({ x: x + 26, y: y + 56 + j * 66, w: 340, h: 50 });
+  }
+  const t0 = performance.now();
+  const titles = farTitles(frames, boxes, 0.1);
+  const ms = performance.now() - t0;
+  assert.equal(titles.filter((t) => t).length, 400);
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
 });

@@ -12,6 +12,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Fixed
+
+* Zoomed out below 60 %, the titles of groups (locations, racks, sites) are
+  enlarged like the names of the boxes. They kept their size before and were
+  too small to read, 3 to 7 pixels in the built-in examples at Fit.
+
 ## [0.1.16] - 2026-12-31
 
 A release about **examples and tunnels**. Nine new built-in examples, now sorted
