@@ -25,6 +25,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * **Failure domains have a switch.** On / off lists the model's failure domains
   (a rack, a room, shared power) at the top; one switch turns all members of a
   domain off or on.
+* Trace path takes an optional source port (TCP and UDP): a rule by source port
+  is then decided, on the way there and back, also through a source NAT and a
+  port forward.
+* Rule import: **Use the row order of the file** takes the file's order with
+  the ticked rows; the review shows which rules move and which pairs may then
+  decide the same traffic differently.
 * The diagram works by keyboard. `Tab` or `F6` brings a ring onto an object; the arrow keys take it to the nearest box, group title,
   cable or relation, `Page Down` / `Page Up` through all of them. `Enter` does what a click does, `Shift+F10` opens the menu,
   `Ctrl` + an arrow key moves the object, `Esc` takes the ring away. A screen reader hears each object's name, type and state.

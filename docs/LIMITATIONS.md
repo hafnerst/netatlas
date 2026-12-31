@@ -622,10 +622,13 @@ it.
   inspection is not simulated. A row that a known address, protocol or
   port can't match is skipped; one that might match stops the evaluation
   (first match). A decision that lacks the source or the service is
-  undecided and says what it lacks. A row by **source port** (`s-port`) is
-  undecided for a trace and a communication check, which have no source
-  port (the client picks it at run time); the simulation decides it per
-  packet. LOG_ONLY and the _LOG actions write a log line in the
+  undecided and says what it lacks. A row by **source port** (`s-port`) is decided by Trace path only when the
+  question gives a **Source port** (the client otherwise picks it at run time);
+  the simulation decides it per packet, from a port it picks itself (49152 and
+  up), which a send can't be given. A saved expectation, a demand, the
+  communication matrix and a service's dependencies give none, so such a row
+  stays undecided there. Trace path takes a source NAT to keep the port; the
+  simulation's gives another only while a different flow holds it. LOG_ONLY and the _LOG actions write a log line in the
   simulation; nothing else is logged.
 * **DENY_REDIRECT sends the packet as it is** to the far end of its port's
   cable, in a frame addressed to the far end's interface: no tunnel, no
@@ -660,7 +663,13 @@ it.
   and refuses a cell with a formula, a date or TRUE / FALSE. The macros of an
   `.xlsm` are ignored, and an export never has any. A row is matched by its id
   or, without one, by what it matches; where that fits several rules, you
-  choose. Another row order in the file is shown, never applied. The
+  choose. Another row order in the file is applied only with **Use the row order of the
+  file**, never from a selection. A rule the file lacks then stays after the
+  rule it follows now. The pairs the review names are a warning from the rows'
+  cells (addresses, ports, protocol, direction), not an evaluation: zones,
+  interfaces and filter groups are not compared, so it can name pairs that
+  never meet; very large files are not compared completely, and the review says
+  so. The
   workbook's formulas mark malformed values, but not everything the import
   checks (an IPv6 range only by its shape).
 * **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
