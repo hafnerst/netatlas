@@ -481,11 +481,13 @@ what the advertisements it received told it (below).
   state. What each encapsulation adds is one definition for the static path
   MTU, the tunnel-MTU check and the simulation's packet lengths
   (*Encapsulation sizes*, below).
-* **VPN parameters are configuration only.** The peers, identities, keys,
-  ciphers, PFS and dead peer detection of `services.vpn` go into the checks and
-  the device configuration. The simulation's IKE and ESP follow the tunnel's
-  relation and its simulation attributes, so two gateways whose written
-  ciphers or identities don't match still bring the tunnel up here.
+* **VPN parameters are compared, not computed.** What both ends of a tunnel relation write in `services.vpn` (FORMAT.md, *VPN
+  parameters*) has to agree, or the tunnel does not come up in Trace path and the simulation. A setting that only one end writes is
+  not compared. Neither are keys, certificates, lifetimes and dead peer detection: two gateways with different pre-shared keys
+  still bring the tunnel up here. IPsec peers without a tunnel relation, and peers that name the other end only by a DNS name or
+  by a NAT's address and no `tunnel`, are not compared. For IKEv1 the subnets only have to meet, though many devices want them
+  equal. Another PFS group with IKEv2 is a warning, and the simulation fails the renewal of the keys; Trace path does not say it.
+  The simulation's timers follow its own attributes, not `ike_lifetime`, `ipsec_lifetime` or `dpd_interval`.
 * **Routing services describe their configuration.** Each protocol has a
   fixed set of parameters (a protocol of the model may declare its own);
   areas, costs and timers are per relation end; one router ID per protocol.

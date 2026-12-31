@@ -60,6 +60,17 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.16
+
+No key is new or removed: a file valid for 0.1.16 stays valid. Some results
+change, because more of what a file already says is evaluated:
+
+* A device whose [power lines](#signal-and-power-class) all lose their supply
+  goes off in What breaks, the weak spots and the simulation.
+* The parameters of `services.vpn.ipsec` and `wireguard` that both ends of a
+  tunnel write are compared (*VPN parameters*); before, they were configuration
+  only.
+
 ### Changes since 0.1.15
 
 New and optional: `service` on a [demand](#demands-traffic-demands). With it
