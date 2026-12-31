@@ -1659,11 +1659,30 @@ one (a VPN gateway, a router, a firewall, a server). The block is optional
 and named after the technology: `wireguard:` or `ipsec:` (OpenVPN has none
 yet). Without it nothing changes. Once it is written, what a configuration
 needs and the block does not state is a warning at its key and is listed by
-the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The
-parameters are configuration only: the trace and the simulation do not use
-them, except that a rule's `ingress` can name an IPsec peer
-([rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)). The block of
-another technology is an error.
+the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The block of
+another technology is an error. A rule's `ingress` can name an IPsec peer
+([rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)).
+
+**Settings of the two ends that don't agree.** Where a tunnel relation joins
+two devices that both write such a block, their settings are compared. A
+tunnel whose ends can't agree does not come up in the path trace or in the
+simulation, with the reason, and the check `vpn-peer-mismatch` reports it:
+
+* IPsec: `ike_version`, `encryption`, `integrity`, `dh_group`, the data's
+  cipher and integrity (`esp_encryption`, `esp_integrity`; without them the
+  key exchange's), `auth`, one end's `remote_id` with the other's `local_id`,
+  one end's `local_subnets` with the other's `remote_subnets` (one common
+  address is enough), and `initiate: respond` on both ends.
+* `pfs`: with IKEv1 the tunnel does not come up. With IKEv2 it does, and ends
+  when its traffic keys are to be renewed.
+* WireGuard: the port in each end's `endpoint` with the `listen_port` of the
+  device that has the address. One end that names the right port is enough.
+
+What only one end writes is not compared, and neither are keys and
+certificates (two references can name one secret), lifetimes and the dead
+peer check. An IPsec peer is tied to the other end by its `tunnel`, or by an
+address of that end in `remote`; in a relation of more than two devices only
+by the address.
 
 A device that runs **IPsec and WireGuard** names the other one as
 `second_technology` (`ipsec` or `wireguard`) and writes both blocks;
@@ -6034,6 +6053,7 @@ VLANs is routed, not "access in VLAN 1").
 | `fhrp-auth-partial` | warning | an HSRP or GLBP group without authentication on a device that authenticates another VRRP, HSRP or GLBP group | interfaces: `protocols` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1, or DH or PFS group 2 or 5 (`esp_encryption` and `esp_integrity` too) | `services.vpn` |
 | `vpn-pfs-off` | warning | an IPsec peer with `pfs: off`. PFS that is not stated is not reported (the export lists it) | `services.vpn` |
+| `vpn-peer-mismatch` | warning | two ends of an IPsec or WireGuard tunnel whose written settings can't agree ([VPN parameters](#vpn-parameters)). What only one end writes, keys and certificates are not compared | tunnel relations; `services.vpn` |
 | `vpn-cert-any-peer` | warning | an IPsec peer with `auth: certificate`, a `ca` and no `remote_id`: every certificate of that CA is accepted as this peer. Not for remote access, whose clients are meant to be any | `services.vpn` |
 | `vpn-cert-no-revocation` | warning | an IPsec peer with `auth: certificate` and a `ca` whose `revocation` is `off` or not stated | `services.vpn` |
 | `vpn-psk-identity-open` | warning | an IPsec peer with IKEv1, `auth: psk` and a `local_id` or `remote_id` that is no address: this needs aggressive mode, which shows the identity and lets a listener guess the key offline | `services.vpn` |
