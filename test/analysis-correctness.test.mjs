@@ -670,7 +670,7 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
     communication_matrix:
-      - {id: cm-1, s-host: ANY, s-ip: 10.0.1.0/24, s-port: ANY, d-host: ANY, d-ip: 10.0.2.0/24, d-port: 443, p-type: TCP, action: ACCEPT, filter-group: transit}
+      - {id: cm-1, s-host: ANY, s-ip: 10.0.1.0/24, s-port: ANY, d-host: ANY, d-ip: 10.0.2.0/24, d-port: 443, p-type: TCP, dir: UNI, ingress: ANY, egress: ANY, action: ACCEPT, filter-group: transit}
     policy: {enabled: true, default_action: deny, stateful: true, filter_groups: [{name: transit, bind: [{at: ANY, dir: in}]}]}
   - id: srv
     type: server
@@ -696,6 +696,36 @@ test('capacity: an application’s answers are the way back of its requests: a s
   const ch = W.whatIf(m, ['l2']).capacity;
   assert.deepEqual(ch.changes.map((x) => x.change), ['lost', 'lost']);
   assert.equal(ch.after.text, '2 demands: 0 fit, 2 not carried');
+});
+
+test('capacity: an application’s port counts: what the rules refuse is not carried, and a port forward leads to the server’s cable, as in the simulation', () => {
+  const run = (m) => { const s = new S.Simulation(m); s.runTo(20000); const t = s.apps.runs.find((x) => x.dev === 'cli').tests; assert.ok(t.length >= 5); return t.filter((x) => x.ok).length; };
+  const refused = model(GUARDED().replace('d-port: 443', 'd-port: 8443'));
+  assert.equal(run(refused), 0);
+  assert.equal(CA.capacityAnalysis(refused).text, '2 demands: 0 fit, 2 not carried');
+  // a row that is not filled in decides nothing, neither for the requests nor for their answers
+  assert.equal(CA.capacityAnalysis(model(GUARDED().replace('dir: UNI, ', ''))).text, '2 demands: 0 fit, 2 not decided by the rules');
+  const fwd = model(`netatlas: 1
+title: t
+devices:
+  - {id: cli, type: endpoint, interfaces: [{id: e, ip: 10.0.1.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}], services: {applications: [{id: get, name: Get, profile: tcp_client, peer: 10.0.1.1, port: 443, interval: 1s, start: simulation_start, request_size: 100}]}}
+  - {id: r1, type: router, services: {nat: {enabled: true}}, interfaces: [{id: l, ip: 10.0.1.1/24}, {id: w, ip: 10.0.2.1/24}], nat_rules: [{id: nat-1, nat-type: DNAT, s-host: ANY, d-host: srv, nat-ip: 10.0.1.1, translation-ip: 10.0.2.2, p-type: TCP, nat-port: 443, translation-port: 443}]}
+  - {id: srv, type: server, interfaces: [{id: e, ip: 10.0.2.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}], services: {applications: [{id: web, name: Web, profile: tcp_server, port: 443, response_size: 1000}]}}
+links: [{id: a, a: "cli:e", b: "r1:l", speed: 1G}, {id: b, a: "r1:w", b: "srv:e", speed: 1G}]
+`);
+  assert.ok(run(fwd) >= 5);
+  const r = CA.capacityAnalysis(fwd);
+  assert.equal(r.text, '2 demands: 2 fit');
+  // each cable carries the requests one way and the answers the other
+  assert.deepEqual(r.loads.map((l) => l.resource.id).sort(), ['link:a', 'link:a', 'link:b', 'link:b']);
+});
+
+test('capacity: requests to an address no device has are carried to its network, and whether they are answered is not known', () => {
+  const r = CA.capacityAnalysis(model(GUARDED().replace('peer: srv/web', 'peer: 10.0.2.99, port: 443')));
+  const [ans, req] = ['<', '>'].map((x) => r.demands.find((d) => d.demand.id === 'app:cli/get' + x));
+  assert.equal(req.connectivity, 'retained');
+  assert.deepEqual([ans.connectivity, ans.text], ['unknown', 'no device of the model has 10.0.2.99: whether it answers is not known']);
+  assert.equal(r.text, '2 demands: 1 fit, 1 not known (an end has no address in the model)');
 });
 
 test('capacity: an end without an address in the model is “not known”, never “not carried”; an end that is down is not carried', () => {

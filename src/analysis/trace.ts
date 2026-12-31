@@ -52,7 +52,7 @@ import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, policyStateful, relationTransport, udpSessionTimeout, undecided } from './policy';
 import { dnatFor, natOpen, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
-import { relationProfile } from './relation-profile';
+import { followsPeer, relationProfile } from './relation-profile';
 import { ikeOpener } from './tunnel-opener';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
@@ -2380,7 +2380,7 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       const ends = ti && outerEnds(model, from, ti, layers);
       if (!ti || !ends) return null;
       const f = flow(from, ti);
-      // (IKE, WireGuard and OpenVPN answer the address the first packet came from, the others the tunnel's destination)
+      // (IKE, WireGuard, OpenVPN and L2TP answer the address the first packet came from, the others the tunnel's destination)
       // (one that goes to another address than the first packet came from belongs to no session a policy on the way knows)
       const other = !!seen && !heard && compareAddr(seen, ends.dest) !== 0;
       const elsewhere = !!heard && heard.version === ends.dest.version && compareAddr(heard, ends.dest) !== 0;
@@ -2408,10 +2408,10 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       res.undecided = undecidedOn(there, res.undecided);
       if (from === first) {
         const nat = translationsOn(there[0])[0];
-        const roams = ['wireguard', 'openvpn'].indexOf(protocolBase(model.protocols, r.protocol)) >= 0;
+        const roams = followsPeer(protocolBase(model.protocols, r.protocol));
         seen = (nat && parseAddress(nat.address)) || o.src;
         if (!own || roams) heard = seen;
-        // (WireGuard and OpenVPN send all their packets where the peer was last heard from)
+        // (those send all their packets where the peer was last heard from)
         if (own && roams && layers.length === 1) res.heard = heard;
       }
       if (from === first) session = { tunnels: tunnelsOn(there), passed: Array.from(new Set(there.reduce((l: string[], p) => l.concat(devicesOn(p.hops)), []))), nat: translationsOn(there[0]), forwards: forwardsOf(there[0]) };

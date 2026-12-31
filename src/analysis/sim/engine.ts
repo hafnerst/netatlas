@@ -82,6 +82,7 @@ import { PPPOE_MTU, runtimeIpv4 } from '../../model/pppoe';
 import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
 import { protocolBase } from '../../model/protocols';
+import { followsPeer } from '../relation-profile';
 import { ND_DELAY_DEFAULT, demonstrates } from '../../model/sim-profiles';
 import { Link, Model, Relation, ifaceKey, relationDevices } from '../../model/types';
 import { deviceTypeInText } from '../../model/device-types';
@@ -3304,20 +3305,20 @@ export class Engine {
     else if (this.protocols) this.protocols.ip(dev, b.l3, whole);
   }
 
-  /** Where a peer's packets last came from, by "<device>|<tunnel relation>": WireGuard and OpenVPN send there. */
+  /** Where a peer's packets last came from, by "<device>|<tunnel relation>|<configured destination>" (relation-profile.ts followsPeer). */
   private peerAt = new Map<string, { addr: IpAddr; port: number }>();
 
   /** Where a relation's peer is sent to from a device: the address and port it was last heard from; undefined: as configured. */
-  peerOf(dev: string, relation: string): { addr: IpAddr; port: number } | undefined {
-    return this.peerAt.get(dev + '|' + relation);
+  peerOf(dev: string, relation: string, configured: IpAddr): { addr: IpAddr; port: number } | undefined {
+    return this.peerAt.get(`${dev}|${relation}|${formatAddr(configured)}`);
   }
 
-  /** A peer of a relation was heard from this address and port (a NAT may have given it both). */
-  learnPeer(dev: string, relation: string, pkt: Pkt): void {
+  /** The peer of a tunnel interface of a relation was heard from this address and port (a NAT may have given it both). */
+  learnPeer(dev: string, relation: string, iface: string, pkt: Pkt): void {
     const rel = this.model.index.relations.get(relation);
     if (!rel || !pkt.l4 || pkt.l4.proto !== 'udp' || pkt.l4.sport === undefined) return;
-    const p = this.base(rel);
-    if (p === 'wireguard' || p === 'openvpn') this.peerAt.set(dev + '|' + rel.id, { addr: pkt.src, port: pkt.l4.sport });
+    if (!followsPeer(this.base(rel))) return;
+    for (const e of this.tunnelEnds(dev, iface)) if (e.dst.version === pkt.src.version) this.peerAt.set(`${dev}|${rel.id}|${formatAddr(e.dst)}`, { addr: pkt.src, port: pkt.l4.sport });
   }
 
   /** The tunnels a packet's outer header ends at: the inner packet continues as if it came in on the tunnel interface. */
@@ -3329,15 +3330,24 @@ export class Engine {
     const more = (pkt.msg.unevaluated || []).filter((d) => marks.indexOf(d) < 0);
     if (more.length) inner.msg.unevaluated = marks.concat(more);
     // the tunnel interface of a relation the packet travels in (its key names it, whatever address NAT gave the peer), else
-    // the one whose destination is the outer source
+    // the one of that protocol whose destination is the outer source (one without a relation is GRE)
     const tunnels = Array.from(sd.l3.values()).filter((l) => l.kind === 'tunnel');
     let own: L3Iface | undefined;
-    for (let k = pkt.rides.length - 1; k >= 0 && !own; k--) own = tunnels.find((l) => (tunnelRelation(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
-    const tun = own || tunnels.find((l) => this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || tunnels[0];
+    const from = (l: L3Iface): boolean => this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0);
+    for (let k = pkt.rides.length - 1; k >= 0 && !own; k--) {
+      const its = tunnels.filter((l) => (tunnelRelation(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
+      own = its.find(from) || its[0];
+    }
+    const speaks = (l: L3Iface): string => {
+      const r = tunnelRelation(this.model, dev, l.id);
+      return r ? this.base(r) : 'gre';
+    };
+    const isEnd = pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] as Array<{ device: string }> }).endpoints.some((e) => e.device === dev));
+    const tun = own || tunnels.find((l) => speaks(l) === pkt.encapProto && from(l)) || (isEnd ? tunnels[0] : undefined);
     const heard = own && tunnelRelation(this.model, dev, own.id);
-    if (heard) this.learnPeer(dev, heard.id, pkt);
+    if (own && heard) this.learnPeer(dev, heard.id, own.id, pkt);
     // (only an end of the tunnel takes anything out: a packet that merely reaches one of the device's addresses is not its own)
-    if (!tun && !pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] as Array<{ device: string }> }).endpoints.some((e) => e.device === dev))) {
+    if (!tun && !isEnd) {
       this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `dropped at ${dev}: it has no tunnel that ends this ${pkt.encap} packet from ${formatAddr(pkt.src)} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-routed' }, pkt) });
       return;
     }
@@ -3869,8 +3879,8 @@ export class Engine {
   private encapsulate(dev: string, pkt: Pkt, layers: Array<{ label: string; relation?: string }>, defs: Array<{ def: EncapDef; outer: 4 | 6 }>, ends: Array<{ src: IpAddr; dst: IpAddr }>, rides: string[], vrf: string): void {
     let cur = pkt;
     for (const layer of layers) {
-      const at = layer.relation ? this.peerOf(dev, layer.relation) : undefined;
       const set = ends[layers.indexOf(layer)];
+      const at = layer.relation ? this.peerOf(dev, layer.relation, set.dst) : undefined;
       const e = at && at.addr.version === set.dst.version ? { src: set.src, dst: at.addr } : set;
       const proto = layer.relation ? this.relProtocol(layer.relation) : 'gre';
       const msg: Msg = { ...pkt.msg, label: pkt.msg.label, detail: `${pkt.msg.detail} — in ${layers.map((l) => l.label).slice(0, layers.indexOf(layer) + 1).join(' in ')} (${formatAddr(e.src)} → ${formatAddr(e.dst)})`, data: { ...(pkt.msg.data || {}), encap: (((pkt.msg.data || {}) as { encap?: string[] }).encap || []).concat([layer.label]), outer: proto } };
