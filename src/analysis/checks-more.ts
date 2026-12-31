@@ -12,13 +12,13 @@
 import { IpAddr, parseAddress, parsePrefix } from '../model/ip';
 import { protocolBase } from '../model/protocols';
 import { bgpAsn, bgpExternal } from '../model/services';
-import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
+import { Interface, LinkEnd, Model, Network, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
 import { lacpNeverForms, passivePair } from './lacp';
 import { natOf } from './nat';
 import { areaKey, parseClusterId, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
-import { encapStack, layerEnds, tunnelOuter, tunnelRelation } from './trace';
+import { encapStack, layerEnds, tracePath, tunnelOuter, tunnelRelation } from './trace';
 
 type Emit = (f: { message: string; refs: string[]; at: { ref: string; field?: string } }) => void;
 
@@ -170,15 +170,25 @@ function push<T>(m: Map<string, T[]>, name: string, v: T): void {
  * address at runtime may give any address the model does not write. Only rows that carry `outer`, the tunnel's header on
  * the wire: UDP to its port, or for a protocol without ports (GRE, ESP …) every protocol; null (not known): any row.
  */
-function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: ReturnType<typeof tunnelOuter>): boolean {
+function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: ReturnType<typeof tunnelOuter>, way: [string, string]): boolean {
   const written = (t: string): boolean => {
     const x = parseAddress(t.replace(/\/[0-9]+$/, ''));
     return !!x && compareAddr(x, address) === 0;
   };
+  // the peer's packets to the far end show what stands on the way: a NAT elsewhere translates nothing of theirs (where
+  // that way can't be traced to its end, any NAT may be on it)
+  let passed: Set<string> | null | undefined;
+  const onTheWay = (device: string): boolean => {
+    if (passed === undefined) {
+      const arrived = tracePath(model, { from: way[0], to: way[1] }).paths.filter((p) => p.end.kind === 'reached');
+      passed = arrived.length ? new Set(arrived.reduce<string[]>((all, p) => all.concat(p.hops.map((h) => h.device)), [])) : null;
+    }
+    return !passed || passed.has(device);
+  };
   return model.devices.some((d) => {
     const nat = natOf(model, d.id);
     if (!nat || nat.state !== 'on') return false;
-    return nat.rules.some((r) => {
+    const fits = nat.rules.some((r) => {
       if (r.gaps.length || !(!outer || r.anyProto || (outer.proto === 'udp' && r.protos.indexOf('udp') >= 0))) return false;
       // (a port forward of single ports: the tunnel's, on both sides)
       if (r.type === 'DNAT' && outer && outer.proto === 'udp' && !r.anyProto && (r.natPort !== outer.port || (r.translationPort !== undefined && r.translationPort !== outer.port))) return false;
@@ -191,6 +201,7 @@ function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: R
       if (out.addresses.length) return out.addresses.some(written);
       return !model.devices.some((x) => deviceInterfaces(x).some((i) => i.addresses.some(written)));
     });
+    return fits && onTheWay(d.id);
   });
 }
 
@@ -646,7 +657,8 @@ export const MORE_CHECKS: MoreCheck[] = [
             const a = parseAddress(dst.address.replace(/\/[0-9]+$/, ''));
             const own = srcAddrs.map((s) => parseAddress(s.replace(/\/[0-9]+$/, ''))).filter((v): v is IpAddr => !!v);
             // (a peer behind NAT is reached at the NAT's address for it, not at its own)
-            if (!a || !own.length || own.some((o) => compareAddr(o, a) === 0) || natStandsFor(model, a, own, outer)) continue;
+            const end = (t: typeof y): string => (t.source && t.source.iface ? `${t.device}:${t.source.iface}` : t.device);
+            if (!a || !own.length || own.some((o) => compareAddr(o, a) === 0) || natStandsFor(model, a, own, outer, [end(y), end(x)])) continue;
             why = `${dst.address} is not the address ${y.device}:${y.id} is sourced from (${srcAddrs.join(', ')})`;
           } else if (dst.device !== undefined) {
             if (dst.device !== y.device) why = `it names ${dst.device}, but the tunnel's other end is on ${y.device}`;
@@ -664,31 +676,37 @@ export const MORE_CHECKS: MoreCheck[] = [
     title: 'Tunnel whose underlay does not connect its endpoints',
     reads: 'tunnel relations: endpoints, over (links, networks and their members, relations and their endpoints)',
     run(model, emit) {
+      // the devices with an address in a network, each network looked up once
+      const inNet = new Map<string, string[]>();
+      const membersOf = (n: Network): string[] => {
+        let ds = inNet.get(n.id);
+        if (!ds) {
+          const p = n.cidr ? parsePrefix(n.cidr) : null;
+          const on = (a: string): boolean => ((x) => !!p && !!x && inPrefix(p, x))(parsePrefix(a, false));
+          inNet.set(n.id, (ds = model.devices.filter((d) => deviceInterfaces(d).some((i) => i.addresses.some(on))).map((d) => d.id)));
+        }
+        return ds;
+      };
       for (const r of model.relations) {
         if (r.category !== 'tunnel' || !r.over.length) continue;
         const devs = relationDevices(r);
         if (devs.length < 2) continue;
         // the devices the underlay joins, as a graph
         const adj = new Map<string, Set<string>>();
+        // (each with the first of them, not every pair: a wide network has many)
         const join = (xs: string[]): void => {
           for (const x of xs) {
             if (!adj.has(x)) adj.set(x, new Set());
-            for (const y of xs) if (x !== y) (adj.get(x) as Set<string>).add(y);
+            if (x === xs[0]) continue;
+            (adj.get(x) as Set<string>).add(xs[0]);
+            (adj.get(xs[0]) as Set<string>).add(x);
           }
         };
         for (const o of r.over) {
           const l = model.index.links.get(o);
           if (l) join([l.a.device, l.b.device]);
           const n = model.index.networks.get(o);
-          if (n) {
-            const members: string[] = [];
-            for (const d of model.devices) for (const i of deviceInterfaces(d)) for (const a of i.addresses) {
-              const p = n.cidr ? parsePrefix(n.cidr) : null;
-              const x = parsePrefix(a, false);
-              if (p && x && inPrefix(p, x) && members.indexOf(d.id) < 0) members.push(d.id);
-            }
-            join(members);
-          }
+          if (n) join(membersOf(n));
           const c = model.index.relations.get(o);
           if (c) join(relationDevices(c));
         }

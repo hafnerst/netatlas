@@ -6,13 +6,14 @@
 // MTU. Every expected size is worked by hand from the specifications, never computed with the helper under test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model } from './helpers.mjs';
+import { load, model, validate } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
 const C = load('analysis/communication.js');
 const MT = load('analysis/mtu.js');
 const CM = load('analysis/checks-more.js');
 const P = load('analysis/sim/params.js');
+const TR = load('analysis/trace.js');
 
 /** ha — a ==(tunnel)== b — hb; `a`/`b` blocks and the relations are the case's. */
 const TOPO = (a, b, rels, links = '  - {id: l2, a: "a:wan", b: "b:wan"}') => `netatlas: 1
@@ -271,4 +272,95 @@ test('an unknown tunnel format and an unwritten MTU: said as an estimate and as 
   assert.equal(lim.mtu, 1476);
   assert.match(lim.why, /underlay a:wan \(MTU 1500\)/, 'the simulation’s default MTU, as its parameter gives it');
   assert.match(P.resolvedText(sb.engine.mtu('a', sb.engine.net.devices.get('a').l3.get('wan'))), /^1500 .*default/i, 'from the default, not from the model');
+});
+
+// ------------------------------------------------------------ a tunnel that other devices on the way end
+
+/** ha — ra — ga ==IPsec== gb — rb — hb: GRE between the routers' loopbacks, through the gateways' tunnel. */
+const NESTED = (over) => `netatlas: 1
+devices:
+  - {id: ha, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24, mtu: 1500}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: ra
+    type: router
+    interfaces: [{id: lan, ip: 10.1.0.1/24, mtu: 1500}, {id: up, ip: 10.9.1.2/30, mtu: 1500}]
+    logical_interfaces: [{id: lo0, type: loopback, ip: 10.8.0.1/32}, {id: tun0, type: tunnel, ip: 172.16.0.1/30, source: lo0, destination: 10.8.0.2}]
+    routes: [{prefix: 10.2.0.0/24, interface: tun0}, {prefix: 10.8.0.2/32, via: 10.9.1.1}]
+  - id: ga
+    type: vpn_gateway
+    interfaces: [{id: lan, ip: 10.9.1.1/30, mtu: 1500}, {id: wan, ip: 192.0.2.1/30, mtu: 1500}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 169.254.0.1/30, source: wan, destination: 192.0.2.2}]
+    routes: [{prefix: 10.8.0.1/32, via: 10.9.1.2}, {prefix: 10.8.0.2/32, interface: st0}]
+    services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.8.0.1/32]}}
+  - id: gb
+    type: vpn_gateway
+    interfaces: [{id: lan, ip: 10.9.2.1/30, mtu: 1500}, {id: wan, ip: 192.0.2.2/30, mtu: 1500}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 169.254.0.2/30, source: wan, destination: 192.0.2.1}]
+    routes: [{prefix: 10.8.0.2/32, via: 10.9.2.2}, {prefix: 10.8.0.1/32, interface: st0}]
+    services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.8.0.2/32]}}
+  - id: rb
+    type: router
+    interfaces: [{id: lan, ip: 10.2.0.1/24, mtu: 1500}, {id: up, ip: 10.9.2.2/30, mtu: 1500}]
+    logical_interfaces: [{id: lo0, type: loopback, ip: 10.8.0.2/32}, {id: tun0, type: tunnel, ip: 172.16.0.2/30, source: lo0, destination: 10.8.0.1}]
+    routes: [{prefix: 10.1.0.0/24, interface: tun0}, {prefix: 10.8.0.1/32, via: 10.9.2.1}]
+  - {id: hb, type: endpoint, interfaces: [{id: eth0, ip: 10.2.0.10/24, mtu: 1500}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+networks:
+  - {id: na, cidr: 10.9.1.0/30}
+  - {id: nb, cidr: 10.9.2.0/30}
+links:
+  - {id: l1, a: "ha:eth0", b: "ra:lan"}
+  - {id: la, a: "ra:up", b: "ga:lan"}
+  - {id: lw, a: "ga:wan", b: "gb:wan"}
+  - {id: lb, a: "gb:lan", b: "rb:up"}
+  - {id: l2, a: "rb:lan", b: "hb:eth0"}
+relations:
+  - {id: sites, protocol: ipsec, endpoints: ["ga:st0", "gb:st0"], over: lw}
+  - {id: gre, protocol: gre, endpoints: ["ra:tun0", "rb:tun0"], over: ${over}}
+`;
+
+test('GRE between routers over the IPsec tunnel of the gateways in front of them: on the way, not the routers’ own layer — trace, path MTU, simulation and failure agree', () => {
+  const r = validate.loadModel(NESTED('[la, sites, lb]'));
+  assert.deepEqual([r.errors, r.warnings], [[], []]);
+  const m = r.model;
+  assert.deepEqual(TR.encapStack(m, m.index.relations.get('gre')).map((l) => l.relation), ['gre']);
+  const c = C.checkCommunication(m, { from: 'ha', to: 'hb' });
+  assert.equal(c.verdict, 'satisfied', c.headline);
+  // within 1500: ESP over IPv4 leaves 1438 (20 + 8 + 16 + 12 around a padded payload: n + 2 ≤ 1444 and a multiple of 16), less GRE's 24
+  const mt = MT.pathMtu(m, c);
+  assert.equal(Math.min(...mt.forward.map((p) => p.mtu)), 1414);
+  const s = new S.Simulation(m);
+  s.runTo(40000);
+  const ping = (size) => {
+    const run = s.sendPlan({ delivery: 'unicast', from: 'ha', kind: 'icmp', target: '10.2.0.10', size, df: true });
+    s.runTo(s.now + 6000);
+    return run.tests[0].ok;
+  };
+  assert.deepEqual([ping(1414 - 28), ping(1415 - 28)], [true, false]);
+  // on the internet cable: IP | ESP | IP | GRE | IP, the outer header between the gateways
+  const on = framesOf(s, 3);
+  assert.ok(on.length > 0);
+  // the gateways' tunnel down: the routers' is, too, and nothing passes, statically and at run time
+  const FA = load('analysis/failure.js');
+  assert.equal(FA.simulate(m, ['relation:sites']).relations.get('gre'), 'down');
+  assert.equal(s.fail('relation:sites'), true);
+  s.runTo(s.now + 60000);
+  assert.equal(ping(100), false);
+});
+
+test('a tunnel in "over" that is not on the way is still warned about', () => {
+  const warns = (over) => validate.loadModel(NESTED(over)).warnings.map((w) => w.message);
+  assert.deepEqual(warns('[na, sites, nb]'), [], 'by the networks between them as well');
+  const off = /^carried over "sites", but ra, rb are not an endpoint of "sites", and it is not on the way between them: .* from ra and rb to its ends$/;
+  for (const over of ['sites', '[sites]', '[la, sites]', '[l1, sites, l2]', '[la, lw, lb, sites]']) {
+    const w = warns(over);
+    assert.equal(w.filter((x) => off.test(x)).length, 1, `${over}: ${w.join(' | ')}`);
+  }
+  // one end in common: a layer of that device's, said as before
+  const mixed = validate.loadModel(NESTED('[la, sites, lb]').replace('endpoints: ["ra:tun0", "rb:tun0"]', 'endpoints: ["ga", "rb:tun0"]')).warnings.map((w) => w.message);
+  assert.ok(mixed.includes('carried over "sites", but rb is not an endpoint of "sites"'), mixed.join(' | '));
+  // a list of any length is read in reasonable time
+  const many = Array.from({ length: 3000 }, (_, k) => k);
+  const big = NESTED(`[la, lb, ${many.map((k) => 't' + k).join(', ')}]`) + many.map((k) => `  - {id: t${k}, protocol: ipsec, endpoints: [ga, gb]}\n`).join('');
+  const t0 = performance.now();
+  assert.ok(validate.loadModel(big).warnings.length > 0);
+  assert.ok(performance.now() - t0 < 5000);
 });

@@ -573,6 +573,13 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
       const r = t && t.getBoundingClientRect();
       return !!r && !!t!.textContent && r.left >= b.left - 1.5 && r.right <= b.right + 1.5 && r.top >= b.top - 1.5 && r.bottom <= b.bottom + 1.5;
     }), bars.map((n) => (n.querySelector('.far-text') || n).textContent).join(' | '));
+    app.loadExampleNamed('operations-center.yaml');
+    app.setView('physical');
+    zoomTo(0.4);
+    await tick();
+    const uplink = q('#viewport .vwire-uplink[data-ref="iface:cl-host:eth0"]') as SVGPathElement | null;
+    const wireDash = (uplink && uplink.getAttribute('stroke-dasharray')) || '';
+    check('… a host\'s uplink is interrupted where the host\'s name stands on it, but not in an export', /^[\d.]+ [\d.]+ [\d.]+ 0$/.test(wireDash) && !/<path[^>]*vwire[^>]*stroke-dasharray/.test(app.exportSvg()), wireDash);
     app.loadExampleNamed('enterprise-wan.yaml');
     app.setView('physical');
     zoomTo(1);

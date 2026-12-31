@@ -510,9 +510,8 @@ relations:
 # log server (syslog, UDP 514 as the profile has it), also without HQ rack A
 # (one of the two core switches: the equal-cost path over the other
 # remains), and Munich must not open SSH to the log server (the firewall's
-# communication matrix denies it, and logs it: row cm-1). Single points of failure →
-# What if… the HQ core room: both core switches fail together, and the
-# firewall's logging becomes unavailable.
+# communication matrix denies it, and logs it: row cm-1). When the HQ core
+# room fails, both core switches fail together and the firewall can't log.
 failure_domains:
   - {id: hq-rack-a, label: HQ rack A, kind: rack, members: [hq-core1]}
   - {id: hq-core-room, label: HQ core room, kind: room, members: [hq-core1, hq-core2]}

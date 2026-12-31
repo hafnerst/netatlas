@@ -213,9 +213,14 @@ export function deviceListening(m: Model, dev: string, own: ParamValue | undefin
   return { rules, written: false, text: rules.length ? `listening on the ports of the relations and services it serves${md && isContainer(md) ? ' and the ports it publishes' : ''}: ${rules.map((r) => r.proto + '/' + r.from).join(', ')}` : 'serving no relation: no port open' };
 }
 
-/** The interfaces a port is bound to, when only bound applications listen on it (else null: all addresses). */
+/** The interfaces a port is bound to: a protocol break's transfer profiles', or where only bound applications listen on it (else null: all addresses). */
 export function boundInterfaces(m: Model, dev: string, proto: 'tcp' | 'udp', port: number, relRules: PortRule[] = relationServerPorts(m, dev)): string[] | null {
   const md = m.index.devices.get(dev);
+  // (a protocol break listens where its transfer profiles say, never at its other addresses)
+  if (md && capabilities(md).sessionBreak && capabilities(md).securityGateway) {
+    const at = (md.separation ? md.separation.profiles : []).filter((x) => x.listenInterface !== undefined && x.listenPort === port && TRANSFER_PROFILES.some((k) => k.id === x.type && k.transport === proto));
+    return at.length ? Array.from(new Set(at.map((x) => x.listenInterface as string))).sort(cmp) : null;
+  }
   const mine = appListeners(md).filter((x) => x.proto === proto && x.port === port);
   if (!mine.length || mine.some((x) => x.bind === undefined)) return null;
   if (serviceListeners(md).some((x) => x.proto === proto && x.port === port)) return null;

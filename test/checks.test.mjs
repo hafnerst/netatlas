@@ -238,6 +238,25 @@ test('bgp-peer-as and bgp-session-type', () => {
   assert.match(found(base.replace('bgp: {asn: 65001}\n      ospf: {}\n      vrrp: {}\n    interfaces:\n      - {id: e0, ip: 10.0.12.2', 'bgp: {asn: 65002}\n      ospf: {}\n      vrrp: {}\n    interfaces:\n      - {id: e0, ip: 10.0.12.2'), 'bgp-session-type')[0].message, /ibgp-12 is iBGP, but its devices are in different AS numbers \(r1 AS 65001, r2 AS 65002\)/);
 });
 
+test('tunnel-underlay stays fast on wide networks: each joins its members once, not every pair of them for every tunnel', () => {
+  const list = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n');
+  const text = `netatlas: 1
+devices:
+${list(500, (i) => `  - {id: d${i}, type: router, interfaces: [{id: e, ip: 10.1.${i >> 8}.${i % 256}/8}]}`)}
+  - {id: far, type: router}
+networks:
+${list(50, (i) => `  - {id: n${i}, cidr: 10.0.0.0/8}`)}
+relations:
+${list(20, (i) => `  - {id: r${i}, protocol: gre, endpoints: [d0, ${i ? 'd499' : 'far'}], over: [${Array.from({ length: 50 }, (_, k) => 'n' + k).join(', ')}]}`)}
+`;
+  const t = process.cpuUsage().user;
+  const f = found(text, 'tunnel-underlay');
+  const ms = (process.cpuUsage().user - t) / 1000;
+  assert.equal(f.length, 1);
+  assert.match(f[0].message, /tunnel r0: .* does not connect d0 with far/);
+  assert.ok(ms < 3000, `${Math.round(ms)} ms of CPU`);
+});
+
 test('tunnel-endpoint-mismatch and tunnel-underlay', () => {
   assert.deepEqual(found(base, 'tunnel-endpoint-mismatch').concat(found(base, 'tunnel-underlay')), []);
   assert.match(found(base.replace('source: e1, destination: 10.0.13.2}', 'source: e1, destination: 10.0.13.9}'), 'tunnel-endpoint-mismatch')[0].message, /the destination of r1:tun0 does not match its peer: 10\.0\.13\.9 is not the address r3:tun0 is sourced from \(10\.0\.13\.2\/30\)/);
@@ -334,4 +353,22 @@ test('router ID and AS number are written in the device box (both views) and in 
   assert.match(det, /identity\nAS 65001/);
   assert.match(scene.textOf(panels.detailsFor(m, 'iface:r1:e0')), /MTU\n1500/);
   assert.match(scene.textOf(panels.detailsFor(m, 'link:l12')), /10G, full duplex/);
+});
+
+test('tunnel-endpoint-mismatch: a NAT that the peer\u2019s packets don\u2019t pass stands for no address of its own', () => {
+  const of = (text) => found(text, 'tunnel-endpoint-mismatch').map((f) => f.message);
+  // the way is written: h \u2192 nat \u2192 gw; a second NAT router translates the same network and is on no such way
+  const routed = NATTED.replace("interfaces: [{id: eth0, ip: 10.0.1.10/24}]", "interfaces: [{id: eth0, ip: 10.0.1.10/24}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]")
+    .replace('{id: wan, ip: 203.0.113.2/30}', '{id: wan, ip: [203.0.113.2/30, 198.51.100.1/24]}')
+    .replace('    nat_rules:\n', '    routes: [{prefix: 0.0.0.0/0, via: 198.51.100.1}]\n    nat_rules:\n')
+    .replace('  - id: h\n', `  - id: other
+    type: router
+    services: {nat: {enabled: true}}
+    interfaces: [{id: wan, ip: 198.51.100.30/24}, {id: lan, ip: 10.0.1.2/24}]
+    nat_rules:
+      - {id: nat-2, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - id: h
+`);
+  assert.deepEqual(of(routed), []);
+  assert.equal(of(routed.replace('destination: 198.51.100.20}', 'destination: 198.51.100.30}')).length, 1);
 });

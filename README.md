@@ -696,7 +696,7 @@ Important boundaries:
   NetAtlas is not in production yet, so the format can still change within that
   version, without backward compatibility. A file from an earlier release may
   need changes. They are listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md). The application version (0.1.15) and the model
+  [CHANGELOG.md](CHANGELOG.md). The application version (0.1.16) and the model
   format version are independent.
 
 ## Development

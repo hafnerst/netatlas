@@ -40,7 +40,8 @@ import { ThemeController, applyTheme, themeButtonText } from './theme';
 import { ReportDiagram, designReportHtml, designReportPdf, reportViews, viewCaption } from './design-report';
 import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
 import { svgToVectors } from './vector-walk';
-import { applyFar, clearFar, farStep } from './far-view';
+import { applyFar, clearFar, drawnBoxes, farStep } from './far-view';
+import { fitView } from './fit';
 import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { exportDevice } from '../analysis/device-config';
@@ -1726,7 +1727,7 @@ export class App {
     // the banner of an analysis mode covers the top of the diagram: fit below it
     const banner = this.doc.getElementById('mode-banner');
     const top = banner && !banner.hidden ? banner.getBoundingClientRect().height : 0;
-    const H = Math.max(40, (this.svg.clientHeight || 700) - top);
+    const H = this.svg.clientHeight || 700;
     let b = this.bounds;
     // the simulation's indicators beside the boxes (statuses, querier marks, snooping badges) are in view too
     const marks = this.svg.querySelector('.layer-sim-power') as SVGGraphicsElement | null;
@@ -1742,8 +1743,11 @@ export class App {
         /* not rendered */
       }
     }
-    const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
-    this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
+    // (no box under the zoom bar, which lies over the diagram: ui/fit.ts)
+    const bar = this.svg.parentElement ? this.svg.parentElement.querySelector('.zoombar') : null;
+    const r = bar ? bar.getBoundingClientRect() : null;
+    const s = this.svg.getBoundingClientRect();
+    this.zoom = fitView(b, W, H, top, r && r.width ? { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height } : null, drawnBoxes(this.svg));
     this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty, w: this.svg.clientWidth, h: this.svg.clientHeight };
     this.applyZoom();
   }

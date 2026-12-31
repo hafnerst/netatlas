@@ -45,6 +45,11 @@ function aliasProto(m: Model, r: Relation, base: string): string | undefined {
   return key !== base && !m.protocols.has(key) ? ALIAS_PROTO[key] : undefined;
 }
 
+/** Does a tunnel protocol send to where its peer was last heard from (WireGuard, OpenVPN, L2TP by RFC 2661 §8.1), instead of its configured destination? */
+export function followsPeer(base: string): boolean {
+  return base === 'wireguard' || base === 'openvpn' || base === 'l2tp';
+}
+
 /** The profile a relation's protocol simulates (a custom one for a protocol without a built-in profile). */
 export function relationProfile(m: Model, r: Relation): SimProfile {
   const base = protocolBase(m.protocols, r.protocol);

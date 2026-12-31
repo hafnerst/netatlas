@@ -49,6 +49,7 @@
  * name their execution (Simulation.exec), so a later simulation's reused
  * ids never answer them. Pure and deterministic.
  */
+import { asSentence } from '../model/sentence';
 import { CommCheck, CommLayer, LAYER_LABEL } from './communication';
 import { RunComparison } from './comm-identity';
 import { PathMtu } from './mtu';
@@ -563,7 +564,7 @@ function prereqChain(d: OutcomeDrop, rt: RuntimeEvidence, check: CommCheck): Cha
       if (isRel && whole) {
         out.push({ rel: staticOnly ? 'related' : 'prerequisite', source: 'runtime', text: `${label} had not come up at ${at} by ${sec(d.t)}: no state change of it is recorded since the simulation started — ${r.why}`, refs: [{ ref: r.ref, label }], t: d.t });
         out.push(...silence(label, at, -1, d.t, rt, staticOnly));
-      } else out.push({ rel: 'hypothesis', source: r.source, text: `${cap(label)} (${r.why}): no state change of it is ${whole ? 'recorded' : 'kept'} before ${sec(d.t)}${whole ? '' : ' (the log keeps the latest events only)'} — what made it unavailable is not established`, refs: [{ ref: r.ref, label }], t: d.t });
+      } else out.push({ rel: 'hypothesis', source: r.source, text: `${label} (${r.why}): no state change of it is ${whole ? 'recorded' : 'kept'} before ${sec(d.t)}${whole ? '' : ' (the log keeps the latest events only)'} — what made it unavailable is not established`, refs: [{ ref: r.ref, label }], t: d.t });
       continue;
     }
     const x = tr.transition as NonNullable<SimEvent['transition']>;
@@ -688,10 +689,10 @@ function runtimeOf(rt: RuntimeEvidence, check: CommCheck): { part: RuntimePart; 
   const gl: ChainLink[] = [];
   const gh: string[] = [];
   for (const g of groups.values()) {
-    gh.push(cap(g.view.head));
+    gh.push(asSentence(g.view.head, g.view.refs.map((r) => r.ref)));
     const msgRefs = g.msgs.filter((m) => !!m.t).slice(0, 12).map((m) => ({ ref: `test:${exec}:${(m.t as Test).id}`, label: `message ${m.n}` }));
     const n = g.msgs.length;
-    gl.push({ rel: g.view.rel === 'hypothesis' ? 'hypothesis' : g.view.rel, source: 'runtime', text: `${n > 1 ? `${n} messages — ` : ''}${cap(g.view.head)}`, refs: g.view.refs.filter((r) => r.ref.indexOf('test:') !== 0), t: g.msgs[0].started, count: n, messages: msgRefs });
+    gl.push({ rel: g.view.rel === 'hypothesis' ? 'hypothesis' : g.view.rel, source: 'runtime', text: `${n > 1 ? `${n} messages — ` : ''}${asSentence(g.view.head, g.view.refs.map((r) => r.ref))}`, refs: g.view.refs.filter((r) => r.ref.indexOf('test:') !== 0), t: g.msgs[0].started, count: n, messages: msgRefs });
   }
   const unknownMsgs = msgs.filter((m) => m.view.state === 'failed' && m.view.rel === 'hypothesis').length;
   const cause: RuntimePart['cause'] = !k.failed ? 'n/a' : unknownMsgs === 0 ? 'established' : unknownMsgs === k.failed ? 'unknown' : 'partly';

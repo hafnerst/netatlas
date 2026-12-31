@@ -780,7 +780,7 @@ function headlineOf(c: CommCheck, layers: CommLayer[]): string {
   const bad = layers.find((l) => l.verdict === 'violated');
   if (bad) {
     if (bad.id === 'policy') return `Blocked by policy: ${bad.text.replace(/^Denied( on some paths)? at /, 'at ')}`;
-    if (bad.id === 'listener') return `Reachable, but ${bad.text.charAt(0).toLowerCase()}${bad.text.slice(1)}`;
+    if (bad.id === 'listener') return `Reachable, but ${/^[A-Z][a-z]/.test(bad.text) ? bad.text.charAt(0).toLowerCase() + bad.text.slice(1) : bad.text}`;
     if (bad.id === 'path') return `Unreachable: ${bad.text}`;
     if (bad.id === 'return') return `Reaches ${c.trace && c.trace.inside && c.trace.inside.device ? c.trace.inside.device : c.to && c.to.device ? c.to.device : 'the destination'}, but ${bad.text.replace(/^The answer/, 'the answer')}`;
     if (bad.id === 'name') return `Name resolution fails: ${bad.text}`;

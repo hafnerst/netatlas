@@ -393,6 +393,10 @@ out of `sim/`.
   *Trade-off:* a layer's ends come from the model's static addresses (a
   lease is not known statically); a relation without interfaces rides the
   tunnel's own ends.
+* **One rule for which end opens an IPsec tunnel.** `analysis/tunnel-opener.ts`
+  reads `initiate` of both peers and the relation's order; the simulation's IKE
+  and Trace path both ask it, so a stateful policy or a NAT on the way judges
+  the same first packet on both sides.
 * **One definition of what an encapsulation adds.** `analysis/encap.ts`
   states each tunnel format's bytes (outer header of the tunnel's family,
   outer UDP, header, padding, trailer, inner Ethernet) with the format it

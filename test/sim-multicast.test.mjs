@@ -477,6 +477,73 @@ test('a stream passed by an INSPECT row is marked as not evaluated, as unicast i
   }
 });
 
+test('a VPN gateway with PIM sends a stream only to and from its VPN, as it does a ping: not in clear text between its other interfaces, nor in a Register', () => {
+  // (tx - gw - r2 - rx: r2 is in clear text behind the gateway's port b, or at the far end of its tunnel)
+  const NET3 = (rp, tunnel) => `netatlas: 1
+title: t
+devices:
+  - {id: tx, type: server, interfaces: [{id: e, ip: 10.1.0.2/24, multicast: {streams: [{group: 239.1.1.1, interval: 1s}]}}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: gw
+    type: vpn_gateway
+    protocols: {pim: {rp: ${rp}}}
+    services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.1.0.0/24]}}
+    interfaces: [{id: a, ip: 10.1.0.1/24}, {id: b, ip: 192.0.2.1/30}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 172.16.0.1/30, source: b, destination: 192.0.2.2}]
+    routes: [{prefix: 10.2.0.0/24, via: ${tunnel ? '172.16.0.2' : '192.0.2.2'}}, {prefix: 10.9.9.9/32, via: ${tunnel ? '172.16.0.2' : '192.0.2.2'}}]
+  - id: r2
+    type: router
+    protocols: {pim: {rp: ${rp}}}
+    interfaces: [{id: b, ip: 192.0.2.2/30}, {id: c, ip: 10.2.0.1/24}]
+    logical_interfaces: [{id: lo0, type: loopback, ip: 10.9.9.9/32}, {id: st0, type: tunnel, ip: 172.16.0.2/30, source: b, destination: 192.0.2.1}]
+    routes: [{prefix: 10.1.0.0/24, via: ${tunnel ? '172.16.0.1' : '192.0.2.1'}}]
+  - {id: rx, type: server, interfaces: [{id: e, ip: 10.2.0.2/24, multicast: {join: [239.1.1.1]}}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l1, a: "tx:e", b: "gw:a"}, {id: l2, a: "gw:b", b: "r2:b"}, {id: l3, a: "r2:c", b: "rx:e"}]
+relations: [{id: s, protocol: ipsec, endpoints: ["gw:st0", "r2:st0"], over: [l2], simulation: {multicast_over_tunnel: "on"}}, {id: p, protocol: pim, endpoints: ["gw:${tunnel ? 'st0' : 'b'}", "r2:${tunnel ? 'st0' : 'b'}"]}]
+`;
+  // the RP is the gateway itself, or r2 (the gateway then registers the source there)
+  for (const rp of ['10.1.0.1', '10.9.9.9']) {
+    for (const tunnel of [false, true]) {
+      const tag = `RP ${rp}, ${tunnel ? 'tunnel' : 'clear text'}`;
+      const s = sim(NET3(rp, tunnel));
+      s.runTo(60000);
+      const ping = s.sendTest({ from: 'tx', to: '10.2.0.2', kind: 'icmp' });
+      s.runTo(70000);
+      assert.equal(ping.ok, tunnel, `${tag}: ping, ${ping.result}`);
+      assert.equal(status(s, 'rx member of 239.1.1.1').state === 'Receiving', tunnel, `${tag}: the stream`);
+      if (tunnel) continue;
+      assert.ok(ev(s, (e) => e.kind === 'drop' && e.device === 'gw' && /forwards only to and from its VPN .* → 239\.1\.1\.1 from a to b/.test(e.detail)).length > 0, `${tag}: said`);
+      assert.equal(ev(s, (e) => e.device === 'gw' && e.what === 'Register').length, 0, `${tag}: no Register`);
+    }
+  }
+});
+
+test('a VPN gateway that is the RP passes no registered stream in clear text either, whether or not it has a route back to the first-hop router', () => {
+  // (tx - r1 - gw - rx: r1 registers the source at gw, whose port c is in clear text)
+  const net = (route) => `netatlas: 1
+title: t
+devices:
+  - {id: tx, type: server, interfaces: [{id: e, ip: 10.1.0.2/24, multicast: {streams: [{group: 239.1.1.1, interval: 1s}]}}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - {id: r1, type: router, protocols: {pim: {rp: 192.0.2.1}}, interfaces: [{id: a, ip: 10.1.0.1/24}, {id: b, ip: 192.0.2.2/30}]}
+  - id: gw
+    type: vpn_gateway
+    protocols: {pim: {rp: 192.0.2.1}}
+    services: {vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.1.0.0/24]}}
+    interfaces: [{id: a, ip: 192.0.2.1/30}, {id: c, ip: 10.2.0.1/24}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 172.16.0.1/30, source: a, destination: 192.0.2.2}]
+    routes: [${route}]
+  - {id: rx, type: server, interfaces: [{id: e, ip: 10.2.0.2/24, multicast: {join: [239.1.1.1]}}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links: [{id: l1, a: "tx:e", b: "r1:a"}, {id: l2, a: "r1:b", b: "gw:a"}, {id: l3, a: "gw:c", b: "rx:e"}]
+relations: [{id: p, protocol: pim, endpoints: ["r1:b", "gw:a"]}]
+`;
+  for (const [name, route] of [['a route back', '{prefix: 10.1.0.0/24, via: 192.0.2.2}'], ['no route back', '']]) {
+    const s = sim(net(route));
+    s.runTo(30000);
+    assert.ok(ev(s, (e) => e.device === 'r1' && e.what === 'Register').length > 0, `${name}: r1 registers the source`);
+    assert.equal(status(s, 'rx member of 239.1.1.1').state, 'Joined', `${name}: nothing arrives`);
+    assert.ok(ev(s, (e) => e.kind === 'drop' && e.device === 'gw' && /forwards only to and from its VPN .* → 239\.1\.1\.1 from a to c/.test(e.detail)).length > 0, `${name}: said`);
+  }
+});
+
 test('a permitted stream asks no more exits than it needs: a router with many interfaces decides as often as one with few', () => {
   const { Multicast } = load('analysis/sim/multicast.js');
   const own = Multicast.prototype.mcDecision;
@@ -993,4 +1060,17 @@ test('an IPv6 stream to a routable group goes from the interface’s global addr
   assert.equal(ev(s, (e) => e.kind === 'drop' && e.device === 'r1' && /no state for \(fe80::/.test(e.detail)).length, 0);
   const rep = ev(s, (e) => e.kind === 'message' && e.device === 'rxb' && e.what === 'Report' && e.hdr && e.hdr.l3);
   assert.ok(rep.length && rep.every((e) => /^fe80:|^::$/.test(e.hdr.l3[0].src)), rep.map((e) => e.hdr.l3[0].src).join(', '));
+});
+
+test('a row that logs writes its line for a stream it decides, permitting or refusing, once in 10 s', () => {
+  for (const type of ['router', 'firewall']) {
+    for (const action of ['ACCEPT_LOG', 'DENY_LOG']) {
+      const r2 = `\n    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix: [{id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: group, d-ip: 239.1.1.1/32, d-port: "5004", p-type: UDP, dir: UNI, action: ${action}, ingress: ANY, egress: ANY, description: d, filter-group: all, source: t}]`;
+      const s = sim(NET({ r2 }).replace('  - id: r2\n    type: router', `  - id: r2\n    type: ${type}`));
+      s.runTo(30000);
+      const lines = ev(s, (e) => e.device === 'r2' && e.what === 'logged' && /239\.1\.1\.1/.test(e.detail));
+      assert.ok(lines.length >= 1 && lines.length <= 3 * 4, `${type}, ${action}: ${lines.length}`);
+      assert.match(lines[0].detail, new RegExp(`r2 logs .*\\(cm-1, ${action}\\): UDP .* → 239\\.1\\.1\\.1`));
+    }
+  }
 });

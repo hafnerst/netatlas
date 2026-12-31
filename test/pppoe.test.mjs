@@ -7,6 +7,7 @@ import { example, load } from './helpers.mjs';
 const { loadModel } = load('validation/validate.js');
 const { Simulation } = load('analysis/sim/simulation.js');
 const { runChecks } = load('analysis/checks.js');
+const { checkCommunication } = load('analysis/communication.js');
 
 const model = ({ login = '{username: home, password: <dsl>}', wan = 'ipv4: pppoe', srv = '', nat = 'wan', limit = ', session_limit: 10m', extra = '', web = '' } = {}) => `netatlas: 1
 title: wan
@@ -226,4 +227,18 @@ test('a message that waits for the address: the diagnosis names the PPPoE sessio
   const d = diagnose({ check, context, runtime: s.runEvidence(run) });
   assert.equal(d.state, 'waiting', d.summary);
   assert.match(d.summary, /an address \(PPPoE session\)/);
+});
+
+test('with a session up, the PPPoE client’s own path runs over its line to the provider’s access port (static = simulated)', () => {
+  const m = ok();
+  const s = new Simulation(m);
+  s.runTo(20000);
+  const t = s.sendTest({ from: 'gw', to: 'web', kind: 'icmp' });
+  s.runTo(s.now + 8000);
+  assert.equal(t.ok, true, t.result);
+  for (const to of ['web', 'isp']) {
+    const c = checkCommunication(m, { from: 'gw', to, service: 'icmp' }, s.snapshot());
+    assert.equal(c.verdict, 'satisfied', `${to}: ${c.headline}`);
+    assert.deepEqual(c.trace.paths[0].hops[0].links, ['l2'], to);
+  }
 });

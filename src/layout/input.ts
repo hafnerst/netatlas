@@ -21,7 +21,7 @@ import { endTagText, networkMembers, tagMismatch } from '../model/derive';
 import { sortedByName } from '../model/order';
 import { Device, Link, LinkEnd, Model, ifaceKey, loopbacks, relationDevices, groupKindText } from '../model/types';
 import { addressAttrEntries, addressAttrLines, deviceAddressLines, shownAttrEntries, deviceEntries, orderedAddresses, routeTables } from '../model/addresses';
-import { STRAND_GAP, bindingKey, bindingOn, buildBundle, laneLabel, portSpans, relationPairs } from './bundles';
+import { STRAND_GAP, bindingKey, bindingOn, buildBundles, laneLabel, portSpans } from './bundles';
 import { cmp } from './order';
 import { END_LABEL_GAP, EntryText, PORT_STUB, endLabelBox, entriesSize, memberLabelBox, networkSubtitle, portRowH } from './sizes';
 import { deviceTier } from '../model/capabilities';
@@ -309,20 +309,35 @@ export function layoutInput(m: Model): LayoutInput {
         return { id: r.id, devices, hubLabel: hub ? relationStyle(m, r).label + (r.label ? ' · ' + r.label : '') : '', hubExtra: hub ? addressAttrLines(r.attrs) : [], endW };
       }),
     ),
-    pairs: Array.from(relationPairs(m.relations).entries()).map(([key, rels]) => {
-      const bundle = buildBundle(m, key, rels);
-      const roots = bundle.lanes.filter((p) => p.root);
-      const ends: [number, number] = [0, 0];
-      for (const st of bundle.strands) {
-        ends[0] = Math.max(ends[0], endLabelWidth(m, bundle.a, st.ia));
-        ends[1] = Math.max(ends[1], endLabelWidth(m, bundle.b, st.ib));
-      }
-      return { a: bundle.a, b: bundle.b, labels: roots.map(laneLabel), extras: roots.map((p) => p.extra), width: bundle.width, ends };
-    }),
+    pairs: pairsInput(m),
     linkLabels: byId(m.links.map((l) => ({ id: l.id, text: linkLabelText(m, l), extra: linkLabelExtra(l, m.showAttrs) })).filter((x) => x.text !== '' || x.extra.length > 0)),
     opaque: opaqueInput(m),
     ...portSidesInput(m),
   };
+}
+
+/** What has to fit between the devices of each pair; a strand inside a tunnel of two others pulls its ends towards those instead. */
+function pairsInput(m: Model): LPair[] {
+  const out: LPair[] = [];
+  const legs: LPair[] = [];
+  for (const bundle of buildBundles(m, m.relations)) {
+    const own = bundle.strands.filter((s) => !s.through);
+    const roots = own.reduce((all: typeof bundle.lanes, s) => all.concat(s.lanes), []).filter((p) => p.root);
+    const ends: [number, number] = [0, 0];
+    for (const st of own) {
+      ends[0] = Math.max(ends[0], endLabelWidth(m, bundle.a, st.ia));
+      ends[1] = Math.max(ends[1], endLabelWidth(m, bundle.b, st.ib));
+    }
+    if (own.length) out.push({ a: bundle.a, b: bundle.b, labels: roots.map(laneLabel), extras: roots.map((p) => p.extra), width: bundle.width, ends });
+    for (const st of bundle.strands) {
+      if (!st.through) continue;
+      for (const [d, iface, gw] of [[bundle.a, st.ia, st.through.ends[0]], [bundle.b, st.ib, st.through.ends[1]]] as Array<[string, string | undefined, string]>) {
+        const w = endLabelWidth(m, d, iface);
+        legs.push(cmp(d, gw) <= 0 ? { a: d, b: gw, labels: [], extras: [], width: st.width, ends: [w, 0] } : { a: gw, b: d, labels: [], extras: [], width: st.width, ends: [0, w] });
+      }
+    }
+  }
+  return legs.length ? out.concat(legs).sort((p, q) => cmp(p.a, q.a) || cmp(p.b, q.b)) : out;
 }
 
 /** The pinned edges of the physical view as the layout input holds them (canonical: sorted); nothing when none. */

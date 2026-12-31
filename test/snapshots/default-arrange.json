@@ -21,34 +21,34 @@
  },
  "datacenter-evpn.yaml physical": {
   "positions": [
-   "esx01 309 849",
-   "esx02 978 884",
-   "k8s01 752 884",
-   "leaf1 130 606",
-   "leaf2 487 606",
-   "leaf3 982 624",
-   "leaf4 744 624",
-   "spine1 436 229",
-   "spine2 682 229",
-   "wan-pe 1266 114"
+   "esx01 328 849",
+   "esx02 1017 884",
+   "k8s01 791 884",
+   "leaf1 131 606",
+   "leaf2 526 606",
+   "leaf3 1021 624",
+   "leaf4 783 624",
+   "spine1 456 229",
+   "spine2 701 229",
+   "wan-pe 1305 114"
   ],
-  "scene": "86fbb86cec45fde7"
+  "scene": "efd7ff7895ac281e"
  },
  "datacenter-evpn.yaml logical": {
   "positions": [
-   "esx01 499 1636",
-   "lacp-esx01 509 1324",
-   "leaf1 277 1101",
-   "leaf2 742 1110",
-   "leaf3 461 598",
-   "leaf4 952 573",
-   "spine1 1388 565",
-   "spine2 1839 565",
-   "vni-10100 116 680",
-   "vxlan-10100 975 1083",
-   "wan-pe 1972 113"
+   "esx01 499 1646",
+   "lacp-esx01 510 1333",
+   "leaf1 278 1118",
+   "leaf2 743 1129",
+   "leaf3 461 591",
+   "leaf4 952 566",
+   "spine1 1388 569",
+   "spine2 1839 569",
+   "vni-10100 116 681",
+   "vxlan-10100 976 1069",
+   "wan-pe 1979 113"
   ],
-  "scene": "08851a408a343fcb"
+  "scene": "b9b3a096abe72797"
  },
  "dmz-services.yaml physical": {
   "positions": [
@@ -270,30 +270,30 @@
  },
  "hybrid-cloud.yaml physical": {
   "positions": [
-   "app-1 192 621",
-   "aws-gw 885 344",
-   "az-gw 191 344",
-   "dc-edge 549 271",
-   "dc-pc 549 492",
-   "ic 527 27",
-   "jobs 428 660",
-   "web-1 664 660",
-   "web-2 862 621"
+   "app-1 127 583",
+   "aws-gw 1130 344",
+   "az-gw 278 344",
+   "dc-edge 723 271",
+   "dc-pc 723 492",
+   "ic 685 27",
+   "jobs 391 583",
+   "web-1 1017 583",
+   "web-2 1243 583"
   ],
-  "scene": "ff1c62c51d56f1eb"
+  "scene": "1802e6c758aa6728"
  },
  "hybrid-cloud.yaml logical": {
   "positions": [
-   "app-1 270 847",
-   "aws-gw 1572 217",
-   "az-gw 191 1530",
-   "dc-edge 565 143",
-   "dc-pc 885 119",
-   "jobs 113 1160",
-   "web-1 491 553",
-   "web-2 1229 63"
+   "app-1 137 1311",
+   "aws-gw 710 644",
+   "az-gw 191 1569",
+   "dc-edge 1065 143",
+   "dc-pc 1385 119",
+   "jobs 493 1311",
+   "web-1 1051 602",
+   "web-2 678 901"
   ],
-  "scene": "976aa91f60db59ed"
+  "scene": "360f3ac9379fae73"
  },
  "lab-setup.yaml physical": {
   "positions": [
@@ -530,47 +530,45 @@
  },
  "remote-sensor-site.yaml physical": {
   "positions": [
-   "cc-calls 694 750",
-   "cc-collector 143 750",
-   "cc-line 410 83",
-   "cc-phone 427 750",
-   "cc-rtr 285 301",
-   "cc-sw 410 542",
-   "cc-vpn 538 301",
-   "ext-dns 996 452",
-   "ext-time1 1258 452",
-   "ext-time2 1502 452",
-   "inet 1240 173",
-   "ps-flow 1889 977",
-   "ps-line 1889 83",
-   "ps-phone 1889 750",
-   "ps-rtr 1765 301",
-   "ps-sw 1889 542",
-   "ps-vpn 2018 301"
+   "cc-calls 694 1190",
+   "cc-collector 142 1190",
+   "cc-phone 426 1190",
+   "cc-rtr 285 752",
+   "cc-sw 410 982",
+   "cc-vpn 538 752",
+   "ext-dns 419 452",
+   "ext-time1 681 452",
+   "ext-time2 925 452",
+   "inet 663 173",
+   "ps-flow 1097 1417",
+   "ps-phone 1097 1190",
+   "ps-rtr 1222 752",
+   "ps-sw 1097 982",
+   "ps-vpn 969 752"
   ],
-  "scene": "841e1828ecc50274"
+  "scene": "31edf352c98d65f6"
  },
  "remote-sensor-site.yaml logical": {
   "positions": [
-   "cc-calls 1428 885",
-   "cc-collector 143 877",
-   "cc-phone 1305 1410",
-   "cc-rtr 834 1018",
-   "cc-servers 469 933",
-   "cc-voice 1201 1106",
-   "cc-vpn 136 1706",
-   "ext-dns 1607 126",
-   "ext-time1 1940 135",
-   "ext-time2 1596 383",
-   "inet 1846 420",
-   "ps-flow 2247 1088",
-   "ps-phone 3400 815",
-   "ps-rtr 2717 1034",
-   "ps-telemetry 2489 1413",
-   "ps-voice 3097 927",
-   "ps-vpn 2254 1655"
+   "cc-calls 1440 1600",
+   "cc-collector 143 1455",
+   "cc-phone 1123 1989",
+   "cc-rtr 834 1361",
+   "cc-servers 470 1431",
+   "cc-voice 1120 1700",
+   "cc-vpn 939 877",
+   "ext-dns 1467 126",
+   "ext-time1 1800 135",
+   "ext-time2 1456 383",
+   "inet 1706 420",
+   "ps-flow 3118 1443",
+   "ps-phone 2268 1535",
+   "ps-rtr 2838 1070",
+   "ps-telemetry 3204 1089",
+   "ps-voice 2472 1350",
+   "ps-vpn 2701 634"
   ],
-  "scene": "c64a1b8b1ab8efe0"
+  "scene": "3cdba0809bafb63b"
  },
  "segmented-plant.yaml physical": {
   "positions": [

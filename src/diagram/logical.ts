@@ -4,7 +4,9 @@
  * - Relations between two devices that share the same pair of devices are
  *   drawn as separate parallel "lanes" so they never hide each other.
  * - A relation carried over another relation on the same device pair (e.g.
- *   OSPF over GRE over IPsec) is drawn *inside* its carrier's tube.
+ *   OSPF over GRE over IPsec) is drawn *inside* its carrier's tube. So is one
+ *   carried over a tunnel that other devices end: it goes to the gateway,
+ *   under its box into the tube, and out at the other gateway.
  * - Tunnels are hollow tubes (never plain cable lines), adjacencies are thin
  *   solid lines, overlays dashed, redundancy dotted, services dash-dotted.
  * - Relations with 3+ devices get a hub node with spokes.
@@ -29,7 +31,7 @@
  */
 import { networkSubText } from '../model/virtual';
 import { CBox, Pt, Rect, boxRect, clipToBox, normal, unionRect } from '../layout/geometry';
-import { LINE_W, TUBE_WALL, buildBundle, laneLabel, relationPairs, spokeWidth } from '../layout/bundles';
+import { LINE_W, TUBE_WALL, buildBundles, laneLabel, spokeWidth } from '../layout/bundles';
 import { CHIP_H, HUB_R, LNode, LogicalLayout, commonChain, deviceRect, isMultipoint, networkSubtitle } from '../layout/logical';
 import { deviceSub, endLabelLines, memberAddresses } from '../layout/input';
 import { CHIP_FONT, END_LABEL_GAP, ENTRY_GAP, ENTRY_LH, ENTRY_MARGIN, ENTRY_PAD_Y, NET_LABEL_SIZE, dnsNameLines, dnsShown, endLabelBox, entriesSize, entryBox, memberLabelBox, networkBody, pillBox } from '../layout/sizes';
@@ -207,7 +209,7 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
   // ---- relations: every strand and spoke routed from the ports of the interfaces it is bound to
   const multi: Relation[] = visible.filter((r) => isMultipoint(relationDevices(r)));
   const multiById = multi.slice().sort(byId);
-  const bundles = Array.from(relationPairs(visible).entries()).map(([key, rels]) => buildBundle(model, key, rels));
+  const bundles = buildBundles(model, visible);
   const rows = new Map<string, Map<string, RowSpan>>();
   const netBoxes: Rect[] = [];
   nodes.forEach((n) => {
@@ -223,36 +225,47 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
     for (const p of pts) routeRects.push({ x: p.x - halfW, y: p.y - halfW, w: 2 * halfW, h: 2 * halfW });
   };
 
-  bundles.forEach((b, bi) => {
-    b.strands.forEach((st, si) => {
-      const pts = routes.strands.get(bi + ':' + si);
-      if (!pts) return;
-      for (const p of st.lanes) {
-        const lane = offsetPolyline(pts, p.offset);
-        const d = polylineD(lane);
-        const children: VNode[] = [h('path', { class: 'hit', d, 'stroke-width': Math.max(10, p.width) }), ...relationStroke(p.def, d, p.width)];
-        if (p.rel.direction === 'unidirectional') {
-          // the arrow points at the last endpoint's port
-          const toA = p.rel.endpoints[p.rel.endpoints.length - 1].device === b.a;
-          children.push(toA ? arrowHead(lane[0], lane[1], p.def.color) : arrowHead(lane[lane.length - 1], lane[lane.length - 2], p.def.color));
-        }
-        relNodes.push(
-          h(
-            'g',
-            {
-              class: `rel cat-${p.def.category} style-${p.def.style} proto-${cssToken(p.rel.protocol)} depth-${p.depth}`,
-              'data-ref': 'relation:' + p.rel.id,
-              // the lane runs from this device's port to the other's (the traffic animation follows it)
-              'data-from': b.a,
-              'data-to': b.b,
-            },
-            children,
-          ),
-        );
-        if (p.root) keepLine(lane, p.width / 2);
+  // (a strand inside a tunnel of two other devices is drawn after that tunnel's, or the tube would cover it)
+  const inTube = new Map<string, Array<[number, number]>>();
+  bundles.forEach((b, bi) => b.strands.forEach((st, si) => {
+    if (st.through) inTube.set(st.through.bundle + ':' + st.through.strand, (inTube.get(st.through.bundle + ':' + st.through.strand) || []).concat([[bi, si]]));
+  }));
+  const drawStrand = (bi: number, si: number): void => {
+    const b = bundles[bi];
+    const st = b.strands[si];
+    const pts = routes.strands.get(bi + ':' + si);
+    if (!pts) return;
+    for (const p of st.lanes) {
+      const lane = offsetPolyline(pts, p.offset);
+      const d = polylineD(lane);
+      const children: VNode[] = [h('path', { class: 'hit', d, 'stroke-width': Math.max(10, p.width) }), ...relationStroke(p.def, d, p.width)];
+      if (p.rel.direction === 'unidirectional') {
+        // the arrow points at the last endpoint's port
+        const toA = p.rel.endpoints[p.rel.endpoints.length - 1].device === b.a;
+        children.push(toA ? arrowHead(lane[0], lane[1], p.def.color) : arrowHead(lane[lane.length - 1], lane[lane.length - 2], p.def.color));
       }
-    });
-  });
+      relNodes.push(
+        h(
+          'g',
+          {
+            class: `rel cat-${p.def.category} style-${p.def.style} proto-${cssToken(p.rel.protocol)} depth-${p.depth}`,
+            'data-ref': 'relation:' + p.rel.id,
+            // the lane runs from this device's port to the other's (the traffic animation follows it)
+            'data-from': b.a,
+            'data-to': b.b,
+            // (it passes under the boxes of other devices: draw.io has no "under")
+            ...(st.through ? { 'data-through': 'yes' } : {}),
+          },
+          children,
+        ),
+      );
+      if (p.root) keepLine(lane, p.width / 2);
+    }
+    for (const [gb, gs] of inTube.get(bi + ':' + si) || []) drawStrand(gb, gs);
+  };
+  bundles.forEach((b, bi) => b.strands.forEach((st, si) => {
+    if (!st.through) drawStrand(bi, si);
+  }));
 
   for (const r of multi) {
     const hub = nodes.get('hub:' + r.id);
@@ -322,7 +335,8 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
     bundles.forEach((b, bi) => {
       b.strands.forEach((st, si) => {
         const pts = routes.strands.get(bi + ':' + si);
-        if (!pts) return;
+        // (what runs inside a tunnel is named in that one's label)
+        if (!pts || st.through) return;
         // One label per lane that is not nested. They are written one after the
         // other along the strand, each next to its own lane; on a line too short
         // for that they are stacked across it. Each then takes the nearest free

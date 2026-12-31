@@ -24,9 +24,14 @@
  *   goes to the other stub, around every box in the way (diagram/physical.ts
  *   detour), so it never passes over another row of either device. The lanes
  *   of a strand follow its route as parallel offsets of it.
+ * - A strand inside a tunnel of two other devices (Strand.through) leaves its
+ *   port as any other, goes to the gateway that ends the tunnel on its side,
+ *   under that box to the tunnel's port, along the tunnel's route, and the
+ *   same way out at the other end. It has no port at the gateways: they don't
+ *   end it.
  */
 import { HUB_R, LNode } from '../layout/logical';
-import { Bundle, STRAND_GAP, bindingKey, bindingOn, spokeWidth } from '../layout/bundles';
+import { Bundle, STRAND_GAP, Strand, Through, bindingKey, bindingOn, spokeWidth } from '../layout/bundles';
 import { Pt, Rect, boxRect, clipToCircle, normal, segmentHitsRect } from '../layout/geometry';
 import { endLabelH, endLabelWidth } from '../layout/input';
 import { ENTRY_GAP, PORT_INSET, PORT_STUB, entryBox } from '../layout/sizes';
@@ -109,6 +114,24 @@ export interface LogicalRoutes {
 const PORT_CLEAR = PORT_STUB + 16;
 /** where an end label starts, from the side of the box */
 export const END_LABEL_X = 5;
+
+/** Where a strand goes under a gateway's box: the point on its edge, the one in front of it, and the direction out. */
+interface Door {
+  gw: string;
+  at: Pt;
+  out: Pt;
+  dir: Pt;
+}
+
+/** how far in front of a gateway's box a strand turns to go under it, and how far under the box one from the side changes its height */
+const DOOR = 18;
+const UNDER = 24;
+
+/** Do two segments cross (properly: a shared end or a touch is none)? */
+function cross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const o = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
 
 const SIDES: Array<[PortSide, PortSide]> = [
   ['right', 'left'],
@@ -196,8 +219,28 @@ export function routeLogical(
     const i = model.index.interfaces.get(ifaceKey(d, iface));
     return i ? i.logicalSide : undefined;
   };
+  /** the end of a strand at its own port, on the side that gives the shorter way to the gateway */
+  const legEnd = (id: string, d: string, iface: string | undefined, width: number, row: RowSpan, gw: string): End | null => {
+    const D = dev(d);
+    const G = dev(gw);
+    if (!D || !G) return null;
+    const to = { x: G.cx, y: G.cy };
+    const f = fixed(d, iface);
+    let side: PortSide = f || 'right';
+    let bestCost = Infinity;
+    for (const s of (f ? [f] : ['right', 'left']) as PortSide[]) {
+      const c = pieceCost({ x: sideX(D, s) + dirOf(s) * PORT_STUB, y: mid(row) }, to, [d]);
+      if (c < bestCost - 0.01) {
+        bestCost = c;
+        side = s;
+      }
+    }
+    return { id, device: d, iface, width, side, far: to, y: 0, turn: 0, stub: PORT_STUB };
+  };
   const ends: End[] = [];
   const strandEnds = new Map<string, [End, End]>();
+  /** the ends of the strands that run inside a tunnel of two other devices, and the gateway each is led to */
+  const throughEnds = new Map<string, [End, End]>();
   bundles.forEach((b, bi) => {
     const A = dev(b.a);
     const B = dev(b.b);
@@ -208,6 +251,16 @@ export function routeLogical(
       const rb = rowOf(b.b, s.ib);
       // a binding without a row is not drawn at all, never somewhere else instead
       if (!ra || !rb) return;
+      if (s.through) {
+        const w = s.through;
+        const ea = legEnd('s:' + id + ':a', b.a, s.ia, s.width, ra, w.ends[0]);
+        const eb = legEnd('s:' + id + ':b', b.b, s.ib, s.width, rb, w.ends[1]);
+        if (ea && eb) {
+          ends.push(ea, eb);
+          throughEnds.set(id, [ea, eb]);
+        }
+        return;
+      }
       const fa = fixed(b.a, s.ia);
       const fb = fixed(b.b, s.ib);
       const cands = SIDES.filter(([sa, sb]) => (!fa || sa === fa) && (!fb || sb === fb));
@@ -310,6 +363,7 @@ export function routeLogical(
     eb.turn = turnOf(ea.y - eb.y);
   });
   spokeEnds.forEach((e) => (e.turn = turnOf(e.far.y - e.y)));
+  throughEnds.forEach((es) => es.forEach((e) => (e.turn = turnOf(e.far.y - e.y))));
   const bySide = new Map<string, End[]>();
   for (const e of ends) {
     const k = e.device + '\u0000' + e.side;
@@ -386,7 +440,7 @@ export function routeLogical(
     return 0;
   };
   let changed = false;
-  strandEnds.forEach(([ea, eb], id) => {
+  new Map([...strandEnds, ...throughEnds]).forEach(([ea, eb], id) => {
     const pts = routed.strands.get(id);
     if (!pts || pts.length < 3) return;
     const ta = realTurn(pts);
@@ -445,7 +499,121 @@ export function routeLogical(
         spokes.set(r.id + ':' + d, clean(elbow(clean([p, q, ...way, clipToCircle(c, HUB_R, last)]), dirOf(e.side), obstacles, boxRect(D))));
       }
     }
+    eachThrough(strands, (id, ea, eb, tube, doors) => {
+      const leg = (e: End): Pt[] => {
+        const D = dev(e.device) as LNode;
+        const [p, q] = stubOf(e);
+        const door = doors.get(e) as Door;
+        const obstacles = obstaclesFor([e.device, door.gw], q, door.out);
+        const cq = pastOwnBox(q, door.out, dirOf(e.side), boxRect(D), obstacles);
+        const way = cq.concat(laneDetour(cq.length ? cq[cq.length - 1] : q, door.out, obstacles, e.width, corners));
+        return elbow(clean([p, q, ...way, door.out, door.at]), dirOf(e.side), obstacles, boxRect(D));
+      };
+      return joinLegs(leg(ea), tube, leg(eb));
+    });
     return { strands, spokes };
+  }
+
+  /**
+   * Route the strands inside a tunnel of two others, each after the tunnel's
+   * own (which may be inside another one): `route` gets the line through the
+   * tube and where the strand goes under the boxes of the two gateways.
+   */
+  function eachThrough(strands: Map<string, Pt[]>, route: (id: string, ea: End, eb: End, tube: Pt[], doors: Map<End, Door>) => Pt[]): void {
+    const strandAt = (id: string): Strand => bundles[Number(id.split(':')[0])].strands[Number(id.split(':')[1])];
+    const depth = (id: string): number => {
+      const w = strandAt(id).through;
+      return w ? 1 + depth(w.bundle + ':' + w.strand) : 0;
+    };
+    let left = Array.from(throughEnds.keys()).map((id) => ({ id, d: depth(id) }));
+    for (let d = 1; left.length; d++) {
+      const now = left.filter((x) => x.d === d).map((x) => ({ id: x.id, w: strandAt(x.id).through as Through, tube: tubeRoute(strands, strandAt(x.id).through as Through) }));
+      left = left.filter((x) => x.d > d);
+      const at: Array<{ e: End; gw: string; mouth: Pt[] }> = [];
+      for (const x of now) {
+        const [ea, eb] = throughEnds.get(x.id) as [End, End];
+        if (x.tube) at.push({ e: ea, gw: x.w.ends[0], mouth: x.tube }, { e: eb, gw: x.w.ends[1], mouth: x.tube.slice().reverse() });
+      }
+      const doors = doorsOf(at);
+      for (const x of now) {
+        const [ea, eb] = throughEnds.get(x.id) as [End, End];
+        if (x.tube) strands.set(x.id, route(x.id, ea, eb, x.tube, doors));
+      }
+    }
+  }
+
+  /** An end's port, and where its stub ends. */
+  function stubOf(e: End): [Pt, Pt] {
+    const p = { x: sideX(dev(e.device) as LNode, e.side), y: e.y };
+    return [p, { x: p.x + dirOf(e.side) * e.stub, y: p.y }];
+  }
+
+  /** The strand's center line inside the tube, from the gateway on its `a` side to the other. */
+  function tubeRoute(strands: Map<string, Pt[]>, w: Through): Pt[] | null {
+    const pts = strands.get(w.bundle + ':' + w.strand);
+    if (!pts) return null;
+    const line = offsetPolyline(pts, w.offset);
+    return bundles[w.bundle].a === w.ends[0] ? line : line.reverse();
+  }
+
+  /**
+   * Where strands go under the boxes of their gateways: at the top, the
+   * bottom or the side away from the tunnel's port, whichever is the shortest
+   * way that crosses neither a box nor the tunnel. Those at the same edge stand
+   * side by side in the order of the directions they come from, so that they
+   * change places, if they have to, under the box and not in front of it.
+   */
+  function doorsOf(list: Array<{ e: End; gw: string; mouth: Pt[] }>): Map<End, Door> {
+    const out = new Map<End, Door>();
+    const edges = new Map<string, Array<{ e: End; q: Pt; door: Door }>>();
+    for (const { e, gw, mouth } of list) {
+      const r = boxRect(dev(gw) as LNode);
+      const q = stubOf(e)[1];
+      const back = mouth[1].x < mouth[0].x ? 1 : -1;
+      const cx = r.x + r.w / 2;
+      const door = (k: string, x: number, y: number, dx: number, dy: number): Door & { k: string } => ({ k, gw, at: { x, y }, out: { x: x + dx * DOOR, y: y + dy * DOOR }, dir: { x: dx, y: dy } });
+      let best: (Door & { k: string }) | null = null;
+      let bestCost = Infinity;
+      for (const d of [door('top', cx, r.y, 0, -1), door('bottom', cx, r.y + r.h, 0, 1), door('side', back > 0 ? r.x + r.w : r.x, mouth[0].y, back, 0)]) {
+        let c = pieceCost(q, d.out, [e.device, gw]);
+        for (let k = 0; k + 1 < mouth.length; k++) if (cross(q, d.out, mouth[k], mouth[k + 1])) c += 400;
+        if (c < bestCost - 0.01) {
+          bestCost = c;
+          best = d;
+        }
+      }
+      const b = best as Door & { k: string };
+      out.set(e, b);
+      edges.set(gw + '\u0000' + b.k, (edges.get(gw + '\u0000' + b.k) || []).concat([{ e, q, door: b }]));
+    }
+    edges.forEach((at) => {
+      const { dir } = at[0].door;
+      const n = at.length;
+      const c = { x: at[0].door.at.x, y: at.reduce((sum, u) => sum + u.door.at.y, 0) / n };
+      // where along the edge the direction to its port points
+      const key = ({ q }: { q: Pt }): number => (dir.x ? q.y - c.y : q.x - c.x) / (Math.abs(q.x - c.x) + Math.abs(q.y - c.y) || 1);
+      at.sort((u, v) => key(u) - key(v) || (u.e.id < v.e.id ? -1 : 1));
+      let from = -(at.reduce((sum, u) => sum + u.e.width, 0) + STRAND_GAP * (n - 1)) / 2;
+      for (const u of at) {
+        const o = from + u.e.width / 2;
+        u.door.at = dir.x ? { x: c.x, y: c.y + o } : { x: c.x + o, y: c.y };
+        u.door.out = { x: u.door.at.x + dir.x * DOOR, y: u.door.at.y + dir.y * DOOR };
+        from += u.e.width + STRAND_GAP;
+      }
+    });
+    return out;
+  }
+
+  /** A strand's whole route: to the gateway, under its box (at a right angle) to the tunnel's port, through the tunnel, and out again. */
+  function joinLegs(a: Pt[], tube: Pt[], b: Pt[]): Pt[] {
+    const under = (leg: Pt[], at: Pt, next: Pt): Pt[] => {
+      const [out, door] = leg.slice(-2);
+      const x = at.x + (next.x >= at.x ? -UNDER : UNDER);
+      if (Math.abs(out.x - door.x) < 0.01) return [{ x: door.x, y: at.y }];
+      return [{ x, y: door.y }, { x, y: at.y }];
+    };
+    const n = tube.length;
+    return clean([...a, ...under(a, tube[0], tube[1]), ...tube, ...under(b, tube[n - 1], tube[n - 2]).reverse(), ...b.slice().reverse()]);
   }
 
   /**
@@ -515,12 +683,29 @@ export function routeLogical(
         sep.push({ id: 'h' + r.id + ':' + d, pts, width: e.width });
       }
     }
+    // a strand inside a tunnel of two others: its two ways to the gateways, joined below once everything is in place
+    const legs = new Map<string, Pt[]>();
+    eachThrough(strands, (id, ea, eb, tube, doors) => {
+      const leg = (e: End, k: string): Pt[] => {
+        const [p, q] = stubOf(e);
+        const door = doors.get(e) as Door;
+        const own = [e.device, door.gw];
+        const way = orthoRoute(q, { x: dirOf(e.side), y: 0 }, door.out, door.dir, obstaclesFor(own, q, door.out).concat(labelsBut(own, q, door.out)), CORNER_M + e.width / 2, lanes);
+        const pts = simplify([p, ...way, door.at]);
+        addLanes(lanes, pts);
+        sep.push({ id: 't' + id + ':' + k, pts, width: e.width });
+        return pts;
+      };
+      return simplify(joinLegs(leg(ea, 'a'), tube, leg(eb, 'b')));
+    });
     // (spread apart without coming into a box, or into the room of its ports and their end labels)
     separate(sep, STRAND_GAP + 4, Array.from(far.values()).concat(others));
     for (const s of sep) {
       if (s.id[0] === 's') strands.set(s.id.slice(1), s.pts);
+      else if (s.id[0] === 't') legs.set(s.id.slice(1), s.pts);
       else spokes.set(s.id.slice(1), s.pts);
     }
+    eachThrough(strands, (id, _ea, _eb, tube) => simplify(joinLegs(legs.get(id + ':a') as Pt[], tube, legs.get(id + ':b') as Pt[])));
     return { strands, spokes };
   }
 }

@@ -532,13 +532,13 @@ export function checkVirtual(c: Ctx, x: VirtCheckCtx): Interface[] {
       d.host = undefined;
     }
   }
-  // the location: a VM's is its host's; a container's is its host's (a VM's: the VM's host's)
+  // the location: a VM's is its host's; a container's is its host's (a VM's: the VM's host's); a cloud instance has no host and keeps its cloud group
   const groupOf = (d: Device, depth = 0): string | undefined => {
-    if (!isGuestType(d.type) || depth > 3) return d.group;
+    if (!isGuestType(d.type) || d.cloudInstance || depth > 3) return d.group;
     const h = d.host !== undefined ? devIndex.get(d.host) : undefined;
     return h ? groupOf(h, depth + 1) : undefined;
   };
-  for (const d of x.devices) if (isGuestType(d.type)) d.group = groupOf(d);
+  for (const d of x.devices) if (isGuestType(d.type) && !d.cloudInstance) d.group = groupOf(d);
 
   // ---- hypervisors: uplinks, port groups
   /** "host:port[:vf]" -> what uses it ("uplink of vSwitch0", "passthrough of vm1:eth1") */

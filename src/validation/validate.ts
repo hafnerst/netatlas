@@ -23,6 +23,7 @@ import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
 import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } from './netservices';
 import { readVlanRanges, vlanTextOf } from './vlans';
+import { isForeignTunnel, onTheWay } from '../model/underlay';
 import { UNMANAGED_PORT_KEYS } from '../model/unmanaged';
 import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
@@ -1148,6 +1149,25 @@ function build(root: YNode | null, c: Ctx): Model | null {
   const relationMap = new Map(relations.map((x) => [x.id, x] as [string, Relation]));
   const linkMap = new Map(links.map((x) => [x.id, x] as [string, Link]));
 
+  // the devices an entry of "over" joins: a cable's two, a network's members, a relation's
+  const memberMemo = new Map<string, string[]>();
+  const joins = (o: string): string[] => {
+    const l = linkMap.get(o);
+    if (l) return [l.a.device, l.b.device];
+    const x = relationMap.get(o);
+    if (x) return relationDevices(x);
+    let ds = memberMemo.get(o);
+    if (!ds) {
+      const n = networkMap.get(o);
+      const p = n && n.cidr ? parsePrefix(n.cidr) : null;
+      const on = new Set<string>();
+      if (p) for (const i of interfaces.values()) if (i.addresses.some((a) => { const y = parsePrefix(a, false); return !!y && prefixContains(p, y); })) on.add(i.device);
+      memberMemo.set(o, (ds = Array.from(on)));
+    }
+    return ds;
+  };
+  const foreign: Array<{ rel: Relation; carrier: Relation; at: YNode; text: string }> = [];
+
   // resolve "over"
   for (const rel of relations) {
     const on = overNodes.get(rel.id) || (relNodes.get(rel.id) as YMap);
@@ -1164,7 +1184,10 @@ function build(root: YNode | null, c: Ctx): Model | null {
           const cd = relationDevices(carrier);
           const missing = relationDevices(rel).filter((d) => cd.indexOf(d) < 0);
           if (missing.length) {
-            c.warn(at, `relations.${rel.id}.over`, `carried over "${o}", but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not an endpoint of "${o}"`);
+            const text = `carried over "${o}", but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not an endpoint of "${o}"`;
+            // (a tunnel other devices end may be on the way: decided below, once the whole list is known)
+            if (isForeignTunnel(rel, carrier)) foreign.push({ rel, carrier, at, text });
+            else c.warn(at, `relations.${rel.id}.over`, text);
           }
         }
       } else {
@@ -1186,6 +1209,10 @@ function build(root: YNode | null, c: Ctx): Model | null {
       }
     });
     rel.over = ok;
+  }
+  for (const f of foreign) {
+    if (onTheWay(f.rel, f.carrier, joins, (o) => relationMap.has(o))) continue;
+    c.warn(f.at, `relations.${f.rel.id}.over`, `${f.text}, and it is not on the way between them: for a tunnel that other devices end, "over" also names the cables or networks from ${relationDevices(f.rel).join(' and ')} to its ends`);
   }
   // cycle detection among relation->relation "over" edges
   const state = new Map<string, number>();
