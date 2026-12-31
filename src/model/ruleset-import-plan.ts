@@ -28,11 +28,13 @@
  * The user's choices are per entry (`PlanChoices`): take it or not, and per changed cell keep or take; an ambiguous,
  * conflicting or new row may be paired with a device row, or added as new. `bulkChoices` gives the bulk actions'
  * choices (Apply all, Add new, Update changed, Delete not in the file); `planEdits` and `updatedRows` turn choices into
- * edits. The row order of a matched file is reported (`reordered`) and never applied by an update.
+ * edits. The row order of a matched file is reported (`reordered`) and applied by an update only when the choices ask for
+ * it (`fileOrder`, model/ruleset-order.ts): the file's rows then stand in its order.
  */
 import { columnIds, rowCanonical, RulesetKind, RulesetRow, canonicalCell, cellText, RowProblem } from './ruleset';
 import { ImportedTable } from './ruleset-sheets';
 import { rowHash } from './sheet-ids';
+import { OrderRef, fileOrderRefs, keptOrderRefs, movedRows, turnedPairs } from './ruleset-order';
 
 export type PlanKind = 'new' | 'changed' | 'unchanged' | 'cosmetic' | 'ambiguous' | 'missing' | 'conflict' | 'invalid';
 export const PLAN_KINDS: readonly PlanKind[] = ['new', 'changed', 'unchanged', 'cosmetic', 'ambiguous', 'missing', 'conflict', 'invalid'];
@@ -115,8 +117,10 @@ export interface ImportPlan {
   entries: PlanEntry[];
   /** the file's scope: a full export, a selection (an update only: no missing rows), or none (no id column, or the template) */
   scope: 'full' | 'selection' | 'none';
-  /** matched rows (by id or key) are in another order than the device's (not applied by an update) */
+  /** matched rows (by id or key) are in another order than the device's (applied by an update only on request) */
   reordered: boolean;
+  /** taking the file's order can differ from keeping the device's: rows are reordered, or a new row stands before a matched one */
+  orderDiffers: boolean;
   counts: { [k in PlanKind]: number };
   /** nothing blocks: no invalid row (conflicts, ambiguous rows and missing rows wait for the user's choice) */
   applicable: boolean;
@@ -251,9 +255,16 @@ export function planRulesetImport(device: string, current: readonly RulesetRow[]
       if (e.index < last) reordered = true;
       last = e.index;
     }
+  let orderDiffers = reordered;
+  let fresh = false;
+  if (scope !== 'selection')
+    for (const e of entries) {
+      if (e.kind === 'new') fresh = true;
+      else if (fresh && e.kind !== 'missing' && e.index !== undefined) orderDiffers = true;
+    }
   const counts = { new: 0, changed: 0, unchanged: 0, cosmetic: 0, ambiguous: 0, missing: 0, conflict: 0, invalid: 0 };
   for (const e of entries) counts[e.kind]++;
-  return { kind, entries, scope, reordered, counts, applicable: !counts.invalid };
+  return { kind, entries, scope, reordered, orderDiffers, counts, applicable: !counts.invalid };
 }
 
 /** "Possibly the same rule": a new row and a missing row whose keys differ in one column, or that name the same hosts. One-to-one. */
@@ -315,6 +326,8 @@ export interface RowChoice {
 /** The user's choices, by entry index. */
 export interface PlanChoices {
   rows: Map<number, RowChoice>;
+  /** put the rows in the file's order (never for a selection) */
+  fileOrder?: boolean;
 }
 
 export type BulkAction = 'apply-all' | 'add-new' | 'update-changed' | 'delete-missing';
@@ -330,7 +343,7 @@ export function bulkChoices(plan: ImportPlan, action: BulkAction, base?: PlanCho
     const on = (action === 'apply-all' && (e.kind === 'new' || e.kind === 'changed')) || (action === 'add-new' && e.kind === 'new') || (action === 'update-changed' && e.kind === 'changed') || (action === 'delete-missing' && e.kind === 'missing');
     if (on) rows.set(i, { ...(rows.get(i) || {}), take: true });
   });
-  return { rows };
+  return { rows, fileOrder: base ? base.fileOrder : false };
 }
 
 /**
@@ -342,6 +355,8 @@ export interface PlanEdits {
   appended: Array<{ [col: string]: string }>;
   deleted: number[];
   deletedIds: string[];
+  /** the file's order, only when it was asked for and differs: every row of the result */
+  order?: OrderRef[];
 }
 
 /**
@@ -359,6 +374,9 @@ export function planEdits(plan: ImportPlan, current: readonly RulesetRow[], choi
   };
   const out: PlanEdits = { updates: [], appended: [], deleted: [], deletedIds: [] };
   const target = new Map<number, number>();
+  // the entry each appended row comes from, and the device row each paired entry stands for
+  const from: number[] = [];
+  const paired = new Map<number, number>();
   const where = (e: PlanEntry): string => (e.line ? `Line ${e.line}` : `Rule ${e.id || (e.index !== undefined ? `row ${e.index + 1}` : '')}`);
   for (const e of plan.entries) if (e.kind === 'invalid') return { error: `Line ${e.line} has errors: nothing is imported until it is fixed.` };
   for (const [i, ch] of choices.rows) {
@@ -370,6 +388,7 @@ export function planEdits(plan: ImportPlan, current: readonly RulesetRow[], choi
       continue;
     }
     if (ch.asNew) {
+      from.push(i);
       out.appended.push(cellsOf(e.row));
       continue;
     }
@@ -378,6 +397,7 @@ export function planEdits(plan: ImportPlan, current: readonly RulesetRow[], choi
       if (ch.pair < 0 || ch.pair >= current.length) return { error: `${where(e)}: there is no rule ${ch.pair + 1} to pair it with.` };
       k = ch.pair;
     } else if (e.kind === 'new') {
+      from.push(i);
       out.appended.push(cellsOf(e.row));
       continue;
     } else if (e.kind === 'changed' || e.kind === 'cosmetic' || (e.kind === 'conflict' && e.reason === 'stale')) k = e.index;
@@ -386,6 +406,7 @@ export function planEdits(plan: ImportPlan, current: readonly RulesetRow[], choi
     const prev = target.get(k);
     if (prev !== undefined) return { error: `${where(e)} and ${where(plan.entries[prev])} would both update rule ${cellText(current[k].id) || k + 1}: choose one.` };
     target.set(k, i);
+    paired.set(i, k);
     for (const d of rowDiffs(plan.kind, current[k], e.row)) {
       if (ch.cells && ch.cells[d.column] === false) continue;
       out.updates.push({ index: k, id: cellText(current[k].id), col: d.column, value: d.after });
@@ -395,13 +416,57 @@ export function planEdits(plan: ImportPlan, current: readonly RulesetRow[], choi
   for (const k of out.deleted) if (target.has(k)) return { error: `Rule ${cellText(current[k].id) || k + 1} is updated by ${where(plan.entries[target.get(k) as number])} and chosen for deletion: choose one.` };
   out.deleted.sort((a, b) => a - b);
   out.deletedIds = out.deleted.map((k) => cellText(current[k].id)).filter((x) => x);
+  if (choices.fileOrder && plan.scope !== 'selection') {
+    const order = fileOrderRefs(current.length, new Set(out.deleted), placedRows(plan, choices, paired, from));
+    if (movedRows(keptOrderRefs(current.length, new Set(out.deleted), out.appended.length), order).length) out.order = order;
+  }
   return out;
 }
 
 /**
+ * What the file places, in its line order: each new row taken, and each device row a file row stands for — the one it was
+ * paired with, else its match (also when nothing in it changes or the change is not taken: the order is its own choice).
+ */
+function placedRows(plan: ImportPlan, choices: PlanChoices, paired: ReadonlyMap<number, number>, from: readonly number[]): OrderRef[] {
+  const added = new Map(from.map((entry, k) => [entry, k]));
+  const claimed = new Set(paired.values());
+  const out: OrderRef[] = [];
+  plan.entries.forEach((e, i) => {
+    const a = added.get(i);
+    if (a !== undefined) out.push({ added: a });
+    else if (paired.has(i)) out.push({ at: paired.get(i) as number });
+    else if (e.kind !== 'missing' && e.index !== undefined && !(choices.rows.get(i) || { take: false }).asNew && (e.kind !== 'conflict' || e.reason === 'stale') && !claimed.has(e.index)) out.push({ at: e.index });
+  });
+  return out;
+}
+
+/** What taking the file's order would do with these choices: the rules that move, and the pairs then decided differently. */
+export interface OrderEffect {
+  moved: string[];
+  /** `first` is then decided before `second`, which comes first without the file's order; both may match the same traffic */
+  turned: Array<{ first: string; second: string }>;
+  /** false: there are more pairs than were listed or looked at */
+  complete: boolean;
+}
+
+export function orderEffect(plan: ImportPlan, current: readonly RulesetRow[], choices: PlanChoices): OrderEffect | { error: string } {
+  const u = planEdits(plan, current, { ...choices, fileOrder: true });
+  if ('error' in u) return u;
+  if (!u.order) return { moved: [], turned: [], complete: true };
+  const rows = current.map((r) => ({ ...r }));
+  for (const x of u.updates) rows[x.index][x.col] = x.value;
+  const row = (r: OrderRef): RulesetRow => ('at' in r ? rows[r.at] : (u.appended[r.added] as RulesetRow));
+  const name = (r: OrderRef): string => ('at' in r ? cellText(current[r.at].id) || `row ${r.at + 1}` : `new row ${r.added + 1}`);
+  const before = keptOrderRefs(current.length, new Set(u.deleted), u.appended.length);
+  const order = u.order;
+  const t = turnedPairs(plan.kind, before, order, row);
+  return { moved: movedRows(before, order).map((i) => name(order[i])), turned: t.pairs.map((p) => ({ first: name(order[p.now]), second: name(order[p.then]) })), complete: t.complete };
+}
+
+/**
  * The rows after the chosen edits (one undo step in the editor): updated fields set (an empty cell removes the field),
- * deleted rows removed, new rows appended with ids from `newIds`; the order of the remaining rows and their keys
- * outside the contract (relation) are kept. Refused exactly when planEdits refuses.
+ * deleted rows removed, new rows appended with ids from `newIds`; the order of the remaining rows (unless the file's
+ * was asked for) and their keys outside the contract (relation) are kept. Refused exactly when planEdits refuses.
  */
 export function updatedRows(plan: ImportPlan, current: readonly RulesetRow[], choices: PlanChoices, newIds: (count: number) => string[]): RulesetRow[] | { error: string } {
   const u = planEdits(plan, current, choices);
@@ -414,8 +479,9 @@ export function updatedRows(plan: ImportPlan, current: readonly RulesetRow[], ch
   const gone = new Set(u.deleted);
   const kept = out.filter((_, k) => !gone.has(k));
   const ids = newIds(u.appended.length);
-  u.appended.forEach((cells, i) => kept.push({ id: ids[i], ...cells }));
-  return kept;
+  const added = u.appended.map((cells, i) => ({ id: ids[i], ...cells }) as RulesetRow);
+  if (u.order) return u.order.map((r) => ('at' in r ? out[r.at] : added[r.added]));
+  return kept.concat(added);
 }
 
 /**
