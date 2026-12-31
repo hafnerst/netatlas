@@ -165,13 +165,14 @@ nested network, unallocated), and suggests only unallocated addresses.
   acquired addresses (SLAAC, DHCPv6). Validation reports duplicates written
   in the model; the detection is what the running network finds.
 * **DHCP and DNS.** One lease per interface; each DHCP message has its leg's
-  UDP ports (client 68 → 67, relay ↔ server 67 → 67, to the client 67 → 68)
-  in its interface's VRF; renewing and rebinding are sent again after half
-  the time left. A negative DNS answer is cached for the zone's TTL (the model has no SOA minimum); there is
-  no DNSSEC or TCP fallback and recurses only through the model's DNS servers.
-  A name belongs to whole interfaces, never one address of an interface. A
-  DHCP client without a DHCP server in the model gets no address (or a
-  link-local one with its fallback on). DHCP is not available on loopbacks.
+  UDP ports (client 68 → 67, relay ↔ server 67 → 67, to the client 67 → 68) in
+  its interface's VRF; renewing and rebinding are sent again after half the
+  time left. A negative DNS answer is cached for the zone's TTL (the model has
+  no SOA minimum); there is no DNSSEC or TCP fallback and recurses only through
+  the model's DNS servers. A name belongs to whole interfaces, never one
+  address of an interface. A DHCP client without a DHCP server in the model
+  gets no address (or a link-local one with its fallback on). DHCP is not
+  available on loopbacks.
 * **PPPoE.** Discovery (PADI, PADO, PADR, PADS) is sent message by message.
   PPP itself is one login and one answer with the address: LCP, PAP or CHAP and
   IPCP are not negotiated option by option, and the login is not checked.
@@ -231,15 +232,16 @@ rather than every VLAN.
   simulation.
 * **Layer 2 switches** have one management interface with addresses; a
   switch that routes says `layer3: true`.
-* **LACP** (IEEE 802.1AX): each LACPDU carries its actor's LACP_Timeout;
-  a member transmits at the rate its partner's timeout asks for (fast
-  while it is short) and times out by its own; a member goes back to
-  Attached (no traffic) when its partner says it is not in sync, and tells
-  its partner at once when it times out. The mode (`lacp_mode`, active or
-  passive) is modelled: a passive aggregate sends LACPDUs only after it has
-  heard one, two passive ends never bundle, and a member is selected after
-  the 2 s wait-while timer. The check `lag-lacp-passive` and the failure analysis read it too (one definition, `src/analysis/lacp.ts`). Not
-  modelled: churn detection, marker PDUs, partner key details beyond the aggregate's identity.
+* **LACP** (IEEE 802.1AX): each LACPDU carries its actor's LACP_Timeout; a
+  member transmits at the rate its partner's timeout asks for (fast while it is
+  short) and times out by its own; a member goes back to Attached (no traffic)
+  when its partner says it is not in sync, and tells its partner at once when
+  it times out. The mode (`lacp_mode`, active or passive) is modelled: a
+  passive aggregate sends LACPDUs only after it has heard one, two passive ends
+  never bundle, and a member is selected after the 2 s wait-while timer. The
+  check `lag-lacp-passive` and the failure analysis read it too (one
+  definition, `src/analysis/lacp.ts`). Not modelled: churn detection, marker
+  PDUs, partner key details beyond the aggregate's identity.
 * **Wi-Fi without radio.** A client is associated with the network its
   connection names; WPA security is a label (no 4-way handshake or 802.1X).
   A network tunneled to its controller is not simulated (the simulation and
@@ -278,50 +280,47 @@ what the advertisements it received told it (below).
 **Simplifications.**
 
 * **Routes follow the adjacencies and a bounded policy, not the protocols'
-  algorithms.** Every router of an adjacency originates its connected
-  networks (or, with a policy, what it advertises, a default route and
-  what it redistributes) and passes on what it learns through the ordered
-  import and export filters; the lowest metric wins, with the protocols'
-  default costs unless a `cost` is written (OSPF 100 Mbit/s ÷ the
-  interface's speed, IS-IS 10, RIP 1, EIGRP's classic composite metric —
-  no wide metrics: the model names no platform; a router's
-  `reference_bandwidth` replaces OSPF's 100 Mbit/s). An interface whose speed
-  is not written (a VLAN interface, a tunnel, a port without one) counts
-  as 1 Gbit/s; a tunnel is not given Cisco's 100 kbit/s. OSPF's external
-  routes are type 2 only (metric 20); areas, inter-area and type 1
-  externals are not modeled. Equal metrics are all used, up to the
-  device's maximum paths (`max_paths`, 4). BGP keeps one best
-  path (RFC 4271 §9.1.2.2, no multipath): the highest local preference,
-  the shortest AS path, eBGP over iBGP, the lowest cost, the lowest BGP
-  Identifier of the peer (a reflected route's ORIGINATOR_ID instead), the
-  shorter CLUSTER_LIST, the lowest peer address; origin and MED are not
-  modelled. RIP counts as the
-  protocol does (own networks 1, 16 unreachable). A route redistributed
-  into EIGRP has distance 170. In the simulation each router computes them from the
-  records it has learned, one database per routing instance (a protocol in
-  a VRF): each record is a router's adjacencies of that instance and its
+  algorithms.** Every router of an adjacency originates its connected networks
+  (or, with a policy, what it advertises, a default route and what it
+  redistributes) and passes on what it learns through the ordered import and
+  export filters; the lowest metric wins, with the protocols' default costs
+  unless a `cost` is written (OSPF 100 Mbit/s ÷ the interface's speed, IS-IS
+  10, RIP 1, EIGRP's classic composite metric — no wide metrics: the model
+  names no platform; a router's `reference_bandwidth` replaces OSPF's 100
+  Mbit/s). An interface whose speed is not written (a VLAN interface, a tunnel,
+  a port without one) counts as 1 Gbit/s; a tunnel is not given Cisco's 100
+  kbit/s. OSPF's external routes are type 2 only (metric 20); areas, inter-area
+  and type 1 externals are not modeled. Equal metrics are all used, up to the
+  device's maximum paths (`max_paths`, 4). BGP keeps one best path (RFC 4271
+  §9.1.2.2, no multipath): the highest local preference, the shortest AS path,
+  eBGP over iBGP, the lowest cost, the lowest BGP Identifier of the peer (a
+  reflected route's ORIGINATOR_ID instead), the shorter CLUSTER_LIST, the
+  lowest peer address; origin and MED are not modelled. RIP counts as the
+  protocol does (own networks 1, 16 unreachable). A route redistributed into
+  EIGRP has distance 170. In the simulation each router computes them from the
+  records it has learned, one database per routing instance (a protocol in a
+  VRF): each record is a router's adjacencies of that instance and its
   interfaces that are up, with a sequence number, carried only by that
-  protocol's own advertisements (OSPF and IS-IS flood them and send them
-  again after 5 s until acknowledged, EIGRP likewise, BGP's UPDATEs go over
-  TCP) and flooded only over that instance's sessions — OSPF never teaches
-  BGP, nor one VRF another; redistribution is the policy's. A message is
-  taken only when the protocol's state machine allows it (OSPF from
-  Exchange on, IS-IS and EIGRP adjacencies up, BGP Established). The
-  records are an abstraction of the databases, not LSAs or BGP paths field
-  by field: the prefixes a router originates are computed from its
-  configuration, the knowledge of its adjacencies from the records. A
-  router knows another router's interfaces by the newest record of it,
-  whatever its instance. An adjacency forms only where the two have a
-  network in common (a BGP session may also run between loopbacks; IS-IS
-  forms on a cable whatever the addresses), and only where what the two
-  ends' Hellos or OPENs carry accepts each other: OSPF's area, hello and
-  dead interval, the OSPFv2 network mask (not on point-to-point),
-  IS-IS's levels, areas and system IDs, EIGRP's AS, BGP's peer AS; OSPF
-  ends whose network types describe the link differently (broadcast or
-  non-broadcast against point-to-point or point-to-multipoint) form the
-  adjacency but carry no routes over it. The static analysis compares what the model writes; the
-  simulation's timer attributes (a device's `simulation:` block) only
-  the simulation sees.
+  protocol's own advertisements (OSPF and IS-IS flood them and send them again
+  after 5 s until acknowledged, EIGRP likewise, BGP's UPDATEs go over TCP) and
+  flooded only over that instance's sessions — OSPF never teaches BGP, nor one
+  VRF another; redistribution is the policy's. A message is taken only when the
+  protocol's state machine allows it (OSPF from Exchange on, IS-IS and EIGRP
+  adjacencies up, BGP Established). The records are an abstraction of the
+  databases, not LSAs or BGP paths field by field: the prefixes a router
+  originates are computed from its configuration, the knowledge of its
+  adjacencies from the records. A router knows another router's interfaces by
+  the newest record of it, whatever its instance. An adjacency forms only where
+  the two have a network in common (a BGP session may also run between
+  loopbacks; IS-IS forms on a cable whatever the addresses), and only where
+  what the two ends' Hellos or OPENs carry accepts each other: OSPF's area,
+  hello and dead interval, the OSPFv2 network mask (not on point-to-point),
+  IS-IS's levels, areas and system IDs, EIGRP's AS, BGP's peer AS; OSPF ends
+  whose network types describe the link differently (broadcast or non-broadcast
+  against point-to-point or point-to-multipoint) form the adjacency but carry
+  no routes over it. The static analysis compares what the model writes; the
+  simulation's timer attributes (a device's `simulation:` block) only the
+  simulation sees.
 * **RIP is a distance vector** of its own: each router's table (prefix,
   metric, the neighbour it came from, a timeout) comes from its
   neighbours' Responses only, with split horizon and poisoned reverse,
@@ -372,16 +371,15 @@ what the advertisements it received told it (below).
   is assumed.
 * **EIGRP**: the init Update is reliable (sent again every 5 s until
   acknowledged — its ACK carries the init's sequence number, an ACK of an
-  earlier exchange is ignored —, the neighbour reset after 16 tries; Up only with both
-  inits through; a new init from an Up neighbour resets it — the init
-  that reset it is not kept, the neighbour learned again from its next
-  Hello); a
-  lost neighbour is a Query to the others, each answering with a Reply
-  (stuck in active after 3 min without one); a Hello of another AS number
-  is discarded (no neighbour); DUAL's feasibility condition
-  is not modelled (another neighbour's route is used at once). Only the
-  init Update has its own sequence numbers and retry limit; other reliable
-  packets use the shared 5 s retransmission.
+  earlier exchange is ignored —, the neighbour reset after 16 tries; Up only
+  with both inits through; a new init from an Up neighbour resets it — the init
+  that reset it is not kept, the neighbour learned again from its next Hello);
+  a lost neighbour is a Query to the others, each answering with a Reply (stuck
+  in active after 3 min without one); a Hello of another AS number is discarded
+  (no neighbour); DUAL's feasibility condition is not modelled (another
+  neighbour's route is used at once). Only the init Update has its own sequence
+  numbers and retry limit; other reliable packets use the shared 5 s
+  retransmission.
 * **OSPF.** The DR election follows RFC 2328 (Waiting, BackupSeen,
   priority, non-preemptive) per interface; Hellos whose intervals, area or
   (not on point-to-point) network mask differ are discarded (RFC 2328
@@ -460,13 +458,13 @@ what the advertisements it received told it (below).
   no nonce comparison). NAT-T is not modelled.
 * **A cold start** learns nothing before an adjacency forms: a router's
   first tables hold its connected and static routes only.
-* **Equal-cost paths** are all listed (up to 16 end to end; each router
-  uses at most its `max_paths`, 4 by default, as the simulation does),
-  without hashing; beyond 16 the others' outcome is not known (said so). The return path starts at
-  the destination's own address. Asked for a device, a path that ends at
-  another device with its address (behind another equal-cost next hop)
-  does not reach it: the check is partial, and the destination reported
-  is the device the paths reach.
+* **Equal-cost paths** are all listed (up to 16 end to end; each router uses at
+  most its `max_paths`, 4 by default, as the simulation does), without hashing;
+  beyond 16 the others' outcome is not known (said so). The return path starts
+  at the destination's own address. Asked for a device, a path that ends at
+  another device with its address (behind another equal-cost next hop) does not
+  reach it: the check is partial, and the destination reported is the device
+  the paths reach.
 * **Tunnels.** A tunnel's underlay is traced when the model's routes lead
   to its destination — every equal-cost alternative of its outer packet a
   branch of the path (each for the path MTU and the capacity); which one a
@@ -481,13 +479,18 @@ what the advertisements it received told it (below).
   state. What each encapsulation adds is one definition for the static path
   MTU, the tunnel-MTU check and the simulation's packet lengths
   (*Encapsulation sizes*, below).
-* **VPN parameters are compared, not computed.** What both ends of a tunnel relation write in `services.vpn` (FORMAT.md, *VPN
-  parameters*) has to agree, or the tunnel does not come up in Trace path and the simulation. A setting that only one end writes is
-  not compared. Neither are keys, certificates, lifetimes and dead peer detection: two gateways with different pre-shared keys
-  still bring the tunnel up here. IPsec peers without a tunnel relation, and peers that name the other end only by a DNS name or
-  by a NAT's address and no `tunnel`, are not compared. For IKEv1 the subnets only have to meet, though many devices want them
-  equal. Another PFS group with IKEv2 is a warning, and the simulation fails the renewal of the keys; Trace path does not say it.
-  The simulation's timers follow its own attributes, not `ike_lifetime`, `ipsec_lifetime` or `dpd_interval`.
+* **VPN parameters are compared, not computed.** What both ends of a tunnel
+  relation write in `services.vpn` (FORMAT.md, *VPN parameters*) has to agree,
+  or the tunnel does not come up in Trace path and the simulation. A setting
+  that only one end writes is not compared. Neither are keys, certificates,
+  lifetimes and dead peer detection: two gateways with different pre-shared
+  keys still bring the tunnel up here. IPsec peers without a tunnel relation,
+  and peers that name the other end only by a DNS name or by a NAT's address
+  and no `tunnel`, are not compared. For IKEv1 the subnets only have to meet,
+  though many devices want them equal. Another PFS group with IKEv2 is a
+  warning, and the simulation fails the renewal of the keys; Trace path does
+  not say it. The simulation's timers follow its own attributes, not
+  `ike_lifetime`, `ipsec_lifetime` or `dpd_interval`.
 * **Routing services describe their configuration.** Each protocol has a
   fixed set of parameters (a protocol of the model may declare its own);
   areas, costs and timers are per relation end; one router ID per protocol.
@@ -549,22 +552,21 @@ it.
 
 * **Static analysis decides a request and its answer.** The path tracer
   evaluates the rows for the service given (without one, a decision that
-  depends on it is said, not guessed). On the way back a stateful policy
-  passes the answer to a request it passed, and a stateless one decides it
-  by its own rows; session timers are the simulation's. The rows decide the packets of relations and
-  tunnels through the device too, in the simulation as in the path tracer
-  — and IP protocols without ports by their protocol number (GRE, ESP,
-  IGMP …) or IPV4 / IPV6 rows; a stateful policy tracks them by their
-  address pair and IP protocol number (Linux conntrack's generic
-  tracking), so one protocol's session never permits another's (GRE keys
-  and ESP SPIs are not tracked); an ICMP error about a session's packet
-  (an echo by its identifier) belongs to it. Exempt only what is scoped to
-  the link (224.0.0.0/24, ff02::/16, fe80::/10). The path tracer applies
-  the rows to a tunnel's outer packet (its source, protocol and, over UDP,
-  its ports as the protocol fixes them); a denial there stops the tunnel, and a
-  row that can't be decided leaves the traffic in it undecided. Where the
-  exchange that opens a tunnel is refused on one of several equal-cost ways, the
-  result is partial.
+  depends on it is said, not guessed). On the way back a stateful policy passes
+  the answer to a request it passed, and a stateless one decides it by its own
+  rows; session timers are the simulation's. The rows decide the packets of
+  relations and tunnels through the device too, in the simulation as in the
+  path tracer — and IP protocols without ports by their protocol number (GRE,
+  ESP, IGMP …) or IPV4 / IPV6 rows; a stateful policy tracks them by their
+  address pair and IP protocol number (Linux conntrack's generic tracking), so
+  one protocol's session never permits another's (GRE keys and ESP SPIs are not
+  tracked); an ICMP error about a session's packet (an echo by its identifier)
+  belongs to it. Exempt only what is scoped to the link (224.0.0.0/24,
+  ff02::/16, fe80::/10). The path tracer applies the rows to a tunnel's outer
+  packet (its source, protocol and, over UDP, its ports as the protocol fixes
+  them); a denial there stops the tunnel, and a row that can't be decided
+  leaves the traffic in it undecided. Where the exchange that opens a tunnel is
+  refused on one of several equal-cost ways, the result is partial.
 * **What opens a tunnel** is the first end of its relation: it sends the
   keepalive or handshake, and a stateful policy lets a tunnel's packets back
   only for a session opened that way. For IPsec, an end set to `initiate:
@@ -613,23 +615,23 @@ it.
   runtime is matched by the range its row writes; two devices with the same
   address (in two VRFs) are told apart only by `ingress` and `egress`.
 * **Not evaluated is not permitted.** A firewall without a policy, a policy
-  that doesn't state `enabled` (or has no default action), a row with an
-  empty or invalid matching field or an unknown reference: the decision is
-  not evaluated. The simulation passes the traffic,
-  marks it and says so in the log; the communication check's policy layer
-  is indeterminate ("reached does not show that it is allowed"), never
-  "Permitted". INSPECT passes and is marked the same way: the further
-  inspection is not simulated. A row that a known address, protocol or
-  port can't match is skipped; one that might match stops the evaluation
-  (first match). A decision that lacks the source or the service is
-  undecided and says what it lacks. A row by **source port** (`s-port`) is decided by Trace path only when the
-  question gives a **Source port** (the client otherwise picks it at run time);
-  the simulation decides it per packet, from a port it picks itself (49152 and
-  up), which a send can't be given. A saved expectation, a demand, the
-  communication matrix and a service's dependencies give none, so such a row
-  stays undecided there. Trace path takes a source NAT to keep the port; the
-  simulation's gives another only while a different flow holds it. LOG_ONLY and the _LOG actions write a log line in the
-  simulation; nothing else is logged.
+  that doesn't state `enabled` (or has no default action), a row with an empty
+  or invalid matching field or an unknown reference: the decision is not
+  evaluated. The simulation passes the traffic, marks it and says so in the
+  log; the communication check's policy layer is indeterminate ("reached does
+  not show that it is allowed"), never "Permitted". INSPECT passes and is
+  marked the same way: the further inspection is not simulated. A row that a
+  known address, protocol or port can't match is skipped; one that might match
+  stops the evaluation (first match). A decision that lacks the source or the
+  service is undecided and says what it lacks. A row by **source port**
+  (`s-port`) is decided by Trace path only when the question gives a **Source
+  port** (the client otherwise picks it at run time); the simulation decides it
+  per packet, from a port it picks itself (49152 and up), which a send can't be
+  given. A saved expectation, a demand, the communication matrix and a
+  service's dependencies give none, so such a row stays undecided there. Trace
+  path takes a source NAT to keep the port; the simulation's gives another only
+  while a different flow holds it. LOG_ONLY and the _LOG actions write a log
+  line in the simulation; nothing else is logged.
 * **DENY_REDIRECT sends the packet as it is** to the far end of its port's
   cable, in a frame addressed to the far end's interface: no tunnel, no
   rewriting, no copy (the original is not forwarded). A far end that is a
@@ -663,26 +665,27 @@ it.
   and refuses a cell with a formula, a date or TRUE / FALSE. The macros of an
   `.xlsm` are ignored, and an export never has any. A row is matched by its id
   or, without one, by what it matches; where that fits several rules, you
-  choose. Another row order in the file is applied only with **Use the row order of the
-  file**, never from a selection. A rule the file lacks then stays after the
-  rule it follows now. The pairs the review names are a warning from the rows'
-  cells (addresses, ports, protocol, direction), not an evaluation: zones,
-  interfaces and filter groups are not compared, so it can name pairs that
-  never meet; very large files are not compared completely, and the review says
-  so. The
-  workbook's formulas mark malformed values, but not everything the import
-  checks (an IPv6 range only by its shape).
-* **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
-  row translates its `p-type` only: with TCP or UDP, ICMP and other
-  protocols leave untranslated; `ANY` takes them all); an ICMP error about a translated packet goes back to the
-  inside host with its quoted header translated back (PMTUD through NAT) —
-  (no port exhaustion; hairpin NAT only with `services.nat.hairpin`); a NAT row with an empty or invalid
-  field, or a NAT service without `enabled`, is not simulated, and the log
-  says so. A DNAT row's `network-interface` is not checked. The path tracer
-  takes a container for reachable from outside its host only on the ports
-  it publishes (its own port numbers count too, as a question about the
-  container names them); without a service that is left open. It follows a NAT row's port forward to the inside server, decided by
-  the device's forwarding rules, as the simulation does.
+  choose. Another row order in the file is applied only with **Use the row
+  order of the file**, never from a selection. A rule the file lacks then stays
+  after the rule it follows now. The pairs the review names are a warning from
+  the rows' cells (addresses, ports, protocol, direction), not an evaluation:
+  zones, interfaces and filter groups are not compared, so it can name pairs
+  that never meet; very large files are not compared completely, and the review
+  says so. The workbook's formulas mark malformed values, but not everything
+  the import checks (an IPv6 range only by its shape).
+* **NAT is one translation per flow** — TCP and UDP by their ports (a NAT row
+  translates its `p-type` only: with TCP or UDP, ICMP and other protocols leave
+  untranslated; `ANY` takes them all); an ICMP error about a translated packet
+  goes back to the inside host with its quoted header translated back (PMTUD
+  through NAT) — (no port exhaustion; hairpin NAT only with
+  `services.nat.hairpin`); a NAT row with an empty or invalid field, or a NAT
+  service without `enabled`, is not simulated, and the log says so. A DNAT
+  row's `network-interface` is not checked. The path tracer takes a container
+  for reachable from outside its host only on the ports it publishes (its own
+  port numbers count too, as a question about the container names them);
+  without a service that is left open. It follows a NAT row's port forward to
+  the inside server, decided by the device's forwarding rules, as the
+  simulation does.
 * **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
   UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
   communication check apply the block list of an inline (or pass-through)
@@ -761,13 +764,13 @@ Network events, attributed to their event.
   a port at once, also when another member is behind it.
 * **The querier election** follows IGMPv2 / v3 and MLDv1 / v2 (the lowest
   address wins, startup queries, the other querier present interval); a
-  switch's snooping querier takes part by its VLAN interface's address. A
-  leave report is sent once; a lost leave is covered by the membership
-  interval. A host repeats its join report
-  Robustness Variable − 1 times (the QRV of the last IGMPv3 / MLDv2 general
-  query it heard, else 2), and a router's membership interval is robustness × query interval + 2 ×
-  response interval for IGMPv3 / MLDv2 (RFC 9776, 9777), one response
-  interval for IGMPv2 / MLDv1.
+  switch's snooping querier takes part by its VLAN interface's address. A leave
+  report is sent once; a lost leave is covered by the membership interval. A
+  host repeats its join report Robustness Variable − 1 times (the QRV of the
+  last IGMPv3 / MLDv2 general query it heard, else 2), and a router's
+  membership interval is robustness × query interval + 2 × response interval
+  for IGMPv3 / MLDv2 (RFC 9776, 9777), one response interval for IGMPv2 /
+  MLDv1.
 * **PIM.** Each router uses its own RP: its static `rp`, else its PIM
   relations' `rp`, else the candidate RP with the highest router ID among
   those whose Bootstraps reached it (each candidate floods its own every
@@ -1182,27 +1185,26 @@ application's configured dependencies.
   services lost and the requirements no longer met for what you turned off;
   the weak spots don't count them. A device that is off or down itself is not
   counted as one without a service.
-* **What breaks is a static comparison.** The devices and cables you turn
-  off are assumed unavailable together, on the configured model, and
-  compared with the same architecture without them. It counts paths, the
-  ordered pairs of addressed devices, each traced there and back: a path
-  counts only when the answer returns too, from the address the route gives
-  the source to the address a sender takes for the destination, which it
-  keeps under the failure. At most 600 are traced, the pairs among the first
-  25 addressed devices by id, the same every
-  time (the answer says how many it left out). No service is asked: a path
-  across a policy that decides by the service counts, and the answer says
-  how many do. A path over a cable that is not drawn, or through a tunnel
-  whose end gets its address at runtime, is counted apart. It does not establish
-  that protocols converge, transient packet loss, how likely the outage is
-  or the availability of the production network. *Unavailable together* is
-  an assumption you make, not shared fate the model knows: objects drawn
-  near each other, or in one group, are never assumed to share power, a
-  duct or a rack: only a power line or a failure domain in the model says so.
-  A network, route, VLAN, interface, relation, interconnect or application is
-  not switched off on its own (turn off its device or cable; a relation goes
-  off with a failure domain that lists it). What is off is never applied to a simulation snapshot (it would
-  blend two states).
+* **What breaks is a static comparison.** The devices and cables you turn off
+  are assumed unavailable together, on the configured model, and compared with
+  the same architecture without them. It counts paths, the ordered pairs of
+  addressed devices, each traced there and back: a path counts only when the
+  answer returns too, from the address the route gives the source to the
+  address a sender takes for the destination, which it keeps under the failure.
+  At most 600 are traced, the pairs among the first 25 addressed devices by id,
+  the same every time (the answer says how many it left out). No service is
+  asked: a path across a policy that decides by the service counts, and the
+  answer says how many do. A path over a cable that is not drawn, or through a
+  tunnel whose end gets its address at runtime, is counted apart. It does not
+  establish that protocols converge, transient packet loss, how likely the
+  outage is or the availability of the production network. *Unavailable
+  together* is an assumption you make, not shared fate the model knows: objects
+  drawn near each other, or in one group, are never assumed to share power, a
+  duct or a rack: only a power line or a failure domain in the model says so. A
+  network, route, VLAN, interface, relation, interconnect or application is not
+  switched off on its own (turn off its device or cable; a relation goes off
+  with a failure domain that lists it). What is off is never applied to a
+  simulation snapshot (it would blend two states).
 * **The failover time is the simulation's, not a real network's.** How
   long until it notices runs a private simulation of the configured model
   with its own timers: it settles, everything that is off goes off at the
@@ -1293,15 +1295,14 @@ with the simulation).
   group may join data connections of different technologies (a USB–GPIB
   adapter). Nothing is converted on any other type, and what an adapter
   does to the data (framing, rates, protocol) is not modelled.
-* **No coupling with the IP side, except for power and satellite time and position.**
-  An opaque port's device being powered off stops its data; nothing else of
-  the IP simulation affects or is affected by an interconnect. The exceptions
-  are a power line (a device without power goes off, see
-  [Equipment, signals and power](#equipment-signals-and-power)) and an
-  interconnect on the way from an antenna to a clock or a device that takes
-  its position from a receiver
-  ([Time and position by satellite](#time-and-position-by-satellite)). A
-  failure is one of the connection only: no electrical fault (a shorted bus
+* **No coupling with the IP side, except for power and satellite time and
+  position.** An opaque port's device being powered off stops its data; nothing
+  else of the IP simulation affects or is affected by an interconnect. The
+  exceptions are a power line (a device without power goes off, see [Equipment,
+  signals and power](#equipment-signals-and-power)) and an interconnect on the
+  way from an antenna to a clock or a device that takes its position from a
+  receiver ([Time and position by satellite](#time-and-position-by-satellite)).
+  A failure is one of the connection only: no electrical fault (a shorted bus
   taking everything down) is inferred.
 * **Not in Analyze, with the same exceptions.** The path trace, what breaks,
   the weak spots, the failover time, requirements and experiments cover the
@@ -1367,11 +1368,11 @@ report and the cable plan.
 
 * **Power failures follow the modeled power lines, nothing else.** A device
   goes off when none of its power lines leads to a supply that is on; one with
-  a second supply stays on. A device without a power line in the model stays
-  on whatever fails, and so does one that had no power to begin with. Power
-  over Ethernet is not followed (an access point keeps running when its switch
-  is off). No battery run time, load, capacity or fuse: a UPS is a supply that is on or
-  off, and one with a power line of its own goes off with it. A power
+  a second supply stays on. A device without a power line in the model stays on
+  whatever fails, and so does one that had no power to begin with. Power over
+  Ethernet is not followed (an access point keeps running when its switch is
+  off). No battery run time, load, capacity or fuse: a UPS is a supply that is
+  on or off, and one with a power line of its own goes off with it. A power
   line itself has no switch in Analyze and is not among the weak spots; the
   simulation can fail it. *Powered by* shows the model, not a failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
@@ -1490,12 +1491,12 @@ file leaves out (`not_represented`).
   applications, OpenVPN's parameters, router advertisements and free `attrs`
   are in `not_represented`, not in the file. Read that list and `not_stated`
   before you use the file.
-* **Texts are data.** Interface and signal port descriptions, VLAN names, relation texts and
-  a rule's texts (`description`, `source`, `Comment`, a free host name) with a
-  line break, a control or direction character, or what looks like a secret
-  are left out and listed. A banner that looks like it holds a secret only
-  gets a warning, and the names of zones and filter groups are written
-  without this check: never write a secret there, and let the generator
+* **Texts are data.** Interface and signal port descriptions, VLAN names,
+  relation texts and a rule's texts (`description`, `source`, `Comment`, a free
+  host name) with a line break, a control or direction character, or what looks
+  like a secret are left out and listed. A banner that looks like it holds a
+  secret only gets a warning, and the names of zones and filter groups are
+  written without this check: never write a secret there, and let the generator
   quote or escape every text.
 * **Worked-out values can be missing.** Route distinguishers and targets, the
   MLAG peer link and address and a VLAN's name follow from the model; where
@@ -1616,26 +1617,25 @@ dependencies, to each device's configuration export and to the findings.
 * **The design report and the cable and port plan describe the configured
   model**, not the installed network: every route, adjacency, reachable
   service, FHRP active router and test-plan line is a static,
-  configuration-derived expectation, and a value the model leaves out shows
-  as "—". Left out of the report: the protocol simulation and its results,
+  configuration-derived expectation, and a value the model leaves out shows as
+  "—". Left out of the report: the protocol simulation and its results,
   simulation parameters, diagram positions, saved experiments' runs, the
   services and requirements each single point of failure breaks (What breaks
-  names them for what you turn off), relation attributes, service secrets and Wi-Fi
-  passphrases. A saved view's zoom is not kept; its focus note is its
-  caption. Diagrams are embedded as SVG pictures (no links inside them;
-  the documentation links are listed in the appendix). The format has no
-  keys for a cable's length, connector or transceiver, rack units, hardware
-  models or serial numbers: as free `attrs` they appear as written. **The
-  free attributes (`attrs`) of devices, groups, ports, cables and
-  interconnects are printed exactly as written, so never keep a secret in
-  them** (a relation's attributes, where an authentication key might be
-  written, are left out, as in draw.io). A secret parameter of a service
-  (AAA's shared secret) is printed only when it is a placeholder such as
-  `<radius-secret>`, otherwise as "(set, not shown)"; Wi-Fi passphrases are
-  never printed. Both documents and the CSVs carry addresses, descriptions
-  and free attributes: share them as you would the model. Invisible and bidirectional control
-  characters in model text are shown as visible marks (`⟨U+202E⟩`), in the
-  HTML and the CSV.
+  names them for what you turn off), relation attributes, service secrets and
+  Wi-Fi passphrases. A saved view's zoom is not kept; its focus note is its
+  caption. Diagrams are embedded as SVG pictures (no links inside them; the
+  documentation links are listed in the appendix). The format has no keys for a
+  cable's length, connector or transceiver, rack units, hardware models or
+  serial numbers: as free `attrs` they appear as written. **The free attributes
+  (`attrs`) of devices, groups, ports, cables and interconnects are printed
+  exactly as written, so never keep a secret in them** (a relation's
+  attributes, where an authentication key might be written, are left out, as in
+  draw.io). A secret parameter of a service (AAA's shared secret) is printed
+  only when it is a placeholder such as `<radius-secret>`, otherwise as "(set,
+  not shown)"; Wi-Fi passphrases are never printed. Both documents and the CSVs
+  carry addresses, descriptions and free attributes: share them as you would
+  the model. Invisible and bidirectional control characters in model text are
+  shown as visible marks (`⟨U+202E⟩`), in the HTML and the CSV.
 * **The PDF documents** (Design report → PDF…, Cable and port plan → PDF…)
   have the HTML's content, written by NetAtlas itself. A4 only (portrait,
   landscape for wide sections and diagrams). Text uses the viewer's
@@ -1664,10 +1664,10 @@ dependencies, to each device's configuration export and to the findings.
   the other filters.
 * **Small windows.** The page never scrolls; each panel scrolls on its own.
   Below 1100 px the panels get narrower, below 860 px they move under the
-  diagram; at 720 px of width or 640 px of height or less (for example
-  800 × 600, or 200 % zoom) the Edit workspace shows one region at a time (the **Diagram ·
-  Objects · Inspector** tabs). The toolbar stays on one line: as the window
-  narrows, its parts move into **Arrange**, **Filters**, **⋯** and
+  diagram; at 720 px of width or 640 px of height or less (for example 800 ×
+  600, or 200 % zoom) the Edit workspace shows one region at a time (the
+  **Diagram · Objects · Inspector** tabs). The toolbar stays on one line: as
+  the window narrows, its parts move into **Arrange**, **Filters**, **⋯** and
   **☰ Menu**. Analyze shows one pane at a time at 1000 px of width or
   less, or 560 px of height or less, and the
   simulation layout's side panels have fixed widths and become tabs below
@@ -1675,10 +1675,13 @@ dependencies, to each device's configuration export and to the findings.
   the simulation panel's controls fit.
 * **Themes:** Dark and Light; the operating system's setting is not
   followed. A modal dialog blocks the page behind it.
-* **Keyboard access:** forms, panels and the objects of the diagram are keyboard-operable. In the diagram the keys reach boxes, group
-  titles, cables, relations and interconnects; single ports, the rows inside a box, documentation icons and the packets of a
-  simulation are not reached there (the forms, the Objects list and the event log hold them). A selection rectangle and moving a
-  port to another edge need the pointer; the form sets the edge. It was not tested with a screen reader. The command palette's
+* **Keyboard access:** forms, panels and the objects of the diagram are
+  keyboard-operable. In the diagram the keys reach boxes, group titles, cables,
+  relations and interconnects; single ports, the rows inside a box,
+  documentation icons and the packets of a simulation are not reached there
+  (the forms, the Objects list and the event log hold them). A selection
+  rectangle and moving a port to another edge need the pointer; the form sets
+  the edge. It was not tested with a screen reader. The command palette's
   `Ctrl+K` / `Cmd+K` is taken from the browser while NetAtlas has the focus.
 
 ## Browsers and files
@@ -1689,25 +1692,25 @@ dependencies, to each device's configuration export and to the findings.
   copy, not linked to the model; a file opened through their picker, or
   dropped onto the page, is never linked. The `beforeunload` prompt is the
   browser's generic one.
-* **A model link carries the whole model.** *File → Copy link to this
-  model* puts the model's YAML, compressed, after the `#` of the page's
-  address (`#model=m1.…`), and opening such a link loads it. It works from a
-  file, a web server and a bookmark, and the fragment is never sent to a
-  server. The model is in the link, so it, comments included, stays in the
-  browser history and wherever the link is pasted. A link is long: mail and
-  chat tools may cut one above about 8,000 characters (the message warns),
-  and a link over 1 MiB, or a model over 2 MiB, is refused. A link cannot name
-  a file or an address, and the link's start is the page that made it (a
-  `file:` page's link points to that file on that computer). A page opened from a file may not read other files
-  and NetAtlas loads nothing. The start is the address without its `?…`
-  query, so a token in the address does not travel; a received link is like
-  a file from its sender, and where the browser history is synced the model
-  goes with it. While the linked model is open the address keeps `#model=`
-  (a reload reopens it); opening another model or closing it removes it.
-  Entering a link in a tab that shows NetAtlas opens it there (asking first
-  when there are unsaved changes). A browser without `CompressionStream` (before
-  2023) can neither make nor open a link. Where the clipboard is refused,
-  the link is shown to copy by hand.
+* **A model link carries the whole model.** *File → Copy link to this model*
+  puts the model's YAML, compressed, after the `#` of the page's address
+  (`#model=m1.…`), and opening such a link loads it. It works from a file, a
+  web server and a bookmark, and the fragment is never sent to a server. The
+  model is in the link, so it, comments included, stays in the browser history
+  and wherever the link is pasted. A link is long: mail and chat tools may cut
+  one above about 8,000 characters (the message warns), and a link over 1 MiB,
+  or a model over 2 MiB, is refused. A link cannot name a file or an address,
+  and the link's start is the page that made it (a `file:` page's link points
+  to that file on that computer). A page opened from a file may not read other
+  files and NetAtlas loads nothing. The start is the address without its `?…`
+  query, so a token in the address does not travel; a received link is like a
+  file from its sender, and where the browser history is synced the model goes
+  with it. While the linked model is open the address keeps `#model=` (a reload
+  reopens it); opening another model or closing it removes it. Entering a link
+  in a tab that shows NetAtlas opens it there (asking first when there are
+  unsaved changes). A browser without `CompressionStream` (before 2023) can
+  neither make nor open a link. Where the clipboard is refused, the link is
+  shown to copy by hand.
 * **View only is a convenience, not protection.** `&mode=view` on a
   `#model=` or `#example=` link opens the model with every edit, drag and
   Save refused (the lock of a simulation, with its own reason, kept while a
@@ -1719,20 +1722,19 @@ dependencies, to each device's configuration export and to the findings.
   file from a URL (it loads nothing); the separate redirecter
   `tools/netatlas-open.html` can open one from the same web server, as a
   `#model=` link, directly or from its landing page.
-* **The redirecter (`tools/netatlas-open.html`) opens files from its own
-  server only.** It needs a web server (not a page opened as a file), a
-  browser with `CompressionStream` (2023 or later), a file of at most 2 MiB
-  in UTF-8 at its final address (it follows no redirect), and a NetAtlas
-  page on the same server. Its landing page reads a model list
-  (`models.json` or `&list=`) from the same server: at most 256 KiB and 500
-  entries. Models and lists are only in the redirecter's folder or below
-  (no `.` or `..` part, no path from `/`, no encoded separator); this is a
-  check on the address, not access control, and a symbolic link, alias or
-  rewrite on the server can still lead elsewhere. An entry with a model
-  outside the folder is left out and counted,
-  and the list has no other options (no per-entry view or mode). It is a convenience, not protection: the opened model is a
-  normal link, `&mode=view` can be removed, and the file is as readable as
-  the server makes it.
+* **The redirecter (`tools/netatlas-open.html`) opens files from its own server
+  only.** It needs a web server (not a page opened as a file), a browser with
+  `CompressionStream` (2023 or later), a file of at most 2 MiB in UTF-8 at its
+  final address (it follows no redirect), and a NetAtlas page on the same
+  server. Its landing page reads a model list (`models.json` or `&list=`) from
+  the same server: at most 256 KiB and 500 entries. Models and lists are only
+  in the redirecter's folder or below (no `.` or `..` part, no path from `/`,
+  no encoded separator); this is a check on the address, not access control,
+  and a symbolic link, alias or rewrite on the server can still lead elsewhere.
+  An entry with a model outside the folder is left out and counted, and the
+  list has no other options (no per-entry view or mode). It is a convenience,
+  not protection: the opened model is a normal link, `&mode=view` can be
+  removed, and the file is as readable as the server makes it.
 * The automated browser test needs a Chromium-based browser; Firefox and
   Safari are covered by the manual `#selftest` procedure.
 * **Documentation links (`doc:`) open as the browser allows.** NetAtlas
