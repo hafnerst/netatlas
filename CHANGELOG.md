@@ -5,7 +5,7 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.15) names
+Two version numbers are involved. The **application version** (0.1.16) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
@@ -56,9 +56,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   simulation, and a stateful device lets the answers of each back in. **Such a
   group needs a row for the inner tunnel's protocol beside those for ESP and
   IKE.**
-
+* **Fit to screen** leaves no device under the zoom buttons where the window has
+  room for it.
+* **What to do about a stopped trace** names the setting and opens it: the NAT
+  row or switch, or the VPN peer that has to start the connection.
 * **File → Open example** and the example pickers group the examples by
-  category. Links with an example's number (`#example=0`) still open the same
+  category. The category headings stand out on a strip that stays in view, with
+  the examples indented under them. Links with an example's number (`#example=0`) still open the same
   example. README.md describes the categories and lists every example.
 
 ### Fixed
@@ -88,6 +92,46 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   route, as Send test does.
 * A multicast demand is counted at its receivers in a model without other
   demands.
+* **A device's own input and output rows.** Where such a row can't be evaluated,
+  the check and Trace path say "indeterminate" instead of "satisfied". They
+  follow DENY_REDIRECT in such a group, as the simulation does.
+* **Rules beyond a NAT** are decided by the translated source address in Trace
+  path and the check, for all traffic. Before, both could be wrong either way.
+* **Tunnels through NAT.** Trace path translates a tunnel's outer packets: a
+  tunnel that the outer end opens is unreachable unless a port forward lets it
+  in. In the simulation a port forward takes a tunnel's outer packets, and two
+  peers behind one address, or a client beside the router's own tunnel, get
+  their answers.
+* `initiate` of an IPsec peer decides which end opens the tunnel, in the
+  simulation and in Trace path. Two ends that both only respond never bring it
+  up.
+* Trace path follows a route that names only a tunnel interface, names a NAT row
+  that can't be evaluated and leaves the way undecided there, and calls the
+  routes of a DHCP client undecided in the model instead of missing.
+* **Tunnels in the simulation.** Ends without an address send their own packets
+  and protocol header; IKE waits for a DHCP lease; one relation with a hub and
+  several spokes works; L2TP comes up again after a restart. The demonstration
+  packets of IP-in-IP, VXLAN and similar tunnels no longer open a firewall
+  session or a NAT translation. A router that doesn't end a tunnel no longer
+  unwraps its packets and routes the content in clear text.
+* A VPN gateway that runs PIM no longer routes multicast between its ordinary
+  interfaces: like any other traffic, a stream passes only to and from its VPN.
+* A Security gateway's transfer profile listens only at its own interface.
+* The check `tunnel-endpoint-mismatch` no longer accepts a NAT that the peer's
+  packets don't pass: a model that has one gets a new finding.
+* A powered-off device is no multicast member, and `..._LOG` rows log multicast
+  streams.
+* **Capacity.** An application's answers pass a stateful firewall that let the
+  request pass, its port decides at rules and port forwards, and an end without
+  an address in the model counts as not known, not as not carried.
+* VMs and containers in a VPC, VNet or cloud region are drawn in it again.
+  Reports and the default layout of such models change.
+* Zoomed out, container networks show their name, names are not broken inside a
+  word, ports without a cable no longer cover them, and the labels of automatic
+  connections are hidden like all others.
+* Findings, saved expectations and the diagnosis of a failed test show an id as
+  it is written, also at the start of a sentence.
+* The firewall of the example **Small office** can be exported.
 * In the physical view, a cable that has to turn right under its own device no
   longer crosses the port beside its own. The logical view and its draw.io page
   place address labels the same way whatever the order of the file.

@@ -563,28 +563,34 @@ it.
   row that can't be decided leaves the traffic in it undecided. Where the
   exchange that opens a tunnel is refused on one of several equal-cost ways, the
   result is partial.
-* **What opens a tunnel** is the first end of its relation: it sends IKE (UDP
-  500) for IPsec, the keepalive or handshake otherwise, and a stateful policy
-  lets a tunnel's packets back only for a session opened that way. `initiate`
-  of an IPsec peer is configuration only and doesn't change it. Rows match a
-  tunnel's packets by their protocol (ESP, GRE) or by any IPv4/IPv6 row; the
-  format has no p-type for IP-in-IP. IP-in-IP, and VXLAN inside
-  IPsec, have no exchange of their own, so each direction needs its own row in the check; in the simulation the demonstration
-  packets of the permitted direction open the session at a stateful firewall, and
-  the other direction gets through as its answer: there the simulation is more
-  permissive than the check. The input and output rows of a tunnel's end decide
-  each layer of its packets: GRE over IPsec needs a row for GRE beside those for
-  ESP and IKE.
-* **Tunnels through NAT.** The simulation translates a tunnel's outer packets by
-  the source NAT rows, so a tunnel works when the end behind the NAT sends first.
-  When the outer end opens it, or sends before a translation exists, its packets
-  don't arrive, while Trace path calls the way reachable: it doesn't ask which
-  end sent first. A port forward takes no outer packet: a VPN server that is
-  reachable only through one gets nothing in the simulation, and Trace path
-  doesn't say so. A NAT router with a WireGuard tunnel of its own reserves no port
-  for it: a WireGuard client behind it, with the same gateway, breaks both tunnels
-  in the simulation, not in Trace path. With IPsec both work: ESP is translated by
-  its addresses only (no NAT traversal).
+* **What opens a tunnel** is the first end of its relation: it sends the
+  keepalive or handshake, and a stateful policy lets a tunnel's packets back
+  only for a session opened that way. For IPsec, an end set to `initiate:
+  respond` leaves IKE (UDP 500) to the other; if both are, the tunnel never
+  comes up. Where both may start, the first end of the relation does, and
+  `traffic` counts as `start`. Rows match a tunnel's packets by their protocol
+  (ESP, GRE) or by any IPv4/IPv6 row; the format has no p-type for IP-in-IP.
+  IP-in-IP, and VXLAN inside IPsec, have no exchange of their own: the traffic
+  itself opens the session, so each direction that starts traffic needs its own
+  row. The input and output rows of a tunnel's end decide each layer of its
+  packets: GRE over IPsec needs a row for GRE beside those for ESP and IKE.
+* **Tunnels through NAT.** A tunnel's outer packets are translated by the source
+  NAT rows, so the end behind the NAT has to open it, or a port forward has to
+  take its packets: UDP by the port; GRE, ESP and IP-in-IP only by a row for
+  every protocol. Without a source NAT row beside the port forward, a tunnel's
+  first packet leaves with its inside address and later ones with the
+  forward's: Trace path decides the rows by the first. An L2TP keepalive comes
+  every 60 s and a firewall keeps a UDP session for 30 s: in between, the
+  simulation can still let an answer in that Trace path calls denied.
+* **No NAT traversal** (UDP 4500): ESP is translated by its addresses only. Of
+  two inside hosts with ESP to one peer, the last to send gets the answers; a
+  client behind a router with its own IPsec tunnel to the same gateway gets
+  none; and ESP from the far side doesn't pass a source NAT until the inside has
+  sent ESP.
+* **Two DHCP scopes may not overlap**, also not in separate networks behind NAT:
+  each needs its own private range.
+* **A `remote_access` `pool` starts no client sessions:** model each client with
+  its own tunnel interface.
 * **A router's or Layer 3 switch's policy filters what it routes**, not
   what it bridges within a VLAN; it is stateless unless written stateful.
   A **Layer 2 switch's** policy filters the IP packets it bridges, port to
@@ -1195,7 +1201,10 @@ application's configured dependencies.
   address of the family), the client's address it sends from (its egress
   interface towards the peer), as the simulation's applications pick them;
   a bound listener whose interface is down is not carried, never rerouted
-  to another address. Demands and applications with an interval (payload
+  to another address. The traffic is traced with its port, so the rules on
+  its way and port forwards decide it. An end that is only a DNS name, or a
+  client that gets its address at run time, is not evaluated: the result counts
+  it as not known. Demands and applications with an interval (payload
   rates: one MQTT publication per topic, each subscriber a matching
   publication once; a client's answers at its responder's response size,
   assumed and said when the responder is not known; a written 0 is 0)

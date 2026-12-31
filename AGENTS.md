@@ -134,9 +134,9 @@ policy, results, the support catalog) instead of writing parallel ones.
   in: one without a cable moves the layout and breaks `ports`, `strategies`
   and the self-test. A changed device count of a public example also breaks
   `drawio-browser`, `report-browser` and the self-test sections `viewer`,
-  `focus-mode` and `analyze-view`. A public example: `CATALOG` in
-  `scripts/gen-examples.mjs`, `EXAMPLES.length` in
-  `src/app/selftest/toolbar.ts`, the list and `INTERNAL_EXAMPLES.length`
+  `focus-mode` and `analyze-view`. A public example: a new last
+  entry of `CATALOG_ENTRIES` in `scripts/gen-examples.mjs` with its
+  category (the shown order comes from `exampleGroups()`), the list and `INTERNAL_EXAMPLES.length`
   in `test/menu.test.mjs`, the file counts in `test/interfaces.test.mjs`,
   both snapshots (default-arrange, documents), the tables and counts in
   `examples/README.md` and README; write its YAML as the writer does
@@ -259,6 +259,11 @@ policy, results, the support catalog) instead of writing parallel ones.
   text. Draw the text in a token (`--dim-text`, `--disabled-text`,
   `--muted`) and put any opacity on shapes only. `test/theme.test.mjs`
   measures faded text in both themes.
+* **Fit counts boxes.** A new kind of drawn node counts for Fit only when
+  its box has a class in `drawnBoxes` (`ui/far-view.ts`). Labels that
+  compete for room are placed in id order, never in the file's. A sentence
+  that starts with an id goes through `asSentence` (`model/sentence.ts`),
+  or the id is shown with a capital.
 * **The header is moved, not rebuilt.** `ui/toolbar-fit.ts` moves menus and
   groups into the Arrange, Filters, "⋯" and "☰" overflows as the window
   narrows, so ids and commands stay. A check that clicks a header menu must
@@ -478,8 +483,27 @@ does. Write each rule once and import it on both sides:
   `sim/failover-time.ts`): application and test traffic log state and route
   lines all the time. A ping probe needs the way back too and several pings
   in flight: one timed-out ping hides a restoration behind its timeout.
+* **Tunnels.** Which end opens an IPsec tunnel comes only from `ikeOpener`
+  (`analysis/tunnel-opener.ts`); what opens any tunnel is decided in
+  `openingOf` (`trace.ts`). A tunnel's demonstration data (`demonstrates`,
+  `model/sim-profiles.ts`) opens nothing: no session, no translation, no
+  port forward's reply entry. A relation can have several ends at one
+  device: look a session up by its interface and a learned peer by the
+  configured destination, never by device and relation alone. In the
+  trace's walk the source after a NAT is the translated one.
+* **A demand's packets** come only from `analysis/demand-service.ts`;
+  `ruledDemand` says whether rules decide them. A routed stream is decided
+  per exit in `copyPasses` (`sim/multicast.ts`): a new way for a stream to
+  leave a router must ask it.
+* **Unknown is not permitted.** A guard of the form `if (x && rule)` lets
+  everything through when `x` is unknown: test that case too.
 * **Tests:** when adding either side of a decision, add a test that pairs
-  the static verdict with the simulated one. A simulated network boots
+  the static verdict with the simulated one. Run a test of a fix against the
+  base too: a delivery can come by the wrong path. A rule row without all
+  its columns is "not evaluated" and passes, so a test of a permit writes
+  `s-host`, `s-port`, `ingress`, `egress` and `filter-group`, or it proves
+  nothing. A device is switched off with `powerOff`, not
+  `fail('device:<id>')`, which returns `false`. A simulated network boots
   first, so a ping in its first seconds times out: run it on before
   sending. `Simulation.fail()` takes `link:<id>`; a bare id returns `false`
   and nothing fails, so assert its result.
@@ -503,6 +527,14 @@ Never pick one side of the bundle.
 * **`scripts/build.mjs` never rewrites JavaScript text with a regex** that
   can reach inside literals. Use its TypeScript-based helpers (`literals()`,
   `stripIndentation()`) and keep the literal-equality check.
+* **Writing an example.** No interface, relation or rule text equals the id
+  of something else (`rename.test`). A `vpn_gateway` forwards only to and
+  from its VPN. An input filter group with `default_action: deny` needs rows
+  for DHCP, DNS and, with IPv6, neighbor discovery. An `https` relation
+  always uses TCP 443, a `sip` one sends both ways, and one of a protocol
+  under `protocols:` carries no port: behind a filter or a NAT use
+  applications. One that crosses OSPF starts after the routes are up (about
+  40 s). `enforce: boundary` needs a denial by a rule, not a missing route.
 * **Changing an example or fixture** in `examples/` or `test/examples/` can
   move its Default layout. Run `test/default-arrange.test.mjs`. Update the
   snapshot (`UPDATE_SNAPSHOTS=1`) only after checking that just the edited
