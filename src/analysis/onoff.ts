@@ -1,6 +1,6 @@
 /**
  * What breaks when things are turned off (Analyze, "On / off"): a set of
- * devices and cables is taken out of the configured model, and the answer is
+ * devices and cables (and a failure domain's relations) is taken out of the configured model, and the answer is
  * counted in paths, the ordered pairs of addressed devices of the whole
  * architecture (at most PAIR_LIMIT of them, the same pairs every time):
  *
@@ -20,9 +20,9 @@
  * no convergence or recovery time). Pure, bounded and deterministic: the
  * result depends on the model and the set, never on the order of the set.
  */
-import { Model } from '../model/types';
+import { FailureDomain, Model } from '../model/types';
 import { nameWithId } from '../model/names';
-import { FailureResult, ReachScope, Spof, failableRef, failureRefs, scopePairs, simulate, structuralImpact } from './failure';
+import { FailureResult, ReachScope, Spof, domainRefs, failableRef, failureRefs, scopePairs, simulate, structuralImpact } from './failure';
 import { PairWay, configuredWay, pairWay, sameWay } from './pair-way';
 
 /** At most this many ordered pairs are traced for one set (the devices named by nothing come last, by id). */
@@ -74,9 +74,22 @@ export function switchable(model: Model, ref: string): boolean {
   return (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0) && failableRef(model, ref);
 }
 
-/** What turning off `refs` does (anything but a device or a cable is ignored). */
+/** Can this ref be off here? What has a switch of its own, and a relation: it goes off with a failure domain that lists it. */
+export function canBeOff(model: Model, ref: string): boolean {
+  return switchable(model, ref) || (ref.indexOf('relation:') === 0 && failableRef(model, ref));
+}
+
+/** The failure domains with something to turn off, by id, and what each turns off: the members the failure analysis fails for it. */
+export function domainSwitches(model: Model): Array<{ domain: FailureDomain; refs: string[] }> {
+  return model.failureDomains
+    .map((domain) => ({ domain, refs: domainRefs(model, domain).filter((r) => canBeOff(model, r)).sort(cmp) }))
+    .filter((d) => d.refs.length > 0)
+    .sort((a, b) => cmp(a.domain.id, b.domain.id));
+}
+
+/** What turning off `refs` does (anything but a device, a cable or a relation is ignored). */
 export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { kind: 'entire' }): OnOffImpact {
-  const off = Array.from(new Set(refs.filter((r) => switchable(model, r)))).sort(cmp);
+  const off = Array.from(new Set(refs.filter((r) => canBeOff(model, r)))).sort(cmp);
   const none: OnOffImpact = { off, result: null, lostDevices: [], lostRelations: [], pairs: NO_PAIRS, newWay: new Set(), affected: [], structural: null };
   if (!off.length) return none;
   const res = simulate(model, off);

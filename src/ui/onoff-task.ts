@@ -1,7 +1,7 @@
 /**
  * The one Analyze view: what is on, what breaks, the weak spots, addressing.
  *
- *   left     On / off: every device and cable with a switch (role="switch"),
+ *   left     On / off: every failure domain, device and cable with a switch (role="switch"; a domain's turns off its members),
  *            a search, chips (All, Devices, Cables, Off n), a banner while
  *            something is off. Several things can be off at once.
  *   right    What breaks (Lost / Rerouted / Kept paths and one sentence, from
@@ -16,7 +16,7 @@
  * own undo and redo, nothing is saved or sent, and a new model starts with
  * everything on. The diagram marks it (an-off, an-lost, an-new).
  */
-import { OnOffImpact, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
+import { OnOffImpact, canBeOff, domainSwitches, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
 import { anyPathWorks } from '../analysis/any-path';
 import { type Breaks, serviceBreakText, serviceBreaks } from '../analysis/breaks';
 import { Spof, WeakSpotsJob } from '../analysis/failure';
@@ -24,7 +24,7 @@ import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText 
 import type { Session } from '../diagram/session';
 import { deviceTypeLine } from '../model/device-types';
 import { nameWithId } from '../model/names';
-import { type Model, endpointText } from '../model/types';
+import { FAILURE_DOMAIN_KINDS, type Model, endpointText } from '../model/types';
 import { AddressingPart } from './addressing-task';
 import type { AnalyzeParts } from './analyze-controller';
 import type { AnalyzeTaskModule, TaskHost } from './analyze-task';
@@ -40,9 +40,11 @@ interface ListItem {
   type: string;
   find: string;
   cable: boolean;
+  /** a failure domain: what its switch turns off */
+  domain?: string[];
 }
 
-export type OnOffChip = 'all' | 'devices' | 'cables' | 'off';
+export type OnOffChip = 'all' | 'domains' | 'devices' | 'cables' | 'off';
 
 /** What the view needs of the app besides every task's needs. */
 export interface OnOffHost extends TaskHost {
@@ -54,6 +56,7 @@ export interface OnOffHost extends TaskHost {
 
 const CHIPS: ReadonlyArray<{ id: OnOffChip; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'domains', label: 'Domains' },
   { id: 'devices', label: 'Devices' },
   { id: 'cables', label: 'Cables' },
   { id: 'off', label: 'Off' },
@@ -77,12 +80,12 @@ const SCALE_TICKS: ReadonlyArray<[number, string]> = [
 const HEARD: { [proto: string]: string } = { OSPF: 'hello', OSPFv3: 'hello', 'IS-IS': 'hello', EIGRP: 'hello', RIP: 'update', BGP: 'keepalive', BFD: 'control packet', LACP: 'LACPDU', VRRP: 'advertisement', HSRP: 'hello', GLBP: 'hello', CARP: 'advertisement' };
 /** at most this many affected paths are listed by name */
 const PATHS_SHOWN = 30;
-
-const nameOf = (ref: string): string => ref.slice(ref.indexOf(':') + 1);
-const labelOf = (ref: string): string => (ref.indexOf('link:') === 0 ? 'cable ' : '') + nameOf(ref);
 /** the devices named per lost service, and the requirements listed (the rest is counted) */
 const NAMES_SHOWN = 4;
 const REQS_SHOWN = 6;
+
+const nameOf = (ref: string): string => ref.slice(ref.indexOf(':') + 1);
+const labelOf = (ref: string): string => (ref.indexOf('link:') === 0 ? 'cable ' : ref.indexOf('relation:') === 0 ? 'relation ' : '') + nameOf(ref);
 
 export class OneViewTask implements AnalyzeTaskModule {
   readonly addressing: AddressingPart;
@@ -122,10 +125,10 @@ export class OneViewTask implements AnalyzeTaskModule {
   private past: Array<{ label: string; off: string[] }> = [];
   private future: Array<{ label: string; off: string[] }> = [];
 
+  private broken: { of: OnOffImpact; value: Breaks } | null = null;
   private impact: { model: Model; key: string; value: OnOffImpact } | null = null;
   /** the failover measurement of the current off set (a job in slices; replaced, it is cancelled) */
   private ft: { model: Model; key: string; job: FailoverJob } | null = null;
-  private broken: { of: OnOffImpact; value: Breaks } | null = null;
   /** the weak spots, counted in slices (a job per model) */
   private weakJob: { model: Model; job: WeakSpotsJob } | null = null;
 
@@ -199,7 +202,8 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** Turn one device or cable off or on (true: it changed). */
   set(ref: string, off: boolean): boolean {
     const s = this.host.session();
-    if (!s || !switchable(s.model, ref) || this.off.has(ref) === off) return false;
+    // (a relation goes off only with a domain, and can be turned back on alone)
+    if (!s || !(switchable(s.model, ref) || this.off.has(ref)) || this.off.has(ref) === off) return false;
     this.step(`turning ${labelOf(ref)} ${off ? 'off' : 'on'}`, () => (off ? this.off.add(ref) : this.off.delete(ref)));
     return true;
   }
@@ -212,7 +216,7 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** Turn several off together (a weak spot's parts), or back on when all of them are off. */
   setAll(refs: string[], off: boolean, label: string): boolean {
     const s = this.host.session();
-    const ok = refs.filter((r) => !!s && switchable(s.model, r));
+    const ok = refs.filter((r) => !!s && canBeOff(s.model, r));
     if (!ok.length || ok.every((r) => this.off.has(r) === off)) return false;
     this.step(`turning ${label} ${off ? 'off' : 'on'}`, () => ok.forEach((r) => (off ? this.off.add(r) : this.off.delete(r))));
     return true;
@@ -279,11 +283,11 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.past = [];
     this.future = [];
     this.impact = null;
+    this.broken = null;
     this.weakJob = null;
     this.stopFailover();
     this.cursor = '';
     this.said = '';
-    this.broken = null;
     this.live.textContent = '';
     this.addressing.forNewModel();
   }
@@ -305,10 +309,15 @@ export class OneViewTask implements AnalyzeTaskModule {
     return { left: this.left(), right: this.right(), bottom: this.addressing.build(), empty: false };
   }
 
-  /** The things that can be switched, in the order of the list: devices, then cables, each by id. */
+  /** The things that can be switched, in the order of the list: failure domains, devices, then cables, each by id; a relation while it is off. */
   private items(): ListItem[] {
     const m = (this.host.session() as Session).model;
     const out: ListItem[] = [];
+    for (const { domain: d, refs } of domainSwitches(m)) {
+      const kind = (FAILURE_DOMAIN_KINDS.find((k) => k.id === d.kind) || { label: '' }).label;
+      const parts = refs.map(labelOf);
+      out.push({ ref: 'domain:' + d.id, name: d.label || d.id, sub: `Failure domain: ${parts.slice(0, 4).join(', ')}${parts.length > 4 ? ` and ${parts.length - 4} more` : ''}`, type: 'failure domain', find: `${d.id} ${d.label} ${kind} failure domain ${parts.join(' ')}`, cable: false, domain: refs });
+    }
     for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const line = deviceTypeLine(d) || d.type || 'no type';
       out.push({ ref: 'device:' + d.id, name: nameWithId(d), sub: line + (d.host ? ' on ' + d.host : ''), type: line, find: `${nameWithId(d)} ${line} ${d.type} ${d.host || ''}`, cable: false });
@@ -318,13 +327,15 @@ export class OneViewTask implements AnalyzeTaskModule {
       const ends = cableEnds(l);
       out.push({ ref: 'link:' + l.id, name: l.id, sub: ends, type: 'cable', find: `${l.id} ${l.label || ''} ${ends} ${label(l.a.device)} ${label(l.b.device)}`, cable: true });
     }
+    for (const r of Array.from(this.off).filter((x) => x.indexOf('relation:') === 0).sort()) out.push({ ref: r, name: `Relation ${nameOf(r)}`, sub: 'off with its failure domain', type: 'relation', find: `${nameOf(r)} relation`, cable: false });
     return out;
   }
 
   private shown(): ListItem[] {
     const q = this.filter.trim().toLowerCase();
     return this.items().filter((i) => {
-      if (this.chip === 'devices' && i.cable) return false;
+      if (this.chip === 'domains' && !i.domain) return false;
+      if (this.chip === 'devices' && i.ref.indexOf('device:') !== 0) return false;
       if (this.chip === 'cables' && !i.cable) return false;
       if (this.chip === 'off' && !this.off.has(i.ref)) return false;
       return !q || i.find.toLowerCase().indexOf(q) >= 0;
@@ -334,7 +345,7 @@ export class OneViewTask implements AnalyzeTaskModule {
   private left(): HTMLElement {
     const doc = this.host.doc;
     const items = this.items();
-    const count = (c: OnOffChip): number => (c === 'all' ? items.length : c === 'devices' ? items.filter((i) => !i.cable).length : c === 'cables' ? items.filter((i) => i.cable).length : this.off.size);
+    const count = (c: OnOffChip): number => (c === 'all' ? items.length : c === 'domains' ? items.filter((i) => i.domain).length : c === 'devices' ? items.filter((i) => i.ref.indexOf('device:') === 0).length : c === 'cables' ? items.filter((i) => i.cable).length : this.off.size);
     const search = el(doc, 'input', { type: 'search', id: 'onoff-search', placeholder: 'Find a device or cable…', 'aria-label': 'Find a device or cable', 'aria-controls': 'onoff-list', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     search.value = this.filter;
     search.addEventListener('input', () => {
@@ -356,7 +367,9 @@ export class OneViewTask implements AnalyzeTaskModule {
       }
     });
     const chips = el(doc, 'div', { class: 'onoff-chips', role: 'group', 'aria-label': 'Show' });
+    if (this.chip === 'domains' && !count('domains')) this.chip = 'all';
     for (const c of CHIPS) {
+      if (c.id === 'domains' && !count('domains')) continue;
       const b = el(doc, 'button', { type: 'button', class: 'mini onoff-chip' + (this.chip === c.id ? ' active' : ''), 'data-onoff-chip': c.id, 'aria-pressed': this.chip === c.id ? 'true' : 'false' }, [`${c.label} ${count(c.id)}`]);
       b.addEventListener('click', () => {
         this.chip = c.id;
@@ -394,12 +407,15 @@ export class OneViewTask implements AnalyzeTaskModule {
     // (one Tab stop: the switch last focused, else the first; the arrow keys move between the switches)
     const stop = rows.some((r) => r.ref === this.cursor) ? this.cursor : rows.length ? rows[0].ref : '';
     for (const r of rows) {
-      const off = this.off.has(r.ref);
-      const b = el(doc, 'button', { type: 'button', role: 'switch', class: 'onoff-sw', 'data-onoff': r.ref, tabindex: r.ref === stop ? '0' : '-1', 'aria-checked': off ? 'false' : 'true', 'aria-label': r.cable ? `cable ${r.name}, ${off ? 'off' : 'on'}` : `${r.name}, ${r.type}, ${off ? 'off' : 'on'}` }, [
+      // (a domain is off when all of it is; with a part of it off, its switch turns off the rest)
+      const part = r.domain ? r.domain.filter((x) => this.off.has(x)).length : 0;
+      const off = r.domain ? part === r.domain.length : this.off.has(r.ref);
+      const state = part && !off ? `${part} of ${(r.domain as string[]).length} off` : off ? 'off' : 'on';
+      const b = el(doc, 'button', { type: 'button', role: 'switch', class: 'onoff-sw', 'data-onoff': r.ref, tabindex: r.ref === stop ? '0' : '-1', 'aria-checked': off ? 'false' : 'true', 'aria-label': r.cable ? `cable ${r.name}, ${state}` : `${r.name}, ${r.type}, ${state}` }, [
         el(doc, 'span', { class: 'onoff-knob', 'aria-hidden': 'true' }),
         el(doc, 'span', { class: 'onoff-name' }, [(r.cable ? 'Cable ' : '') + r.name]),
         el(doc, 'span', { class: 'muted small onoff-sub' }, [r.sub]),
-        el(doc, 'span', { class: 'onoff-state', 'aria-hidden': 'true' }, [off ? 'off' : 'on']),
+        el(doc, 'span', { class: 'onoff-state', 'aria-hidden': 'true' }, [state]),
       ]);
       b.addEventListener('click', () => this.toggleFromList(r.ref));
       b.addEventListener('focus', () => {
@@ -446,7 +462,9 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** A switch of the list: the panes follow and the focus stays on it. */
   private toggleFromList(ref: string): void {
     this.cursor = ref;
-    this.toggle(ref);
+    const d = ref.indexOf('domain:') === 0 ? this.items().find((i) => i.ref === ref) : undefined;
+    if (d && d.domain) this.setAll(d.domain, !d.domain.every((r) => this.off.has(r)), `failure domain ${d.name}`);
+    else this.toggle(ref);
     const left = this.host.doc.getElementById('ws-an-left');
     const t = left ? findFocusKey(left, { attr: 'data-onoff', value: ref }) : null;
     if (t) t.focus({ preventScroll: true });
@@ -482,30 +500,12 @@ export class OneViewTask implements AnalyzeTaskModule {
     sec.appendChild(chips);
     sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp, (this.host.session() as Session).model)]));
     const note = [`${p.total} of ${plural(p.eligible, 'pair')} of devices have a path when everything is on; these are counted${p.omitted ? ` (${plural(p.omitted, 'device')} beyond the limit left out)` : ''}.`, 'Counted without time: how long it takes is measured below.'].join(' ');
+    const served = this.served();
+    if (served) sec.appendChild(served);
     sec.appendChild(el(doc, 'p', { class: 'muted small' }, [note]));
     return sec;
   }
 
-  // ---- how long until it notices (the failover timeline, measured by the simulation)
-
-  /** The measurement of the current off set: the running or finished job (a new set or model cancels the old one). */
-  private failoverJob(): FailoverJob | null {
-    const s = this.host.session();
-    if (!s || !this.off.size) {
-      this.stopFailover();
-      return null;
-    }
-    const key = Array.from(this.off).sort().join('\n');
-    if (this.ft && this.ft.model === s.model && this.ft.key === key) return this.ft.job;
-    this.stopFailover();
-    const imp = this.current();
-    const job = new FailoverJob(s.model, imp.off, { pairs: imp.affected });
-    const served = this.served();
-    if (served) sec.appendChild(served);
-    const slot = { model: s.model, key, job };
-    this.ft = slot;
-    const win = this.host.doc.defaultView;
-    if (!win) {
   /** The services and requirements the current set breaks (worked out once per set; null while nothing is off). */
   private services(): Breaks | null {
     const imp = this.current();
@@ -545,6 +545,24 @@ export class OneViewTask implements AnalyzeTaskModule {
     return bits.length ? ` ${bits.join('; ')}.` : '';
   }
 
+  // ---- how long until it notices (the failover timeline, measured by the simulation)
+
+  /** The measurement of the current off set: the running or finished job (a new set or model cancels the old one). */
+  private failoverJob(): FailoverJob | null {
+    const s = this.host.session();
+    if (!s || !this.off.size) {
+      this.stopFailover();
+      return null;
+    }
+    const key = Array.from(this.off).sort().join('\n');
+    if (this.ft && this.ft.model === s.model && this.ft.key === key) return this.ft.job;
+    this.stopFailover();
+    const imp = this.current();
+    const job = new FailoverJob(s.model, imp.off, { pairs: imp.affected });
+    const slot = { model: s.model, key, job };
+    this.ft = slot;
+    const win = this.host.doc.defaultView;
+    if (!win) {
       job.runAll();
       return job;
     }

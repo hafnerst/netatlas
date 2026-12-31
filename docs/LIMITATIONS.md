@@ -1239,9 +1239,9 @@ application's configured dependencies.
   Security gateway or an IDS/IPS asks the servers its settings name by a
   management interface only). A DHCP server's loss stops new assignments; leases
   already given are taken to last.
-* **Failure domains are documentation and a scope.** `failure_domains` are
-  listed in the design report and can be an Experiments scope; Analyze
-  does not read them.
+* **Failure domains are switches, not weak spots.** On / off turns a whole
+  domain of `failure_domains` off at once. The weak spots don't try
+  domains: they fail one component at a time.
 * **Contextual focus shows configured structure** (VLAN members, configured
   dependencies, a multicast group's configured senders and receivers, a
   timing domain's clocks); being shown together proves no path.

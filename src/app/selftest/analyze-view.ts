@@ -19,10 +19,26 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     const switches = (): HTMLElement[] => Array.from(doc.querySelectorAll('#onoff-list [role="switch"]')) as HTMLElement[];
     check(
       'Analyze opens one view at once, no overview page and no option list: On / off on the left, What breaks and Weak spots on the right, Addressing at the bottom; every device and cable has a switch (role switch, aria-checked) and all are on',
-      app.analyzeTask() === 'analyze' && switches().length === m.devices.length + m.links.length && switches().every((s) => s.getAttribute('aria-checked') === 'true') && !!q('#ws-an-right #onoff-breaks-h') && !!q('#ws-an-right #onoff-weak-h') && !!q('#ws-an-dock #an-addressing') && !q('[data-an-task]'),
-      `${switches().length} switches / ${m.devices.length + m.links.length}`,
+      app.analyzeTask() === 'analyze' && switches().length === m.failureDomains.length + m.devices.length + m.links.length && switches().every((s) => s.getAttribute('aria-checked') === 'true') && !!q('#ws-an-right #onoff-breaks-h') && !!q('#ws-an-right #onoff-weak-h') && !!q('#ws-an-dock #an-addressing') && !q('[data-an-task]'),
+      `${switches().length} switches / ${m.failureDomains.length + m.devices.length + m.links.length}`,
     );
     check('nothing is off: the empty state says so, there is no banner, the chips count All, Devices, Cables and Off 0', /Everything is on\. Turn something off to see what breaks\./.test(q('#ws-an-right')!.textContent || '') && !q('#onoff-banner .onoff-banner') && (q('[data-onoff-chip="off"]')!.textContent || '') === 'Off 0' && (q('[data-onoff-chip="all"]')!.textContent || '') === `All ${m.devices.length + m.links.length}` && (q('[data-onoff-chip="devices"]')!.textContent || '') === `Devices ${m.devices.length}`);
+    // a failure domain: one switch for all its members, partly off when a member is back on, and the lines about services and requirements
+    const dom = 'domain:hq-core-room';
+    sw(dom).focus();
+    sw(dom).click();
+    await tick();
+    const whole = [app.offRefs().join(), sw(dom).getAttribute('aria-checked'), sw('device:hq-core1').getAttribute('aria-checked'), doc.activeElement === sw(dom)].join(' ');
+    check('a failure domain has one switch at the top of the list: it turns its members off together and keeps the focus', switches()[0].getAttribute('data-onoff') === dom && whole === 'device:hq-core1,device:hq-core2 false false true', whole);
+    check('What breaks names each requirement that is no longer met, with its reason', !!q('#ws-an-right [data-break-req="fw-logs"]') && /no longer met: ./.test(q('#ws-an-right [data-break-req="fw-logs"]')!.textContent || ''), (q('[data-onoff-served]') || { textContent: 'nothing' }).textContent || '');
+    sw('device:hq-core1').click();
+    await tick();
+    check('with a part of the domain back on, its switch is on and says how much is off', sw(dom).getAttribute('aria-checked') === 'true' && /1 of 2 off/.test(sw(dom).textContent || ''), sw(dom).textContent || '');
+    app.turnAllOn();
+    await tick();
+    check('the Domains chip lists only the failure domains', (click('[data-onoff-chip="domains"]'), switches().length === m.failureDomains.length && switches().every((s) => /^domain:/.test(s.getAttribute('data-onoff') || ''))));
+    click('[data-onoff-chip="all"]');
+    await tick();
     // a switch
     const dev = m.devices[0].id;
     sw('device:' + dev).click();
@@ -108,7 +124,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
       // Esc empties the search first and does not leave Analyze
       const esc = key(search, 'Escape');
       await tick();
-      check('Esc in the search empties it (the whole list is back) and does not leave Analyze', search.value === '' && esc.defaultPrevented && switches().length === m.devices.length + m.links.length && app.workspace() === 'analyze' && doc.activeElement === search);
+      check('Esc in the search empties it (the whole list is back) and does not leave Analyze', search.value === '' && esc.defaultPrevented && switches().length === m.failureDomains.length + m.devices.length + m.links.length && app.workspace() === 'analyze' && doc.activeElement === search);
       // the focus is kept when the row is drawn again (a toggle with the keyboard, an undo)
       switches()[2].focus();
       const ref2 = switches()[2].getAttribute('data-onoff') as string;
