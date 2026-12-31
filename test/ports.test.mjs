@@ -211,6 +211,71 @@ test('physical view, every example: each cable end at the port of its interface,
   assert.equal(all(root, (n) => has(n, 'dev-end')).length, 3);
 });
 
+test('physical view: a cable that has to turn right below its own device does not lead back over the ports beside its own', () => {
+  // five devices at one switch, packed tight: a cable to the second row has to go around a box right below the switch
+  const m = model(`netatlas: 1
+title: One floor
+groups:
+  - {id: ground, label: Ground floor, kind: room}
+devices:
+  - id: sw-g
+    type: switch
+    group: ground
+    tier: 2
+    interfaces:
+      - {id: up, vlans: [10, 20, 30, 40, 50], description: the core switch}
+      - {id: p1, vlans: 20}
+      - {id: p2, vlans: 30}
+      - {id: p3, vlans: 40}
+      - {id: p4, vlans: 10}
+      - {id: p5, vlans: 10}
+    logical_interfaces:
+      - {id: mgmt, type: virtual, vlan: 50, ip: 10.60.50.4/24}
+  - id: temp-g
+    type: sensor
+    group: ground
+    tier: 3
+    interfaces:
+      - {id: eth0, ip: 10.60.20.23/24}
+  - id: door-g
+    type: controller
+    group: ground
+    tier: 3
+    interfaces:
+      - {id: eth0, ip: 10.60.30.22/24}
+  - id: cam-g
+    type: endpoint
+    kind: camera
+    group: ground
+    tier: 3
+    interfaces:
+      - {id: eth0, ip: 10.60.40.21/24}
+  - id: pc-g
+    type: endpoint
+    group: ground
+    tier: 3
+    interfaces:
+      - {id: eth0, ip: 10.60.10.22/24}
+  - id: printer
+    type: endpoint
+    group: ground
+    tier: 3
+    interfaces:
+      - {id: eth0, ip: 10.60.10.11/24}
+links:
+  - {id: l-temp-g, a: "sw-g:p1", b: "temp-g:eth0", speed: 100M}
+  - {id: l-door-g, a: "sw-g:p2", b: "door-g:eth0", speed: 100M}
+  - {id: l-cam-g, a: "sw-g:p3", b: "cam-g:eth0", speed: 100M}
+  - {id: l-pc-g, a: "sw-g:p4", b: "pc-g:eth0", speed: 1G}
+  - {id: l-printer, a: "sw-g:p5", b: "printer:eth0", speed: 100M}
+`);
+  for (const strategy of ['default', 'compact', 'structured']) {
+    const r = session(m, 'physical', strategy).render();
+    assert.deepEqual(physicalBindingProblems(m, r.root), [], strategy);
+    assert.deepEqual(problems(r.root), [], strategy);
+  }
+});
+
 test('physical view: dragging keeps each cable at its ports', () => {
   const m = fresh('port-bindings.yaml');
   const s = session(m, 'physical');

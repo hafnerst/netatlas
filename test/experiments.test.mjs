@@ -6,7 +6,7 @@
 // simulation engine (analysis/sim/experiment.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validate, load } from './helpers.mjs';
+import { validate, load, example } from './helpers.mjs';
 
 const EX = load('analysis/sim/experiment.js');
 const ME = load('model/experiments.js');
@@ -119,6 +119,82 @@ test('scope: a run of a group runs only it (and what it needs); a step outside i
   assert.match(validate.loadModel(lan + 'experiments:\n  - id: x\n    name: X\n    duration: 10s\n    scope: {group: nowhere}\n    observe:\n      - {of: device, target: src, expect: on}\n').warnings.map((w) => w.message).join(), /"nowhere" is no group of the model/);
 });
 
+test('member: a router’s IGMP / MLD table, by the exact group; a host’s own memberships; a device that keeps neither is indeterminate', () => {
+  const m = model(`netatlas: 1
+title: Members
+devices:
+  - {id: r, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: [10.0.0.1/24, "2001:db8::1/64"]}]}
+  - {id: plain, type: router, interfaces: [{id: lan, ip: 10.0.0.3/24}]}
+  - {id: rx, type: endpoint, interfaces: [{id: e0, ip: [10.0.0.2/24, "2001:db8::2/64"], multicast: {join: [239.1.1.50, "ff0e::50"]}}]}
+  - {id: sw, type: switch, unmanaged: true, interfaces: [p1, p2, p3]}
+links:
+  - {id: l1, a: "r:lan", b: "sw:p1"}
+  - {id: l2, a: "rx:e0", b: "sw:p2"}
+  - {id: l3, a: "plain:lan", b: "sw:p3"}
+experiments:
+  - id: x
+    name: Members
+    duration: 40s
+    actions:
+      - {id: late, at: 20s, do: join, target: "rx:e0", group: 239.1.1.7}
+      - {id: gone, at: 30s, do: leave, target: "rx:e0", group: 239.1.1.7}
+    observe:
+      - {id: router, at: 15s, of: member, target: r, group: 239.1.1.50, expect: present}
+      - {id: router-not-absent, at: 15s, of: member, target: r, group: 239.1.1.50, expect: absent}
+      - {id: router-v6, at: 15s, of: member, target: r, group: "FF0E:0::50", expect: present}
+      - {id: exact, at: 15s, of: member, target: r, group: 239.1.1.5, expect: absent}
+      - {id: before, at: 15s, of: member, target: r, group: 239.1.1.7, expect: absent}
+      - {id: joined, at: 20s, within: 5s, of: member, target: r, group: 239.1.1.7, expect: present}
+      - {id: left, at: 30s, within: 10s, of: member, target: r, group: 239.1.1.7, expect: absent}
+      - {id: host, at: 15s, of: member, target: rx, group: 239.1.1.50, expect: present}
+      - {id: host-exact, at: 15s, of: member, target: rx, group: 239.1.1.5, expect: absent}
+      - {id: switch, at: 15s, of: member, target: sw, group: 239.1.1.50, expect: absent}
+      - {id: no-pim, at: 15s, of: member, target: plain, group: 239.1.1.50, expect: absent}
+`);
+  const r = run(m, 'x');
+  const by = new Map(r.observations.map((o) => [o.obs.id, o]));
+  const outcome = Object.fromEntries(Array.from(by, ([k, o]) => [k, o.outcome]));
+  assert.deepEqual(outcome, { router: 'satisfied', 'router-not-absent': 'violated', 'router-v6': 'satisfied', exact: 'satisfied', before: 'satisfied', joined: 'satisfied', left: 'satisfied', host: 'satisfied', 'host-exact': 'satisfied', switch: 'indeterminate', 'no-pim': 'indeterminate' });
+  assert.match(by.get('router').actual, /^239\.1\.1\.50 recorded at r \(its IGMP \/ MLD membership table\)/);
+  assert.match(by.get('host').actual, /at rx \(its own memberships\)/);
+});
+
+test('member: a router that joined a group itself, and a server that routes for its containers', () => {
+  const m = model(`netatlas: 1
+title: Own memberships
+devices:
+  - {id: r, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: 10.0.0.1/24}]}
+  - {id: rj, type: router, protocols: {pim: {mode: dense}}, interfaces: [{id: lan, ip: 10.0.0.4/24, multicast: {join: [239.9.9.9]}}]}
+  - {id: rx, type: endpoint, interfaces: [{id: e0, ip: 10.0.0.2/24, multicast: {join: [239.1.1.50]}}]}
+  - {id: sw, type: switch, unmanaged: true, interfaces: [p1, p2, p3]}
+links:
+  - {id: l1, a: "r:lan", b: "sw:p1"}
+  - {id: l2, a: "rx:e0", b: "sw:p2"}
+  - {id: l3, a: "rj:lan", b: "sw:p3"}
+experiments:
+  - id: x
+    name: Own memberships
+    duration: 20s
+    observe:
+      - {id: own, at: 15s, of: member, target: rj, group: 239.9.9.9, expect: present}
+      - {id: learned, at: 15s, of: member, target: rj, group: 239.1.1.50, expect: present}
+      - {id: neither, at: 15s, of: member, target: rj, group: 239.9.9.8, expect: absent}
+`);
+  const got = run(m, 'x').observations.map((o) => [o.obs.id, o.outcome, o.actual]);
+  assert.deepEqual(got.map((x) => x.slice(0, 2)), [['own', 'satisfied'], ['learned', 'satisfied'], ['neither', 'satisfied']]);
+  assert.match(got[0][2], /recorded at rj \(its own memberships\)/);
+  assert.match(got[1][2], /recorded at rj \(its IGMP \/ MLD membership table\)/);
+  assert.match(got[2][2], /not recorded at rj \(its IGMP \/ MLD membership table\)/);
+
+  // ctr1 and k8s1 route for their containers and joined nothing: hosts, not devices without a table; a switch has none, nor a VM that is a router
+  const { Simulation } = load('analysis/sim/simulation.js');
+  const v = validate.loadModel(example('virtualization.yaml')).model;
+  const s = new Simulation(v);
+  s.runTo(5000);
+  for (const id of ['ctr1', 'k8s1']) assert.deepEqual(s.memberKnown(id, '239.1.1.50'), { table: 'host', present: false }, id);
+  for (const id of ['core1', 'tor1', 'vr1']) assert.equal(s.memberKnown(id, '239.1.1.50'), null, id);
+});
+
 test('the saved expectations as an observation: those the model has (all, or by id), on the run’s state, with what could not be decided — none invented', () => {
   const guard = `netatlas: 1
 title: Guarded
@@ -205,4 +281,61 @@ test('the editor’s steps: a kind chosen is kept while the step is incomplete; 
   assert.deepEqual(e().scope, { kind: 'group', value: 'left' });
   d.setExperimentScope(0, 'entire', '');
   assert.deepEqual(e().scope, { kind: 'entire', value: '' });
+});
+
+test('a send from a device named without an interface leaves where Send test would: the routes choose, not the first written address', () => {
+  // the sender’s first written address is on a port that leads nowhere; its way out takes a lease
+  const m = model(`netatlas: 1
+networks:
+  - {id: home, cidr: 10.0.0.0/24}
+devices:
+  - id: r
+    type: router
+    services: {dhcp: {scopes: [{network: home, range: 10.0.0.100-10.0.0.120, gateway: 10.0.0.1, dns: 10.0.0.1}]}}
+    interfaces: [{id: lan, ip: 10.0.0.1/24}, {id: far, ip: 10.2.0.1/24}]
+  - {id: h, type: server, interfaces: [{id: e0, ipv4: dhcp}, {id: e1, ip: 10.9.0.1/24}]}
+  - {id: rx, type: server, interfaces: [{id: e0, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+  - {id: stub, type: server, interfaces: [{id: e0, ip: 10.9.0.2/24}]}
+links:
+  - {id: l1, a: "h:e0", b: "r:lan"}
+  - {id: l2, a: "h:e1", b: "stub:e0"}
+  - {id: l3, a: "r:far", b: "rx:e0"}
+experiments:
+  - id: e
+    name: Send
+    duration: 1min
+    settle: 30s
+    actions:
+      - {id: say, at: 1s, do: send, target: h, to: rx}
+    observe:
+      - {of: send, target: say, expect: delivered}
+`);
+  const res = run(m, 'e');
+  assert.deepEqual(res.observations.map((o) => o.outcome), ['satisfied'], res.observations[0].actual);
+});
+
+test('a send whose target is an address leaves from that address', () => {
+  const m = model(`netatlas: 1
+devices:
+  - {id: h, type: server, interfaces: [{id: e0, ip: 10.0.0.2/24}, {id: e1, ip: 10.9.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}]}
+  - {id: r, type: router, interfaces: [{id: lan, ip: 10.0.0.1/24}, {id: far, ip: 10.2.0.1/24}]}
+  - {id: rx, type: server, interfaces: [{id: e0, ip: 10.2.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+  - {id: stub, type: server, interfaces: [{id: e0, ip: 10.9.0.2/24}]}
+links:
+  - {id: l1, a: "h:e0", b: "r:lan"}
+  - {id: l2, a: "h:e1", b: "stub:e0"}
+  - {id: l3, a: "r:far", b: "rx:e0"}
+experiments:
+  - id: e
+    name: Send
+    duration: 1min
+    settle: 30s
+    actions:
+      - {id: say, at: 1s, do: send, target: 10.9.0.1, to: rx}
+    observe:
+      - {of: send, target: say, expect: delivered}
+`);
+  const x = new EX.ExperimentRunner(m, m.experiments[0], 'fp');
+  x.runAll();
+  assert.deepEqual(x.sends.get('say').tests.map((t) => t.srcAddr), ['10.9.0.1']);
 });

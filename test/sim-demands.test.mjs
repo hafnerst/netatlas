@@ -15,7 +15,7 @@ test('a demand’s status: representative packets with their own rate on the wir
   s.runTo(30000);
   const st = s.status().find((x) => x.protocol === 'demand' && /^users-app:/.test(x.name));
   assert.ok(st);
-  assert.match(st.detail, /^\d+ of \d+ representative packets delivered( \(\d+ lost or on their way\))?; representative packets: one of 1420 bytes every [\d.]+ s \(about [\d.]+ kbit\/s on the wire\); the demand states 400 Mbit\/s, which capacity analysis uses — the simulation does not carry that load$/);
+  assert.match(st.detail, /^\d+ of \d+ representative packets delivered( \(\d+ lost or on their way\))?; representative packets: one of 1420 bytes every [\d.]+ s \(about [\d.]+ kbit\/s on the wire\); the demand states 400 Mbit\/s, which capacity analysis uses — the simulation does not carry that load; not checked against rules \(it states no service\)$/);
   // the packets' own wire rate is far below the stated demand: nothing here loads a cable with it
   const kbps = Number(/about ([\d.]+) kbit\/s/.exec(st.detail)[1]);
   assert.ok(kbps < 20, String(kbps));

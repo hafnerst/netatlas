@@ -60,6 +60,21 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.15
+
+New and optional: `service` on a [demand](#demands-traffic-demands). With it
+the rules on the way decide the demand's packets. A file valid for 0.1.15 stays
+valid and gives the same results, but for the change below. 0.1.15 reports the
+new key as an error.
+
+Changed: the rules of a **router** or **Layer 3 switch** decide the multicast
+streams it routes, as they decide unicast; before, only a firewall's did. A
+model whose router has a policy and routes multicast needs a row that permits
+the group (`d-ip: 239.1.1.1/32`, its UDP port), or the stream stops there in the
+simulation. A row's `egress`, and a filter group bound to `out`, count for
+multicast too, also at a firewall, where they matched no stream before.
+Link-local groups, IGMP and PIM are decided as before.
+
 ### Changes since 0.1.14
 
 Everything here is new and optional ([PPPoE](#pppoe),
@@ -1076,9 +1091,11 @@ when it might match: the decision is **not evaluated** — the simulation
 passes the traffic and marks it, Trace path and the checks say
 indeterminate. Reached is not allowed. `priority` (not the order),
 `bandwith` (Mbit/s) and `max-latency` (ms) are planning information, never
-enforced; `description`, `source` and `Comment` are text. A firewall's
-routed multicast is decided by its rows when its policy is enabled (its
-`multicast_passthrough` is then not used, with a warning). What is scoped
+enforced; `description`, `source` and `Comment` are text. Routed multicast
+is decided by the rows like routed unicast, at a router, a Layer 3 switch
+and a firewall: each copy at the interface it leaves by. (A firewall's
+`multicast_passthrough` counts only while no policy is enabled, with a
+warning.) What is scoped
 to the link (224.0.0.0/24, ff02::/16, fe80::/10) is not decided by the
 rows, and an ICMP error about a session's packet belongs to that session.
 A router's or Layer 3 switch's policy applies to what it routes; a
@@ -4620,6 +4637,7 @@ demands:
     source: w-host                # a device, an interface (device:interface) or an IP address
     destination: e-srv
     bandwidth: 400M               # required: a number with k, M, G or T (bits per second)
+    service: tcp/443              # optional: tcp/<port>, udp/<port> or icmp; the rules on the way decide it
     class: business               # optional: a traffic class, free text
     description: …                # optional
 ```
@@ -4627,6 +4645,21 @@ demands:
 `source` and `destination` take what the path tracer takes. A demand is
 traced from its source to its destination like Trace path; the traffic
 animation shows equal-cost paths sharing it equally.
+
+**Rules.** With a `service` the demand's packets carry that protocol and
+port, and every ruleset on their way decides them like other traffic, in the
+simulation as in the design report: a demand that a rule refuses is lost.
+A Security gateway that breaks the protocol decides it as a transfer: one to
+its listening port, from a source its rule permits, arrives at the gateway;
+anything else over TCP or UDP is refused. Where the rules can't decide it (a policy
+that isn't stated, a row by the source port), the report says "unknown" with
+the reason; the simulation passes what isn't evaluated and names the device.
+A demand to a multicast group can only be `udp/<port>`; routers and firewalls
+decide it where they route it. Without a `service` no rule is asked: the
+demand passes, and the simulation and the design report say "not checked
+against rules". Two exceptions: a firewall that routes a multicast demand
+decides it as `udp/5001`, and the design report shows no path where the rules
+on the way permit nothing at all between the two ends.
 
 **Capacity.** The design report compares the stated traffic with the
 stated capacity of the configured model (no failure applied): the
@@ -4642,7 +4675,8 @@ cable without a speed is insufficient information. No queues, delay or
 hardware forwarding limits are modeled.
 
 Validation: unknown keys, a missing `source`, `destination` or `bandwidth`,
-a bandwidth that isn't one and a duplicate id are **errors**; an end that
+a bandwidth that isn't one, a `service` that can't be read, one other than
+`udp/<port>` to a multicast group and a duplicate id are **errors**; an end that
 names nothing of the model is a **warning** (the demand can't be traced and
 is shown as lost). At most 2000 demands.
 
@@ -4834,7 +4868,7 @@ a send, a power-on) has none.
 | `neighbor` | a device | `to` (an address, a device, an interface) | `resolved`, `unresolved` | state | its ARP or neighbor table: a complete entry |
 | `route` | a device | `to` | `present`, `absent` | state | its effective route lookup |
 | `session` | a device | `protocol` / `to` (the peer) | `established`, `down` | state | the protocol's session state |
-| `member` | a multicast router | `group` | `present`, `absent` | state | its IGMP / MLD membership table |
+| `member` | a multicast router or a host | `group` | `present`, `absent` | state | a router's IGMP / MLD membership table; the groups the device joined itself |
 | `timing` | a device | — / `protocol` (`ptp`, `ntp`) | `synchronized`, `unsynchronized` | state | its PTP clock state, or its NTP client's |
 | `reference` | a device | — / `protocol` (`ptp`, `ntp`) | `locked`, `holdover`, `lost` | state | the state of the clock's stated `reference` |
 | `position` | a device | | `available`, `unavailable` | state | the source, receiver, antenna and data path of its position |
@@ -6012,7 +6046,7 @@ VLANs is routed, not "access in VLAN 1").
 | `bgp-cluster-id` | error | a `cluster-id` on an eBGP session, written for both ends, not a dotted quad or number, or two different ones on one reflector | BGP relations: `cluster-id.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-rr-client` | error | an `rr-client` on an eBGP session, written for both ends, or not `true` / `false` | BGP relations: `rr-client.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-session-type` | error | iBGP between devices in different AS numbers, or eBGP within one | `ibgp`/`ebgp` relations (or `bgp` with `type`); devices: `protocols.bgp.asn` |
-| `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip` |
+| `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from, nor the address of a NAT row that carries the tunnel's outer header | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip`; NAT rules |
 | `tunnel-underlay` | warning | a tunnel whose `over` does not connect its endpoints (links join their two devices, networks their members, relations their devices) | tunnel relations: endpoints, `over` |
 | `vrf-name-case` | warning | VRF names that differ only in case (the spelling used most is taken as meant; the others are reported) | interfaces: `vrf`; routes: `vrf` |
 | `relation-vrf-mismatch` | warning | a relation between interfaces in different VRFs (only where both name a VRF: a VRF interface facing one without, as a provider edge facing a customer, is normal) | relation endpoints; interfaces: `vrf` |

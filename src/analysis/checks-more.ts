@@ -15,9 +15,10 @@ import { bgpAsn, bgpExternal } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
 import { lacpNeverForms, passivePair } from './lacp';
+import { natOf } from './nat';
 import { areaKey, parseClusterId, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
-import { encapStack, layerEnds, tunnelRelation } from './trace';
+import { encapStack, layerEnds, tunnelOuter, tunnelRelation } from './trace';
 
 type Emit = (f: { message: string; refs: string[]; at: { ref: string; field?: string } }) => void;
 
@@ -162,6 +163,36 @@ function push<T>(m: Map<string, T[]>, name: string, v: T): void {
 }
 
 // ------------------------------------------------------------ the checks
+
+/**
+ * May `address` be a NAT's address for one of `sources`, so that a tunnel rightly sends there: the address a source NAT
+ * row translates them to, or the published one of a port forward to them. A masquerade out of an interface that takes its
+ * address at runtime may give any address the model does not write. Only rows that carry `outer`, the tunnel's header on
+ * the wire: UDP to its port, or for a protocol without ports (GRE, ESP …) every protocol; null (not known): any row.
+ */
+function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: ReturnType<typeof tunnelOuter>): boolean {
+  const written = (t: string): boolean => {
+    const x = parseAddress(t.replace(/\/[0-9]+$/, ''));
+    return !!x && compareAddr(x, address) === 0;
+  };
+  return model.devices.some((d) => {
+    const nat = natOf(model, d.id);
+    if (!nat || nat.state !== 'on') return false;
+    return nat.rules.some((r) => {
+      if (r.gaps.length || !(!outer || r.anyProto || (outer.proto === 'udp' && r.protos.indexOf('udp') >= 0))) return false;
+      // (a port forward of single ports: the tunnel's, on both sides)
+      if (r.type === 'DNAT' && outer && outer.proto === 'udp' && !r.anyProto && (r.natPort !== outer.port || (r.translationPort !== undefined && r.translationPort !== outer.port))) return false;
+      if (r.type === 'DNAT') return !!r.natIp && compareAddr(r.natIp, address) === 0 && sources.some((s) => !!r.translationIp && compareAddr(s, r.translationIp) === 0);
+      const net = r.natNet;
+      if (r.type !== 'SNAT' || !sources.some((s) => (r.natIp ? compareAddr(r.natIp, s) === 0 : !!net && net.version === s.version && inPrefix(networkOfPrefix(net), s)))) return false;
+      if (r.translationIp) return compareAddr(r.translationIp, address) === 0;
+      const out = r.masquerade !== undefined ? model.index.interfaces.get(ifaceKey(d.id, r.masquerade)) : undefined;
+      if (!out) return false;
+      if (out.addresses.length) return out.addresses.some(written);
+      return !model.devices.some((x) => deviceInterfaces(x).some((i) => i.addresses.some(written)));
+    });
+  });
+}
 
 export const MORE_CHECKS: MoreCheck[] = [
   {
@@ -594,12 +625,16 @@ export const MORE_CHECKS: MoreCheck[] = [
     id: 'tunnel-endpoint-mismatch',
     severity: 'error',
     title: 'Tunnel destination that is not the peer’s source',
-    reads: 'tunnel relations between two tunnel interfaces; tunnel interfaces: source, destination; interfaces: ip',
+    reads: 'tunnel relations between two tunnel interfaces; tunnel interfaces: source, destination; interfaces: ip; NAT rules',
     run(model, emit) {
       for (const r of model.relations) {
         if (r.category !== 'tunnel' || r.endpoints.length !== 2) continue;
         const [ta, tb] = r.endpoints.map((e) => (e.iface !== undefined ? model.index.interfaces.get(ifaceKey(e.device, e.iface)) : undefined));
         if (!ta || !tb || ta.type !== 'tunnel' || tb.type !== 'tunnel' || ta.device === tb.device) continue;
+        // the header on the wire is the outermost layer's (GRE over IPsec: ESP)
+        const layers = encapStack(model, r);
+        const top = model.index.relations.get(layers[layers.length - 1].relation as string);
+        const outer = top ? tunnelOuter(model, top.protocol) : null;
         for (const [x, y] of [[ta, tb], [tb, ta]]) {
           const dst = x.destination;
           if (!dst || !y.source) continue;
@@ -610,7 +645,8 @@ export const MORE_CHECKS: MoreCheck[] = [
           if (dst.address !== undefined) {
             const a = parseAddress(dst.address.replace(/\/[0-9]+$/, ''));
             const own = srcAddrs.map((s) => parseAddress(s.replace(/\/[0-9]+$/, ''))).filter((v): v is IpAddr => !!v);
-            if (!a || !own.length || own.some((o) => compareAddr(o, a) === 0)) continue;
+            // (a peer behind NAT is reached at the NAT's address for it, not at its own)
+            if (!a || !own.length || own.some((o) => compareAddr(o, a) === 0) || natStandsFor(model, a, own, outer)) continue;
             why = `${dst.address} is not the address ${y.device}:${y.id} is sourced from (${srcAddrs.join(', ')})`;
           } else if (dst.device !== undefined) {
             if (dst.device !== y.device) why = `it names ${dst.device}, but the tunnel's other end is on ${y.device}`;

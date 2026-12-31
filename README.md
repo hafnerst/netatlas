@@ -478,28 +478,34 @@ The built-in examples are grouped by the kind of network they show, in
 - [`private-house.yaml`](examples/private-house.yaml): three floors, a DSL modem/router with PPPoE, Wi-Fi networks on VLANs
 - [`small-office.yaml`](examples/small-office.yaml): one firewall, one switch, Wi-Fi, a NAS and phones; staff, voice and guests apart
 - [`enterprise-campus.yaml`](examples/enterprise-campus.yaml): three tiers, controller-managed Wi-Fi, a forward proxy, the campus services
+- [`dual-stack.yaml`](examples/dual-stack.yaml): IPv4 and IPv6 side by side, and one VLAN with IPv6 only
+- [`multicast-video.yaml`](examples/multicast-video.yaml): live pictures in a concert hall by multicast, only where a receiver has joined
 
 **WAN and remote sites.** Sites joined over networks someone else runs: tunnels, dynamic routing, the edge router and its rules.
 
 - [`enterprise-wan.yaml`](examples/enterprise-wan.yaml): HQ and two branches over VPN tunnels, dynamic routing, two providers
 - [`edge-router.yaml`](examples/edge-router.yaml): one branch router with everything a device configuration has; the model for *Export device configuration…*
 - [`remote-sensor-site.yaml`](examples/remote-sensor-site.yaml): a flow sensor and a phone reach their control centre by GRE over IPsec, with a VPN gateway and a router at each site; NTS time and DNS from the internet
+- [`remote-access.yaml`](examples/remote-access.yaml): three home workers reach the company by WireGuard through one VPN gateway; a firewall decides what they reach
 
 **Data center and cloud.** Where the servers run: a routed fabric, virtual machines and containers, public clouds.
 
 - [`datacenter-evpn.yaml`](examples/datacenter-evpn.yaml): a spine/leaf fabric with EVPN/VXLAN
 - [`virtualization.yaml`](examples/virtualization.yaml): a hypervisor cluster, virtual machines and containers
 - [`hybrid-cloud.yaml`](examples/hybrid-cloud.yaml): a data centre joined to an AWS VPC and an Azure VNet
+- [`two-datacenters.yaml`](examples/two-datacenters.yaml): an application in two sites, and what runs on when a site or a line is lost
 
 **Security boundaries.** What may cross between networks of different trust, and what enforces it.
 
 - [`dmz-services.yaml`](examples/dmz-services.yaml): a firewall with VPN and NAT, an IPS, a reverse proxy and a load balancer
 - [`cross-domain.yaml`](examples/cross-domain.yaml): a Security gateway that breaks the protocol between two domains
+- [`operations-center.yaml`](examples/operations-center.yaml): three separate networks joined by Security gateways, and a private cloud over IPsec
 
 **Industrial and timing.** Control networks and the exact time and position they depend on.
 
 - [`ot-network.yaml`](examples/ot-network.yaml): a PLC and an HMI behind a protocol gateway, a passive IDS, MQTT
 - [`segmented-plant.yaml`](examples/segmented-plant.yaml): office, industrial DMZ, control level and two cells, separated by firewalls
+- [`smart-building.yaml`](examples/smart-building.yaml): heating, doors, cameras and office on the same switches, kept apart by VLANs and a firewall
 - [`timing-ptp.yaml`](examples/timing-ptp.yaml): PTP grandmasters, a boundary and a transparent clock
 - [`gnss-timing-position.yaml`](examples/gnss-timing-position.yaml): civil GPS and MilGPS receivers, PTP and NTP, position data over serial and IP
 

@@ -1,0 +1,632 @@
+# NetAtlas example: a company network with IPv4 and IPv6 side by side
+#
+# The provider carries both families, the staff and the servers have both,
+# and the screens have IPv6 only. All addresses are documentation or private
+# ones. What differs between the families:
+#
+#   addresses   IPv4: private inside, by DHCP. IPv6: public everywhere; pc1
+#               forms its own from the firewall's advertisements (SLAAC), the
+#               screens get theirs by DHCPv6. (pc2 has fixed addresses.) The
+#               default gateway comes from DHCP in IPv4, from the
+#               advertisement alone in IPv6.
+#   NAT         IPv4 only. From outside the website is the firewall's address
+#               and a port forward (nat-2); in IPv6 it is its own address.
+#   names       www.company.example has an A and an AAAA record, and they
+#               name different machines: the firewall, and the server. So
+#               inside, the name works over IPv6 only: over IPv4 it leads to
+#               the firewall itself, which refuses (pc2 uses the address).
+#   protection  No NAT hides a PC in IPv6: only the rules keep it closed.
+#   start       IPv6 is later than IPv4: an address is used once it is known
+#               that nobody else has it, and pc1 and the screens wait for an
+#               advertisement first. pc2 is ready after 4 s, pc1 after 5 s,
+#               the last screen within 20 s: start their applications then.
+#
+# A rule for one family doesn't cover the other. So cm-1 to cm-8 are four
+# pairs that say the same. To try: delete cm-8, and the website is gone over
+# IPv6 while IPv4 goes on; delete cm-7, and it is the other way round.
+#
+# ext-old has IPv4 only: the screens can't reach it. That would take a
+# translation between the families (NAT64), which NetAtlas doesn't model.
+#
+# To itself the firewall admits DHCP, DHCPv6 and neighbor discovery (cm-14
+# to cm-16), without which a real one has no IPv6 neighbors; the simulation
+# answers it even without those rows. It logs router solicitations as
+# dropped, as they belong to no session; the devices then wait for the next
+# advertisement.
+#
+# Analyze ▾ → Trace path… from visitor to web with tcp/443, once by IPv4 to
+# 203.0.113.2 and once by IPv6 to 2001:db8:10:20::80, shows the two ways.
+# In the simulation visitor opens the website over both families all the time;
+# Network events → Start application runs the rest. Simulate → Experiments…
+# shows what each family gives a PC and a screen.
+netatlas: 1
+title: Dual stack — IPv4 and IPv6 side by side, and one VLAN with IPv6 only
+description: |
+  A company reaches the Internet, and is reached, by both families; its
+  screens have IPv6 only. What differs between the two, and why each needs
+  firewall rules of its own.
+
+groups:
+  - {id: internet, label: Internet, kind: provider}
+  - {id: company, label: Company, kind: site}
+
+networks:
+  - {id: staff4, label: Staff (IPv4), cidr: 192.168.10.0/24, vlan: 10}
+  - {id: staff6, label: Staff (IPv6), cidr: 2001:db8:10:10::/64, vlan: 10}
+  - {id: servers4, label: Servers (IPv4), cidr: 192.168.20.0/24, vlan: 20}
+  - {id: servers6, label: Servers (IPv6), cidr: 2001:db8:10:20::/64, vlan: 20}
+  - {id: screens6, label: Screens (IPv6 only), cidr: 2001:db8:10:30::/64, vlan: 30}
+
+devices:
+  # the provider and the Internet
+  - id: isp
+    label: provider
+    type: router
+    tier: 2
+    role: provider
+    group: internet
+    interfaces:
+      - {id: customer, ip: [203.0.113.1/30, 2001:db8:0:1::1/64]}
+      - {id: servers, ip: [198.51.100.1/24, 2001:db8:80::1/64]}
+      - {id: home, ip: [192.0.2.1/24, 2001:db8:99::1/64]}
+    routes:
+      - {prefix: 2001:db8:10::/48, via: 2001:db8:0:1::2, name: the company's IPv6 prefix}
+  - id: net-sw
+    label: Internet servers
+    type: switch
+    tier: 1
+    unmanaged: true
+    group: internet
+    interfaces: [p1, p2, p3, p4]
+  - id: ext-dns
+    type: server
+    tier: 0
+    group: internet
+    services:
+      dns:
+        zones:
+          - {name: example.net}
+          - name: company.example
+            records:
+              - {name: www, type: A, value: 203.0.113.2}
+              - {name: www, type: AAAA, value: "2001:db8:10:20::80"}
+    interfaces:
+      - {id: eth0, ip: [198.51.100.53/24, 2001:db8:80::53/64]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1, name: default gateway}
+      - {prefix: "::/0", via: 2001:db8:80::1, name: default gateway}
+  - id: ext-news
+    label: ext-news (both)
+    type: server
+    tier: 0
+    group: internet
+    dns_names:
+      - {name: news.example.net, interfaces: [eth0]}
+    services:
+      applications:
+        - {id: web, name: Website, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: [198.51.100.80/24, 2001:db8:80::80/64]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1, name: default gateway}
+      - {prefix: "::/0", via: 2001:db8:80::1, name: default gateway}
+  - id: ext-old
+    label: ext-old (IPv4 only)
+    type: server
+    tier: 0
+    group: internet
+    dns_names:
+      - {name: old.example.net, interfaces: [eth0]}
+    services:
+      applications:
+        - {id: web, name: Website, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 198.51.100.90/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1, name: default gateway}
+  - id: visitor
+    type: endpoint
+    kind: pc
+    tier: 0
+    group: internet
+    dns_servers: [198.51.100.53, "2001:db8:80::53"]
+    simulation: {test_traffic: "on", test_interval: 10, test_targets: "203.0.113.2 tcp/443, 2001:db8:10:20::80 tcp/443"}
+    services:
+      applications:
+        - id: web4
+          name: Company website over IPv4
+          profile: tcp_client
+          peer: www.company.example
+          port: 443
+          interval: 20s
+          ip_version: 4
+        - id: web6
+          name: Company website over IPv6
+          profile: tcp_client
+          peer: www.company.example
+          port: 443
+          interval: 20s
+          ip_version: 6
+    interfaces:
+      - {id: eth0, ip: [192.0.2.10/24, 2001:db8:99::10/64]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.0.2.1, name: default gateway}
+      - {prefix: "::/0", via: 2001:db8:99::1, name: default gateway}
+
+  # the company
+  - id: fw
+    label: firewall
+    type: firewall
+    tier: 3
+    role: edge
+    group: company
+    services:
+      nat:
+        enabled: true
+      dhcp:
+        scopes:
+          - {network: staff4, range: 192.168.10.100-192.168.10.199, gateway: 192.168.10.1, dns: [198.51.100.53]}
+          - {network: screens6, range: "2001:db8:10:30::100-2001:db8:10:30::1ff", dns: ["2001:db8:80::53"]}
+    interfaces:
+      - {id: wan, ip: [203.0.113.2/30, 2001:db8:0:1::2/64], description: the Internet line}
+      - {id: lan, description: trunk to the switch}
+    logical_interfaces:
+      - id: lan.10
+        type: virtual
+        vlan: 10
+        ip: [192.168.10.1/24, "2001:db8:10:10::1/64"]
+        ipv6_ra: {prefixes: ["2001:db8:10:10::/64"], dns: ["2001:db8:80::53"]}
+      - {id: lan.20, type: virtual, vlan: 20, ip: [192.168.20.1/24, "2001:db8:10:20::1/64"]}
+      # addresses by DHCPv6 only: the advertisement still names the router
+      - id: lan.30
+        type: virtual
+        vlan: 30
+        ip: "2001:db8:10:30::1/64"
+        ipv6_ra: {prefixes: ["2001:db8:10:30::/64"], autonomous: false, managed: true}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 203.0.113.1, name: default gateway}
+      - {prefix: "::/0", via: 2001:db8:0:1::1, name: default gateway}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      filter_groups:
+        - {name: transit, bind: [{at: ANY, dir: in}]}
+        - {name: to-fw, kind: input, default_action: deny}
+    communication_matrix:
+      # the same for both families: two rows each, one is never enough
+      - id: cm-1
+        s-host: staff4
+        s-ip: 192.168.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: wan
+        description: web for staff (IPv4)
+        filter-group: transit
+        source: office rules
+      - id: cm-2
+        s-host: staff6
+        s-ip: 2001:db8:10:10::/64
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: wan
+        description: web for staff (IPv6)
+        filter-group: transit
+        source: office rules
+      - id: cm-3
+        s-host: staff4
+        s-ip: 192.168.10.0/24
+        s-port: ANY
+        d-host: web
+        d-ip: 192.168.20.80/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: lan.20
+        description: own website for staff (IPv4)
+        filter-group: transit
+        source: office rules
+      - id: cm-4
+        s-host: staff6
+        s-ip: 2001:db8:10:10::/64
+        s-port: ANY
+        d-host: web
+        d-ip: 2001:db8:10:20::80/128
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: lan.20
+        description: own website for staff (IPv6)
+        filter-group: transit
+        source: office rules
+      - id: cm-5
+        s-host: staff4
+        s-ip: 192.168.10.0/24
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 198.51.100.53/32
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: wan
+        description: name resolution (IPv4)
+        filter-group: transit
+        source: office rules
+      - id: cm-6
+        s-host: staff6
+        s-ip: 2001:db8:10:10::/64
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 2001:db8:80::53/128
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: wan
+        description: name resolution (IPv6)
+        filter-group: transit
+        source: office rules
+      - id: cm-7
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: web
+        d-ip: 192.168.20.80/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: wan
+        egress: lan.20
+        description: "the company's website (IPv4, after the port forward)"
+        filter-group: transit
+        source: office rules
+      - id: cm-8
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: web
+        d-ip: 2001:db8:10:20::80/128
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: wan
+        egress: lan.20
+        description: "the company's website (IPv6, its own address)"
+        filter-group: transit
+        source: office rules
+      # the screens have no IPv4
+      - id: cm-9
+        s-host: screens6
+        s-ip: 2001:db8:10:30::/64
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.30
+        egress: wan
+        description: web for the screens
+        filter-group: transit
+        source: office rules
+      - id: cm-10
+        s-host: screens6
+        s-ip: 2001:db8:10:30::/64
+        s-port: ANY
+        d-host: web
+        d-ip: 2001:db8:10:20::80/128
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.30
+        egress: lan.20
+        description: own website for the screens
+        filter-group: transit
+        source: office rules
+      - id: cm-11
+        s-host: screens6
+        s-ip: 2001:db8:10:30::/64
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 2001:db8:80::53/128
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.30
+        egress: wan
+        description: name resolution for the screens
+        filter-group: transit
+        source: office rules
+      # to the firewall itself: DHCP, and what IPv6 can't do without
+      - id: cm-12
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "67"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.10
+        egress: ANY
+        description: DHCP (IPv4 addresses)
+        filter-group: to-fw
+        source: office rules
+      - id: cm-13
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "547"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.30
+        egress: ANY
+        description: DHCPv6 (IPv6 addresses)
+        filter-group: to-fw
+        source: office rules
+      - id: cm-14
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "133"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: router solicitation (IPv6)
+        filter-group: to-fw
+        source: office rules
+      - id: cm-15
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "135"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: neighbor solicitation (IPv6)
+        filter-group: to-fw
+        source: office rules
+      - id: cm-16
+        s-host: ANY
+        s-ip: ANY
+        d-host: ANY
+        d-ip: ANY
+        p-type: ICMP
+        p-option-type: "136"
+        p-option-code: "0"
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: neighbor advertisement (IPv6)
+        filter-group: to-fw
+        source: office rules
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: staff4, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan.10}
+      - id: nat-2
+        nat-type: DNAT
+        s-host: ANY
+        d-host: web
+        nat-ip: 203.0.113.2
+        nat-port: "443"
+        translation-ip: 192.168.20.80
+        translation-port: "443"
+        p-type: TCP
+  - id: sw
+    label: switch
+    type: switch
+    tier: 4
+    group: company
+    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled}
+    interfaces:
+      - {id: up, vlans: [10, 20, 30], description: to the firewall}
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 10}
+      - {id: p3, vlans: 20}
+      - {id: p4, vlans: 30}
+      - {id: p5, vlans: 30}
+  - id: pc1
+    type: endpoint
+    kind: pc
+    tier: 5
+    group: company
+    services:
+      applications:
+        - {id: news4, name: News over IPv4, profile: tcp_client, peer: news.example.net, port: 443, interval: 20s, ip_version: 4}
+        - {id: news6, name: News over IPv6, profile: tcp_client, peer: news.example.net, port: 443, interval: 20s, ip_version: 6}
+    interfaces:
+      - {id: eth0, ipv4: dhcp, ipv6: slaac}
+  # fixed addresses, so that the expectations below can name it
+  - id: pc2
+    type: endpoint
+    kind: pc
+    tier: 5
+    group: company
+    services:
+      applications:
+        - {id: intranet4, name: Own website over IPv4, profile: tcp_client, peer: 192.168.20.80, port: 443, interval: 20s, ip_version: 4}
+        - id: intranet6
+          name: Own website over IPv6
+          profile: tcp_client
+          peer: "2001:db8:10:20::80"
+          port: 443
+          interval: 20s
+          ip_version: 6
+    interfaces:
+      - {id: eth0, ip: [192.168.10.10/24, "2001:db8:10:10::10/64"]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.10.1, name: default gateway}
+      - {prefix: "::/0", via: "2001:db8:10:10::1", name: default gateway}
+  - id: web
+    type: server
+    tier: 5
+    group: company
+    services:
+      applications:
+        - {id: site, name: Company website, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: [192.168.20.80/24, "2001:db8:10:20::80/64"]}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.20.1, name: default gateway}
+      - {prefix: "::/0", via: "2001:db8:10:20::1", name: default gateway}
+  - id: screen1
+    type: endpoint
+    kind: iot
+    tier: 5
+    group: company
+    services:
+      applications:
+        - {id: news6, name: News, profile: tcp_client, peer: news.example.net, port: 443, interval: 20s, ip_version: 6}
+        - {id: site6, name: Own website, profile: tcp_client, peer: www.company.example, port: 443, interval: 20s, ip_version: 6}
+        - {id: old6, name: The old website (IPv4 only), profile: tcp_client, peer: old.example.net, port: 443, interval: 20s, ip_version: 6}
+        - {id: pc6, name: A staff PC (refused), profile: tcp_client, peer: "2001:db8:10:10::10", port: 443, interval: 20s, ip_version: 6}
+    interfaces:
+      - {id: eth0, ipv6: dhcpv6}
+  - id: screen2
+    type: endpoint
+    kind: iot
+    tier: 5
+    group: company
+    services:
+      applications:
+        - {id: site6, name: Own website, profile: tcp_client, peer: www.company.example, port: 443, interval: 20s, ip_version: 6}
+    interfaces:
+      - {id: eth0, ipv6: dhcpv6}
+
+links:
+  - {id: l-1, a: "isp:customer", b: "fw:wan", speed: 1G}
+  - {id: l-2, a: "isp:servers", b: "net-sw:p1", speed: 1G}
+  - {id: l-3, a: "ext-dns:eth0", b: "net-sw:p2", speed: 1G}
+  - {id: l-4, a: "ext-news:eth0", b: "net-sw:p3", speed: 1G}
+  - {id: l-5, a: "ext-old:eth0", b: "net-sw:p4", speed: 1G}
+  - {id: l-6, a: "isp:home", b: "visitor:eth0", speed: 1G}
+  - {id: l-7, a: "fw:lan", b: "sw:up", speed: 1G}
+  - {id: l-8, a: "pc1:eth0", b: "sw:p1", speed: 1G}
+  - {id: l-9, a: "pc2:eth0", b: "sw:p2", speed: 1G}
+  - {id: l-10, a: "web:eth0", b: "sw:p3", speed: 1G}
+  - {id: l-11, a: "screen1:eth0", b: "sw:p4", speed: 1G}
+  - {id: l-12, a: "screen2:eth0", b: "sw:p5", speed: 1G}
+
+# pc1 and the screens have no line to a network in the logical view: their
+# addresses are known at runtime only.
+relations:
+  - {id: r-news, protocol: https, label: News, endpoints: [pc1, ext-news], direction: unidirectional}
+
+# One for each family: that one is satisfied says nothing about the other.
+# The addresses of pc1 and the screens are known at runtime only, so the
+# experiment checks those.
+expectations:
+  - {id: own-4, name: Staff reach the own website over IPv4, expect: available, from: pc2/intranet4}
+  - {id: own-6, name: Staff reach the own website over IPv6, expect: available, from: pc2/intranet6}
+  - {id: news-4, name: Staff reach the news over IPv4, expect: available, from: pc2, to: ext-news/web, family: 4}
+  - {id: news-6, name: Staff reach the news over IPv6, expect: available, from: pc2, to: ext-news/web, family: 6}
+  - {id: site-4, name: The website is reachable over IPv4, expect: available, from: visitor, to: 203.0.113.2, service: tcp/443}
+  - {id: site-6, name: The website is reachable over IPv6, expect: available, from: visitor, to: web/site, family: 6}
+  - {id: old-4, name: The old website works over IPv4, expect: available, from: pc2, to: ext-old/web, family: 4}
+  - id: ssh-4
+    name: No SSH from outside over IPv4
+    expect: blocked
+    from: visitor
+    to: 203.0.113.2
+    service: tcp/22
+    enforce: boundary
+    boundary: fw
+  - id: ssh-6
+    name: No SSH from outside over IPv6
+    expect: blocked
+    from: visitor
+    to: web
+    service: tcp/22
+    family: 6
+    enforce: boundary
+    boundary: fw
+  - id: pc-6
+    name: "Nobody outside opens a PC, though its IPv6 address is public"
+    expect: blocked
+    from: visitor
+    to: pc2
+    service: tcp/443
+    family: 6
+    enforce: boundary
+    boundary: fw
+  - id: server-pc-4
+    name: The server can't open a PC over IPv4
+    expect: blocked
+    from: web
+    to: pc2
+    service: tcp/443
+    family: 4
+    enforce: boundary
+    boundary: fw
+  - id: server-pc-6
+    name: The server can't open a PC over IPv6
+    expect: blocked
+    from: web
+    to: pc2
+    service: tcp/443
+    family: 6
+    enforce: boundary
+    boundary: fw
+
+# Who gets which address, and what works with it.
+experiments:
+  - id: both-families
+    name: What each family gives a device
+    duration: 60s
+    settle: 60s
+    actions:
+      - {id: pc-news-4, at: 5s, do: start_app, target: pc1/news4}
+      - {id: pc-news-6, at: 5s, do: start_app, target: pc1/news6}
+      - {id: screen-news-6, at: 5s, do: start_app, target: screen1/news6}
+      - {id: screen-site, at: 5s, do: start_app, target: screen1/site6}
+      - {id: screen-old, at: 5s, do: start_app, target: screen1/old6}
+      - {id: screen-pc, at: 5s, do: start_app, target: screen1/pc6}
+      - {id: outside-to-pc, at: 5s, do: send, target: visitor, to: "2001:db8:10:10::10", service: tcp/443}
+    observe:
+      - {of: address, target: "pc1:eth0", family: ipv4, expect: acquired}
+      - {of: address, target: "pc1:eth0", family: ipv6, expect: acquired}
+      - {of: address, target: "screen1:eth0", family: ipv4, expect: none}
+      - {of: address, target: "screen1:eth0", family: ipv6, expect: acquired}
+      - {of: app, target: pc-news-4, expect: delivered}
+      - {of: app, target: pc-news-6, expect: delivered}
+      - {of: app, target: screen-news-6, expect: delivered}
+      - {of: app, target: screen-site, expect: delivered}
+      - {of: app, target: screen-old, expect: failed}
+      - {of: app, target: screen-pc, expect: failed}
+      - {of: send, target: outside-to-pc, expect: failed}

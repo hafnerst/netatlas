@@ -40,7 +40,8 @@ import { effectiveLinkBps } from '../model/cable-parts';
 import { Model } from '../model/types';
 import { RoutingCtx } from './routing';
 import { Path, Trace, TraceRequest, tracePath } from './trace';
-import { appAddress, egressSource } from './communication';
+import { appAddress, egressSource, undecidedOn } from './communication';
+import { refusedAtEnd } from './demand-service';
 import { parseAddress } from '../model/ip';
 
 export interface CapDemand {
@@ -51,6 +52,8 @@ export interface CapDemand {
   bps: number;
   /** where it is stated */
   source: 'demand' | 'application';
+  /** a demand's service: the rules on its way decide it by this (none: no rule is asked) */
+  service?: string;
   ref: string;
   /** what it assumes (an answer size its responder does not state) */
   note?: string;
@@ -92,6 +95,8 @@ export interface ResourceLoad {
 export interface DemandResult {
   demand: CapDemand;
   connectivity: 'retained' | 'lost' | 'unknown';
+  /** it arrives, but the rules on its way could not decide its stated service (then connectivity is 'unknown') */
+  undecided?: true;
   verdict: CapVerdict | 'not-applicable';
   /** the resource that decides it (the tightest), in words */
   text: string;
@@ -115,7 +120,7 @@ export { bpsText };
 /** The traffic the model states (see the module comment), sorted by id. */
 export function capacityDemands(model: Model): CapDemand[] {
   const out: CapDemand[] = [];
-  for (const d of model.demands) out.push({ id: 'demand:' + d.id, label: d.label || d.id, from: d.source, to: d.destination, bps: d.bps, source: 'demand', ref: 'demand:' + d.id });
+  for (const d of model.demands) out.push({ id: 'demand:' + d.id, label: d.label || d.id, from: d.source, to: d.destination, bps: d.bps, source: 'demand', ref: 'demand:' + d.id, ...(d.service ? { service: d.service } : {}) });
   for (const dev of model.devices) {
     for (const a of dev.applications || []) {
       const p = appProfile(a.profile);
@@ -197,7 +202,7 @@ function responder(model: Model, a: AppInstance, transport: string): { app?: App
  * address the requests left from), in the state traced.
  */
 function demandRequest(model: Model, d: CapDemand, ctx: RoutingCtx): TraceRequest {
-  if (!d.app) return { from: d.from, to: d.to };
+  if (!d.app) return d.service ? { from: d.from, to: d.to, service: d.service } : { from: d.from, to: d.to };
   const x = d.app;
   // (a listener bound to an interface without an address of the family now — down under a failure: that interface, which the
   // tracer then says has none; never the device's other address)
@@ -306,10 +311,12 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
   if (!demands.length) return { evaluated: false, demands: [], loads: [], text: 'Capacity is not evaluated: the model states no traffic (no demands, no application with an interval)', assumptions };
   const linkUp = (id: string): boolean => !ctx.linkUp || ctx.linkUp(id);
   const loads = new Map<string, ResourceLoad>();
-  const perDemand: Array<{ d: CapDemand; trace: Trace; reached: Path[]; resources: CapResource[]; keys: string[] }> = [];
+  const perDemand: Array<{ d: CapDemand; trace: Trace; reached: Path[]; refused?: string; resources: CapResource[]; keys: string[] }> = [];
   for (const d of demands) {
     const t = tracePath(model, demandRequest(model, d, ctx), ctx);
-    const reached = t.error ? [] : t.paths.filter((p) => p.end.kind === 'reached' || p.end.kind === 'delivered');
+    const arrived = t.error ? [] : t.paths.filter((p) => p.end.kind === 'reached' || p.end.kind === 'delivered');
+    const refusal = (p: Path): string | null => (d.source === 'demand' ? refusedAtEnd(model, p, d.service) : null);
+    const reached = arrived.filter((p) => !refusal(p));
     const seenAny = new Map<string, CapResource>();
     reached.forEach((p) => {
       const rs = new Map<string, CapResource>();
@@ -329,18 +336,21 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
         }
       }
     });
-    perDemand.push({ d, trace: t, reached, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
+    perDemand.push({ d, trace: t, reached, refused: arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
   }
   for (const ld of loads.values()) {
     const c = ld.resource.capacity;
     ld.verdict = c === null ? 'unknown' : ld.worst <= c ? 'fits' : ld.equal > c ? 'exceeds' : 'distribution';
   }
   const rank: CapVerdict[] = ['exceeds', 'distribution', 'unknown', 'fits'];
-  const results: DemandResult[] = perDemand.map(({ d, trace, reached, resources, keys }) => {
+  const results: DemandResult[] = perDemand.map(({ d, trace, reached, refused, resources, keys }) => {
     if (trace.error || !reached.length) {
       const stopped = trace.paths.some((p) => p.end.kind === 'stopped');
-      return { demand: d, connectivity: trace.error && !stopped ? 'unknown' : 'lost', verdict: 'not-applicable', text: trace.error ? trace.error : 'no evaluated path reaches the destination: the demand is not carried', paths: 0 };
+      return { demand: d, connectivity: trace.error && !stopped ? 'unknown' : 'lost', verdict: 'not-applicable', text: trace.error ? trace.error : refused ? refused : 'no evaluated path reaches the destination: the demand is not carried', paths: 0 };
     }
+    // (a stated service the rules can't decide — a policy not stated, a row by the source port: arriving is not being permitted)
+    const undecided = d.source === 'demand' && d.service ? undecidedOn(trace) : [];
+    if (undecided.length) return { demand: d, connectivity: 'unknown', undecided: true, verdict: 'not-applicable', text: `not decided whether the rules let it pass: ${undecided.join('; ')}`, paths: 0 };
     const own = keys.map((k) => loads.get(k) as ResourceLoad);
     own.sort((a, b) => rank.indexOf(a.verdict) - rank.indexOf(b.verdict) || (b.worst / (b.resource.capacity || Infinity)) - (a.worst / (a.resource.capacity || Infinity)));
     const top = own[0];
@@ -360,8 +370,9 @@ export function capacityAnalysis(model: Model, ctx: RoutingCtx = {}): CapacityRe
   });
   const n = (v: string): number => results.filter((x) => x.verdict === v).length;
   // (not carried: no path reaches, or it can't be traced at all, an end down)
-  const lost = results.filter((x) => x.connectivity !== 'retained').length;
-  const text = `${results.length} demand${results.length === 1 ? '' : 's'}: ${n('fits')} fit${n('exceeds') ? `, ${n('exceeds')} exceed${n('exceeds') === 1 ? 's' : ''} the capacity` : ''}${n('distribution') ? `, ${n('distribution')} depend${n('distribution') === 1 ? 's' : ''} on the distribution` : ''}${n('unknown') ? `, ${n('unknown')} with insufficient information` : ''}${lost ? `, ${lost} not carried` : ''}`;
+  const lost = results.filter((x) => x.connectivity !== 'retained' && !x.undecided).length;
+  const open = results.filter((x) => x.undecided).length;
+  const text = `${results.length} demand${results.length === 1 ? '' : 's'}: ${n('fits')} fit${n('exceeds') ? `, ${n('exceeds')} exceed${n('exceeds') === 1 ? 's' : ''} the capacity` : ''}${n('distribution') ? `, ${n('distribution')} depend${n('distribution') === 1 ? 's' : ''} on the distribution` : ''}${n('unknown') ? `, ${n('unknown')} with insufficient information` : ''}${lost ? `, ${lost} not carried` : ''}${open ? `, ${open} not decided by the rules` : ''}`;
   return { evaluated: true, demands: results, loads: Array.from(loads.values()).sort((a, b) => rank.indexOf(a.verdict) - rank.indexOf(b.verdict) || (a.resource.id < b.resource.id ? -1 : 1)), text, assumptions };
 }
 
@@ -379,7 +390,8 @@ export function compareCapacity(before: CapacityResult, after: CapacityResult): 
     const b = before.demands.find((x) => x.demand.id === a.demand.id);
     if (!b) continue;
     let change: CapacityChange['change'] = 'unchanged';
-    if (a.connectivity !== 'retained' && b.connectivity === 'retained') change = 'lost';
+    if (a.undecided && !b.undecided) change = 'unknown';
+    else if (a.connectivity !== 'retained' && !a.undecided && (b.connectivity === 'retained' || b.undecided)) change = 'lost';
     else if (a.verdict === 'exceeds' && b.verdict !== 'exceeds') change = 'overload';
     else if (a.verdict === 'distribution' && b.verdict === 'fits') change = 'distribution';
     else if (a.verdict === 'unknown' && b.verdict !== 'unknown') change = 'unknown';
