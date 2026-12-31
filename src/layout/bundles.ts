@@ -249,6 +249,12 @@ function joinedBy(model: Model, id: string): string[] {
 }
 
 /**
+ * So many tunnels of others are drawn around one, no more: each makes the way longer and the tube wider, and a chain of
+ * a hundred would take minutes. A real network has two or three.
+ */
+const DEEPEST = 6;
+
+/**
  * The relations carried over a tunnel that two other devices end, each with
  * that tunnel (the smallest id if it names several). Which gateway is on
  * which side is read from the rest of `over` (the cables and networks that
@@ -281,25 +287,27 @@ function waysThrough(model: Model, pairs: Map<string, Relation[]>): { ways: Map<
       return;
     }
   });
-  // a tunnel inside itself, by way of others: none of them is nested
+  // a tunnel inside itself, by way of others: none of them is nested; nor is one inside more than DEEPEST others
   const up = (id: string): string[] => {
     const e = byId.get(id) as { rel: Relation; key: string };
     const w = ways.get(id);
     return (w ? [w.carrier.id] : []).concat(e.rel.over.filter((o) => byId.has(o) && (byId.get(o) as { key: string }).key === e.key));
   };
-  const rings: string[] = [];
+  const apart: string[] = [];
   ways.forEach((_w, id) => {
     const seen = new Set<string>();
     const queue = up(id);
-    while (queue.length) {
+    let through = 1;
+    while (queue.length && through <= DEEPEST) {
       const x = queue.pop() as string;
       if (seen.has(x)) continue;
       seen.add(x);
+      if (ways.has(x)) through++;
       queue.push(...up(x));
     }
-    if (seen.has(id)) rings.push(id);
+    if (seen.has(id) || through > DEEPEST) apart.push(id);
   });
-  for (const id of rings) {
+  for (const id of apart) {
     unclear.set(id, (ways.get(id) as Way).carrier);
     ways.delete(id);
   }

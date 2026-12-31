@@ -8,6 +8,7 @@ import { load, model, validate } from './helpers.mjs';
 
 const { Session } = load('diagram/session.js');
 const { STRATEGIES, STRATEGY_ROUTING, strategyPositions } = load('layout/strategies.js');
+const { buildBundles } = load('layout/bundles.js');
 const { layoutInput } = load('layout/input.js');
 const { drawioModelFile } = load('diagram/drawio.js');
 
@@ -168,6 +169,29 @@ test('IPsec through another pair of gateways: GRE in IPsec in IPsec', () => {
     assert.equal(p.labels.filter(([r]) => r.startsWith('relation:')).length, 1, st);
     assert.match(p.labels.find(([r]) => r === 'relation:out')[1], /IPsec.*› IPsec.*› GRE.*› OSPF/, st);
   }
+});
+
+test('a long chain of tunnels inside each other is drawn nested to a limit, the rest between their own devices: it stays fast', () => {
+  const chain = (n) => {
+    let d = '';
+    let l = '';
+    let r = '';
+    for (let k = 0; k < n; k++) {
+      for (const s of ['a', 'b']) d += `  - {id: ${s}${k}, type: router, interfaces: [e, f], logical_interfaces: [{id: t, type: tunnel}]}\n`;
+      if (k + 1 < n) for (const s of ['a', 'b']) l += `  - {id: l${s}${k}, a: "${s}${k}:e", b: "${s}${k + 1}:f"}\n`;
+      r += `  - {id: t${k}, protocol: ipsec, endpoints: ["a${k}:t", "b${k}:t"]${k + 1 < n ? `, over: [la${k}, t${k + 1}, lb${k}]` : ''}}\n`;
+    }
+    return model(`netatlas: 1\ntitle: t\ndevices:\n${d}links:\n${l}relations:\n${r}`);
+  };
+  const nested = (m) => buildBundles(m, m.relations).flatMap((b) => b.strands.filter((s) => s.through).map((s) => s.lanes[0].rel.id)).sort();
+  assert.deepEqual(nested(chain(7)), ['t0', 't1', 't2', 't3', 't4', 't5'], 'six around the innermost');
+  assert.deepEqual(nested(chain(9)), ['t2', 't3', 't4', 't5', 't6', 't7'], 'deeper ones are drawn on their own');
+  // (the cost grows with the file, not with the depth: 85 s without the limit)
+  const m = chain(100);
+  const t = Date.now();
+  const p = parts(drawn(m).root);
+  assert.equal(p.lines.size, 100, 'every tunnel is drawn');
+  assert.ok(Date.now() - t < 10000, `${Date.now() - t} ms`);
 });
 
 test('without the tunnel around it, it is drawn between its own devices, and its label says what it is carried over', () => {
