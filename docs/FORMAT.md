@@ -4407,7 +4407,7 @@ The exact rules:
 | `protocol` | yes | **Any** name (case-insensitive). Built-in names get a default category and colour (list below). |
 | `category` | | Overrides the protocol's category. One of `tunnel`, `adjacency`, `overlay`, `redundancy`, `service`, `other`. |
 | `endpoints` | yes | Two or more endpoint references. With 3+ distinct devices the relation is drawn as a hub with spokes (e.g. an OSPF area, a VXLAN VNI, DMVPN). |
-| `over` | | Id, or list of ids, of the **links, relations or networks this relation is carried over** (its underlay: what it depends on). This is how GRE-over-IPsec, OSPF-over-GRE, a tunnel over specific internet uplinks, LACP over member cables, or VRRP and OSPF on a LAN segment (`over: net-users`) is expressed. Nothing is assumed when it is left out. Cycles are rejected. |
+| `over` | | Id, or list of ids, of the **links, relations or networks this relation is carried over** (its underlay: what it depends on). This is how GRE-over-IPsec, OSPF-over-GRE, a tunnel over specific internet uplinks, LACP over member cables, or VRRP and OSPF on a LAN segment (`over: net-users`) is expressed. It may also name a tunnel that **other devices on the way** end ([below](#a-tunnel-that-other-devices-end)). Nothing is assumed when it is left out. Cycles are rejected. |
 | `direction` | | `bidirectional` (the default when the key is left out) or `unidirectional`: the relation flows one way, **from the first endpoint to the last**, and is drawn with an arrow at the last endpoint's device (e.g. syslog, replication). The order of the endpoints then carries meaning. A multipoint relation (3+ devices, drawn as a hub) gets no arrow. Any other value is an error. |
 | `label`, `description` | | |
 | `doc` | | Its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one |
@@ -4516,6 +4516,28 @@ layer's ends, the path MTU and the tunnel-MTU check size each layer with its
 own family, and the simulation sends each header between its ends. A
 relation whose endpoints name no interface (or a tunnel interface) rides the
 tunnel's own ends.
+
+#### A tunnel that other devices end
+
+GRE between two routers can go through the IPsec tunnel of the VPN gateways in
+front of them. `over` then names that tunnel and the cables (or networks) that
+lead from the routers to its ends:
+
+```yaml
+- {id: ipsec-sites, protocol: ipsec, endpoints: ["gw-a:st0", "gw-b:st0"], over: [wan-a, wan-b]}
+- {id: gre-sites, protocol: gre, endpoints: ["rtr-a:tun0", "rtr-b:tun0"], over: [rtr-a-gw, ipsec-sites, rtr-b-gw]}
+```
+
+Such a tunnel is part of the way, not a layer that the routers put on: they send
+plain GRE, and the gateways put it into IPsec, by their own routes and rules.
+Trace path, the path MTU and the simulation decide it so. What the relation
+depends on is the same as for any other `over`: with `ipsec-sites` down,
+`gre-sites` is down.
+
+The tunnel must lie between the relation's devices. It is a warning when the
+rest of the list does not lead from each of them to an end of it, or when the
+cables and networks in the list join the devices without it. A tunnel that
+only some of the relation's devices end is a warning as well.
 
 ### `protocols`: defining new protocols
 
