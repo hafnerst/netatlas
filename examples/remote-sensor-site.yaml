@@ -117,6 +117,7 @@ devices:
     label: ext-time2 (NTS)
     type: server
     group: internet
+    port_sides: [left, right]
     dns_names:
       - {name: time2.example.net, interfaces: [eth0]}
     services:
