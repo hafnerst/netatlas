@@ -298,11 +298,13 @@ export function renderReview(h: ReviewHost): HTMLElement {
     const names = effect.moved.slice(0, 8).join(', ') + (effect.moved.length > 8 ? ` and ${effect.moved.length - 8} more` : '');
     line(`${choices.fileOrder ? '' : 'If ticked: '}${plural(effect.moved.length, 'rule')} ${effect.moved.length === 1 ? 'moves' : 'move'} (${names}). ${rule}`);
     if (!effect.turned.length) return line(effect.complete ? 'The first matching rule decides: no two rules that change places can match the same traffic and decide it differently.' : 'The first matching rule decides: too many pairs to compare them all — check the order before Apply.');
-    line('The first matching rule decides. These may now decide the same traffic differently:');
+    // (the line that matters most here: a warning, not one more hint)
+    const said = el(d, 'div', { class: 'rs-problem-text' }, ['The first matching rule decides. These may now decide the same traffic differently:']);
     const list = el(d, 'ul', {});
     for (const t of effect.turned.slice(0, 5)) list.appendChild(el(d, 'li', {}, [`${t.first} comes before ${t.second}`]));
-    orderText.appendChild(list);
-    if (effect.turned.length > 5 || !effect.complete) line('… and possibly more pairs.');
+    said.appendChild(list);
+    if (effect.turned.length > 5 || !effect.complete) said.appendChild(d.createTextNode('… and possibly more pairs.'));
+    orderText.appendChild(el(d, 'div', { class: 'rs-problem rs-problem-warn rs-rv-turned' }, [icon(d, 'warning'), said]));
   };
 
   const drawFoot = (): void => {

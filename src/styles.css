@@ -3167,6 +3167,8 @@ dialog#modal.ruleset-dialog h2 { position: absolute; width: 1px; height: 1px; ma
 .rs-problem.rs-problem-warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
 .rs-problem.rs-problem-warn > .icon-svg { color: var(--warn); }
 .rs-problem-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.rs-problem.rs-rv-turned { align-items: flex-start; }
+.rs-rv-turned ul { margin: 2px 0; padding-left: 18px; }
 .rs-problem button { flex: none; }
 .rs-keys { margin: 0; font-size: 12px; color: var(--text); }
 /* the row menu's danger entry */
