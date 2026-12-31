@@ -25,6 +25,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * **Failure domains have a switch.** On / off lists the model's failure domains
   (a rack, a room, shared power) at the top; one switch turns all members of a
   domain off or on.
+* The diagram works by keyboard. `Tab` or `F6` brings a ring onto an object; the arrow keys take it to the nearest box, group title,
+  cable or relation, `Page Down` / `Page Up` through all of them. `Enter` does what a click does, `Shift+F10` opens the menu,
+  `Ctrl` + an arrow key moves the object, `Esc` takes the ring away. A screen reader hears each object's name, type and state.
 * The settings that the two ends of an IPsec or WireGuard tunnel write are
   compared: IKE version, ciphers, DH group, PFS, authentication, identities,
   subnets, and WireGuard's ports. If they can't agree, the new check

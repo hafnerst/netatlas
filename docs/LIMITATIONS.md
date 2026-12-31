@@ -1666,9 +1666,11 @@ dependencies, to each device's configuration export and to the findings.
   the simulation panel's controls fit.
 * **Themes:** Dark and Light; the operating system's setting is not
   followed. A modal dialog blocks the page behind it.
-* **Keyboard access:** forms and panels are keyboard-operable; diagram
-  elements aren't individually focusable. The command palette's `Ctrl+K` /
-  `Cmd+K` is taken from the browser while NetAtlas has the focus.
+* **Keyboard access:** forms, panels and the objects of the diagram are keyboard-operable. In the diagram the keys reach boxes, group
+  titles, cables, relations and interconnects; single ports, the rows inside a box, documentation icons and the packets of a
+  simulation are not reached there (the forms, the Objects list and the event log hold them). A selection rectangle and moving a
+  port to another edge need the pointer; the form sets the edge. It was not tested with a screen reader. The command palette's
+  `Ctrl+K` / `Cmd+K` is taken from the browser while NetAtlas has the focus.
 
 ## Browsers and files
 
