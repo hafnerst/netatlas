@@ -608,7 +608,7 @@ button.ref:hover { text-decoration: underline; }
 /* seen from far away (ui/far-view.ts): the name and the icon of each box; what could not be read is hidden */
 .far-name { pointer-events: none; }
 .far-text { font-weight: 600; }
-svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .group-kind { visibility: hidden; }
+svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .layer-auto-labels, svg.far .group-kind { visibility: hidden; }
 .dev-sub { font-size: 10.5px; fill: var(--muted) !important; }
 /* a switch's layer: "L2" / "L3" in a framed badge over the icon's corner (text and frame, not colour) */
 .dev-badge rect { fill: var(--panel); stroke: var(--text); stroke-width: 1; }
@@ -23681,7 +23681,7 @@ return walkOn(w, w2, { ...at, forward: fwd, note: `DNAT at ${at.device} (${fwd.r
 }
 if (decision.kind === 'local') {
 if (w.outer && w.destDev !== undefined && at.device !== w.destDev && (0, nat_1.natOf)(model, at.device))
-return stop('not-translated', `${w.destText} is ${at.device}'s own address, and ${at.device} neither translated a packet of ${w.destDev} to it nor forwards the tunnel's port to ${w.destDev}: it takes the packet itself`);
+return stop('tunnel-nat', `${w.destText} is ${at.device}'s own address, and no translation or port forward of ${at.device} leads to ${w.destDev}`);
 if (w.destDev !== undefined && at.device !== w.destDev && !w.dnat)
 return stop('other-device', `${at.device} has ${w.destText} too: this path reaches ${at.device}, not ${w.destDev}`);
 if (w.answer && w.answer.forwards.length) {
@@ -23785,7 +23785,7 @@ return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, r
 const leased = leasedPort(w, at.device, at.vrf, w.dest.version);
 const waits = leased ? decision.unusable.find((x) => x.reason === 'unresolved' && x.entry.via && x.entry.iface === undefined) : undefined;
 if (waits && waits.entry.via) {
-const r = end('runtime-route', `whether ${at.device} reaches the next hop ${(0, ipmath_1.formatAddr)(waits.entry.via)} of its route to ${(0, ipmath_1.prefixText)(waits.entry.net)} depends on the network ${leased} gets at runtime: a simulation or its snapshot knows it, the model alone doesn’t`);
+const r = end('runtime-route', `whether ${at.device} reaches the next hop ${(0, ipmath_1.formatAddr)(waits.entry.via)} of its route to ${(0, ipmath_1.prefixText)(waits.entry.net)} depends on the address ${leased} gets at runtime: only a simulation or its snapshot knows it`);
 if (waits.entry.route)
 r[0].hops[r[0].hops.length - 1].via.route = (0, routing_1.routeRef)(waits.entry.route);
 return r;
@@ -23811,7 +23811,7 @@ const ppp = w.dest.version === 4 && !w.ctx.leases ? pppoePort(model, at.device, 
 if (ppp)
 return end('runtime-route', `the default route of ${at.device} comes with the PPPoE session of ${ppp}: a simulation or its snapshot knows it, the model alone doesn’t`);
 if (leased)
-return end('runtime-route', `${at.device} has no written route to ${w.destText}, and ${leased} takes its address at runtime, with it perhaps a default route: a simulation or its snapshot knows it, the model alone doesn’t`);
+return end('runtime-route', `${at.device} has no written route to ${w.destText}, and ${leased} gets its address at runtime, perhaps with a default route: only a simulation or its snapshot knows it`);
 return end('no-route', `no route to ${w.destText} in ${(0, routing_1.vrfName)(at.vrf)} of ${at.device}`);
 }
 function routingVrf(model, m) {
@@ -25007,7 +25007,7 @@ const declared = !!rel && declaredUnderlay(model, rel).links.length > 0;
 const variants = [];
 for (const p of paths) {
 const v = { layers, links: [], devices: [], networks: [], relations: [], underlay: p };
-if (p.end.kind === 'stopped' && (p.end.reason === 'denied' || p.end.reason === 'not-translated' || !declared || p.hops.length > 1)) {
+if (p.end.kind === 'stopped' && (p.end.reason === 'denied' || p.end.reason === 'tunnel-nat' || !declared || p.hops.length > 1)) {
 v.stop = { reason: p.end.reason, detail: `the tunnel's outer packet (${inner.srcText || '?'} → ${(0, ipmath_1.formatAddr)(to)}) ${p.end.reason === 'denied' ? 'is denied' : `does not get from ${device} to ${farDevice}`}: ${p.end.detail}` };
 variants.push(v);
 }
@@ -25197,7 +25197,7 @@ if (!there.length && denied && denied.end.kind === 'stopped' && !(own && from ==
 res.stop = { reason: 'denied', detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) is denied: ${denied.end.detail}` };
 res.path = denied;
 }
-const lost = paths.find((p) => p.end.kind === 'stopped' && (elsewhere || p.end.reason === 'not-translated'));
+const lost = paths.find((p) => p.end.kind === 'stopped' && (elsewhere || p.end.reason === 'tunnel-nat'));
 if (!there.length && !denied && lost && lost.end.kind === 'stopped' && !(own && from === first && first === device)) {
 res.stop = { reason: lost.end.reason, detail: `the tunnel ${r.id} does not come up: ${first} opens it, and ${from === first ? 'its first packet' : `the answer of ${from}`} (${flowText(f)}, ${o.srcText || '?'} → ${o.destText}) does not get to ${to}: ${lost.end.detail}` };
 res.path = lost;
@@ -25211,7 +25211,7 @@ res.partly = { layers, links: [], devices: [], networks: [], relations: [], unde
 res.undecided = undecidedOn(there, res.undecided);
 if (from === first) {
 const nat = translationsOn(there[0])[0];
-const roams = ['wireguard', 'openvpn'].indexOf((0, protocols_1.protocolBase)(model.protocols, r.protocol)) >= 0;
+const roams = (0, relation_profile_1.followsPeer)((0, protocols_1.protocolBase)(model.protocols, r.protocol));
 seen = (nat && (0, ip_1.parseAddress)(nat.address)) || o.src;
 if (!own || roams)
 heard = seen;
@@ -25325,6 +25325,7 @@ return c;
 }
 exports.STOP_LABEL = {
 'not-translated': 'the answer is not translated back',
+'tunnel-nat': 'a NAT on the way stops the tunnel',
 'no-route': 'no route',
 unresolved: 'next hop can’t be resolved',
 'no-adjacency': 'missing adjacency',
@@ -25649,7 +25650,7 @@ const protos = w.svc ? [w.svc.proto] : w.outer ? ['other'] : ['tcp', 'udp'];
 const rule = protos.map((p) => (0, nat_1.snatFor)(nat, inIface, outIface, w.src, p, w.dest)).find((r) => !!r);
 const open = !rule || rule.gaps.length ? protos.map((p) => (0, nat_1.natOpen)(nat, inIface, outIface, w.src, p, w.dest)).find((x) => !!x) : undefined;
 if (open) {
-hop.natOpen = `whether ${dev.id} translates the source ${(0, ipmath_1.formatAddr)(w.src)} is not known, ${open}; it is followed untranslated, as the simulation sends it`;
+hop.natOpen = `whether ${dev.id} translates the source ${(0, ipmath_1.formatAddr)(w.src)} is not known: ${open}. The trace goes on without a translation, as the simulation does`;
 if (!rule)
 hop.notes.push(`NAT not simulated: ${hop.natOpen}`);
 }
@@ -28803,7 +28804,7 @@ if (nat.state === 'off' || src.version !== 4)
 return null;
 const decides = snatFor(nat, inIface, outIface, src, proto, dst);
 if (decides)
-return decides.gaps.length ? `its NAT row ${decides.id} can't be evaluated: ${decides.gaps.join('; ')}` : null;
+return decides.gaps.length ? `its NAT row ${decides.id} can't be evaluated (${decides.gaps.join('; ')})` : null;
 const r = nat.rules.find((x) => x.type === 'SNAT' &&
 (nat.state === 'unstated' || x.gaps.length > 0) &&
 (x.iface === undefined || x.iface === inIface) &&
@@ -28812,7 +28813,7 @@ const r = nat.rules.find((x) => x.type === 'SNAT' &&
 (x.natIp ? (0, ipmath_1.compareAddr)(x.natIp, src) === 0 : !x.natNet || (0, ipmath_1.inPrefix)((0, ipmath_1.networkOf)(x.natNet), src)));
 if (!r)
 return null;
-return r.gaps.length ? `its NAT row ${r.id} can't be evaluated: ${r.gaps.join('; ')}` : `its NAT service does not say whether it is on (row ${r.id})`;
+return r.gaps.length ? `its NAT row ${r.id} can't be evaluated (${r.gaps.join('; ')})` : `the model does not say whether its NAT is on (row ${r.id})`;
 }
 function dnatMeant(nat, dst) {
 return nat.rules.some((r) => r.type === 'DNAT' && !!r.natIp && (0, ipmath_1.compareAddr)(r.natIp, dst) === 0 && (nat.state !== 'on' || r.gaps.length > 0));
@@ -31096,6 +31097,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.UPSTREAM_ATTR = exports.SERVICE_PROTO_ATTR = void 0;
 exports.serviceProtoOf = serviceProtoOf;
 exports.upstreamOf = upstreamOf;
+exports.followsPeer = followsPeer;
 exports.relationProfile = relationProfile;
 exports.profileTransport = profileTransport;
 exports.ownServers = ownServers;
@@ -31121,6 +31123,9 @@ const ALIAS_PROTO = { ipfix: 'UDP 4739', sflow: 'UDP 6343', tacacs: 'TCP 49', 't
 function aliasProto(m, r, base) {
 const key = r.protocol.trim().toLowerCase();
 return key !== base && !m.protocols.has(key) ? ALIAS_PROTO[key] : undefined;
+}
+function followsPeer(base) {
+return base === 'wireguard' || base === 'openvpn' || base === 'l2tp';
 }
 function relationProfile(m, r) {
 const base = (0, protocols_1.protocolBase)(m.protocols, r.protocol);
@@ -31236,6 +31241,7 @@ return p.allowed.some(fits) ? '' : `${p.device} does not allow ${(0, ipmath_1.fo
 __defs["analysis/tunnel-opener"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.respondField = respondField;
 exports.ikeOpener = ikeOpener;
 const ip_1 = __req("model/ip");
 const types_1 = __req("model/types");
@@ -31261,6 +31267,13 @@ const d = model.index.devices.get(dev);
 const o = model.index.devices.get(other);
 const peers = d && o ? peersFor(d, r, o) : [];
 return peers.length > 0 && peers.every((p) => p.get('initiate') === 'respond');
+}
+function respondField(model, r, dev, other) {
+const d = model.index.devices.get(dev);
+const o = model.index.devices.get(other);
+const set = d && d.vpn ? (0, vpn_params_1.vpnParamSets)(d.vpn).find((s) => s.block === 'ipsec') : undefined;
+const p = d && o ? peersFor(d, r, o).find((x) => x.get('initiate') === 'respond') : undefined;
+return set && p ? `services.vpn.ipsec.peers[${set.peers.indexOf(p)}].initiate` : null;
 }
 function ikeOpener(model, r, a, b) {
 const devs = (0, types_1.relationDevices)(r);
@@ -49386,8 +49399,10 @@ const capabilities_1 = __req("model/capabilities");
 const ip_1 = __req("model/ip");
 const types_1 = __req("model/types");
 const ipmath_1 = __req("analysis/ipmath");
+const relation_profile_1 = __req("analysis/relation-profile");
 const routing_1 = __req("analysis/routing");
 const trace_1 = __req("analysis/trace");
+const tunnel_opener_1 = __req("analysis/tunnel-opener");
 function gatewayOn(model, dev, version, ctx) {
 const nets = (0, routing_1.connectedIn)(model, dev, ctx).filter((c) => c.addr.version === version);
 const found = [];
@@ -49400,15 +49415,29 @@ found.push({ device: d.id, addr: c.addr });
 }
 return found.length === 1 ? { device: found[0].device, address: (0, ipmath_1.formatAddr)(found[0].addr) } : null;
 }
-function natRemedy(device, way) {
-return { way, text: `Complete ${device}’s NAT row, or switch its NAT on or off, so that it is known whether it translates this traffic`, at: { ref: 'device:' + device } };
+function natRemedy(device, open, way) {
+const row = /its NAT row (\S+) can't be evaluated/.exec(open);
+return { way, text: row ? `Complete the row ${row[1]} of ${device}’s NAT rules` : `Turn ${device}’s NAT on or off: the model does not say which`, at: { ref: 'device:' + device, field: 'nat' } };
+}
+function tunnelNat(model, hop, detail) {
+const m = /no translation or port forward of (\S+) leads to (\S+)$/.exec(detail);
+const rel = hop.relations.length ? model.index.relations.get(hop.relations[hop.relations.length - 1]) : undefined;
+if (!m || !rel)
+return null;
+const [nat, inside] = [m[1], m[2]];
+const other = (0, types_1.relationDevices)(rel).find((d) => d !== inside);
+const ike = (0, relation_profile_1.relationProfile)(model, rel).behaviour === 'ike';
+const opener = other === undefined ? undefined : ike ? (0, tunnel_opener_1.ikeOpener)(model, rel, inside, other) : (0, types_1.relationDevices)(rel)[0];
+if (opener === inside)
+return { text: `Start the traffic at ${inside}’s side, or add a port forward for the tunnel’s packets to ${inside} at ${nat}`, ref: 'device:' + nat };
+return { text: `Let ${inside} open the tunnel from behind the NAT: name it as the first end of ${rel.id}${ike ? ', and don’t set it to wait for the peer' : ''}. Or add a port forward for the tunnel’s packets to ${inside} at ${nat}`, ref: 'relation:' + rel.id };
 }
 function ofPath(model, p, dest, way, ctx) {
 const e = p.end;
 const last = p.hops[p.hops.length - 1];
 const r = (text, ref, field) => ({ way, text, at: field !== undefined ? { ref, field } : { ref } });
 if (e.kind === 'reached' && e.unsure && e.unsure.ref.indexOf('device:') === 0)
-return natRemedy(e.unsure.ref.slice(7), way);
+return natRemedy(e.unsure.ref.slice(7), e.unsure.text, way);
 if (e.kind === 'reached')
 return e.unsure ? r(e.unsure.text.indexOf('has no cable') >= 0 ? `${e.unsure.ref.slice(6)} has no cable: connect it` : `${e.unsure.ref.slice(6)} has no address in the model: give it one, or trace in a simulation snapshot, which knows the address it got`, e.unsure.ref, e.unsure.text.indexOf('has no cable') >= 0 ? undefined : 'ip') : null;
 if (e.kind !== 'stopped' || !last)
@@ -49446,18 +49475,23 @@ if ((last.nat === 'dnat' && !last.forward) || /publishes/.test(e.detail))
 return r(`Publish the port, or ask for one that ${dev.id} publishes`, 'device:' + dev.id);
 return r(`${dev.id} does not route: use a router as the next hop${before ? ` of ${before.device}` : ''}`, before && before.via.route ? before.via.route : 'device:' + (before ? before.device : dev.id), before && before.via.route ? 'via' : 'routes');
 }
-case 'down':
-if (/\(initiate: respond\)$/.test(e.detail))
-return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + dev.id);
+case 'down': {
+const wait = /the tunnel (\S+) does not come up: (\S+) and (\S+) both wait for the other/.exec(e.detail);
+const rel = wait ? model.index.relations.get(wait[1]) : undefined;
+if (wait && rel)
+return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + wait[2], (0, tunnel_opener_1.respondField)(model, rel, wait[2], wait[3]) || undefined);
 return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
+}
 case 'denied':
 return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
 case 'runtime-route':
 return r(`Trace in a simulation snapshot: it knows the address and the routes ${dev.id} gets at runtime`, 'device:' + dev.id);
 case 'not-translated':
-if (last.why && last.why.tunnel)
-return r(`Let the end behind the NAT open the tunnel (its relation's first end does, or for IPsec the one that is not set to wait for the peer), or forward the tunnel's port to it there`, last.relations.length ? 'relation:' + last.relations[last.relations.length - 1] : 'device:' + dev.id);
 return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
+case 'tunnel-nat': {
+const t = tunnelNat(model, last, e.detail);
+return t ? r(t.text, t.ref, t.ref.indexOf('device:') === 0 ? 'nat' : undefined) : null;
+}
 case 'other-device':
 return r(`Give ${dest} to one device only, or keep the two in separate VRFs on every router on the way`, 'device:' + dev.id);
 }
@@ -49471,7 +49505,7 @@ const r = ofPath(model, p, fwd ? fwd.to : t.dest ? t.dest.address : t.request.to
 if (r && !out.some((x) => x.text === r.text && x.at.ref === r.at.ref))
 out.push(r);
 const open = p.end.kind === 'reached' ? undefined : p.hops.find((h) => h.natOpen);
-const n = open ? natRemedy(open.device, way) : null;
+const n = open ? natRemedy(open.device, open.natOpen || '', way) : null;
 if (n && !out.some((x) => x.text === n.text))
 out.push(n);
 }
@@ -63888,6 +63922,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.evaluateExpectation = evaluateExpectation;
 exports.evaluateExpectations = evaluateExpectations;
 exports.sharedStops = sharedStops;
+const sentence_1 = __req("model/sentence");
 const communication_1 = __req("analysis/communication");
 const failure_1 = __req("analysis/failure");
 const result_1 = __req("analysis/result");
@@ -63993,7 +64028,7 @@ if (e.expect === 'blocked')
 return blockedVerdict(out, c, e);
 out.verdict = toExpect(c.verdict);
 const why = c.headline.replace(/^(Indeterminate|Partially reachable|Beyond modeled scope): /, '');
-out.reason = c.verdict === 'partial' ? `Not all evaluated paths reach: ${why}` : c.verdict === 'beyond' ? `The path leaves the modeled architecture: ${why}` : why.charAt(0).toUpperCase() + why.slice(1);
+out.reason = c.verdict === 'partial' ? `Not all evaluated paths reach: ${why}` : c.verdict === 'beyond' ? `The path leaves the modeled architecture: ${why}` : (0, sentence_1.asSentence)(why, out.refs.concat([e.from, e.to].map((x) => 'device:' + String(x || '').split(/[:/]/)[0])));
 return out;
 }
 function endUnavailable(model, e, ctx, devDown) {
@@ -64161,6 +64196,22 @@ m.set(k, { device: r.stop.device, reason: r.stop.reason, detail: r.stop.detail, 
 m.get(k).ids.push(r.id);
 }
 return Array.from(m.values()).filter((g) => g.ids.length > 1).sort((a, b) => b.ids.length - a.ids.length || (a.device < b.device ? -1 : 1));
+}
+
+};
+__defs["model/sentence"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.asSentence = asSentence;
+function asSentence(text, refs) {
+const first = (/^[^\s:,;()]+/.exec(text) || [''])[0];
+if (first)
+for (const r of refs) {
+const id = r.slice(r.indexOf(':') + 1);
+if (id === first || id.indexOf(first + ':') === 0)
+return text;
+}
+return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 };
@@ -66165,6 +66216,7 @@ const pppoe_1 = __req("model/pppoe");
 const settings_params_1 = __req("analysis/settings-params");
 const ip_1 = __req("model/ip");
 const protocols_1 = __req("model/protocols");
+const relation_profile_1 = __req("analysis/relation-profile");
 const sim_profiles_1 = __req("model/sim-profiles");
 const types_1 = __req("model/types");
 const device_types_1 = __req("model/device-types");
@@ -68843,16 +68895,18 @@ this.decapsulate(dev, b.l3, whole);
 else if (this.protocols)
 this.protocols.ip(dev, b.l3, whole);
 }
-peerOf(dev, relation) {
-return this.peerAt.get(dev + '|' + relation);
+peerOf(dev, relation, configured) {
+return this.peerAt.get(`${dev}|${relation}|${(0, ipmath_1.formatAddr)(configured)}`);
 }
-learnPeer(dev, relation, pkt) {
+learnPeer(dev, relation, iface, pkt) {
 const rel = this.model.index.relations.get(relation);
 if (!rel || !pkt.l4 || pkt.l4.proto !== 'udp' || pkt.l4.sport === undefined)
 return;
-const p = this.base(rel);
-if (p === 'wireguard' || p === 'openvpn')
-this.peerAt.set(dev + '|' + rel.id, { addr: pkt.src, port: pkt.l4.sport });
+if (!(0, relation_profile_1.followsPeer)(this.base(rel)))
+return;
+for (const e of this.tunnelEnds(dev, iface))
+if (e.dst.version === pkt.src.version)
+this.peerAt.set(`${dev}|${rel.id}|${(0, ipmath_1.formatAddr)(e.dst)}`, { addr: pkt.src, port: pkt.l4.sport });
 }
 decapsulate(dev, at, pkt) {
 const sd = this.net.devices.get(dev);
@@ -68863,13 +68917,21 @@ if (more.length)
 inner.msg.unevaluated = marks.concat(more);
 const tunnels = Array.from(sd.l3.values()).filter((l) => l.kind === 'tunnel');
 let own;
-for (let k = pkt.rides.length - 1; k >= 0 && !own; k--)
-own = tunnels.find((l) => ((0, trace_1.tunnelRelation)(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
-const tun = own || tunnels.find((l) => this.tunnelEnds(dev, l.id).some((x) => (0, ipmath_1.compareAddr)(x.dst, pkt.src) === 0)) || tunnels[0];
+const from = (l) => this.tunnelEnds(dev, l.id).some((x) => (0, ipmath_1.compareAddr)(x.dst, pkt.src) === 0);
+for (let k = pkt.rides.length - 1; k >= 0 && !own; k--) {
+const its = tunnels.filter((l) => ((0, trace_1.tunnelRelation)(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
+own = its.find(from) || its[0];
+}
+const speaks = (l) => {
+const r = (0, trace_1.tunnelRelation)(this.model, dev, l.id);
+return r ? this.base(r) : 'gre';
+};
+const isEnd = pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] }).endpoints.some((e) => e.device === dev));
+const tun = own || tunnels.find((l) => speaks(l) === pkt.encapProto && from(l)) || (isEnd ? tunnels[0] : undefined);
 const heard = own && (0, trace_1.tunnelRelation)(this.model, dev, own.id);
-if (heard)
-this.learnPeer(dev, heard.id, pkt);
-if (!tun && !pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] }).endpoints.some((e) => e.device === dev))) {
+if (own && heard)
+this.learnPeer(dev, heard.id, own.id, pkt);
+if (!tun && !isEnd) {
 this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `dropped at ${dev}: it has no tunnel that ends this ${pkt.encap} packet from ${(0, ipmath_1.formatAddr)(pkt.src)} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-routed' }, pkt) });
 return;
 }
@@ -69374,8 +69436,8 @@ return own && src && dst ? { src, dst, vrf: own.vrf } : { src: e.src, dst: e.dst
 encapsulate(dev, pkt, layers, defs, ends, rides, vrf) {
 let cur = pkt;
 for (const layer of layers) {
-const at = layer.relation ? this.peerOf(dev, layer.relation) : undefined;
 const set = ends[layers.indexOf(layer)];
+const at = layer.relation ? this.peerOf(dev, layer.relation, set.dst) : undefined;
 const e = at && at.addr.version === set.dst.version ? { src: set.src, dst: at.addr } : set;
 const proto = layer.relation ? this.relProtocol(layer.relation) : 'gre';
 const msg = { ...pkt.msg, label: pkt.msg.label, detail: `${pkt.msg.detail} — in ${layers.map((l) => l.label).slice(0, layers.indexOf(layer) + 1).join(' in ')} (${(0, ipmath_1.formatAddr)(e.src)} → ${(0, ipmath_1.formatAddr)(e.dst)})`, data: { ...(pkt.msg.data || {}), encap: ((pkt.msg.data || {}).encap || []).concat([layer.label]), outer: proto } };
@@ -71916,7 +71978,7 @@ const ends = P.e.tunnelEnds(s.dev, s.local.l3.id);
 const hdr = s.local.l3.kind === 'tunnel' && ends.length ? P.outerL4(s.rel.id, s.dev) : undefined;
 if (!hdr)
 return false;
-const heard = P.e.peerOf(s.dev, s.rel.id);
+const heard = P.e.peerOf(s.dev, s.rel.id, ends[0].dst);
 const e = heard && heard.addr.version === ends[0].dst.version ? { src: ends[0].src, dst: heard.addr } : ends[0];
 const l4 = heard && hdr.proto === 'udp' ? { ...hdr, dport: heard.port } : hdr;
 const m = P.msg(s, type, `${s.dev} (${(0, ipmath_1.formatAddr)(e.src)}) → ${s.peer} (${(0, ipmath_1.formatAddr)(e.dst)}), ${l4.proto === 'udp' ? 'UDP ' + l4.dport : 'IP ' + l4.num}; ${detail}`, data);
@@ -72059,9 +72121,9 @@ return;
 every(P, s, () => P.timer(s, p, 'hello').ms, () => {
 if (!ka.both && !s.initiator)
 return;
-if (!ka.both || s.up || !p.handshake || !p.handshake.length)
+if (s.up || !p.handshake || !p.handshake.length)
 sessionSend(P, s, ka.msg, `${ka.reply ? 'expects ' + ka.reply : 'liveness'}`, { ka: true });
-if (!s.up && s.initiator && p.handshake && p.handshake.length && P.e.now - s.since >= P.timer(s, p, 'dead').ms) {
+if (!s.up && s.initiator && p.handshake && p.handshake.length && P.e.now - s.since >= P.timer(s, p, overTcp(s) ? 'dead' : 'hello').ms) {
 if (overTcp(s)) {
 (0, proto_tcp_1.tcpClose)(P, s, 'the session starts again', true);
 (0, proto_tcp_1.tcpConnect)(P, s);
@@ -72131,9 +72193,9 @@ else if (!next)
 up();
 return;
 }
-if (p.keepalive && msg.type === p.keepalive.msg && p.keepalive.reply)
+if (p.keepalive && msg.type === p.keepalive.msg && p.keepalive.reply && (s.up || !p.handshake || !p.handshake.length))
 sessionSend(P, s, p.keepalive.reply, `answers ${msg.type}`, { ka: true });
-if (!p.handshake || !p.handshake.length || s.up || msg.type === (p.keepalive || { reply: '' }).reply)
+if (!p.handshake || !p.handshake.length || s.up)
 up();
 },
 };
@@ -72952,6 +73014,7 @@ const TIMER_PARAMS = {
 'ha-sync.dead': { key: 'ha-failover' },
 'snmp.hello': { key: 'snmp-interval' },
 };
+const ephemeral = (relation, dev) => 49152 + (0, engine_1.hashIndex)(relation + '|' + dev, 16000);
 class ProtocolSim {
 constructor(engine, behaviours) {
 this.sessions = new Map();
@@ -73176,6 +73239,10 @@ if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.beh
 this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
 return [];
 }
+if (profile.behaviour === 'session' || profile.behaviour === 'ike') {
+sides.a = this.tunnelTo(r, sides.a, b);
+sides.b = this.tunnelTo(r, sides.b, a);
+}
 let toB = sides.b;
 let toA = sides.a;
 if (profile.behaviour === 'ike') {
@@ -73192,6 +73259,16 @@ const s2 = this.add(r, profile, sides.b, toA, opener === b);
 if (opener === null)
 this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond), so the tunnel never comes up`, 0);
 return [s1, s2];
+}
+tunnelTo(r, s, peer) {
+const mine = r.endpoints.filter((x) => x.device === s.dev && x.iface !== undefined).map((x) => this.sd(s.dev).l3.get(x.iface)).filter((x) => !!x && x.kind === 'tunnel');
+if (s.l3.kind !== 'tunnel' || mine.length < 2)
+return s;
+const there = Array.from(this.sd(peer).l3.values()).reduce((l, x) => l.concat(x.addrs.map((a) => a.addr)), []);
+const l3 = mine.find((t) => this.e.tunnelEnds(s.dev, t.id).some((e) => there.some((a) => (0, ipmath_1.compareAddr)(a, e.dst) === 0)));
+if (!l3 || l3 === s.l3)
+return s;
+return { dev: s.dev, l3, addr: l3.addrs.length ? l3.addrs[0].addr : s.addr };
 }
 leaseForTunnel(r, dev) {
 for (const e of r.endpoints) {
@@ -73580,7 +73657,7 @@ return undefined;
 if (first === ip)
 return { proto: 'other', num: Number(ip[1]) };
 const port = Number(first[1]);
-const eph = (dev) => 49152 + (0, engine_1.hashIndex)(s.rel.id + '|' + dev, 16000);
+const eph = (dev) => ephemeral(s.rel.id, dev);
 if (s.profile.ports === 'same' || (group && s.profile.ports !== 'to'))
 return { proto: 'udp', num: 17, sport: port, dport: port };
 if (s.profile.ports === 'to')
@@ -73683,9 +73760,9 @@ this.startSession(s);
 s.heard = this.e.now;
 if (pkt && !pkt.encap && !pkt.layer && (0, ipmath_1.formatAddr)(pkt.src) !== (0, ipmath_1.formatAddr)(ipOf(s.remote)))
 s.x.replyTo = pkt.src;
-if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || s.profile.id === 'wireguard' || s.profile.id === 'openvpn')) {
+if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || (0, relation_profile_1.followsPeer)(s.profile.id))) {
 s.x.replyPort = pkt.l4.sport;
-this.e.learnPeer(s.dev, s.rel.id, pkt);
+this.e.learnPeer(s.dev, s.rel.id, s.local.l3.id, pkt);
 }
 const b = this.behaviours.get(s.profile.behaviour);
 b.rx(this, s, msg, pkt, l3);
@@ -73775,10 +73852,12 @@ if (!rel)
 return true;
 if (!this.e.relationUp(rel.id))
 return false;
-const s = (this.byRel.get(rel.id) || []).find((x) => x.dev === dev);
-if (!s || s.profile.behaviour !== 'session' || !s.profile.keepalive)
+const mine = (this.byRel.get(rel.id) || []).filter((x) => x.dev === dev);
+const own = mine.filter((x) => x.local.l3.id === iface);
+const list = own.length ? own : mine;
+if (!list.length || list[0].profile.behaviour !== 'session' || !list[0].profile.keepalive)
 return true;
-return s.up;
+return list.some((s) => s.up);
 }
 sessionUp(relation) {
 const list = this.byRel.get(relation);
@@ -73797,7 +73876,7 @@ const o = rel ? (0, trace_1.tunnelOuter)(this.m, rel.protocol) : null;
 if (!rel || !o)
 return undefined;
 if (!s)
-return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: o.port, dport: o.port };
+return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: this.profileOf(rel).ports === 'to' ? ephemeral(relation, dev) : o.port, dport: o.port };
 return o.proto === 'other' ? { proto: 'other', num: o.num } : this.l4Of(s);
 }
 ripSim() {
@@ -77378,9 +77457,8 @@ if (!star || !this.wanted(dev, star)) {
 this.registerStop(dev, d.s, d.g);
 return;
 }
-void l3;
 const sd = this.P.sd(dev);
-const came = pkt ? sd.l3.get(this.rpf(dev, pkt.src).iif || '') : undefined;
+const came = (pkt ? sd.l3.get(this.rpf(dev, pkt.src).iif || '') : undefined) || l3 || undefined;
 for (const [oif, until] of Array.from(star.oil).sort((a, b) => cmp(a[0], b[0]))) {
 if (until <= this.e.now)
 continue;
@@ -95493,6 +95571,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.diagnose = diagnose;
 exports.diagnosisRefs = diagnosisRefs;
 exports.diagnosisText = diagnosisText;
+const sentence_1 = __req("model/sentence");
 const communication_1 = __req("analysis/communication");
 const result_1 = __req("analysis/result");
 const applications_1 = __req("model/applications");
@@ -95823,7 +95902,7 @@ out.push({ rel: staticOnly ? 'related' : 'prerequisite', source: 'runtime', text
 out.push(...silence(label, at, -1, d.t, rt, staticOnly));
 }
 else
-out.push({ rel: 'hypothesis', source: r.source, text: `${cap(label)} (${r.why}): no state change of it is ${whole ? 'recorded' : 'kept'} before ${sec(d.t)}${whole ? '' : ' (the log keeps the latest events only)'} — what made it unavailable is not established`, refs: [{ ref: r.ref, label }], t: d.t });
+out.push({ rel: 'hypothesis', source: r.source, text: `${label} (${r.why}): no state change of it is ${whole ? 'recorded' : 'kept'} before ${sec(d.t)}${whole ? '' : ' (the log keeps the latest events only)'} — what made it unavailable is not established`, refs: [{ ref: r.ref, label }], t: d.t });
 continue;
 }
 const x = tr.transition;
@@ -95947,10 +96026,10 @@ groups.set(m.view.key, { view: m.view, msgs: [m] });
 const gl = [];
 const gh = [];
 for (const g of groups.values()) {
-gh.push(cap(g.view.head));
+gh.push((0, sentence_1.asSentence)(g.view.head, g.view.refs.map((r) => r.ref)));
 const msgRefs = g.msgs.filter((m) => !!m.t).slice(0, 12).map((m) => ({ ref: `test:${exec}:${m.t.id}`, label: `message ${m.n}` }));
 const n = g.msgs.length;
-gl.push({ rel: g.view.rel === 'hypothesis' ? 'hypothesis' : g.view.rel, source: 'runtime', text: `${n > 1 ? `${n} messages — ` : ''}${cap(g.view.head)}`, refs: g.view.refs.filter((r) => r.ref.indexOf('test:') !== 0), t: g.msgs[0].started, count: n, messages: msgRefs });
+gl.push({ rel: g.view.rel === 'hypothesis' ? 'hypothesis' : g.view.rel, source: 'runtime', text: `${n > 1 ? `${n} messages — ` : ''}${(0, sentence_1.asSentence)(g.view.head, g.view.refs.map((r) => r.ref))}`, refs: g.view.refs.filter((r) => r.ref.indexOf('test:') !== 0), t: g.msgs[0].started, count: n, messages: msgRefs });
 }
 const unknownMsgs = msgs.filter((m) => m.view.state === 'failed' && m.view.rel === 'hypothesis').length;
 const cause = !k.failed ? 'n/a' : unknownMsgs === 0 ? 'established' : unknownMsgs === k.failed ? 'unknown' : 'partly';
@@ -99226,6 +99305,7 @@ const cable_parts_1 = __req("model/cable-parts");
 const trace_1 = __req("analysis/trace");
 const communication_1 = __req("analysis/communication");
 const demand_service_1 = __req("analysis/demand-service");
+const listeners_1 = __req("analysis/listeners");
 const ip_1 = __req("model/ip");
 function capacityDemands(model) {
 const out = [];
@@ -99249,15 +99329,20 @@ return { device: owner, bind: r.app.bind };
 const pa = a.peer ? (0, ip_1.parseAddress)(a.peer) : null;
 return pa ? { address: a.peer } : { device: a.peer };
 };
+const serviceOf = () => {
+const r = responder(model, a, p.transport);
+const port = r.app ? r.app.port : a.port;
+return port !== undefined ? { service: `${p.transport}/${port}` } : {};
+};
 if (p.id === 'udp_sender' && a.peer)
-out.push({ id: ref, label: `${dev.id}/${a.id}`, from: dev.id, to: a.peer.indexOf('/') > 0 ? a.peer.slice(0, a.peer.indexOf('/')) : a.peer, bps: size(a.requestSize, applications_1.APP_DEFAULTS.udpRequest) * per, source: 'application', ref, app: { family: fam, client: dev.id, peer: peerOf() } });
+out.push({ id: ref, label: `${dev.id}/${a.id}`, from: dev.id, to: a.peer.indexOf('/') > 0 ? a.peer.slice(0, a.peer.indexOf('/')) : a.peer, bps: size(a.requestSize, applications_1.APP_DEFAULTS.udpRequest) * per, source: 'application', ref, app: { family: fam, client: dev.id, peer: peerOf(), ...serviceOf() } });
 else if ((p.id === 'tcp_client' || p.id === 'udp_client') && a.peer) {
 const to = a.peer.indexOf('/') > 0 ? a.peer.slice(0, a.peer.indexOf('/')) : a.peer;
 const peer = peerOf();
-out.push({ id: ref + '>', label: `${dev.id}/${a.id} (requests)`, from: dev.id, to, bps: size(a.requestSize, p.id === 'tcp_client' ? applications_1.APP_DEFAULTS.tcpRequest : applications_1.APP_DEFAULTS.udpRequest) * per, source: 'application', ref, app: { family: fam, client: dev.id, peer } });
+out.push({ id: ref + '>', label: `${dev.id}/${a.id} (requests)`, from: dev.id, to, bps: size(a.requestSize, p.id === 'tcp_client' ? applications_1.APP_DEFAULTS.tcpRequest : applications_1.APP_DEFAULTS.udpRequest) * per, source: 'application', ref, app: { family: fam, client: dev.id, peer, ...serviceOf() } });
 const dflt = p.id === 'tcp_client' ? applications_1.APP_DEFAULTS.tcpResponse : applications_1.APP_DEFAULTS.udpResponse;
 const r = responder(model, a, p.transport);
-const ans = { id: ref + '<', label: `${dev.id}/${a.id} (answers)`, from: to, to: dev.id, bps: size(r.app ? r.app.responseSize : undefined, dflt) * per, source: 'application', ref, app: { family: fam, client: dev.id, peer, answers: true } };
+const ans = { id: ref + '<', label: `${dev.id}/${a.id} (answers)`, from: to, to: dev.id, bps: size(r.app ? r.app.responseSize : undefined, dflt) * per, source: 'application', ref, app: { family: fam, client: dev.id, peer, ...serviceOf(), answers: true } };
 if (!r.app)
 ans.note = `${r.why}: its answers are assumed ${dflt} bytes (the modelling default)`;
 else if (r.app.responseSize === undefined)
@@ -99267,7 +99352,7 @@ out.push(ans);
 else if (p.id === 'mqtt_client' && a.broker && a.publish.length) {
 const payload = size(a.payloadSize, applications_1.APP_DEFAULTS.mqttPayload);
 const topics = a.publish.filter((t, k) => a.publish.indexOf(t) === k);
-out.push({ id: ref + '>', label: `${dev.id}/${a.id} (publish${topics.length > 1 ? `, ${topics.length} topics` : ''})`, from: dev.id, to: a.broker, bps: payload * topics.length * per, source: 'application', ref, app: { family: fam, client: dev.id, peer: { device: a.broker } } });
+out.push({ id: ref + '>', label: `${dev.id}/${a.id} (publish${topics.length > 1 ? `, ${topics.length} topics` : ''})`, from: dev.id, to: a.broker, bps: payload * topics.length * per, source: 'application', ref, app: { family: fam, client: dev.id, peer: { device: a.broker }, ...mqttService(model, a.broker) } });
 for (const sd of model.devices) {
 for (const sa of sd.applications || []) {
 if (sa.profile !== 'mqtt_client' || sa.broker !== a.broker || (sd.id === dev.id && sa.id === a.id))
@@ -99275,13 +99360,17 @@ continue;
 const matched = topics.filter((t) => sa.subscribe.some((f) => (0, applications_1.topicMatches)(f, t)));
 if (!matched.length)
 continue;
-out.push({ id: `${ref}>${sd.id}/${sa.id}`, label: `${dev.id}/${a.id} → ${sd.id}/${sa.id} (via ${a.broker}${matched.length > 1 ? `, ${matched.length} topics` : ''})`, from: a.broker, to: sd.id, bps: payload * matched.length * per, source: 'application', ref, app: { family: (0, applications_1.appFamily)(sa), client: sd.id, peer: { device: a.broker }, answers: true } });
+out.push({ id: `${ref}>${sd.id}/${sa.id}`, label: `${dev.id}/${a.id} → ${sd.id}/${sa.id} (via ${a.broker}${matched.length > 1 ? `, ${matched.length} topics` : ''})`, from: a.broker, to: sd.id, bps: payload * matched.length * per, source: 'application', ref, app: { family: (0, applications_1.appFamily)(sa), client: sd.id, peer: { device: a.broker }, ...mqttService(model, a.broker), answers: true } });
 }
 }
 }
 }
 }
 return out.filter((d) => d.bps > 0).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+}
+function mqttService(model, broker) {
+const l = (0, listeners_1.serviceListeners)(model.index.devices.get(broker)).find((x) => x.owner === 'MQTT broker');
+return l ? { service: `${l.proto}/${l.port}` } : {};
 }
 function responder(model, a, transport) {
 const peer = a.peer || '';
@@ -99310,15 +99399,17 @@ const fallback = x.peer.device !== undefined ? (x.peer.bind !== undefined ? `${x
 const peer = x.peer.address !== undefined ? x.peer.address : x.peer.device !== undefined ? ((0, communication_1.appAddress)(model, x.peer.device, x.family, x.peer.bind, ctx) || { address: fallback }).address : d.to;
 const src = (0, ip_1.parseAddress)(peer) ? (0, communication_1.egressSource)(model, x.client, peer, ctx) : null;
 const client = src ? `${x.client}:${src.iface}` : x.client;
-return { from: client, to: peer, family: x.family };
+return { from: client, to: peer, family: x.family, ...(x.service ? { service: x.service } : {}) };
 }
 const arrivals = (t) => (t.error ? [] : t.paths.filter((p) => p.end.kind === 'reached' || p.end.kind === 'delivered'));
 function demandTrace(model, d, ctx) {
 const t = (0, trace_1.tracePath)(model, demandRequest(model, d, ctx), ctx);
 if (!d.app || !d.app.answers || t.error)
 return { trace: t };
-const back = arrivals(t).length ? (0, trace_1.returnRequest)(t) : null;
-return back ? { trace: (0, trace_1.tracePath)(model, back, ctx) } : { trace: t, unasked: true };
+if (!arrivals(t).length)
+return { trace: t, unasked: true };
+const back = (0, trace_1.returnRequest)(t);
+return back ? { trace: (0, trace_1.tracePath)(model, back, ctx), asked: t } : { trace: t, unanswered: `no device of the model has ${t.dest ? t.dest.address : d.from}: whether it answers is not known` };
 }
 const traceable = (model, d) => !demandTrace(model, d, {}).trace.error;
 function linkSpeed(model, id) {
@@ -99413,8 +99504,8 @@ const linkUp = (id) => !ctx.linkUp || ctx.linkUp(id);
 const loads = new Map();
 const perDemand = [];
 for (const d of demands) {
-const { trace: t, unasked } = demandTrace(model, d, ctx);
-const arrived = unasked ? [] : arrivals(t);
+const { trace: t, unasked, unanswered, asked } = demandTrace(model, d, ctx);
+const arrived = unasked || unanswered ? [] : arrivals(t);
 const refusal = (p) => (d.source === 'demand' ? (0, demand_service_1.refusedAtEnd)(model, p, d.service) : null);
 const reached = arrived.filter((p) => !refusal(p));
 const seenAny = new Map();
@@ -99437,7 +99528,7 @@ ld.worst += d.bps;
 }
 }
 });
-perDemand.push({ d, trace: t, reached, refused: unasked ? 'no request reaches the peer: there is nothing to answer' : arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
+perDemand.push({ d, trace: t, reached, unanswered, asked, refused: unasked ? 'no request reaches the peer: there is nothing to answer' : arrived.map(refusal).find((x) => !!x) || undefined, resources: Array.from(seenAny.values()), keys: Array.from(seenAny.keys()) });
 }
 for (const ld of loads.values()) {
 const c = ld.resource.capacity;
@@ -99445,12 +99536,14 @@ ld.verdict = c === null ? 'unknown' : ld.worst <= c ? 'fits' : ld.equal > c ? 'e
 }
 const failed = Object.keys(ctx).length > 0;
 const rank = ['exceeds', 'distribution', 'unknown', 'fits'];
-const results = perDemand.map(({ d, trace, reached, refused, resources, keys }) => {
+const results = perDemand.map(({ d, trace, reached, refused, unanswered, asked, resources, keys }) => {
+if (unanswered)
+return { demand: d, connectivity: 'unknown', verdict: 'not-applicable', text: unanswered, paths: 0 };
 if (trace.error || !reached.length) {
 const stopped = trace.paths.some((p) => p.end.kind === 'stopped');
 return { demand: d, connectivity: trace.error && !stopped && !(failed && traceable(model, d)) ? 'unknown' : 'lost', verdict: 'not-applicable', text: trace.error ? trace.error : refused ? refused : 'no evaluated path reaches the destination: the demand is not carried', paths: 0 };
 }
-const undecided = d.source === 'demand' && d.service ? (0, communication_1.undecidedOn)(trace) : [];
+const undecided = d.service || (d.app && d.app.service) ? (asked ? (0, communication_1.undecidedOn)(asked) : []).concat((0, communication_1.undecidedOn)(trace)) : [];
 if (undecided.length)
 return { demand: d, connectivity: 'unknown', undecided: true, verdict: 'not-applicable', text: `not decided whether the rules let it pass: ${undecided.join('; ')}`, paths: 0 };
 const own = keys.map((k) => loads.get(k));
@@ -99514,6 +99607,7 @@ exports.CLASS_TEXT = void 0;
 exports.presentFinding = presentFinding;
 exports.groupFindings = groupFindings;
 exports.classCounts = classCounts;
+const sentence_1 = __req("model/sentence");
 const checks_1 = __req("analysis/checks");
 exports.CLASS_TEXT = {
 contradiction: 'Contradictory configuration',
@@ -99648,7 +99742,7 @@ const MEANING = {
 function presentFinding(f) {
 const def = (0, checks_1.checkById)(f.check);
 const m = MEANING[f.check] || M(f.severity === 'error' ? 'contradiction' : 'risk', 'Go to the field it is about and correct the value; where it is intended, switch the check off in the model’s checks: section.');
-const msg = f.message.charAt(0).toUpperCase() + f.message.slice(1);
+const msg = (0, sentence_1.asSentence)(f.message, f.refs);
 const out = { finding: f, check: def ? def.title : f.check, cls: m.cls, problem: msg, evidence: [`${def ? def.title : f.check} (${f.check}, ${f.severity})`].concat(f.refs.map((r) => r)), action: m.action };
 if (m.consequence)
 out.consequence = m.consequence;
@@ -103274,8 +103368,9 @@ function betweenWords(name, lines) {
 const apart = (c) => /[\s\-_/.:]/.test(c);
 let at = 0;
 for (const l of lines.slice(0, -1)) {
-for (const c of l.replace(/\s/g, '')) {
-while (at < name.length && name[at] !== c)
+const s = l.replace(/\s/g, '');
+for (let i = 0; i < s.length; i++) {
+while (at < name.length && name[at] !== s[i])
 at++;
 at++;
 }
@@ -113513,7 +113608,8 @@ if (d.field === 'attr')
 return near(this.byPath(wrap, 'input.g-key', 'data-p', J(scope.concat('attrs')), (e) => e.getAttribute('data-k') === d.value), '.g-row');
 if (d.field === 'dhcp')
 return near(this.byPath(wrap, 'button.dhcp-switch', 'data-p', J(scope)), '.field');
-return near(this.byPath(wrap, '[data-p]', 'data-p', J(scope.concat(d.field.split('.')))), '.field');
+const parts = d.field.split('.').flatMap((k) => { const m = /^([^[]+)\[(\d+)\]$/.exec(k); return m ? [m[1], Number(m[2])] : [k]; });
+return near(this.byPath(wrap, '[data-p]', 'data-p', J(scope.concat(parts))), '.field');
 }
 openDraft(kind, ends) {
 const taken = this.doc.allIds();
