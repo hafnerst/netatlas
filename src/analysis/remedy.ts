@@ -14,6 +14,7 @@ import { RoutingCtx, connectedIn } from './routing';
 import type { Hop, Path, Trace } from './trace';
 import { forwardsOf } from './trace';
 import { ikeOpener, respondField } from './tunnel-opener';
+import { tunnelRefusal } from './tunnel-settings';
 
 export interface Remedy {
   /** the way it is on: to the destination, or back to the source */
@@ -97,6 +98,12 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       const wait = /the tunnel (\S+) does not come up: (\S+) and (\S+) both wait for the other/.exec(e.detail);
       const rel = wait ? model.index.relations.get(wait[1]) : undefined;
       if (wait && rel) return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + wait[2], respondField(model, rel, wait[2], wait[3]) || undefined);
+      const off = /the tunnel (\S+) does not come up: /.exec(e.detail);
+      const tun = off ? model.index.relations.get(off[1]) : undefined;
+      for (const far of tun ? relationDevices(tun) : []) {
+        const no = far === dev.id ? null : tunnelRefusal(model, tun!, dev.id, far);
+        if (no && e.detail.indexOf(no.text) >= 0) return r(`Make the two ends of ${tun!.id} agree: ${no.text}`, 'device:' + no.at[0].device, no.at[0].field);
+      }
       return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
     }
     case 'denied':

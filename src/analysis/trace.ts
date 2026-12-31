@@ -55,6 +55,7 @@ import { dnatFor, natOpen, forwardsAt, hairpins, natOf, snatFor } from './nat';
 import { managementRefusal } from './service-clients';
 import { followsPeer, relationProfile } from './relation-profile';
 import { ikeOpener } from './tunnel-opener';
+import { tunnelRefusal } from './tunnel-settings';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
@@ -2512,8 +2513,12 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
   if (ike && relationProfile(model, ike).behaviour === 'ike' && ikeOpener(model, ike, device, farDevice) === null) {
     return { stop: { reason: 'down', detail: `the tunnel ${ike.id} does not come up: ${device} and ${farDevice} both wait for the other to start the connection (initiate: respond)` } };
   }
-  if (!anyFilter(model) && !anyNat(model)) return {};
   const rels = layers.map((l) => (l.relation ? model.index.relations.get(l.relation) : undefined));
+  for (const r of rels) {
+    const no = r && tunnelRefusal(model, r, device, farDevice);
+    if (r && no) return { stop: { reason: 'down', detail: `the tunnel ${r.id} does not come up: ${no.text}` } };
+  }
+  if (!anyFilter(model) && !anyNat(model)) return {};
   const key = [device, t.id, farDevice].concat(w.inside, layers.map((l) => l.relation || '')).join('\n');
   const known = w.openings && w.openings.get(key);
   if (known) return known;
