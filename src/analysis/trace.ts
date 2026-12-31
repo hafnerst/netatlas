@@ -2230,7 +2230,9 @@ function rivalOf(w: Walk, device: string, t: Interface, farDevice: string): Tunn
   if (!back || back.type !== 'tunnel') return undefined;
   const layers = rel ? encapStack(model, rel) : [{ label: `tunnel ${t.id}` }];
   const natt = !!openingOf(w, device, t, farDevice, layers).natt;
-  const own = rel && layers.length === 1 && (natt || followsPeer(protocolBase(model.protocols, rel.protocol))) ? rel : undefined;
+  // (the outermost layer's relation: GRE inside it goes where that one goes)
+  const outer = rel && model.index.relations.get(layers[layers.length - 1].relation as string);
+  const own = outer && (natt || followsPeer(protocolBase(model.protocols, outer.protocol))) ? outer : undefined;
   for (const [peer, pt, end, et] of [[device, t, farDevice, back], [farDevice, back, device, t]] as Array<[string, Interface, string, Interface]>) {
     const mine = outerEnds(model, peer, pt, layers);
     const to = outerEnds(model, end, et, layers);
@@ -2268,13 +2270,15 @@ function sharedNat(w: Walk, peer: string, pt: Interface, end: string, to: IpAddr
 function sharedPeer(w: Walk, rel: Relation, peer: string, pt: Interface, end: string, et: Interface, others: TunnelSender[]): TunnelStep['unsure'] {
   const { model } = w;
   const d = model.index.devices.get(end);
-  const theirs = others.filter((s) => s.layers.length === 1 && s.layers[0].relation === rel.id);
+  const carriedBy = (layers: EncapLayer[]): boolean => layers[layers.length - 1].relation === rel.id;
+  const theirs = others.filter((s) => carriedBy(s.layers));
   if (!d || !theirs.length) return undefined;
   // (as the simulation takes them out: the end's tunnel of the relation to the address they come from, else its first one)
-  const tunnels = deviceInterfaces(d).filter((i) => i.type === 'tunnel' && (tunnelRelation(model, end, i.id) || { id: '' }).id === rel.id);
-  const destOf = (i: Interface | undefined): IpAddr | undefined => (i ? (outerAddresses(model, end, i) || { dest: undefined }).dest : undefined);
+  const stackAt = (i: Interface): EncapLayer[] => ((r) => (r ? encapStack(model, r) : []))(tunnelRelation(model, i.device, i.id));
+  const tunnels = deviceInterfaces(d).filter((i) => i.type === 'tunnel' && ((l) => l.length > 0 && carriedBy(l))(stackAt(i)));
+  const destOf = (i: Interface | undefined): IpAddr | undefined => (i ? (outerEnds(model, i.device, i, stackAt(i)) || { dest: undefined }).dest : undefined);
   const slot = (seen: SeenFrom): IpAddr | undefined => destOf(tunnels.find((i) => ((x) => !!x && compareAddr(x, seen.address) === 0)(destOf(i))) || tunnels[0]);
-  const self = (tunnelSenders(model).get(formatAddr((outerAddresses(model, peer, pt) as OuterEnds).dest)) || []).find((s) => s.device === peer && s.t.id === pt.id);
+  const self = (tunnelSenders(model).get(formatAddr(destOf(pt) as IpAddr)) || []).find((s) => s.device === peer && s.t.id === pt.id);
   const seen = self && seenFrom(w, self, end);
   const mine = seen ? slot(seen) : destOf(et);
   if (!mine) return undefined;

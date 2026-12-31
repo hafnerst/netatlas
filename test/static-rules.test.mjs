@@ -1082,3 +1082,16 @@ test('one tunnel destination for two peers of WireGuard, OpenVPN and L2TP, or of
     assert.equal(both(PEERS(p, p, { nat }), 'c1', 'srv').c.verdict, 'satisfied');
   }
 });
+
+test('GRE over the IPsec of two peers behind one NAT: undecided where the hub has one IPsec destination for both, apart where each has its own', () => {
+  const over = (hub) => {
+    const pair = (id, ends) => `{id: ${id}, protocol: ipsec, endpoints: [${ends}]}, {id: g${id}, protocol: gre, endpoints: [${ends}], over: [${id}]}`;
+    return PEERS('ipsec', 'ipsec', { hub }).replace(/relations: .*\n$/, `relations: [${hub ? pair('v', '"c1:t", "c2:t", "gw:t1"') : `${pair('v1', '"c1:t", "gw:t1"')}, ${pair('v2', '"c2:t", "gw:t2"')}`}]\n`);
+  };
+  assert.deepEqual([together(over(false)), together(over(true))], [[true, true], [true, false]]);
+  for (const [hub, verdict] of [[false, 'satisfied'], [true, 'indeterminate']]) for (const [from, to] of [['c1', 'srv'], ['c2', 'srv'], ['srv', 'c1:t'], ['srv', 'c2:t']]) {
+    const c = checkCommunication(model(over(hub)), { from, to, service: 'icmp' });
+    assert.equal(c.verdict, verdict, `${from} to ${to}: ${c.headline}`);
+    if (hub) assert.match(c.headline, /gw has one tunnel destination \(203\.0\.113\.1\) for both c\d and c\d in v/);
+  }
+});
