@@ -532,6 +532,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     for (const r of b.requirements.slice(0, REQS_SHOWN)) lines.push(el(doc, 'li', { class: 'is-lost', 'data-break-req': r.id }, [el(doc, 'strong', {}, [`${r.isolation ? 'No longer kept apart' : 'No longer met'}: “${r.name || r.id}”`]), r.reason ? ` ${r.reason}` : '']));
     if (b.requirements.length > REQS_SHOWN) lines.push(el(doc, 'li', { class: 'muted' }, [`… and ${plural(b.requirements.length - REQS_SHOWN, 'more requirement')}`]));
     if (b.undecided.length) lines.push(el(doc, 'li', { class: 'muted' }, [`Can't be determined: ${b.undecided.slice(0, NAMES_SHOWN).map((x) => `“${x}”`).join(', ')}${b.undecided.length > NAMES_SHOWN ? ` and ${b.undecided.length - NAMES_SHOWN} more` : ''}`]));
+    if (b.notEvaluated) lines.push(el(doc, 'li', { class: 'muted', 'data-break-left': '' }, [`${plural(b.notEvaluated, 'requirement')} not evaluated here: only the first ones are, so that the view stays quick`]));
     if (!lines.length) return el(doc, 'p', { class: 'small onoff-served-none', 'data-onoff-served': 'none' }, ['No service or requirement of the model is lost for a device that is still up.']);
     return el(doc, 'ul', { class: 'onoff-served', 'data-onoff-served': '', 'aria-label': 'Services and requirements' }, lines);
   }

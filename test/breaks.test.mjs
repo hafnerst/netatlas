@@ -60,7 +60,7 @@ test('a name server off: who has no other loses the service, a requirement about
   assert.deepEqual(breaks(swapped, ['device:a', 'device:ns']).requirements.map((x) => [x.id, x.sourceDown]), [['b-ns', false], ['a-b', true], ['a-ns', true]]);
   // a device that is off itself is not "without a service"
   assert.deepEqual(breaks(m, ['device:ns', 'device:a']).services, []);
-  assert.deepEqual(breaks(m, ['device:ns2']), { services: [], requirements: [], undecided: [], stated: r.stated });
+  assert.deepEqual(breaks(m, ['device:ns2']), { services: [], requirements: [], undecided: [], notEvaluated: 0, stated: r.stated });
 });
 
 test('the lines say what the what-if finds, for every device of every example with services or requirements', () => {
@@ -106,4 +106,15 @@ test('a relation of a domain goes off with it, in the impact and in the measurem
   const i = O.onOffImpact(m, d.refs);
   assert.equal(i.result.relations.get('up'), 'down');
   assert.deepEqual(FT.failoverTimeline(m, i.off, { settleMs: 5000, horizonMs: 5000, maxPairs: 1 }).off, d.refs);
+});
+
+test('many requirements with a failure condition each: a bounded number is evaluated, the rest is counted', () => {
+  const ids = [...Array(200).keys()];
+  const extra = ids.map((i) => `  - {id: n${i}, type: server, interfaces: [{id: e, ip: 10.0.1.${i + 1}/24}]}`).join('\n');
+  const exp = ids.map((i) => `  - {id: r${i}, name: requirement ${i}, expect: available, from: a, to: b, failure: [n${i}]}`).join('\n');
+  const m = model(NET.replace('links:', `${extra}\nlinks:`) + exp + '\n');
+  const r = breaks(m, ['device:b']);
+  assert.equal(r.notEvaluated, 202 - 41, 'the two without a condition share one of the 40');
+  assert.equal(r.requirements.length, 41 - 1, 'a-b and 39 of the others');
+  assert.equal(r.stated, 202 + breaks(model(NET), ['device:b']).stated - 2);
 });

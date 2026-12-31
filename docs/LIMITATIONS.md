@@ -1186,7 +1186,9 @@ application's configured dependencies.
   switches you turn off, never enumerated. The measures are counted apart
   and never added up: none is a business criticality. What breaks names the
   services lost and the requirements no longer met for what you turned off;
-  the weak spots don't count them. A device that is off or down itself is not
+  the weak spots don't count them.
+  At most 300 requirements with 40 different failure conditions are evaluated
+  for it; the view says how many are left out. A device that is off or down itself is not
   counted as one without a service.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
