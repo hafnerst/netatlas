@@ -432,3 +432,18 @@ test('IKE from a DHCP client’s source waits for its lease, though the tunnel i
   assert.equal(s.sessions('r1', 'ipsec')[0].up, true);
   assert.equal(t.ok, true, t.result);
 });
+
+test('VXLAN between ends without addresses sends from a port of each end’s own: a stateful firewall lets no answer back by it', () => {
+  const C = load('analysis/communication.js');
+  const text = SITES('wireguard')
+    .replace('protocol: wireguard', 'protocol: vxlan')
+    .replace('d-port: "51820", p-type: UDP, dir: BI', 'd-port: "4789", p-type: UDP, dir: UNI')
+    .replace('s-ip: ANY', 's-ip: 198.51.100.1/32');
+  const m = model(text);
+  assert.equal(C.checkCommunication(m, { from: 'a', to: '10.2.0.10', service: 'udp/9' }).verdict, 'violated');
+  const s = new S.Simulation(m);
+  s.runTo(100000);
+  const t = s.sendTest({ from: 'a', to: 'b', kind: 'udp', port: 9 });
+  s.runTo(s.now + 10000);
+  assert.notEqual(t.ok, true, t.result);
+});

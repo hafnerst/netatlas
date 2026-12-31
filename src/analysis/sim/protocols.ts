@@ -201,6 +201,9 @@ interface Periodic {
   next: number;
 }
 
+/** The port a device sends from in a relation where each end has one of its own. */
+const ephemeral = (relation: string, dev: string): number => 49152 + hashIndex(relation + '|' + dev, 16000);
+
 /** A message's data: who sent it and for which session. */
 interface MsgData {
   from: string;
@@ -970,7 +973,7 @@ export class ProtocolSim implements Protocols {
     if (!first) return undefined;
     if (first === ip) return { proto: 'other', num: Number(ip[1]) };
     const port = Number(first[1]);
-    const eph = (dev: string): number => 49152 + hashIndex(s.rel.id + '|' + dev, 16000);
+    const eph = (dev: string): number => ephemeral(s.rel.id, dev);
     // between peers: both from and to the protocol's port, or each from its own ephemeral port to it (SimProfile.ports);
     // to a group (Hellos): always to the protocol's port
     if (s.profile.ports === 'same' || (group && s.profile.ports !== 'to')) return { proto: 'udp', num: 17, sport: port, dport: port };
@@ -1212,8 +1215,9 @@ export class ProtocolSim implements Protocols {
     const rel = s ? s.rel : this.m.index.relations.get(relation);
     const o = rel ? tunnelOuter(this.m, rel.protocol) : null;
     if (!rel || !o) return undefined;
-    // (no session, as between tunnel ends without addresses: the header is the protocol's all the same, to its port both ways)
-    if (!s) return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: o.port, dport: o.port };
+    // (no session, as between VXLAN ends without addresses: the header is the protocol's all the same, its source port as
+    // a session's would be — from a port of each end's own where the protocol sends so, or a firewall would let an answer in)
+    if (!s) return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: this.profileOf(rel).ports === 'to' ? ephemeral(relation, dev) : o.port, dport: o.port };
     // (UDP: from and to the ports its own packets use — WireGuard 51820 both ways, VXLAN from an ephemeral port …)
     return o.proto === 'other' ? { proto: 'other', num: o.num } : this.l4Of(s);
   }
