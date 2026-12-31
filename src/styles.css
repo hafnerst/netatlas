@@ -2347,6 +2347,9 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .onoff-lost { border-color: var(--error); }
 .onoff-rerouted { border-color: var(--accent); }
 .onoff-kept { border-color: var(--ok); }
+.onoff-served { margin: 6px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.onoff-served .is-lost > strong { color: var(--error); }
+.onoff-served .is-degraded > strong { color: var(--warn); }
 .onoff-weak-list { list-style: none; margin: 0; padding: 0; }
 .onoff-weak-list li { padding: 3px 0; border-bottom: 1px solid var(--border); }
 .onoff-weak-name { font-weight: 600; }

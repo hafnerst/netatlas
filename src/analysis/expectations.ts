@@ -40,7 +40,7 @@
 import { asSentence } from '../model/sentence';
 import { EnforceKind, Expectation, Model } from '../model/types';
 import { CommCheck, checkCommunication, parseCommEnd } from './communication';
-import { failureCondition, simulate } from './failure';
+import { type FailureResult, failureCondition, simulate } from './failure';
 import { AnalysisContext, ResultInfo, Verdict, configuredContext, resultInfo } from './result';
 import { RoutingCtx } from './routing';
 import { AnalysisSnapshot } from './snapshot';
@@ -77,7 +77,7 @@ function toExpect(v: Verdict): ExpectVerdict {
 }
 
 /** Evaluate one expectation (see the module comment). */
-export function evaluateExpectation(model: Model, e: Expectation, snap: AnalysisSnapshot | null = null): ExpectationResult {
+export function evaluateExpectation(model: Model, e: Expectation, snap: AnalysisSnapshot | null = null, under: (refs: string[]) => FailureResult = (refs) => simulate(model, refs)): ExpectationResult {
   const out: ExpectationResult = { id: e.id, name: e.name, expect: e.expect, verdict: 'indeterminate', reason: '', detail: [], refs: [] };
   if (e.description) out.detail.push(e.description);
   // ---- the failure condition
@@ -95,7 +95,7 @@ export function evaluateExpectation(model: Model, e: Expectation, snap: Analysis
       out.reason = 'A failure condition is evaluated on the configured model only: applied to a simulation snapshot it would blend two states';
       return out;
     }
-    const res = simulate(model, fc.refs);
+    const res = under(fc.refs);
     ctx = res.ctx;
     devDown = (d) => res.devices.get(d) === 'down';
     out.detail.push(`Under the failure of ${fc.refs.map((r) => r.replace(/^[a-z]+:/, '')).join(', ')}${fc.domains.length ? ` (failure domain${fc.domains.length === 1 ? '' : 's'} ${fc.domains.join(', ')})` : ''}.`);

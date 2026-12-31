@@ -18,6 +18,7 @@
  */
 import { OnOffImpact, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
 import { anyPathWorks } from '../analysis/any-path';
+import { type Breaks, serviceBreakText, serviceBreaks } from '../analysis/breaks';
 import { Spof, WeakSpotsJob } from '../analysis/failure';
 import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText } from '../analysis/sim/failover-time';
 import type { Session } from '../diagram/session';
@@ -79,6 +80,9 @@ const PATHS_SHOWN = 30;
 
 const nameOf = (ref: string): string => ref.slice(ref.indexOf(':') + 1);
 const labelOf = (ref: string): string => (ref.indexOf('link:') === 0 ? 'cable ' : '') + nameOf(ref);
+/** the devices named per lost service, and the requirements listed (the rest is counted) */
+const NAMES_SHOWN = 4;
+const REQS_SHOWN = 6;
 
 export class OneViewTask implements AnalyzeTaskModule {
   readonly addressing: AddressingPart;
@@ -103,7 +107,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     let text = '';
     if (this.off.size && this.host.session()) {
       const names = Array.from(this.off).sort().map(labelOf);
-      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current(), (this.host.session() as Session).model)}`;
+      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current(), (this.host.session() as Session).model)}${this.servedSentence()}`;
     } else if (this.said) text = 'Everything is on.';
     if (text === this.said) return;
     this.said = text;
@@ -121,6 +125,7 @@ export class OneViewTask implements AnalyzeTaskModule {
   private impact: { model: Model; key: string; value: OnOffImpact } | null = null;
   /** the failover measurement of the current off set (a job in slices; replaced, it is cancelled) */
   private ft: { model: Model; key: string; job: FailoverJob } | null = null;
+  private broken: { of: OnOffImpact; value: Breaks } | null = null;
   /** the weak spots, counted in slices (a job per model) */
   private weakJob: { model: Model; job: WeakSpotsJob } | null = null;
 
@@ -278,6 +283,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.stopFailover();
     this.cursor = '';
     this.said = '';
+    this.broken = null;
     this.live.textContent = '';
     this.addressing.forNewModel();
   }
@@ -494,10 +500,51 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.stopFailover();
     const imp = this.current();
     const job = new FailoverJob(s.model, imp.off, { pairs: imp.affected });
+    const served = this.served();
+    if (served) sec.appendChild(served);
     const slot = { model: s.model, key, job };
     this.ft = slot;
     const win = this.host.doc.defaultView;
     if (!win) {
+  /** The services and requirements the current set breaks (worked out once per set; null while nothing is off). */
+  private services(): Breaks | null {
+    const imp = this.current();
+    if (!imp.result) return null;
+    if (!this.broken || this.broken.of !== imp) this.broken = { of: imp, value: serviceBreaks((this.host.session() as Session).model, imp.off, imp.result) };
+    return this.broken.value;
+  }
+
+  /** Under the sentence: one line per kind of service that is lost, and per requirement no longer met (null: the model states none). */
+  private served(): HTMLElement | null {
+    const b = this.services();
+    if (!b || !b.stated) return null;
+    const doc = this.host.doc;
+    const model = (this.host.session() as Session).model;
+    const name = (id: string): string => {
+      const d = model.index.devices.get(id);
+      return d ? nameWithId(d) : id;
+    };
+    const lines: HTMLElement[] = [];
+    for (const s of b.services) {
+      const who = `${s.devices.slice(0, NAMES_SHOWN).map(name).join(', ')}${s.devices.length > NAMES_SHOWN ? ', …' : ''}`;
+      lines.push(el(doc, 'li', { class: `is-${s.state}`, 'data-break': s.kind }, [el(doc, 'strong', {}, [serviceBreakText(s)]), ` (${who})`]));
+    }
+    for (const r of b.requirements.slice(0, REQS_SHOWN)) lines.push(el(doc, 'li', { class: 'is-lost', 'data-break-req': r.id }, [el(doc, 'strong', {}, [`Requirement ${r.name || r.id} ${r.isolation ? 'violated' : 'no longer met'}`]), r.reason ? `: ${r.reason}` : '']));
+    if (b.requirements.length > REQS_SHOWN) lines.push(el(doc, 'li', { class: 'muted' }, [`… and ${plural(b.requirements.length - REQS_SHOWN, 'more requirement')}`]));
+    if (b.undecided) lines.push(el(doc, 'li', { class: 'muted' }, [`${b.undecided} service${b.undecided === 1 ? '' : 's'} or requirement${b.undecided === 1 ? '' : 's'} can't be determined`]));
+    if (!lines.length) return el(doc, 'p', { class: 'small onoff-served-none', 'data-onoff-served': 'none' }, ['No service or requirement of the model is lost for a device that is still up.']);
+    return el(doc, 'ul', { class: 'onoff-served', 'data-onoff-served': '', 'aria-label': 'Services and requirements' }, lines);
+  }
+
+  /** The same for a screen reader, short ('' none). */
+  private servedSentence(): string {
+    const b = this.services();
+    if (!b) return '';
+    const bits = b.services.map(serviceBreakText);
+    if (b.requirements.length) bits.push(`${plural(b.requirements.length, 'requirement')} no longer met`);
+    return bits.length ? ` ${bits.join('; ')}.` : '';
+  }
+
       job.runAll();
       return job;
     }

@@ -1167,9 +1167,10 @@ application's configured dependencies.
   (still in use, its traffic lost), and What breaks lists such routes. The
   weak spots fail each cable, device and LAG alone; combinations are the
   switches you turn off, never enumerated. The measures are counted apart
-  and never added up: none is a business criticality. The services and
-  requirements a failure breaks are not evaluated (requirements are
-  evaluated without a failure).
+  and never added up: none is a business criticality. What breaks names the
+  services lost and the requirements no longer met for what you turned off;
+  the weak spots don't count them. A device that is off or down itself is not
+  counted as one without a service.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
@@ -1246,8 +1247,7 @@ application's configured dependencies.
   timing domain's clocks); being shown together proves no path.
 
 **Not supported.** Probabilities, business importance, dependencies nobody
-wrote down, requirements about sessions or timing accuracy, a requirement
-checked under a failure.
+wrote down, requirements about sessions or timing accuracy.
 
 ## Non-IP interconnects
 
@@ -1608,8 +1608,8 @@ dependencies, to each device's configuration export and to the findings.
   configuration-derived expectation, and a value the model leaves out shows
   as "—". Left out of the report: the protocol simulation and its results,
   simulation parameters, diagram positions, saved experiments' runs, the
-  services and requirements each single point of failure breaks (not
-  evaluated anywhere), relation attributes, service secrets and Wi-Fi
+  services and requirements each single point of failure breaks (What breaks
+  names them for what you turn off), relation attributes, service secrets and Wi-Fi
   passphrases. A saved view's zoom is not kept; its focus note is its
   caption. Diagrams are embedded as SVG pictures (no links inside them;
   the documentation links are listed in the appendix). The format has no
