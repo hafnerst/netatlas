@@ -5,7 +5,7 @@
 import { load, scene } from './helpers.mjs';
 
 const { textWidth, lineHeight, monoWidth } = load('layout/text.js');
-const { bindingOn } = load('layout/bundles.js');
+const { bindingOn, buildBundles } = load('layout/bundles.js');
 const { relationDevices } = load('model/types.js');
 
 const has = (n, c) => scene.hasClass(n, c);
@@ -216,6 +216,9 @@ export function sideOf(boxes, p) {
 export function logicalBindingProblems(m, root) {
   const out = [];
   const L = logicalScene(root);
+  // what runs inside a tunnel of two other devices passes under the boxes of those two (and under no other)
+  const under = new Map();
+  for (const b of buildBundles(m, m.relations)) for (const s of b.strands) if (s.through) for (const l of s.lanes) under.set('relation:' + l.rel.id, s.through.ends);
   for (const lane of L.lanes) {
     const rid = lane.ref.slice(9);
     const r = m.index.relations.get(rid);
@@ -246,6 +249,7 @@ export function logicalBindingProblems(m, root) {
     if (!lane.hub && seen.length === 2 && seen[0] === seen[1] && relationDevices(r).length > 1) out.push(`${lane.ref}: both ends at ${seen[0]}`);
     for (let k = 0; k + 1 < lane.pts.length; k++) {
       for (const [id, b] of L.boxes) {
+        if ((under.get(lane.ref) || []).includes(id)) continue;
         if (segHits(lane.pts[k], lane.pts[k + 1], { x: b.x + 1, y: b.y + 1, w: b.w - 2, h: b.h - 2 })) out.push(`${lane.ref} crosses the box of ${id}`);
       }
     }

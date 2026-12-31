@@ -7274,7 +7274,7 @@ export class Editor {
     s.appendChild(this.e('option', { value: '' }, ['+ add link / relation / network…']));
     for (const id of opts) s.appendChild(this.e('option', { value: id }, [`${kinds.get(id)}: ${id}`]));
     box.appendChild(s);
-    return this.field(label, box, p, 'What it rides on: cables, networks or relations (e.g. GRE over IPsec).');
+    return this.field(label, box, p, 'What it rides on: cables, networks or relations (e.g. GRE over IPsec), also a tunnel of other devices on its way.');
   }
 
   // --------------------------------------------------- generic / attributes

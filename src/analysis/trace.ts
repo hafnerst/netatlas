@@ -35,6 +35,7 @@
  * not modelled. Results are sorted by values, never by the order of the
  * file.
  */
+import { isForeignTunnel } from '../model/underlay';
 import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from './net';
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
@@ -2005,7 +2006,10 @@ export function tunnelRelation(model: Model, device: string, iface: string): Rel
     .sort((a, b) => cmpStr(a.id, b.id))[0];
 }
 
-/** The encapsulation stack of a tunnel relation: itself, then the tunnel relations it is carried over (first by id at each level). */
+/**
+ * The encapsulation stack of a tunnel relation: itself, then the tunnel relations it is carried over (first by id at each
+ * level). A tunnel that other devices end (`isForeignTunnel`) is on the way, not a layer these devices put on.
+ */
 export function encapStack(model: Model, r: Relation): EncapLayer[] {
   const out: EncapLayer[] = [];
   let cur: Relation | undefined = r;
@@ -2013,9 +2017,10 @@ export function encapStack(model: Model, r: Relation): EncapLayer[] {
   while (cur && !seen.has(cur.id)) {
     seen.add(cur.id);
     out.push({ label: lookupProtocol(model.protocols, cur.protocol, cur.category).label, relation: cur.id });
+    const at: Relation = cur;
     cur = cur.over
       .map((o) => model.index.relations.get(o))
-      .filter((x): x is Relation => !!x && (x.category === 'tunnel' || x.category === 'overlay'))
+      .filter((x): x is Relation => !!x && (x.category === 'tunnel' || x.category === 'overlay') && !isForeignTunnel(at, x))
       .sort((a, b) => cmpStr(a.id, b.id))[0];
   }
   return out;

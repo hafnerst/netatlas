@@ -193,7 +193,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     badge: 'NTP',
     help: 'Serves time: its own stratum, or what it takes from its upstreams.',
     support: { level: 'modeled', does: 'Serves time on UDP 123 (its stratum, or one more than its upstream’s) and asks its upstreams at the poll interval; whether it is synchronized follows from their answers.', not: 'clock filtering, selection and discipline: no offset or accuracy is computed.' },
-    types: ['router', 'switch', 'firewall', 'server', 'vm', 'system', 'gnss_receiver'],
+    types: ['router', 'switch', 'firewall', 'vpn_gateway', 'server', 'vm', 'system', 'gnss_receiver'],
     needs: systemHost,
     params: [
       { key: 'stratum', label: 'Stratum', type: 'int', min: 1, max: 15, required: (v) => v.upstreams === undefined, either: 'a stratum or an upstream server', help: 'Its own stratum (1: a reference clock), when it has no upstreams.' },

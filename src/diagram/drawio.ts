@@ -424,6 +424,43 @@ function rectOf(n: VNode): Rect | null {
   return null;
 }
 
+/** The stretches of a line outside the boxes, cut at their edges. */
+function outsideOf(pts: ReadonlyArray<{ x: number; y: number }>, boxes: readonly Rect[]): Array<Array<{ x: number; y: number }>> {
+  const out: Array<Array<{ x: number; y: number }>> = [];
+  let now: Array<{ x: number; y: number }> = [];
+  const inside = (p: { x: number; y: number }): boolean => boxes.some((b) => p.x > b.x + 0.01 && p.x < b.x + b.w - 0.01 && p.y > b.y + 0.01 && p.y < b.y + b.h - 0.01);
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    // where the segment crosses an edge of a box
+    const cuts = [0, 1];
+    for (const r of boxes) {
+      if (b.x !== a.x) cuts.push((r.x - a.x) / (b.x - a.x), (r.x + r.w - a.x) / (b.x - a.x));
+      if (b.y !== a.y) cuts.push((r.y - a.y) / (b.y - a.y), (r.y + r.h - a.y) / (b.y - a.y));
+    }
+    const ts = cuts.filter((t) => t >= 0 && t <= 1).sort((x, y) => x - y);
+    const at = (t: number): { x: number; y: number } => ({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+    let from = 0;
+    for (let k = 1; k < ts.length; k++) {
+      if (ts[k] - ts[k - 1] < 1e-6) continue;
+      if (inside(at((ts[k] + ts[k - 1]) / 2))) {
+        if (ts[k - 1] > from) {
+          if (!now.length) now.push(at(from));
+          now.push(at(ts[k - 1]));
+        }
+        if (now.length > 1) out.push(now);
+        now = [];
+        from = ts[k];
+      }
+    }
+    if (from < 1) {
+      if (!now.length) now.push(at(from));
+      now.push(at(1));
+    }
+  }
+  if (now.length > 1) out.push(now);
+  return out;
+}
+
 /** The points of a path of straight segments (M, L, H, V, Z; absolute). */
 export function pathPoints(d: string | undefined): Array<{ x: number; y: number }> {
   const out: Array<{ x: number; y: number }> = [];
@@ -932,14 +969,25 @@ class PageWriter {
       const ow = num(outer.attrs['stroke-width'], 12);
       const iw = inner ? num(inner.attrs['stroke-width'], ow / 2) : ow / 2;
       const sw = Math.max(1, (ow - iw) / 2);
-      const e = this.edge(ref, ref, pathPoints(outer.attrs.d), `shape=link;width=${fmt(ow - sw)};strokeColor=${color(outer.attrs.stroke, C.text)};strokeWidth=${fmt(sw)};`, layer, true, tip);
-      if (e) this.connect(e);
+      this.lane(n, ref, pathPoints(outer.attrs.d), `shape=link;width=${fmt(ow - sw)};strokeColor=${color(outer.attrs.stroke, C.text)};strokeWidth=${fmt(sw)};`, layer, tip);
       return;
     }
     const line = this.lineOf(n, 'rel-line');
-    if (!line) return;
-    const e = this.edge(ref, ref, pathPoints(line.attrs.d), this.strokeStyle(line, C.text, 2.4), layer, true, tip);
-    if (e) this.connect(e);
+    if (line) this.lane(n, ref, pathPoints(line.attrs.d), this.strokeStyle(line, C.text, 2.4), layer, tip);
+  }
+
+  /**
+   * A relation between two devices. One inside a tunnel of other devices passes under their boxes, and draw.io's line
+   * layers lie above the boxes: it is written in the stretches that are seen, each connected where it goes under.
+   */
+  private lane(n: VNode, ref: string, pts: Array<{ x: number; y: number }>, style: string, layer: string, tip?: { x: number; y: number }): void {
+    const boxes = this.terminals.filter((t) => t.prio === 3).map((t) => t.cell.abs as Rect);
+    const parts = n.attrs['data-through'] ? outsideOf(pts, boxes) : [pts];
+    const atStart = !!tip && pts.length > 1 && Math.hypot(tip.x - pts[0].x, tip.y - pts[0].y) < Math.hypot(tip.x - pts[pts.length - 1].x, tip.y - pts[pts.length - 1].y);
+    parts.forEach((part, i) => {
+      const e = this.edge(i ? `${ref}:stretch:${i + 1}` : ref, ref, part, style, layer, true, i === (atStart ? 0 : parts.length - 1) ? tip : undefined);
+      if (e) this.connect(e);
+    });
   }
 
   /**

@@ -2,31 +2,35 @@
 #
 # An unattended pumping station sends the readings of a flow sensor to a
 # control centre, and has a phone. The two sites are joined over the internet
-# by two devices each:
-#   the VPN gateway (ps-vpn, cc-vpn) at the internet line ends IPsec;
-#   the router (ps-rtr, cc-rtr) behind it ends GRE and runs OSPF over it.
+# by two devices each, one behind the other:
+#   the VPN gateway (ps-vpn, cc-vpn) is the only device on the internet line
+#     and ends IPsec;
+#   the router (ps-rtr, cc-rtr) behind it ends GRE and runs OSPF over it. Its
+#     only way out of the site is the gateway.
 # The gateways protect one thing only: GRE between the routers' loopbacks.
-# A GRE packet of 1400 + 24 bytes fits into ESP on a line with MTU 1500.
+# That tunnel is drawn inside theirs: gre-sites names ipsec-sites in `over`,
+# with the cable from each router to its gateway. A GRE packet of 1400 + 24
+# bytes fits into ESP on a line with MTU 1500.
 #
-# Time and names come straight from the internet, not through the tunnel. A
-# VPN gateway forwards only to and from its VPN, so each router has a second
-# port on the internet line for them: it asks two time servers by NTS (key
-# exchange on TCP 4460, then NTP on UDP 123) and one DNS service. The sensor
-# and the servers take their time from their router.
+# Only time and names leave outside the tunnel, and only from the gateways:
+# each asks two time servers by NTS (key exchange on TCP 4460, then NTP on
+# UDP 123) and one DNS service, to find the time servers. Within a site plain
+# NTP passes the time on: gateway, router, then the sensor and the servers.
+# In the simulation they have it after about two minutes.
 #
 # DNSSEC: stated in the attribute and label of the DNS connections: the zone
-# is signed, and each router validates the answers itself, since they cross
+# is signed, and each gateway validates the answers itself, since they cross
 # the internet. NetAtlas shows that as stated: it verifies no signature.
 # Signed answers can be too large for UDP, so DNS is permitted by TCP too.
 # The lookup itself is simulated. An NTP client finds its server by the
 # server's DNS name in the model, without a query; the experiment sends one.
 #
 # Who holds which rule (every list ends in deny):
-#   gateways: GRE's two ends into and out of the tunnel; to and from the
-#     gateway itself, only IPsec with the other gateway's address.
-#   routers: between the sites the readings, call signalling and voice; to
-#     the internet DNS, NTS and NTP; from the internet nothing but answers.
-#     The sensor and the phones have no rule for each other.
+#   gateways: GRE's two ends into and out of the tunnel; from the gateway
+#     itself IPsec, DNS, NTS and NTP; to it IPsec with the other gateway's
+#     address, and the router's question for the time.
+#   routers: between the sites the readings, call signalling and voice. The
+#     sensor and the phones have no rule for each other.
 # The tunnels' own rows name their protocol, both ways: ESP and UDP 500 and
 # 4500 (IKE; 4500 is IKE and ESP behind NAT, which this site doesn't need)
 # between the gateways, GRE between the routers' loopbacks.
@@ -34,15 +38,15 @@
 # the sites' traffic have no way out and are never sent in clear text. Don't
 # add one: the missing route protects them, not the rules alone.
 #
+# In the simulation the sites reach each other after about 20 seconds, when
+# OSPF is up. Until then the routers drop the first readings and the calls:
+# they have no route yet. That is no fault of the rules.
+#
 # Voice has a VLAN of its own at both sites. The phones' ports are access
 # ports in it: nothing is plugged in behind a phone, so no voice_vlan. A
 # call is the two demands, 80 kbit/s each way (G.711 with its RTP, UDP and IP
 # headers). They state RTP's port, so the rules decide them like the call
 # itself. The RTP applications send one packet when started, no load.
-#
-# In the simulation the sites reach each other after about 20 seconds, when
-# OSPF is up. Until then the routers drop the first readings and the calls:
-# they have no route yet. That is no fault of the rules.
 #
 # Simulate → Experiments… runs the outage of the station's line.
 netatlas: 1
@@ -113,6 +117,7 @@ devices:
     label: ext-time2 (NTS)
     type: server
     group: internet
+    port_sides: [left, right]
     dns_names:
       - {name: time2.example.net, interfaces: [eth0]}
     services:
@@ -123,19 +128,22 @@ devices:
       - {prefix: 0.0.0.0/0, via: 192.0.2.201, name: default gateway}
 
   # the pumping station: nobody works here
-  - id: ps-line
-    label: ps-line (internet line)
-    type: switch
-    tier: 0
-    unmanaged: true
-    group: station
-    interfaces: [p1, p2, p3]
   - id: ps-vpn
     type: vpn_gateway
     role: border
     group: station
     profiles: [hardening]
+    settings:
+      management:
+        sources:
+          - {service: ntp, interface: wan}
+      logging:
+        ntp_servers:
+          - {host: time1.example.net, nts: true}
+          - {host: time2.example.net, nts: true}
+    dns_servers: [192.0.2.53]
     services:
+      ntp: {allowed_networks: [10.60.0.0/30]}
       vpn:
         operation: site_to_site
         technology: ipsec
@@ -169,6 +177,7 @@ devices:
       - {id: st0, type: tunnel, ip: 169.254.40.2/30, mtu: 1424, source: wan, destination: 203.0.113.2}
     routes:
       - {prefix: 203.0.113.2/32, via: 198.51.100.1, name: the other gateway}
+      - {prefix: 192.0.2.0/24, via: 198.51.100.1, name: external time and DNS services}
       - {prefix: 10.255.70.1/32, via: 169.254.40.1, name: "the other router's GRE end, through IPsec only"}
       - {prefix: 10.255.60.1/32, via: 10.60.0.2, name: "this site's GRE end"}
     policy:
@@ -238,6 +247,21 @@ devices:
         description: IPsec's key exchange (IKE) from the other gateway
         filter-group: to-gateway
         source: Remote site rules
+      - id: cm-46
+        s-host: ps-rtr
+        s-ip: 10.60.0.2/32
+        s-port: ANY
+        d-host: ps-vpn
+        d-ip: 10.60.0.1/32
+        d-port: "123"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: LAN
+        egress: ANY
+        description: time for the router
+        filter-group: to-gateway
+        source: Remote site rules
       - id: cm-4
         s-host: ps-vpn
         s-ip: 198.51.100.2/32
@@ -266,27 +290,107 @@ devices:
         description: IPsec's key exchange (IKE) to the other gateway
         filter-group: from-gateway
         source: Remote site rules
+      - id: cm-15
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 192.0.2.53/32
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: name resolution
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-40
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 192.0.2.53/32
+        d-port: "53"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: name resolution, large (signed) answers
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-16
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: ext-time1
+        d-ip: 192.0.2.123/32
+        d-port: "4460"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: NTS key exchange
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-17
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: ext-time1
+        d-ip: 192.0.2.123/32
+        d-port: "123"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: time (NTP, authenticated by NTS)
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-18
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: ext-time2
+        d-ip: 192.0.2.203/32
+        d-port: "4460"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: NTS key exchange
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-19
+        s-host: ps-vpn
+        s-ip: 198.51.100.2/32
+        s-port: ANY
+        d-host: ext-time2
+        d-ip: 192.0.2.203/32
+        d-port: "123"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: time (NTP, authenticated by NTS)
+        filter-group: from-gateway
+        source: Remote site rules
   - id: ps-rtr
     type: router
     group: station
     router_id: lo0
     profiles: [hardening]
-    settings:
-      management:
-        sources:
-          - {service: ntp, interface: direct}
-      logging:
-        ntp_servers:
-          - {host: time1.example.net, nts: true}
-          - {host: time2.example.net, nts: true}
-    dns_servers: [192.0.2.53]
     protocols:
       ospf: {}
     services:
-      ntp: {allowed_networks: [10.60.10.0/24]}
+      ntp: {upstreams: [10.60.0.1], allowed_networks: [10.60.10.0/24]}
     interfaces:
       - {id: vpn, ip: 10.60.0.2/30, mtu: 1500, description: to the VPN gateway}
-      - {id: direct, ip: 198.51.100.3/29, mtu: 1500, description: internet line (time and DNS only)}
       - {id: lan, description: "trunk to the site's switch"}
     logical_interfaces:
       - {id: lo0, type: loopback, ip: 10.255.60.1/32, description: GRE end}
@@ -295,13 +399,11 @@ devices:
       - {id: Tunnel0, type: tunnel, tunnel_mode: gre, ip: 172.31.255.2/30, mtu: 1400, tcp_mss: 1360, source: lo0, destination: 10.255.70.1}
     routes:
       - {prefix: 10.255.70.1/32, via: 10.60.0.1, name: "the other router's GRE end, by the VPN gateway"}
-      - {prefix: 192.0.2.0/24, via: 198.51.100.1, name: external time and DNS services}
     policy:
       enabled: true
       default_action: deny
       stateful: true
       zones:
-        - {name: INTERNET, interfaces: [direct]}
         - {name: GATEWAY, interfaces: [vpn]}
         - {name: GRE, interfaces: [Tunnel0]}
         - {name: TELEMETRY, interfaces: [lan.10]}
@@ -451,94 +553,19 @@ devices:
         description: OSPF, only through the GRE tunnel
         filter-group: from-router
         source: Remote site rules
-      - id: cm-15
+      - id: cm-47
         s-host: ps-rtr
-        s-ip: 198.51.100.3/32
+        s-ip: 10.60.0.2/32
         s-port: ANY
-        d-host: ext-dns
-        d-ip: 192.0.2.53/32
-        d-port: "53"
-        p-type: UDP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: name resolution
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-40
-        s-host: ps-rtr
-        s-ip: 198.51.100.3/32
-        s-port: ANY
-        d-host: ext-dns
-        d-ip: 192.0.2.53/32
-        d-port: "53"
-        p-type: TCP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: name resolution, large (signed) answers
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-16
-        s-host: ps-rtr
-        s-ip: 198.51.100.3/32
-        s-port: ANY
-        d-host: ext-time1
-        d-ip: 192.0.2.123/32
-        d-port: "4460"
-        p-type: TCP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: NTS key exchange
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-17
-        s-host: ps-rtr
-        s-ip: 198.51.100.3/32
-        s-port: ANY
-        d-host: ext-time1
-        d-ip: 192.0.2.123/32
+        d-host: ps-vpn
+        d-ip: 10.60.0.1/32
         d-port: "123"
         p-type: UDP
         dir: UNI
         action: ACCEPT
         ingress: ANY
-        egress: INTERNET
-        description: time (NTP, authenticated by NTS)
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-18
-        s-host: ps-rtr
-        s-ip: 198.51.100.3/32
-        s-port: ANY
-        d-host: ext-time2
-        d-ip: 192.0.2.203/32
-        d-port: "4460"
-        p-type: TCP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: NTS key exchange
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-19
-        s-host: ps-rtr
-        s-ip: 198.51.100.3/32
-        s-port: ANY
-        d-host: ext-time2
-        d-ip: 192.0.2.203/32
-        d-port: "123"
-        p-type: UDP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: time (NTP, authenticated by NTS)
+        egress: GATEWAY
+        description: time from the VPN gateway
         filter-group: from-router
         source: Remote site rules
   - id: ps-sw
@@ -583,19 +610,22 @@ devices:
       - {prefix: 0.0.0.0/0, via: 10.60.20.1, name: default gateway}
 
   # the control centre
-  - id: cc-line
-    label: cc-line (internet line)
-    type: switch
-    tier: 0
-    unmanaged: true
-    group: centre
-    interfaces: [p1, p2, p3]
   - id: cc-vpn
     type: vpn_gateway
     role: border
     group: centre
     profiles: [hardening]
+    settings:
+      management:
+        sources:
+          - {service: ntp, interface: wan}
+      logging:
+        ntp_servers:
+          - {host: time1.example.net, nts: true}
+          - {host: time2.example.net, nts: true}
+    dns_servers: [192.0.2.53]
     services:
+      ntp: {allowed_networks: [10.70.0.0/30]}
       vpn:
         operation: site_to_site
         technology: ipsec
@@ -629,6 +659,7 @@ devices:
       - {id: st0, type: tunnel, ip: 169.254.40.1/30, mtu: 1424, source: wan, destination: 198.51.100.2}
     routes:
       - {prefix: 198.51.100.2/32, via: 203.0.113.1, name: the other gateway}
+      - {prefix: 192.0.2.0/24, via: 203.0.113.1, name: external time and DNS services}
       - {prefix: 10.255.60.1/32, via: 169.254.40.2, name: "the other router's GRE end, through IPsec only"}
       - {prefix: 10.255.70.1/32, via: 10.70.0.2, name: "this site's GRE end"}
     policy:
@@ -698,6 +729,21 @@ devices:
         description: IPsec's key exchange (IKE) from the other gateway
         filter-group: to-gateway
         source: Remote site rules
+      - id: cm-48
+        s-host: cc-rtr
+        s-ip: 10.70.0.2/32
+        s-port: ANY
+        d-host: cc-vpn
+        d-ip: 10.70.0.1/32
+        d-port: "123"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: LAN
+        egress: ANY
+        description: time for the router
+        filter-group: to-gateway
+        source: Remote site rules
       - id: cm-23
         s-host: cc-vpn
         s-ip: 203.0.113.2/32
@@ -726,27 +772,107 @@ devices:
         description: IPsec's key exchange (IKE) to the other gateway
         filter-group: from-gateway
         source: Remote site rules
+      - id: cm-35
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 192.0.2.53/32
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: name resolution
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-41
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ext-dns
+        d-ip: 192.0.2.53/32
+        d-port: "53"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: name resolution, large (signed) answers
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-36
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ext-time1
+        d-ip: 192.0.2.123/32
+        d-port: "4460"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: NTS key exchange
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-37
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ext-time1
+        d-ip: 192.0.2.123/32
+        d-port: "123"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: time (NTP, authenticated by NTS)
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-38
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ext-time2
+        d-ip: 192.0.2.203/32
+        d-port: "4460"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: NTS key exchange
+        filter-group: from-gateway
+        source: Remote site rules
+      - id: cm-39
+        s-host: cc-vpn
+        s-ip: 203.0.113.2/32
+        s-port: ANY
+        d-host: ext-time2
+        d-ip: 192.0.2.203/32
+        d-port: "123"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: WAN
+        description: time (NTP, authenticated by NTS)
+        filter-group: from-gateway
+        source: Remote site rules
   - id: cc-rtr
     type: router
     group: centre
     router_id: lo0
     profiles: [hardening]
-    settings:
-      management:
-        sources:
-          - {service: ntp, interface: direct}
-      logging:
-        ntp_servers:
-          - {host: time1.example.net, nts: true}
-          - {host: time2.example.net, nts: true}
-    dns_servers: [192.0.2.53]
     protocols:
       ospf: {}
     services:
-      ntp: {allowed_networks: [10.70.10.0/24, 10.70.20.0/24]}
+      ntp: {upstreams: [10.70.0.1], allowed_networks: [10.70.10.0/24, 10.70.20.0/24]}
     interfaces:
       - {id: vpn, ip: 10.70.0.2/30, mtu: 1500, description: to the VPN gateway}
-      - {id: direct, ip: 203.0.113.3/29, mtu: 1500, description: internet line (time and DNS only)}
       - {id: lan, description: "trunk to the site's switch"}
     logical_interfaces:
       - {id: lo0, type: loopback, ip: 10.255.70.1/32, description: GRE end}
@@ -755,13 +881,11 @@ devices:
       - {id: Tunnel0, type: tunnel, tunnel_mode: gre, ip: 172.31.255.1/30, mtu: 1400, tcp_mss: 1360, source: lo0, destination: 10.255.60.1}
     routes:
       - {prefix: 10.255.60.1/32, via: 10.70.0.1, name: "the other router's GRE end, by the VPN gateway"}
-      - {prefix: 192.0.2.0/24, via: 203.0.113.1, name: external time and DNS services}
     policy:
       enabled: true
       default_action: deny
       stateful: true
       zones:
-        - {name: INTERNET, interfaces: [direct]}
         - {name: GATEWAY, interfaces: [vpn]}
         - {name: GRE, interfaces: [Tunnel0]}
         - {name: SERVERS, interfaces: [lan.10]}
@@ -926,94 +1050,19 @@ devices:
         description: OSPF, only through the GRE tunnel
         filter-group: from-router
         source: Remote site rules
-      - id: cm-35
+      - id: cm-49
         s-host: cc-rtr
-        s-ip: 203.0.113.3/32
+        s-ip: 10.70.0.2/32
         s-port: ANY
-        d-host: ext-dns
-        d-ip: 192.0.2.53/32
-        d-port: "53"
-        p-type: UDP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: name resolution
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-41
-        s-host: cc-rtr
-        s-ip: 203.0.113.3/32
-        s-port: ANY
-        d-host: ext-dns
-        d-ip: 192.0.2.53/32
-        d-port: "53"
-        p-type: TCP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: name resolution, large (signed) answers
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-36
-        s-host: cc-rtr
-        s-ip: 203.0.113.3/32
-        s-port: ANY
-        d-host: ext-time1
-        d-ip: 192.0.2.123/32
-        d-port: "4460"
-        p-type: TCP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: NTS key exchange
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-37
-        s-host: cc-rtr
-        s-ip: 203.0.113.3/32
-        s-port: ANY
-        d-host: ext-time1
-        d-ip: 192.0.2.123/32
+        d-host: cc-vpn
+        d-ip: 10.70.0.1/32
         d-port: "123"
         p-type: UDP
         dir: UNI
         action: ACCEPT
         ingress: ANY
-        egress: INTERNET
-        description: time (NTP, authenticated by NTS)
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-38
-        s-host: cc-rtr
-        s-ip: 203.0.113.3/32
-        s-port: ANY
-        d-host: ext-time2
-        d-ip: 192.0.2.203/32
-        d-port: "4460"
-        p-type: TCP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: NTS key exchange
-        filter-group: from-router
-        source: Remote site rules
-      - id: cm-39
-        s-host: cc-rtr
-        s-ip: 203.0.113.3/32
-        s-port: ANY
-        d-host: ext-time2
-        d-ip: 192.0.2.203/32
-        d-port: "123"
-        p-type: UDP
-        dir: UNI
-        action: ACCEPT
-        ingress: ANY
-        egress: INTERNET
-        description: time (NTP, authenticated by NTS)
+        egress: GATEWAY
+        description: time from the VPN gateway
         filter-group: from-router
         source: Remote site rules
   - id: cc-sw
@@ -1065,13 +1114,9 @@ devices:
       - {prefix: 0.0.0.0/0, via: 10.70.20.1, name: default gateway}
 
 links:
-  - {id: l-ps-wan, a: "ps-line:p1", b: "inet:station", medium: copper, speed: 50M, label: VDSL}
-  - {id: l-ps-vpn, a: "ps-vpn:wan", b: "ps-line:p2", medium: copper, speed: 1G}
-  - {id: l-ps-direct, a: "ps-rtr:direct", b: "ps-line:p3", medium: copper, speed: 1G}
+  - {id: l-ps-wan, a: "ps-vpn:wan", b: "inet:station", medium: copper, speed: 50M, label: VDSL}
   - {id: l-ps-gre, a: "ps-vpn:lan", b: "ps-rtr:vpn", medium: copper, speed: 1G}
-  - {id: l-cc-wan, a: "cc-line:p1", b: "inet:centre", medium: fiber, speed: 1G}
-  - {id: l-cc-vpn, a: "cc-vpn:wan", b: "cc-line:p2", medium: copper, speed: 1G}
-  - {id: l-cc-direct, a: "cc-rtr:direct", b: "cc-line:p3", medium: copper, speed: 1G}
+  - {id: l-cc-wan, a: "cc-vpn:wan", b: "inet:centre", medium: fiber, speed: 1G}
   - {id: l-cc-gre, a: "cc-vpn:lan", b: "cc-rtr:vpn", medium: copper, speed: 1G}
   - {id: l-dns, a: "inet:dns", b: "ext-dns:eth0", medium: fiber, speed: 1G}
   - {id: l-time1, a: "inet:time1", b: "ext-time1:eth0", medium: fiber, speed: 1G}
@@ -1091,35 +1136,35 @@ networks:
   - {id: cc-voice, label: Centre voice, cidr: 10.70.20.0/24, vlan: 20}
 
 relations:
-  # IPsec carries GRE carries OSPF
+  # IPsec between the gateways carries GRE between the routers, and that OSPF
   - id: ipsec-sites
     protocol: ipsec
     label: IKEv2 site-to-site
     endpoints: ["cc-vpn:st0", "ps-vpn:st0"]
-    over: [l-cc-vpn, l-cc-wan, l-ps-wan, l-ps-vpn]
+    over: [l-cc-wan, l-ps-wan]
   - id: gre-sites
     protocol: gre
     endpoints: ["cc-rtr:Tunnel0", "ps-rtr:Tunnel0"]
     label: GRE, encrypted between the gateways
-    over: [l-cc-gre, l-cc-vpn, l-cc-wan, l-ps-wan, l-ps-vpn, l-ps-gre]
+    over: [l-cc-gre, ipsec-sites, l-ps-gre]
   - id: ospf-sites
     protocol: ospf
     endpoints: ["cc-rtr:Tunnel0", "ps-rtr:Tunnel0"]
     over: gre-sites
     attrs: {area: 0.0.0.0, network-type: point-to-point}
-  # what leaves directly to the internet
+  # what leaves outside the tunnel, beside NTS
   - id: dns-ps
     protocol: dns
     label: DNS, DNSSEC stated
     direction: unidirectional
-    endpoints: ["ps-rtr:direct", ext-dns]
-    attrs: {dnssec: "stated: signed zone; the router validates"}
+    endpoints: ["ps-vpn:wan", ext-dns]
+    attrs: {dnssec: "stated: signed zone; the gateway validates"}
   - id: dns-cc
     protocol: dns
     label: DNS, DNSSEC stated
     direction: unidirectional
-    endpoints: ["cc-rtr:direct", ext-dns]
-    attrs: {dnssec: "stated: signed zone; the router validates"}
+    endpoints: ["cc-vpn:wan", ext-dns]
+    attrs: {dnssec: "stated: signed zone; the gateway validates"}
   # the sensor's clock
   - {id: ntp-flow, protocol: ntp, direction: unidirectional, endpoints: [ps-flow, ps-rtr]}
 
@@ -1154,23 +1199,21 @@ expectations:
     from: ps-flow
     to: ext-time1
     service: udp/123
-    enforce: boundary
-    boundary: ps-rtr
-  - {id: time-station, name: The station's router has the external time, expect: timing, method: ntp, from: ps-rtr, to: ext-time1}
-  - {id: time-centre, name: The centre's router has the external time, expect: timing, method: ntp, from: cc-rtr, to: ext-time1}
+  - {id: time-station, name: The station's gateway has the external time, expect: timing, method: ntp, from: ps-vpn, to: ext-time1}
+  - {id: time-centre, name: The centre's gateway has the external time, expect: timing, method: ntp, from: cc-vpn, to: ext-time1}
 
 experiments:
   - id: uplink-outage
     name: The station's internet line fails and comes back
     description: |
       The station's phone registers and a voice packet crosses each way; the
-      station's router looks up a time server's name and opens the NTS port.
+      station's gateway looks up a time server's name and opens the NTS port.
       Then the line is down for two minutes. The tunnel, OSPF and the readings
       are lost and come back by themselves; the routers keep their time.
     duration: 6min
     settle: 3min
     actions:
-      - {id: lookup, at: 5s, do: send, target: ps-rtr, to: time1.example.net, service: tcp/4460}
+      - {id: lookup, at: 5s, do: send, target: ps-vpn, to: time1.example.net, service: tcp/4460}
       - {id: call, at: 10s, do: start_app, target: ps-phone/sip}
       - {id: voice-out, at: 15s, do: start_app, target: ps-phone/rtp-out}
       - {id: voice-in, at: 15s, do: start_app, target: cc-phone/rtp-out}
