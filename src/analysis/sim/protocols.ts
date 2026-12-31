@@ -27,6 +27,7 @@ import { ParamChange, Resolved, formatValue, ifaceRef, relRef, sourceText } from
 import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
 import { serviceRelations } from '../implied';
+import { NATT_PORT } from '../nat-traversal';
 import { followsPeer, relationProfile, upstreamOf } from '../relation-profile';
 import { ikeOpener } from '../tunnel-opener';
 import { tunnelRefusal } from '../tunnel-settings';
@@ -97,6 +98,8 @@ export function ipOf(x: Side): IpAddr {
 /** A session's transport as its family has it (RIPng UDP 521, RIPv2 UDP 520): the profile's `proto6` over IPv6. */
 export function protoOf(s: Sess): string {
   if (s.profile.behaviour === 'bfd' && bfdMultihop(s)) return 'UDP 4784';
+  // (IKE that found a NAT between its ends: nat-traversal.ts)
+  if (s.x.natt) return `UDP ${NATT_PORT}`;
   return s.profile.proto6 && s.local.addr && s.local.addr.version === 6 ? s.profile.proto6 : s.profile.proto;
 }
 
@@ -997,7 +1000,8 @@ export class ProtocolSim implements Protocols {
     const to = via ? via.to : (s.x.replyTo as IpAddr | undefined) || ipOf(s.remote);
     const src = via ? via.src : ipOf(s.local);
     const at = via || to === ipOf(s.remote) ? formatAddr(to) : `${formatAddr(to)}, its address as translated on the way`;
-    const m = this.msg(s, type, `${s.dev} (${formatAddr(src)}) → ${s.peer} (${at}), ${protoOf(s)}; ${detail}`, data);
+    const m = this.msg(s, type, `${s.dev} (${formatAddr(src)}) → ${s.peer} (${at}), ${protoOf(s)}; ${detail}`, s.x.natt ? { ...data, natt: true } : data);
+    s.x.sentAt = this.e.now;
     this.e.note('message', s.protocol, s.dev, s.peer, type, state, m.detail, this.e.now, m);
     const pkt = this.e.newPacket(src, to, s.local.l3.vrf, m, [s.rel.id], s.profile.ttl || 0);
     const l4 = this.l4Of(s);
@@ -1098,9 +1102,10 @@ export class ProtocolSim implements Protocols {
     s.heard = this.e.now;
     // a peer's packets that arrive from another address than its own were translated on the way (NAT): the answers go there,
     // as a server answers a translated client, and the NAT translates them back
-    if (pkt && !pkt.encap && !pkt.layer && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
-    // IKE, WireGuard, OpenVPN and L2TP answer the port a message came from, too: a NAT may have given it another
-    if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && (s.profile.behaviour === 'ike' || followsPeer(s.profile.id))) {
+    // (IKE decides it itself: proto-other.ts ikeHear)
+    if (pkt && !pkt.encap && !pkt.layer && s.profile.behaviour !== 'ike' && formatAddr(pkt.src) !== formatAddr(ipOf(s.remote))) s.x.replyTo = pkt.src;
+    // WireGuard, OpenVPN and L2TP answer the port a message came from, too: a NAT may have given it another
+    if (pkt && !pkt.encap && !pkt.layer && pkt.l4 && pkt.l4.proto === 'udp' && followsPeer(s.profile.id)) {
       s.x.replyPort = pkt.l4.sport;
       this.e.learnPeer(s.dev, s.rel.id, s.local.l3.id, pkt);
     }
@@ -1214,15 +1219,18 @@ export class ProtocolSim implements Protocols {
     return true;
   }
 
-  outerL4(relation: string, dev: string): L4 | undefined {
+  outerL4(relation: string, dev: string, to?: IpAddr): L4 | undefined {
     const list = this.byRel.get(relation) || [];
-    const s = list.find((x) => x.dev === dev) || list[0];
+    const mine = list.filter((x) => x.dev === dev);
+    const s = (to && mine.find((x) => !!x.remote.addr && compareAddr(x.remote.addr, to) === 0)) || mine[0] || list[0];
     const rel = s ? s.rel : this.m.index.relations.get(relation);
     const o = rel ? tunnelOuter(this.m, rel.protocol) : null;
     if (!rel || !o) return undefined;
     // (no session, as between VXLAN ends without addresses: the header is the protocol's all the same, its source port as
     // a session's would be — from a port of each end's own where the protocol sends so, or a firewall would let an answer in)
     if (!s) return o.proto === 'other' ? { proto: 'other', num: o.num } : { proto: 'udp', num: 17, sport: this.profileOf(rel).ports === 'to' ? ephemeral(relation, dev) : o.port, dport: o.port };
+    // (ESP behind a NAT goes in UDP, on the port its IKE uses)
+    if (s.dev === dev && s.x.natt) return this.l4Of(s);
     // (UDP: from and to the ports its own packets use — WireGuard 51820 both ways, VXLAN from an ephemeral port …)
     return o.proto === 'other' ? { proto: 'other', num: o.num } : this.l4Of(s);
   }
