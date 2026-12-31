@@ -70,6 +70,27 @@ test('NAT rows: a port forward and a source translation never compete; two trans
   assert.deepEqual(t.pairs, [{ now: 0, then: 1 }]);
 });
 
+test('two port forwards of one address and port compete whatever their network-interface; two source translations do not', () => {
+  const O = load('model/ruleset-order.js');
+  const dnat = (iface, to) => ({ 'nat-type': 'DNAT', 'nat-ip': '203.0.113.1', 'p-type': 'TCP', 'nat-port': '80', 'translation-ip': to, 'network-interface': iface });
+  const snat = (iface, to) => ({ 'nat-type': 'SNAT', 'nat-ip': '10.0.0.0', 'p-type': 'ANY', 'translation-ip': to, 'network-interface': iface });
+  const turned = (rows) => O.turnedPairs('nat_rules', [{ at: 0 }, { at: 1 }], [{ at: 1 }, { at: 0 }], (r) => rows[r.at]).pairs.length;
+  assert.equal(turned([dnat('lan', '10.0.0.1'), dnat('dmz', '10.0.0.2')]), 1);
+  assert.equal(turned([snat('lan', '203.0.113.1'), snat('dmz', '203.0.113.2')]), 0);
+});
+
+test('a row that can’t be evaluated passes: against one with the same action that is evaluated, the order decides', () => {
+  const O = load('model/ruleset-order.js');
+  // (ICMP without its type: not evaluated)
+  const icmp = (more) => rule('x', '', 'DENY', { 'p-type': 'ICMP', 'd-port': '', 's-port': '', ...more });
+  const whole = icmp({ 'p-option-type': '8', 'p-option-code': '0' });
+  const gap = icmp({});
+  const turned = (rows) => O.turnedPairs(kind, [{ at: 0 }, { at: 1 }], [{ at: 1 }, { at: 0 }], (r) => rows[r.at]).pairs.length;
+  assert.equal(turned([whole, gap]), 1);
+  assert.equal(turned([whole, whole]), 0);
+  assert.equal(turned([gap, gap]), 0);
+});
+
 test('a selection never reorders; a file without ids reorders by what its rules match', () => {
   const current = [rule('cm-1', 80), rule('cm-2', 443)];
   const exported = S.rulesetTable({ kind, device: 'fw', rows: current });

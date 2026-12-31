@@ -6,7 +6,7 @@
  * matches both, and they say something else about it. Zones, interfaces and filter groups are not compared.
  */
 import { parsePrefix, prefixContains } from './ip';
-import { RulesetKind, RulesetRow, canonicalCell, cellText, parsePortsCell, PortsCell } from './ruleset';
+import { RulesetKind, RulesetRow, canonicalCell, cellText, matchingGaps, parsePortsCell, PortsCell } from './ruleset';
 
 /** A row of the result: a row the device has (`at`, its index now) or a new one (`added`, its index among the appended). */
 export type OrderRef = { at: number } | { added: number };
@@ -83,16 +83,19 @@ function cellsOf(kind: RulesetKind, r: RulesetRow): Cells {
   const c = (col: string): string => canonicalCell(kind, col, r[col]);
   const prefix = (col: string): ReturnType<typeof parsePrefix> => parsePrefix(cellText(r[col]));
   const isNat = kind === 'nat_rules';
+  // (a matrix row that can't be evaluated passes what it may match, whatever its action says, and its unreadable
+  // protocol rules nothing out)
+  const gaps = isNat ? [] : matchingGaps(kind, r);
   return {
     src: prefix('s-ip'),
     dst: prefix('d-ip'),
     sport: parsePortsCell(cellText(r['s-port'])),
     dport: parsePortsCell(cellText(r['d-port'])),
-    ptype: c('p-type'),
+    ptype: gaps.some((g) => g.indexOf('p-type ') === 0) ? '' : c('p-type'),
     bi: c('dir') === 'BI',
     nat: { type: c('nat-type'), ip: c('nat-ip'), port: c('nat-port'), iface: c('network-interface') },
     // (what the row does with a packet it matches: a _LOG action decides as its plain form)
-    outcome: isNat ? [c('nat-type'), c('translation-ip'), c('translation-port')].join(' ') : c('action').replace(/_LOG$/, '') + (c('action') === 'DENY_REDIRECT' ? ' ' + c('egress') : ''),
+    outcome: gaps.length ? 'not evaluated' : isNat ? [c('nat-type'), c('translation-ip'), c('translation-port')].join(' ') : c('action').replace(/_LOG$/, '') + (c('action') === 'DENY_REDIRECT' ? ' ' + c('egress') : ''),
   };
 }
 
@@ -113,7 +116,8 @@ function mayBothMatch(kind: RulesetKind, a: Cells, b: Cells): boolean {
   if (kind === 'nat_rules') {
     // (a port forward reads what comes in, a source translation and its exemption what goes out: they never compete)
     if ((a.nat.type === 'DNAT') !== (b.nat.type === 'DNAT')) return false;
-    if (a.nat.iface && b.nat.iface && a.nat.iface !== b.nat.iface) return false;
+    // (a port forward is not decided by its network-interface: analysis/nat.ts dnatFor never reads it)
+    if (a.nat.type !== 'DNAT' && a.nat.iface && b.nat.iface && a.nat.iface !== b.nat.iface) return false;
     if (a.nat.ip && b.nat.ip && a.nat.ip !== b.nat.ip) return false;
     if (a.nat.port && b.nat.port && a.nat.port !== b.nat.port) return false;
     return !(a.ptype && b.ptype && a.ptype !== b.ptype && ['TCP', 'UDP'].indexOf(a.ptype) >= 0 && ['TCP', 'UDP'].indexOf(b.ptype) >= 0);
