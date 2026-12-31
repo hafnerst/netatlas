@@ -1663,6 +1663,24 @@ answers itself is not forwarded. A VPN is not a separation:
 it protects traffic on its way, it does not decide what may cross between
 domains.
 
+##### NAT traversal
+
+There is no key for it: where a NAT is between the two ends of an IPsec
+tunnel, IKE finds it and both ends use it (RFC 7296 §2.23, RFC 3948). A NAT
+is a source NAT row that translates the first IKE packet, or a port forward
+that takes it. IKE_SA_INIT goes from and to UDP 500; everything after it,
+ESP too, goes from and to UDP 4500. So:
+
+* the rules of the devices on the way need **UDP 500 and 4500**, and no row
+  for ESP. Without a NAT they need UDP 500 and ESP (`p-type: ESP`);
+* a gateway that is behind the NAT and does not open the tunnel itself needs
+  port forwards of **both** ports (or one row with `p-type: ANY`);
+* several gateways or clients behind one NAT address can have tunnels to one
+  gateway: their ports tell them apart. Each needs a tunnel interface of its
+  own there;
+* each packet is 8 bytes larger, so less fits (see *Encapsulation
+  sizes* below the table of checks).
+
 ##### VPN parameters
 
 What the configuration of a VPN needs beyond that, for any device that runs
@@ -6141,7 +6159,8 @@ take it as GRE, the path MTU calling its limit an estimate).
 |---|---|---|
 | `gre`, `dmvpn` | 20 + 4 + *n* | GRE without key, checksum or sequence number |
 | `ipip` | 20 + *n* | the outer IP header only (protocol 4; 41 for an IPv6 inner packet) |
-| `ipsec` | 20 + 24 + ⌈(*n* + 2) / 16⌉ × 16 + 12 | ESP tunnel mode, AES-CBC (16-byte IV and blocks), HMAC-SHA1-96 (12-byte ICV); no NAT traversal |
+| `ipsec` | 20 + 24 + ⌈(*n* + 2) / 16⌉ × 16 + 12 | ESP tunnel mode, AES-CBC (16-byte IV and blocks), HMAC-SHA1-96 (12-byte ICV) |
+| `ipsec` through a NAT | 20 + 8 + 24 + ⌈(*n* + 2) / 16⌉ × 16 + 12 | the same, in UDP 4500 ([NAT traversal](#nat-traversal)) |
 | `wireguard` | 20 + 8 + 16 + *n* + 16 | transport data message; its padding (never beyond the interface MTU) not counted |
 | `openvpn` | 20 + 8 + 24 + *n* | UDP, tun mode, P_DATA_V2 with an AEAD cipher |
 | `l2tp` | 20 + 8 + 12 + *n* | L2TPv3 over UDP, no cookie, L2-specific sublayer; the inner as an IP packet |
@@ -6149,8 +6168,8 @@ take it as GRE, the path MTU calling its limit an estimate).
 | `vxlan` | 20 + 8 + 8 + 14 + *n* | the inner Ethernet frame, untagged, without FCS |
 | `geneve` | 20 + 8 + 8 + 14 + *n* | without options; the inner Ethernet frame |
 
-For 1500 bytes of underlay that leaves 1476 for GRE, 1438 for ESP, 1414 for
-GRE over ESP, 1440 for WireGuard and 1450 for VXLAN.
+For 1500 bytes of underlay that leaves 1476 for GRE, 1438 for ESP (1422
+through a NAT), 1414 for GRE over ESP, 1440 for WireGuard and 1450 for VXLAN.
 
 #### `checks`: switching checks off
 
