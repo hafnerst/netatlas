@@ -140,6 +140,8 @@ export interface CommRequest {
   to?: string;
   /** "tcp/443", "udp/53", "icmp"; none: from the applications, else not given */
   service?: string;
+  /** the client's source port (TCP and UDP): a rule by source port is decided with it; none: chosen at run time */
+  sport?: number;
   vrf?: string;
   /** the address family asked for (none: the ends', or the client application's) */
   family?: 4 | 6;
@@ -266,7 +268,7 @@ const PROXY_LEGS = 4;
  */
 function proxiedCheck(model: Model, own: CommCheck, snap: AnalysisSnapshot | null, scope: string, depth: number, failCtx?: RoutingCtx): CommCheck | null {
   const port = (own.service as TraceService).port as number;
-  const leg = (from: string, to: string, p: number): CommCheck => checkCommunication(model, { from, to, service: `tcp/${p}` }, snap, scope, depth + 1, failCtx);
+  const leg = (from: string, to: string, p: number, sport?: number): CommCheck => checkCommunication(model, { from, to, service: `tcp/${p}`, sport }, snap, scope, depth + 1, failCtx);
   const join = (base: CommCheck, verdict: Verdict, text: string, at: string, legs: CommCheck['legs']): CommCheck => {
     const layers = base.layers.filter((l) => l.id !== 'runtime').concat([{ id: 'proxy', verdict, text, detail: legs.map((x) => `${x.label}: ${x.check.headline}`), refs: ['device:' + at] }], base.layers.filter((l) => l.id === 'runtime'));
     const evaluated = layers.filter((l) => l.id !== 'runtime');
@@ -280,7 +282,7 @@ function proxiedCheck(model: Model, own: CommCheck, snap: AnalysisSnapshot | nul
   const client = own.from && own.from.device;
   let px = depth === 0 && client ? clientProxy(model, client, port, own.to && own.to.device) : null;
   if (px && client) {
-    const base = leg(own.request.from.indexOf('/') >= 0 ? client : own.request.from, px.device, px.listener as number);
+    const base = leg(own.request.from.indexOf('/') >= 0 ? client : own.request.from, px.device, px.listener as number, own.request.sport);
     const first = px.device;
     const dest = own.to && own.to.address ? parseAddress(own.to.address) : null;
     const legs: CommCheck['legs'] = [];
@@ -374,6 +376,10 @@ function directCheck(model: Model, req: CommRequest, snap: AnalysisSnapshot | nu
   } else if (clientApp && clientApp.app.port !== undefined) {
     svc = { proto: clientApp.profile.transport, port: clientApp.app.port };
     serviceSource = `the port of ${clientApp.text}`;
+  }
+  if (req.sport !== undefined) {
+    if (!Number.isInteger(req.sport) || req.sport < 1 || req.sport > 65535) return failed(req, 'Source port: a whole number from 1 to 65535', context);
+    if (!svc || svc.proto === 'icmp') return failed(req, `Source port: only a TCP or UDP service has one — ${svc ? 'ICMP has none' : 'give the service too'}`, context);
   }
   if (to.kind === 'app' && !to.profile.listener) return failed(req, `Destination: ${to.text} is a ${to.profile.short}, not a listener: nothing connects to it`, context);
   // an address written as an address has its family: a different one asked for is a contradiction
@@ -504,7 +510,7 @@ function directCheck(model: Model, req: CommRequest, snap: AnalysisSnapshot | nu
       }
     }
     // (the family the check decided goes to the tracer too: it resolves a device or an interface in it, never in the other)
-    const treq = { from: src, to: dst, service: svc ? (svc.proto === 'icmp' ? 'icmp' : `${svc.proto}/${svc.port}`) : undefined, vrf: req.vrf, family: fam };
+    const treq = { from: src, to: dst, service: svc ? (svc.proto === 'icmp' ? 'icmp' : `${svc.proto}/${svc.port}`) : undefined, vrf: req.vrf, family: fam, sport: req.sport };
     const trace = tracePath(model, treq, ctx);
     // (the question as asked stays the trace's request: the interfaces chosen for a device are its effective ends)
     trace.request = { ...trace.request, from: from.kind === 'end' ? from.text : fromDev, to: to.kind === 'end' ? to.text : trace.request.to };
@@ -651,7 +657,7 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
   }
   if (unknown && lacks.indexOf('source') >= 0 && lacks.indexOf('service') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the source address: give a source to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   if (unknown && lacks.indexOf('ext-headers') >= 0 && lacks.indexOf('service') < 0 && lacks.indexOf('source') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by an IPv6 extension header, which a static check does not know: the simulation decides it per packet`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
-  if (unknown && lacks.indexOf('source-port') >= 0 && lacks.indexOf('service') < 0 && lacks.indexOf('source') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the client's source port, which it chooses at run time: not established by a static check — the simulation decides it per packet`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
+  if (unknown && lacks.indexOf('source-port') >= 0 && lacks.indexOf('service') < 0 && lacks.indexOf('source') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the client's source port, which it chooses at run time: give the Source port in Trace path to decide it (the simulation decides it per packet)`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   if (unknown || (!svc && filters.size)) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} filter${filters.size === 1 ? 's' : ''} by service: give a service (or an application) to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   // INSPECT: passed for further inspection by the device, which is not simulated — said with the verdict
   const inspected = said.filter((x) => x.indexOf('for further inspection') >= 0).map((x) => x.slice(0, x.indexOf(':')));
@@ -798,7 +804,7 @@ function headlineOf(c: CommCheck, layers: CommLayer[]): string {
 /** A communication check as text lines (exports, Copy as text). */
 export function commText(c: CommCheck): string[] {
   const lines: string[] = [];
-  lines.push(`Communication check: ${c.request.from} → ${c.request.to || '(its configured peer)'}${c.service ? ', ' + svcText(c.service) : ''}`);
+  lines.push(`Communication check: ${c.request.from} → ${c.request.to || '(its configured peer)'}${c.service ? ', ' + svcText(c.service) : ''}${c.request.sport !== undefined ? `, from source port ${c.request.sport}` : ''}`);
   if (c.error) {
     lines.push(c.error);
     return lines;

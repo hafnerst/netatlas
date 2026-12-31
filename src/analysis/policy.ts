@@ -353,7 +353,7 @@ function orientMatches(dev: Device, pol: NetPolicy, r: PolicyRule, f: PolicyFlow
         if (typeof r.icmpCode === 'number' && r.icmpCode !== code) return false;
       }
       if (want === 'tcp' || want === 'udp' || r.ptype === 'SCTP') {
-        if (dport && f.toClient) {
+        if (dport && f.toClient && f.dport === undefined) {
           const h = holdsClientPort(dport);
           if (h === false) return false;
           if (h === null) unknown.push('source-port');
@@ -432,7 +432,7 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
     const m = ruleMatches(dev, pol, r, f, svcKnown);
     if (m === false) continue;
     const at = policyRuleText(r);
-    if (m === 'source-port') return withLog({ permit: true, text: `${dev.id}’s policy decides by the source port at ${at}: the client chooses it at run time, so a static trace can't — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
+    if (m === 'source-port') return withLog({ permit: true, text: `${dev.id}’s policy decides by the source port at ${at}: the client chooses it at run time — give the Source port in Trace path to decide it; the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'ext-headers') return withLog({ permit: true, text: `${dev.id}’s policy decides by an IPv6 extension header at ${at}: a static trace knows no packet's headers — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'service' || m === 'source') return withLog({ permit: true, text: `${dev.id}’s policy decides by ${m === 'service' ? 'the service' : 'the source address'} at ${at}: give ${m === 'service' ? 'a service' : 'a source'} to evaluate it`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'not-evaluated') return withLog({ permit: true, text: `${dev.id} can't evaluate ${at}, which may match ${what}: ${r.gaps.length ? r.gaps.join('; ') : `whether it came through ${r.ingress}'s tunnel is not known (the peer has no tunnel interface)`} — not evaluated`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });

@@ -1060,7 +1060,7 @@ traffic is permitted because of a relation.
 | Evaluated | How |
 |---|---|
 | `s-ip`, `d-ip` | the addresses (CIDR or ANY); `s-host` and `d-host` are names, never matched |
-| `s-port`, `d-port` | TCP, UDP (and SCTP); a trace without a client port can't decide by `s-port`: the simulation decides it per packet |
+| `s-port`, `d-port` | TCP, UDP (and SCTP). The client chooses its source port at run time, so a row by `s-port` is decided by Trace path only when a **Source port** is given there (1–65535, TCP and UDP): the request from it, and the answer back to it, also through a source NAT and a port forward. Without one the row stays undecided; the simulation decides it per packet |
 | `p-type` | TCP, UDP, ICMP (with `p-option-type` and `-code`; a trace's ICMP is an echo request), IPV4 / IPV6 (every protocol of that IP version), the others by their protocol number (PIM 103, IGMP 2, GRE 47, AH 51, ESP 50, OSPF 89, SCTP 132) |
 | `ingress`, `egress`, `filter-group` | where the traffic comes in and leaves; a row applies only where its group is bound (`in`: at its way in, `out`: at its way out) |
 | `dir` | UNI: the source opens (replies pass by the session on a stateful device; stateless, they need a row of their own); BI: either side opens, one row; MC and BC: labels, matched as UNI |

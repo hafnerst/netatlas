@@ -255,6 +255,8 @@ export interface TraceRequest {
   to: string;
   /** what is sent ("tcp/443", "udp/53", "icmp"): a Security gateway's policy decides by it; none: what its rules would permit */
   service?: string;
+  /** the client's source port of a TCP or UDP service, where it is known (none: chosen at run time, so a row by it stays undecided) */
+  sport?: number;
   /** the VRF of the source's table ('' the default table); none: the source interface's VRF, else the default table */
   vrf?: string;
   /** the address family asked for: both ends in it only, never the other one instead; none: the ends' (the source's families, IPv4 first) */
@@ -280,6 +282,8 @@ export interface AnswerTo {
   source?: string;
   /** what was asked: its port is the answer's source port */
   service?: string;
+  /** the request's source port, where it was given: the port the answer goes to */
+  sport?: number;
   /** the request's source translations, the last one first: the address the answer comes to at a device, and what it becomes there */
   nat: Array<{ device: string; address: string; to: string; vrf: string }>;
   /** the tunnels the request took (nested ones too), from the device that encapsulated it: what its outer packets passed, whose sessions the answer's outer packets belong to, and how they were translated on the way (`nat`, `forwards`: as the answer's own) */
@@ -350,6 +354,8 @@ interface Walk {
   srcDev?: string;
   destDev?: string;
   svc?: TraceService | null;
+  /** the client's source port where the question gives it (an answer's: the port it goes to); never a tunnel's outer packet's */
+  sport?: number;
   /** the walk of a tunnel's outer packet: its protocol is known — UDP to its port (svc), else an IP protocol without ports (GRE, ESP …), 'other' to a policy */
   outer?: boolean;
   /** that protocol's number, when it has no ports: what an ESP or GRE row decides by */
@@ -479,6 +485,7 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   // (the destination's device when it is certain: asked for as a device or an interface, or the one holder of its address)
   if (destDev !== undefined && (dst.kind !== 'address' || endHolders(model, destAddr, ctx).length === 1)) w.destDev = destDev;
   w.svc = svc;
+  w.sport = req.answer ? req.answer.sport : req.sport;
   if (dnat) w.dnat = dnat;
   if (depthOf(req) > 0) w.transfer = true;
   if (req.answer) {
@@ -601,6 +608,7 @@ export function returnRequest(t: Trace): TraceRequest | null {
   const tunnels = tunnelsOn(t.paths);
   const answer: AnswerTo = { passed: Array.from(passed).sort(cmpStr), nat, tunnels, forwards: main ? forwardsOf(main) : [] };
   if (t.request.service) answer.service = t.request.service;
+  if (t.request.sport !== undefined) answer.sport = t.request.sport;
   if (t.dest.virtual) answer.source = t.dest.address;
   // (behind a port forward the inside end answers, from the port asked there)
   const inside = answer.forwards.length ? t.inside : undefined;
@@ -1842,11 +1850,15 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
     else {
       flow.sport = asked.port;
       flow.toClient = true;
+      // (a port forward and a source translation leave the client's port as it was)
+      if (w.sport !== undefined) flow.dport = w.sport;
     }
   } else if (w.svc && w.svc.proto !== 'icmp') {
     if (w.outerPorts === 'same' || w.outerPorts === 'server') flow.sport = w.svc.port;
     if (w.outerPorts === 'server') flow.toClient = true;
     else flow.dport = w.svc.port;
+    // (a source translation keeps the port: the simulation's gives another one only while a different flow holds it)
+    if (!w.outer && w.sport !== undefined) flow.sport = w.sport;
   }
   const d = policyDecision(w.model, dev, flow, !!w.svc || !!w.outer);
   if (!d) return null;
