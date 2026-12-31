@@ -82,6 +82,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'unmanaged-behind-port-security': M('contradiction', 'Raise the MAC limit to the number of devices, or cable them to ports of their own.', 'All but the first device behind the port have no connection.'),
   'vpn-weak-crypto': M('contradiction', 'Choose IKEv2, an AES-GCM cipher, SHA-256 or better and DH group 14 or higher, on both ends.', 'Recorded VPN traffic can be decrypted, or its keys negotiated down.'),
   'vpn-pfs-off': M('risk', 'Choose a PFS group (pfs), the same on both ends.', 'Whoever steals one key can decrypt all recorded traffic whose keys came from it.'),
+  'vpn-peer-mismatch': M('contradiction', 'Give both ends the same values: what one end writes as its own is what the other must expect.', 'The tunnel does not come up, or ends when its keys are renewed: what runs over it fails.'),
   'vpn-cert-any-peer': M('risk', 'State the identity in the peer’s certificate (remote_id).', 'Anyone with a certificate of the same CA can pose as this peer.'),
   'vpn-cert-no-revocation': M('risk', 'State a revocation check (revocation: crl or ocsp), and make sure the device can reach it.', 'A certificate that was withdrawn still opens the tunnel.'),
   'vpn-psk-identity-open': M('risk', 'Use IKEv2, or certificates.', 'Someone who records one key exchange can try keys against it without limit.'),

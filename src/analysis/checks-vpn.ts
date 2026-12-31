@@ -8,6 +8,7 @@
  *   vpn-cert-any-peer        a certificate peer with a CA and no peer identity: every certificate of the CA is accepted;
  *   vpn-cert-no-revocation   a certificate peer with a CA, and revocation off or not stated;
  *   vpn-psk-identity-open    IKEv1 with a pre-shared key and a name as identity (aggressive mode);
+ *   vpn-peer-mismatch        the settings two ends of a tunnel write can't agree (tunnel-settings.ts);
  *   ipsec-row-wide           a permit row for what came through a tunnel, for sources the tunnel is not for;
  *   ipsec-row-clear-text     a permit row for a peer's networks that clear text matches as well (a hint);
  *   nat-exempt-wide          a NAT exemption that also holds for destinations on the internet;
@@ -21,6 +22,9 @@ import type { CheckDef } from './checks';
 import { compareAddr, networkOf, prefixCovers, prefixesOverlap } from './ipmath';
 import { NatRule, natOf } from './nat';
 import { policyKind } from './policy';
+import { ikeOpener, respondField } from './tunnel-opener';
+import { comparablePairs, tunnelMismatches } from './tunnel-settings';
+import { relationProfile } from './relation-profile';
 
 type Emit = Parameters<CheckDef['run']>[1];
 
@@ -141,6 +145,24 @@ export const VPN_CHECKS: CheckDef[] = [
   peerCheck('vpn-psk-identity-open', 'warning', 'IKEv1 with a pre-shared key and a name as identity', 'services.vpn.ipsec.peers: ike_version, auth, local_id, remote_id', 'ike_version', (p) =>
     p.get('ike_version') === '1' && p.get('auth') === 'psk' && ['local_id', 'remote_id'].some((k) => p.has(k) && !parseAddress(String(p.get(k)))) ? 'uses IKEv1 with a pre-shared key and an identity that is no address. That needs aggressive mode, which sends the identity in clear text and lets a listener guess the key offline' : '',
   ),
+  {
+    id: 'vpn-peer-mismatch',
+    severity: 'warning',
+    title: 'The two ends of a tunnel have settings that don’t agree',
+    reads: 'tunnel relations (IPsec, WireGuard): endpoints; services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group, esp_encryption, esp_integrity, pfs, auth, local_id, remote_id, local_subnets, remote_subnets, initiate; services.vpn.wireguard: listen_port, peers.endpoint',
+    run(model: Model, emit: Emit) {
+      for (const r of model.relations) {
+        if (r.category !== 'tunnel' && r.category !== 'overlay') continue;
+        const ike = relationProfile(model, r).behaviour === 'ike';
+        for (const [a, b] of comparablePairs(model, r)) {
+          const refs = [`relation:${r.id}`, `device:${a}`, `device:${b}`];
+          for (const m of tunnelMismatches(model, r, a, b))
+            emit({ message: `tunnel ${r.id}: ${m.text}${m.when === 'rekey' ? ': the tunnel comes up, and ends when its traffic keys are to be renewed' : ': the tunnel does not come up'}`, refs, at: { ref: `device:${m.at[0].device}`, field: m.at[0].field } });
+          if (ike && ikeOpener(model, r, a, b) === null) emit({ message: `tunnel ${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond): the tunnel does not come up`, refs, at: { ref: `device:${a}`, field: respondField(model, r, a, b) || 'services.vpn' } });
+        }
+      }
+    },
+  },
   {
     id: 'ipsec-row-wide',
     severity: 'warning',
