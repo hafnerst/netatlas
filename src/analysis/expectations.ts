@@ -37,6 +37,7 @@
  * successful isolation. Nothing is sent: evaluating never starts the
  * simulation. Pure and deterministic.
  */
+import { asSentence } from '../model/sentence';
 import { EnforceKind, Expectation, Model } from '../model/types';
 import { CommCheck, checkCommunication, parseCommEnd } from './communication';
 import { failureCondition, simulate } from './failure';
@@ -171,7 +172,7 @@ export function evaluateExpectation(model: Model, e: Expectation, snap: Analysis
   out.verdict = toExpect(c.verdict);
   // (the reason without the verdict's own words: the verdict is shown beside it)
   const why = c.headline.replace(/^(Indeterminate|Partially reachable|Beyond modeled scope): /, '');
-  out.reason = c.verdict === 'partial' ? `Not all evaluated paths reach: ${why}` : c.verdict === 'beyond' ? `The path leaves the modeled architecture: ${why}` : why.charAt(0).toUpperCase() + why.slice(1);
+  out.reason = c.verdict === 'partial' ? `Not all evaluated paths reach: ${why}` : c.verdict === 'beyond' ? `The path leaves the modeled architecture: ${why}` : asSentence(why, out.refs.concat([e.from, e.to].map((x) => 'device:' + String(x || '').split(/[:/]/)[0])));
   return out;
 }
 

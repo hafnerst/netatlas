@@ -603,6 +603,9 @@ export class ExperimentRunner {
           return;
         }
         const plan = { delivery: 'unicast' as const, ...h.prefill, count: a.count, interval: a.interval !== undefined ? a.interval / 1000 : undefined };
+        // (a device named without an interface: the simulation's routes choose where it leaves, as for Send test — never
+        // the interface the static check happened to take. An address as the target names its interface)
+        if (this.model.index.devices.has(a.target.split('/')[0])) delete plan.via;
         if ((plan.count || 1) > 1 && plan.interval === undefined) plan.interval = 1;
         const r = s.sendPlan(plan);
         if (typeof r === 'string') log(false, r);
@@ -879,9 +882,10 @@ export class ExperimentRunner {
       }
       case 'member': {
         if (outside(o.target)) return out('indeterminate', `${o.target} is outside the experiment's scope`);
-        const tab = s.memberTable(o.target);
-        const present = tab.rows.some((r) => r.some((x) => x === o.group || x.indexOf(o.group as string) === 0));
-        return verdict(present ? 'present' : 'absent', `${o.group} ${present ? 'recorded' : 'not recorded'} at ${o.target}`);
+        const known = s.memberKnown(o.target, o.group as string);
+        if (!known) return out('indeterminate', `${o.target} keeps no table of group memberships: it is no multicast router and no host`);
+        const table = known.table === 'router' ? 'its IGMP / MLD membership table' : 'its own memberships';
+        return verdict(known.present ? 'present' : 'absent', `${o.group} ${known.present ? 'recorded' : 'not recorded'} at ${o.target} (${table})`);
       }
       case 'reach': {
         const c = checkCommunication(this.model, { from: o.target, to: o.to, service: o.service }, s.snapshot());

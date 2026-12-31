@@ -121,6 +121,8 @@ export interface RoutingCtx {
   lost?: ReferenceLoss;
   /** networks a device is connected to besides its configured addresses (the protocol simulation: a DHCP lease) */
   leases?: (device: string) => Connected[];
+  /** a device's IPv6 link-local addresses in this state (the protocol simulation): no connected networks, but a next hop learned from a router advertisement is one */
+  linkLocals?: (device: string) => Connected[];
   /** routes besides the model's (the protocol simulation: a DHCP lease's default route) */
   extraRoutes?: (device: string, vrf: string) => RibEntry[];
   /** the host a VM runs on now, when it is not its own (restarted elsewhere by its HA cluster) */

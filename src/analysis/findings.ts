@@ -19,6 +19,7 @@
  * is hidden, and nothing is changed: the next step is a suggestion, never an
  * automatic fix. Pure and deterministic.
  */
+import { asSentence } from '../model/sentence';
 import { Finding, checkById } from './checks';
 
 export type FindingClass = 'contradiction' | 'missing' | 'risk' | 'unsupported';
@@ -191,7 +192,7 @@ export interface FindingGroup {
 export function presentFinding(f: Finding): PresentedFinding {
   const def = checkById(f.check);
   const m = MEANING[f.check] || M(f.severity === 'error' ? 'contradiction' : 'risk', 'Go to the field it is about and correct the value; where it is intended, switch the check off in the model’s checks: section.');
-  const msg = f.message.charAt(0).toUpperCase() + f.message.slice(1);
+  const msg = asSentence(f.message, f.refs);
   const out: PresentedFinding = { finding: f, check: def ? def.title : f.check, cls: m.cls, problem: msg, evidence: [`${def ? def.title : f.check} (${f.check}, ${f.severity})`].concat(f.refs.map((r) => r)), action: m.action };
   if (m.consequence) out.consequence = m.consequence;
   return out;

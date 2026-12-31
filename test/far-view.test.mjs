@@ -1,7 +1,7 @@
 // The diagram seen from far away (src/ui/far-view.ts): each box shows its name and icon, the names at one size.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FAR_BELOW, farName, farSize, farStep, nameRoom } from '../build/js/ui/far-view.js';
+import { FAR_BELOW, farName, farSize, farStep, nameRoom, wireGaps } from '../build/js/ui/far-view.js';
 import { textWidth } from '../build/js/layout/text.js';
 
 test('from near nothing changes; far away the names are sized again only at each step of the zoom', () => {
@@ -38,6 +38,22 @@ test('a name breaks between its words only: no line starts with the hyphen, none
   }
 });
 
+test('a long word is never broken inside: the name gets smaller, or is cut with an ellipsis', () => {
+  // (as drawn before: "Carri / er PE", "(Secon / d floor)", "(Basem / ent)")
+  for (const name of ['Carrier PE', 'Access point (Second floor)', 'Core switch (Basement)', 'Kerngeschäftsanwendung 12', 'a  b\u00a0supercalifragilistic', '\u{1f3ed} Carrier PE', 'Carrier \u{1f3ed} Kerngeschäft']) {
+    const words = name.split(/[\s\-_/.:]+/);
+    let several = 0;
+    for (let w = 40; w <= 220; w += 5) {
+      for (const h of [40, 70, 110]) {
+        const f = farName(name, w, h, 40);
+        if (f.lines.length > 1) several++;
+        if (f.lines.length > 1) for (const l of f.lines) for (const part of l.split(/[\s\-_/.:]+/).filter((x) => x)) assert.ok(words.includes(part), `${name} at ${w}×${h}: ${JSON.stringify(f.lines)}`);
+      }
+    }
+    assert.ok(several > 0, `${name}: some box takes it in several lines`);
+  }
+});
+
 test('a name no box can hold is cut with an ellipsis; a limit-sized name stays fast', () => {
   const f = farName('x'.repeat(200), 80, 40, 40);
   assert.equal(f.lines.length, 1);
@@ -65,4 +81,19 @@ test('one box with a very long name does not make every other name hard to read'
   assert.equal(farSize([], [], 0.5), 26, 'a picture without devices: the largest size');
   // many low boxes: the others stay close to them
   assert.ok(farSize(Array(10).fill(14).concat(Array(10).fill(33)), Array(20).fill(12), 0.2) <= 14 * 1.2);
+});
+
+test('a wire inside a host is interrupted where a far name stands on it, and nowhere else', () => {
+  // (a dash pattern: drawn, left out, drawn …)
+  const room = (x, y, w, h) => ({ x, y, w, h });
+  const down = [[100, 0], [100, 60]];
+  assert.equal(wireGaps(down, []), null);
+  assert.equal(wireGaps(down, [room(120, 20, 80, 20)]), null, 'a name beside it');
+  assert.equal(wireGaps(down, [room(100, 20, 80, 20)]), null, 'a name that only touches it');
+  assert.equal(wireGaps(down, [room(50, 20, 100, 20)]), '20 20 21 0');
+  assert.equal(wireGaps(down.slice().reverse(), [room(50, 10, 100, 20)]), '30 20 11 0');
+  // two lines of one name: one gap; two names: two; round a corner the length counts on
+  assert.equal(wireGaps(down, [room(50, 30, 100, 20), room(50, 15, 100, 20)]), '15 35 11 0');
+  assert.equal(wireGaps(down, [room(50, 40, 100, 10), room(50, 10, 100, 10)]), '10 10 20 10 11 0');
+  assert.equal(wireGaps([[0, 0], [100, 0], [100, 60]], [room(50, 20, 100, 20)]), '120 20 21 0');
 });

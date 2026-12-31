@@ -14,7 +14,7 @@ const FORMS: ReadonlyArray<readonly [string, string, string]> = [
   ['firewall', 'mode: transparent', 'policy,ifaces,routing,netservices,config,other'],
   ['ids_ips', '', 'inspection,ifaces,config,other'],
   ['ids_ips', 'mode: passive', 'inspection,ifaces,config,other'],
-  ['vpn_gateway', '', 'vpn,ifaces,routing,policy,nat,config,other'],
+  ['vpn_gateway', '', 'vpn,ifaces,routing,netservices,policy,nat,config,other'],
   ['security_gateway', '', 'separation,ifaces,routing,config,other'],
   ['ap', '', 'wireless,ifaces,routing,config,other'],
   ['load_balancer', '', 'load_balancing,ifaces,routing,policy,nat,config,other'],

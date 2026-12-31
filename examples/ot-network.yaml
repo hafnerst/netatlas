@@ -161,10 +161,10 @@ relations:
 # PLC's telemetry must be viable (their configured peer and broker), and the
 # IT side should not reach Modbus. The last one is violated: pgw is a Layer 3
 # forwarder without a policy, so nothing stops it (a design finding, not a
-# simulation result). Single points of failure: the cell switch cuts the cell
-# off; the broker alone cuts nothing off but makes every MQTT client's
-# dependency unavailable (service impact). What if… the cell cabinet (the TAP,
-# the cell switch and the broker) fails.
+# simulation result). Analyze → Weak spots lists the cell switch, which cuts
+# the cell off. The broker cuts nothing off, but every MQTT client depends on
+# it. The cell cabinet (the TAP, the cell switch and the broker) can fail as
+# one.
 failure_domains:
   - {id: cell-cabinet, label: Cell cabinet, kind: rack, members: [tap, cell-sw, edge]}
 

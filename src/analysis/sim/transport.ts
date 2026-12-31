@@ -51,6 +51,7 @@
  */
 import { leaseWaitText } from './lease-wait';
 import { IpAddr, parseAddress } from '../../model/ip';
+import { ruledDemand } from '../demand-service';
 import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
@@ -73,6 +74,7 @@ import type { DnsAttempt } from './netsvc';
 import { capabilities } from '../../model/capabilities';
 import { profileAt } from '../separation';
 import { Listening, appListeners, boundInterfaces, deviceListening, netServiceListeners, relationServerPorts, serviceListening } from '../listeners';
+import { demonstrates } from '../../model/sim-profiles';
 import type { AppInstance } from '../../model/applications';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -655,7 +657,10 @@ export class Transport {
     const app = proto === 'tcp' ? this.appListening.get(dev + '|' + port) : undefined;
     if (app) {
       const own = this.listening(dev);
-      return !app.h.byPorts || !own.written || portsMatch(own.rules, proto, port);
+      if (app.h.byPorts && own.written) return portsMatch(own.rules, proto, port);
+      // (a protocol break's leg 1: its transfer profile listens at one interface, whatever its relations name)
+      const only = app.h.byPorts && dst ? this.boundOnly(dev, proto, port) : null;
+      return !only || only.some((b) => this.addrOn(dev, b, dst as IpAddr));
     }
     // a routing session's port (BGP 179, LDP 646) is open only while its speaker runs there (its relations alone open nothing)
     if (proto === 'tcp' && this.sessionPorts(dev).has(port)) return false;
@@ -2568,7 +2573,8 @@ export class Transport {
     // firewall passes that control traffic. A protocol without ports (GRE, ESP, IGMP …) is decided by its protocol number
     // (to and from the device itself — its input, control-plane and output groups — nothing is exempt: a deny can break a routing adjacency)
     const local = !!ctx && (ctx.traffic === 'input' || ctx.traffic === 'output');
-    if (pkt.msg.protocol === 'demand' || (!local && linkScoped(pkt.dst))) return true;
+    // (a demand that states no service: no rule is asked — demand-service.ts)
+    if ((pkt.msg.protocol === 'demand' && !ruledDemand(pkt.msg)) || (!local && linkScoped(pkt.dst))) return true;
     const proto: 'tcp' | 'udp' | 'icmp' | 'other' = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
     const tab = this.fwTable(dev);
     // (a written policy says whether it is stateful; a firewall's sessions otherwise; a router's policy is stateless)
@@ -2598,7 +2604,8 @@ export class Transport {
       }
       const s = tab.get(fwd) || tab.get(rev);
       if (s) {
-        s.last = this.e.now;
+        // (a tunnel's demonstration data passes with the session and doesn't keep it open)
+        if (!demonstrates(pkt.msg.protocol)) s.last = this.e.now;
         if (proto === 'tcp') {
           if (flags.indexOf('RST') >= 0) {
             tab.delete(s.key);
@@ -2671,6 +2678,7 @@ export class Transport {
       if (stateful && opening && echoReq && this.e.redirect(dev, pkt, d.redirect, d.ruleText || d.text)) {
         const flowText = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
         const s: FwSession = { key: fwd, proto, flow: flowText, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule: d.ruleId || 'redirect', timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp', redirect: d.redirect };
+        if (demonstrates(pkt.msg.protocol)) return false;
         tab.set(fwd, s);
         this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, redirected out of ${d.redirect})`);
       } else if (!stateful || opening) this.e.redirect(dev, pkt, d.redirect, d.ruleText || d.text);
@@ -2701,8 +2709,9 @@ export class Transport {
     return false;
   }
 
-  /** A stateful device's session for the flow a packet opens. */
+  /** A stateful device's session for the flow a packet opens (none for a tunnel's demonstration data: demonstrates). */
   private openSession(dev: string, key: string, pkt: Pkt, proto: 'tcp' | 'udp' | 'icmp' | 'other', sp: number, dp: number, rule: string, inIface: string, logProto: string): void {
+    if (demonstrates(pkt.msg.protocol)) return;
     const l4 = pkt.l4;
     const ipName = !l4 ? 'IP' : l4.proto === 'igmp' ? 'IGMP' : `IP protocol ${l4.num}`;
     const flow = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;

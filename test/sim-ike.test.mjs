@@ -373,3 +373,77 @@ test('IKEv2 retransmission: strongSwan’s schedule — 4 s × 1.8^(n−1) (4, 7
   assert.ok(failed, 'given up');
   assert.equal(Math.round(failed.t - req[0].t), 165061);
 });
+
+/** a — r1 — fw — r2 — b with a tunnel between the routers; the firewall forwards only the tunnel's own outer headers. */
+const SITES = (protocol, { inner = false, dhcp = false } = {}) => {
+  const row = (id, port, proto) => `      - {id: ${id}, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: ${port}, p-type: ${proto}, dir: BI, action: ACCEPT, ingress: ANY, egress: ANY}`;
+  const rows = protocol === 'ipsec' ? [row('cm-1', '"500"', 'UDP'), row('cm-2', 'ANY', 'ESP')] : [row('cm-1', '"51820"', 'UDP')];
+  const tun = (ip, dst) => `logical_interfaces: [{id: t0, type: tunnel, ${inner ? `ip: ${ip}, ` : ''}source: wan, destination: ${dst}}]`;
+  return `netatlas: 1
+networks: [{id: wan1, cidr: 198.51.100.0/30}]
+devices:
+  - {id: a, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+  - id: r1
+    type: router
+    interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: wan, ${dhcp ? 'ipv4: dhcp' : 'ip: 198.51.100.1/30'}}]
+    ${tun('10.250.0.1/30', '203.0.113.1')}
+    routes: [${dhcp ? '' : '{prefix: 0.0.0.0/0, via: 198.51.100.2}, '}{prefix: 10.2.0.0/24, interface: t0}]
+  - id: fw
+    type: firewall
+    ${dhcp ? 'services: {dhcp: {scopes: [{network: wan1, range: 198.51.100.1-198.51.100.1, gateway: 198.51.100.2, dns: 198.51.100.2}]}}' : ''}
+    interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
+    policy: {enabled: true, default_action: deny}
+    communication_matrix:
+${rows.join('\n')}
+  - id: r2
+    type: router
+    interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 10.2.0.1/24}]
+    ${tun('10.250.0.2/30', '198.51.100.1')}
+    routes: [{prefix: 0.0.0.0/0, via: 203.0.113.2}, {prefix: 10.1.0.0/24, interface: t0}]
+  - {id: b, type: server, simulation: {listening: udp/9}, interfaces: [{id: eth0, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
+links:
+  - {id: l1, a: "a:eth0", b: "r1:lan"}
+  - {id: l2, a: "r1:wan", b: "fw:a"}
+  - {id: l3, a: "fw:b", b: "r2:wan"}
+  - {id: l4, a: "r2:lan", b: "b:eth0"}
+relations:
+  - {id: vpn, protocol: ${protocol}, endpoints: ["r1:t0", "r2:t0"]}
+`;
+};
+/** One datagram from a to b through the tunnel, after the network has settled. */
+const through = (text) => {
+  const s = new S.Simulation(model(text));
+  s.runTo(120000);
+  const t = s.sendTest({ from: 'a', to: 'b', kind: 'udp', port: 9 });
+  s.runTo(s.now + 10000);
+  return { s, t };
+};
+
+test('tunnel ends without addresses of their own send the protocol\u2019s outer header, and IKE runs between their sources', () => {
+  for (const protocol of ['wireguard', 'ipsec']) {
+    const { s, t } = through(SITES(protocol));
+    assert.equal(t.ok, true, `${protocol}: ${t.result}`);
+    if (protocol === 'ipsec') assert.equal(s.sessions('r1', 'ipsec')[0].up, true);
+  }
+});
+
+test('IKE from a DHCP client’s source waits for its lease, though the tunnel interfaces have addresses', () => {
+  const { s, t } = through(SITES('ipsec', { inner: true, dhcp: true }));
+  assert.equal(s.sessions('r1', 'ipsec')[0].up, true);
+  assert.equal(t.ok, true, t.result);
+});
+
+test('VXLAN between ends without addresses sends from a port of each end’s own: a stateful firewall lets no answer back by it', () => {
+  const C = load('analysis/communication.js');
+  const text = SITES('wireguard')
+    .replace('protocol: wireguard', 'protocol: vxlan')
+    .replace('d-port: "51820", p-type: UDP, dir: BI', 'd-port: "4789", p-type: UDP, dir: UNI')
+    .replace('s-ip: ANY', 's-ip: 198.51.100.1/32');
+  const m = model(text);
+  assert.equal(C.checkCommunication(m, { from: 'a', to: '10.2.0.10', service: 'udp/9' }).verdict, 'violated');
+  const s = new S.Simulation(m);
+  s.runTo(100000);
+  const t = s.sendTest({ from: 'a', to: 'b', kind: 'udp', port: 9 });
+  s.runTo(s.now + 10000);
+  assert.notEqual(t.ok, true, t.result);
+});

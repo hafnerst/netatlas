@@ -116,7 +116,7 @@ test('a firewall’s RST while a listener exists: the rejecting device and its r
   const d = D.diagnose({ check: c, context: configured, runtime: s.runEvidence(run) });
   assert.equal(d.state, 'blocked');
   const b = d.blockers[0];
-  assert.match(b.text, /^Fw refused the connection: its policy rejected it \(cm-1: REJECT TCP ANY → ANY dport 80 \(UNI, group all\)\) and answered with a RST \(from 10\.0\.2\.10\)/i);
+  assert.match(b.text, /^fw refused the connection: its policy rejected it \(cm-1: REJECT TCP ANY → ANY dport 80 \(UNI, group all\)\) and answered with a RST \(from 10\.0\.2\.10\)/i);
   assert.ok(!/nothing listens|no listener|closed/.test(d.blockers.map((x) => x.text).join(' ') + d.summary), d.summary);
   assert.ok(b.refs.some((r) => r.ref === 'policy:fw:cm-1'));
   assert.ok(b.refs.some((r) => r.ref === `event:${s.exec}:${t.outcome.event}`), 'the decision’s own log line');
@@ -134,7 +134,7 @@ test('a closed port’s own RST: said as its sender recorded it (the port is clo
   const t = run.tests[0];
   assert.deepEqual([t.outcome.kind, t.outcome.by, t.outcome.reason], ['refused', 'srv', 'closed']);
   const d = D.diagnose({ check: C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/81' }), context: configured, runtime: s.runEvidence(run) });
-  assert.match(d.blockers[0].text, /^Srv refused the connection with a RST \(from 10\.0\.2\.10\): TCP port 81 is closed there/);
+  assert.match(d.blockers[0].text, /^srv refused the connection with a RST \(from 10\.0\.2\.10\): TCP port 81 is closed there/);
 });
 
 test('one lost attempt, then a different final failure: the rejection decides, the loss is contributing — not the cause', () => {
@@ -153,7 +153,7 @@ test('one lost attempt, then a different final failure: the rejection decides, t
   assert.deepEqual(kinds, ['loss', 'policy'], 'both recorded in its exchange');
   const d = D.diagnose({ check: C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/80' }), context: configured, runtime: s.runEvidence(run) });
   assert.equal(d.runtime.groups.length, 1);
-  assert.match(d.runtime.groups[0].text, /^Fw refused the connection: its policy rejected it/);
+  assert.match(d.runtime.groups[0].text, /^fw refused the connection: its policy rejected it/);
   assert.ok(!d.blockers.some((b) => /lost on cable/.test(b.text)), 'the earlier loss is no blocker');
   // and it is there, as contributing: recorded in its exchange, linked to its own drop line
   const contrib = d.chain.filter((l) => l.rel === 'contributing' && /lost on cable l1/.test(l.text));

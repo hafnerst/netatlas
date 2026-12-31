@@ -21,34 +21,34 @@
  },
  "datacenter-evpn.yaml physical": {
   "positions": [
-   "esx01 309 849",
-   "esx02 978 884",
-   "k8s01 752 884",
-   "leaf1 130 606",
-   "leaf2 487 606",
-   "leaf3 982 624",
-   "leaf4 744 624",
-   "spine1 436 229",
-   "spine2 682 229",
-   "wan-pe 1266 114"
+   "esx01 328 849",
+   "esx02 1017 884",
+   "k8s01 791 884",
+   "leaf1 131 606",
+   "leaf2 526 606",
+   "leaf3 1021 624",
+   "leaf4 783 624",
+   "spine1 456 229",
+   "spine2 701 229",
+   "wan-pe 1305 114"
   ],
-  "scene": "86fbb86cec45fde7"
+  "scene": "efd7ff7895ac281e"
  },
  "datacenter-evpn.yaml logical": {
   "positions": [
-   "esx01 499 1636",
-   "lacp-esx01 509 1324",
-   "leaf1 277 1101",
-   "leaf2 742 1110",
-   "leaf3 461 598",
-   "leaf4 952 573",
-   "spine1 1388 565",
-   "spine2 1839 565",
-   "vni-10100 116 680",
-   "vxlan-10100 975 1083",
-   "wan-pe 1972 113"
+   "esx01 499 1646",
+   "lacp-esx01 510 1333",
+   "leaf1 278 1118",
+   "leaf2 743 1129",
+   "leaf3 461 591",
+   "leaf4 952 566",
+   "spine1 1388 569",
+   "spine2 1839 569",
+   "vni-10100 116 681",
+   "vxlan-10100 976 1069",
+   "wan-pe 1979 113"
   ],
-  "scene": "08851a408a343fcb"
+  "scene": "b9b3a096abe72797"
  },
  "dmz-services.yaml physical": {
   "positions": [
@@ -83,6 +83,45 @@
    "shopper 119 1281"
   ],
   "scene": "e4a1b5e9f69a9043"
+ },
+ "dual-stack.yaml physical": {
+  "positions": [
+   "ext-dns 769 115",
+   "ext-news 1004 115",
+   "ext-old 526 115",
+   "fw 891 887",
+   "isp 891 549",
+   "net-sw 891 310",
+   "pc1 207 1320",
+   "pc2 556 1320",
+   "screen1 1576 1320",
+   "screen2 1139 1320",
+   "sw 891 1106",
+   "visitor 1256 115",
+   "web 804 1320"
+  ],
+  "scene": "c2dabc3cc2d6a258"
+ },
+ "dual-stack.yaml logical": {
+  "positions": [
+   "ext-dns 673 139",
+   "ext-news 991 148",
+   "ext-old 1310 135",
+   "fw 775 1501",
+   "isp 704 448",
+   "pc1 1681 1109",
+   "pc2 120 1445",
+   "screen1 207 2151",
+   "screen2 658 2151",
+   "screens6 930 1065",
+   "servers4 938 1876",
+   "servers6 1211 1551",
+   "staff4 443 1300",
+   "staff6 375 1721",
+   "visitor 1012 413",
+   "web 1276 1920"
+  ],
+  "scene": "79989b299e408dde"
  },
  "edge-router.yaml physical": {
   "positions": [
@@ -231,30 +270,30 @@
  },
  "hybrid-cloud.yaml physical": {
   "positions": [
-   "app-1 192 621",
-   "aws-gw 885 344",
-   "az-gw 191 344",
-   "dc-edge 549 271",
-   "dc-pc 549 492",
-   "ic 527 27",
-   "jobs 428 660",
-   "web-1 664 660",
-   "web-2 862 621"
+   "app-1 127 583",
+   "aws-gw 1130 344",
+   "az-gw 278 344",
+   "dc-edge 723 271",
+   "dc-pc 723 492",
+   "ic 685 27",
+   "jobs 391 583",
+   "web-1 1017 583",
+   "web-2 1243 583"
   ],
-  "scene": "ff1c62c51d56f1eb"
+  "scene": "1802e6c758aa6728"
  },
  "hybrid-cloud.yaml logical": {
   "positions": [
-   "app-1 270 847",
-   "aws-gw 1572 217",
-   "az-gw 191 1530",
-   "dc-edge 565 143",
-   "dc-pc 885 119",
-   "jobs 113 1160",
-   "web-1 491 553",
-   "web-2 1229 63"
+   "app-1 137 1311",
+   "aws-gw 710 644",
+   "az-gw 191 1569",
+   "dc-edge 1065 143",
+   "dc-pc 1385 119",
+   "jobs 493 1311",
+   "web-1 1051 602",
+   "web-2 678 901"
   ],
-  "scene": "976aa91f60db59ed"
+  "scene": "360f3ac9379fae73"
  },
  "lab-setup.yaml physical": {
   "positions": [
@@ -289,6 +328,92 @@
    "pc 122 472"
   ],
   "scene": "e150e2b72df21cd8"
+ },
+ "multicast-video.yaml physical": {
+  "positions": [
+   "cam-close 451 115",
+   "cam-wide 1030 115",
+   "desk 119 1605",
+   "r-control 604 772",
+   "r-foyer 778 1081",
+   "r-hall 910 772",
+   "r-stage 778 463",
+   "recorder 426 1605",
+   "screen-bar 1057 1841",
+   "screen-foyer 777 1612",
+   "sw-bar 1041 1612",
+   "sw-control 295 1397",
+   "sw-foyer 1057 1397",
+   "sw-stage 743 115",
+   "tickets 1322 1612"
+  ],
+  "scene": "b054b8a098c14421"
+ },
+ "multicast-video.yaml logical": {
+  "positions": [
+   "cam-close 1335 132",
+   "cam-wide 1634 132",
+   "desk 119 1791",
+   "net-control 680 1580",
+   "net-foyer 2017 1700",
+   "net-stage 1442 532",
+   "r-control 1007 1291",
+   "r-foyer 1311 1627",
+   "r-hall 1649 1298",
+   "r-stage 1346 956",
+   "recorder 440 1785",
+   "screen-bar 2224 1905",
+   "screen-foyer 2554 1905",
+   "tickets 2228 2134"
+  ],
+  "scene": "a076948d1bdf710f"
+ },
+ "operations-center.yaml physical": {
+  "positions": [
+   "cl-host 1113 424",
+   "cl-vpn 1113 108",
+   "inet 668 121",
+   "int-srv 156 565",
+   "int-sw 287 357",
+   "int-vpn 287 132",
+   "int-ws1 400 565",
+   "pub-sw 345 1125",
+   "pub-weather 101 1333",
+   "pub-web 327 1333",
+   "pub-ws 571 1333",
+   "res-srv 1101 1333",
+   "res-sw 1101 1125",
+   "res-ws1 857 1333",
+   "res-ws2 1345 1333",
+   "sg-pub 504 840",
+   "sg-res 882 840"
+  ],
+  "scene": "55b4a9f8ec87ab64"
+ },
+ "operations-center.yaml logical": {
+  "positions": [
+   "cl-archive 666 593",
+   "cl-maps 1052 861",
+   "cl-plan 1331 474",
+   "cl-vpn 916 186",
+   "inet 2433 119",
+   "int-srv 759 1428",
+   "int-vpn 1294 1470",
+   "int-ws1 759 1779",
+   "net-cloud 992 534",
+   "net-internal 1052 2149",
+   "net-public 448 2206",
+   "net-restricted 1659 2153",
+   "pub-weather 121 2533",
+   "pub-web 480 2533",
+   "pub-ws 121 2788",
+   "res-srv 1657 2482",
+   "res-ws1 1988 2482",
+   "res-ws2 1657 2724",
+   "sg-pub 750 2191",
+   "sg-res 1358 2147"
+  ],
+  "scene": "cca126b65a7773fa"
  },
  "ot-network.yaml physical": {
   "positions": [
@@ -357,6 +482,234 @@
   ],
   "scene": "dc860f8b532459d6"
  },
+ "remote-access.yaml physical": {
+  "positions": [
+   "database 553 1038",
+   "files 1018 1038",
+   "fw 429 608",
+   "intranet 779 1038",
+   "isp 1083 191",
+   "laptop-anna 1531 799",
+   "laptop-ben 1280 799",
+   "laptop-chris 1783 799",
+   "pc1 101 1038",
+   "pc2 327 1038",
+   "ragw 708 608",
+   "router-anna 1531 573",
+   "router-ben 1280 573",
+   "router-chris 1783 573",
+   "sw-office 447 849",
+   "sw-servers 685 849",
+   "web 759 191"
+  ],
+  "scene": "abfb1fa705e78c12"
+ },
+ "remote-access.yaml logical": {
+  "positions": [
+   "database 1000 1107",
+   "files 1265 1107",
+   "fw 719 1165",
+   "intranet 1530 1107",
+   "isp 2840 189",
+   "lan-anna 514 426",
+   "lan-ben 155 2842",
+   "lan-chris 2328 1933",
+   "laptop-anna 562 734",
+   "laptop-ben 123 3151",
+   "laptop-chris 2363 2244",
+   "office 560 1458",
+   "pc1 241 1466",
+   "pc2 727 1731",
+   "ragw 252 2069",
+   "router-anna 410 144",
+   "router-ben 125 2543",
+   "router-chris 2236 1647",
+   "web 3100 126"
+  ],
+  "scene": "57acd0e24423eff7"
+ },
+ "remote-sensor-site.yaml physical": {
+  "positions": [
+   "cc-calls 694 1190",
+   "cc-collector 142 1190",
+   "cc-phone 426 1190",
+   "cc-rtr 285 752",
+   "cc-sw 410 982",
+   "cc-vpn 538 752",
+   "ext-dns 419 452",
+   "ext-time1 681 452",
+   "ext-time2 925 452",
+   "inet 663 173",
+   "ps-flow 1097 1417",
+   "ps-phone 1097 1190",
+   "ps-rtr 1222 752",
+   "ps-sw 1097 982",
+   "ps-vpn 969 752"
+  ],
+  "scene": "31edf352c98d65f6"
+ },
+ "remote-sensor-site.yaml logical": {
+  "positions": [
+   "cc-calls 1440 1600",
+   "cc-collector 143 1455",
+   "cc-phone 1123 1989",
+   "cc-rtr 834 1361",
+   "cc-servers 470 1431",
+   "cc-voice 1120 1700",
+   "cc-vpn 939 877",
+   "ext-dns 1467 126",
+   "ext-time1 1800 135",
+   "ext-time2 1456 383",
+   "inet 1706 420",
+   "ps-flow 3118 1443",
+   "ps-phone 2268 1535",
+   "ps-rtr 2838 1070",
+   "ps-telemetry 3204 1089",
+   "ps-voice 2472 1350",
+   "ps-vpn 2701 634"
+  ],
+  "scene": "3cdba0809bafb63b"
+ },
+ "segmented-plant.yaml physical": {
+  "positions": [
+   "cell1-sw 214 1659",
+   "cell2-sw 690 1659",
+   "control-sw 1184 1659",
+   "dmz-sw 708 829",
+   "eng-ws 1071 1867",
+   "files 482 1037",
+   "fw-office 708 561",
+   "fw-plant 708 1343",
+   "hist-copy 708 1037",
+   "historian 1315 1867",
+   "hmi-1 101 1867",
+   "hmi-2 577 1867",
+   "jump 934 1037",
+   "maint-ws 577 115",
+   "office-pc 839 115",
+   "office-sw 708 322",
+   "plc-1 327 1867",
+   "plc-2 803 1867"
+  ],
+  "scene": "620ecc10b284bf78"
+ },
+ "segmented-plant.yaml logical": {
+  "positions": [
+   "eng-ws 1683 1448",
+   "files 1435 673",
+   "fw-office 955 709",
+   "fw-plant 1028 1383",
+   "hist-copy 1804 673",
+   "historian 1991 1448",
+   "hmi-1 111 1524",
+   "hmi-2 891 2172",
+   "jump 1435 934",
+   "maint-ws 1140 132",
+   "net-cell1 682 1421",
+   "net-cell2 1016 1743",
+   "net-control 1361 1478",
+   "net-dmz 1079 1016",
+   "net-office 958 387",
+   "office-pc 1497 132",
+   "plc-1 370 1524",
+   "plc-2 1150 2172"
+  ],
+  "scene": "3292d711a9b1f8d1"
+ },
+ "small-office.yaml physical": {
+  "positions": [
+   "ap 1526 754",
+   "fw 1526 108",
+   "isp 259 143",
+   "laptop 1379 968",
+   "nas 1644 535",
+   "pc1 773 535",
+   "pc2 2280 535",
+   "phone1 1139 535",
+   "phone2 1914 535",
+   "printer 1404 535",
+   "sip 135 392",
+   "sw 1526 321",
+   "visitor 1745 968",
+   "web 406 392"
+  ],
+  "scene": "3cfaebe0ebed568b"
+ },
+ "small-office.yaml logical": {
+  "positions": [
+   "fw 1167 340",
+   "guest 1484 136",
+   "isp 107 353",
+   "laptop 1840 115",
+   "nas 1380 965",
+   "pc1 2331 115",
+   "pc2 922 1205",
+   "phone1 1302 1205",
+   "phone2 1611 1205",
+   "printer 835 911",
+   "sip 387 345",
+   "staff 1129 724",
+   "visitor 1960 1199",
+   "voice 897 77",
+   "web 112 609"
+  ],
+  "scene": "83527aa2236b2fef"
+ },
+ "smart-building.yaml physical": {
+  "positions": [
+   "access-srv 1103 487",
+   "bms 1743 487",
+   "cam-g 448 978",
+   "cam-u 2505 978",
+   "core 1591 271",
+   "door-g 151 978",
+   "door-p 1333 978",
+   "door-u 2212 978",
+   "fw 1591 83",
+   "heating 1622 978",
+   "mgmt-pc 2079 487",
+   "pc-g 713 978",
+   "pc-u 2766 978",
+   "recorder 1429 487",
+   "sw-g 567 770",
+   "sw-plant 1598 770",
+   "sw-u 2621 770",
+   "temp-g 995 978",
+   "temp-u 3045 978",
+   "ventilation 1887 978"
+  ],
+  "scene": "6b011c6ed1761e4d"
+ },
+ "smart-building.yaml logical": {
+  "positions": [
+   "access-srv 1028 141",
+   "bms 2331 141",
+   "cam-g 123 955",
+   "cam-u 1698 1218",
+   "core 962 452",
+   "door-g 434 955",
+   "door-p 844 1852",
+   "door-u 2005 1218",
+   "fw 1196 548",
+   "heating 1147 1852",
+   "mgmt-pc 1867 141",
+   "net-cameras 615 664",
+   "net-doors 741 1478",
+   "net-heating 1470 1658",
+   "net-mgmt 1102 1582",
+   "net-office 1817 935",
+   "pc-g 119 1179",
+   "pc-u 2312 1235",
+   "recorder 1429 234",
+   "sw-g 437 1155",
+   "sw-plant 809 2052",
+   "sw-u 1696 1453",
+   "temp-g 735 1162",
+   "temp-u 1987 1460",
+   "ventilation 1089 2059"
+  ],
+  "scene": "f908ed6ee09c5854"
+ },
  "timing-ptp.yaml physical": {
   "positions": [
    "drv-b 187 1084",
@@ -380,6 +733,45 @@
    "rt 376 949"
   ],
   "scene": "855957208255fc18"
+ },
+ "two-datacenters.yaml physical": {
+  "positions": [
+   "a-app 105 603",
+   "a-db 331 603",
+   "a-lb 101 145",
+   "a-rtr 331 145",
+   "a-sw 218 395",
+   "b-app 588 603",
+   "b-db 814 603",
+   "b-lb 584 145",
+   "b-rtr 814 145",
+   "b-sw 701 395",
+   "of-rtr 1202 156",
+   "of-sw 1202 404",
+   "users 1085 612",
+   "witness 1333 612"
+  ],
+  "scene": "25d6d83e34f197ad"
+ },
+ "two-datacenters.yaml logical": {
+  "positions": [
+   "a-app 114 448",
+   "a-db 379 448",
+   "a-lb 709 479",
+   "a-rtr 105 834",
+   "b-app 1297 268",
+   "b-db 1562 268",
+   "b-lb 1892 299",
+   "b-rtr 1288 654",
+   "net-data 849 1197",
+   "net-front 531 217",
+   "net-office 2103 1451",
+   "net-transit 1301 21",
+   "of-rtr 2114 1131",
+   "users 1820 1606",
+   "witness 2374 1623"
+  ],
+  "scene": "2507ad26da387ca9"
  },
  "virtualization.yaml physical": {
   "positions": [
@@ -420,7 +812,7 @@
    "web 648 1044",
    "web1 2190 1200"
   ],
-  "scene": "7bf38482e4897e18"
+  "scene": "cbe6fd9acf721bc0"
  },
  "vme-rack.yaml physical": {
   "positions": [

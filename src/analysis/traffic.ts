@@ -28,6 +28,8 @@
 import { FailureResult } from './failure';
 import { virtualGateways } from './identity';
 import { RoutingCtx } from './routing';
+import { undecidedOn } from './communication';
+import { refusedAtEnd } from './demand-service';
 import { Hop, Path, Trace, declaredUnderlay, endText, isAsymmetric, returnRequest, tracePath, vipHolder } from './trace';
 import { protocolBase, relationStyle } from '../model/protocols';
 import { Model, Relation, relationDevices } from '../model/types';
@@ -72,6 +74,8 @@ export interface Flow {
   /** lost: no way to the destination (stops at `stop`) */
   state: 'up' | 'lost';
   stop?: { device: string; text: string };
+  /** a demand's stated service that the rules on this way could not decide: it arrives, which does not show that it is permitted */
+  undecided?: string;
   /** the devices on the way, in order */
   devices: string[];
   /** "w-host → w1 → c1 → c3 → e1 → e-srv: reached e-srv" */
@@ -329,7 +333,7 @@ function hubFlow(c: Ctx, r: Relation, d: string, out: boolean, what: string): Fl
 function demandFlows(c: Ctx, id: string): Flow[] {
   const dm = c.model.demands.find((x) => x.id === id);
   if (!dm) return [];
-  const tr = tracePath(c.model, { from: dm.source, to: dm.destination }, c.ctx);
+  const tr = tracePath(c.model, { from: dm.source, to: dm.destination, ...(dm.service ? { service: dm.service } : {}) }, c.ctx);
   const head = { kind: 'demand' as FlowKind, of: 'demand:' + dm.id, what: dm.class || 'demand' };
   if (tr.error || !tr.paths.length) {
     const dev = tr.source ? tr.source.device : '';
@@ -358,7 +362,9 @@ function demandFlows(c: Ctx, id: string): Flow[] {
     p.hops.forEach((h, k) => {
       for (const t of hopTracks(c.model, h, p.hops[k + 1] ? p.hops[k + 1].device : undefined)) logical.push(t);
     });
-    const lost = p.end.kind === 'stopped';
+    const refused = refusedAtEnd(c.model, p, dm.service);
+    const lost = p.end.kind === 'stopped' || !!refused;
+    const open = lost || !dm.service ? '' : undecidedOn({ ...tr, paths: [p] }).join('; ');
     const flow: Flow = {
       ...head,
       id: `dem:${dm.id}:${i}`,
@@ -370,9 +376,11 @@ function demandFlows(c: Ctx, id: string): Flow[] {
       physical: pathCables(c.model, p),
       state: lost ? 'lost' : 'up',
       devices,
-      pathText: `${devices.join(' → ')}: ${endText(p.end, dest)}`,
+      pathText: `${devices.join(' → ')}: ${refused || endText(p.end, dest)}${open ? `; not decided whether the rules let it pass: ${open}` : ''}`,
     };
     if (p.end.kind === 'stopped') flow.stop = { device: p.end.device, text: p.end.detail };
+    else if (refused) flow.stop = { device: devices[devices.length - 1], text: refused };
+    else if (open) flow.undecided = open;
     // the way back, for the main path: the same devices in reverse, or another way (asymmetric routing)
     if (i === 0 && !lost) {
       const rq = returnRequest(tr);

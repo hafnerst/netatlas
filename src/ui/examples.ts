@@ -5,7 +5,7 @@
  * from generated/test-examples), so dist/netatlas.html never contains them.
  * They are loaded by name and never listed in the File menu.
  */
-import { EXAMPLES, Example } from '../generated/examples';
+import { EXAMPLES, EXAMPLE_CATEGORIES, Example } from '../generated/examples';
 
 /** The example the start screen marks as the one to begin with: a home network, which everybody knows from daily use. */
 export const FIRST_EXAMPLE = 'private-house.yaml';
@@ -20,6 +20,22 @@ export function registerInternalExamples(list: Example[]): void {
 /** The internal examples registered (none in dist/netatlas.html). */
 export function internalExamples(): readonly Example[] {
   return internal;
+}
+
+/** A category of the public examples with its examples; `index` is the example's number in the catalog (`#example=N`). */
+export interface ExampleGroup {
+  id: string;
+  label: string;
+  items: { example: Example; index: number }[];
+}
+
+/**
+ * The public examples as they are shown everywhere (the File menu, the pickers, the command palette): by category, in
+ * the order of EXAMPLE_CATEGORIES, and in catalog order inside each. The index stays the catalog's.
+ */
+export function exampleGroups(): ExampleGroup[] {
+  const all = EXAMPLES.map((example, index) => ({ example, index }));
+  return EXAMPLE_CATEGORIES.map((c) => ({ id: c.id, label: c.label, items: all.filter((x) => x.example.category === c.id) }));
 }
 
 /** An example by its file name: a public one with its index in the catalog, else an internal one (index -1). */

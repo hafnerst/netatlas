@@ -13,6 +13,8 @@ import { simProfile } from '../../model/sim-profiles';
 import { bpsText, representativeText } from '../../model/speed';
 import { Relation, deviceInterfaces, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
+import { demandL4, demandRulesText, noTransferAt } from '../demand-service';
+import { profileAt } from '../separation';
 import { parseTraceEnd } from '../trace';
 import { encapStack } from '../trace';
 import { fmtSec } from './engine';
@@ -22,7 +24,7 @@ import { durationText, ifaceRef, relRef } from './params';
 import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
 import type { NtpSim } from './ntp';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
-import { Msg, Pkt, SessionStatus } from './types';
+import { L4, Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
 import { routerId } from './proto-routing';
 import { VIRTUAL_KEYS, fhrpAuth, fhrpPreempts, fhrpRelation, fhrpTrack, trackedPriority } from '../identity';
@@ -906,8 +908,11 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
   const ends = P.e.tunnelEnds(s.dev, s.local.l3.id);
   const hdr = s.local.l3.kind === 'tunnel' && ends.length ? P.outerL4(s.rel.id, s.dev) : undefined;
   if (!hdr) return false;
-  const e = ends[0];
-  const m = P.msg(s, type, `${s.dev} (${formatAddr(e.src)}) → ${s.peer} (${formatAddr(e.dst)}), ${hdr.proto === 'udp' ? 'UDP ' + hdr.dport : 'IP ' + hdr.num}; ${detail}`, data);
+  // (to where the peer was last heard from, when a NAT gave it another address or port than configured)
+  const heard = P.e.peerOf(s.dev, s.rel.id, ends[0].dst);
+  const e = heard && heard.addr.version === ends[0].dst.version ? { src: ends[0].src, dst: heard.addr } : ends[0];
+  const l4 = heard && hdr.proto === 'udp' ? { ...hdr, dport: heard.port } : hdr;
+  const m = P.msg(s, type, `${s.dev} (${formatAddr(e.src)}) → ${s.peer} (${formatAddr(e.dst)}), ${l4.proto === 'udp' ? 'UDP ' + l4.dport : 'IP ' + l4.num}; ${detail}`, data);
   // (logged as the message it is: its relation and, once sent, its headers belong to this line)
   P.e.note('message', s.protocol, s.dev, s.peer, type, '', m.detail, P.e.now, m);
   P.lane(s.rel, s.dev, s.peer, m, P.e.estimate(s.dev, e.dst));
@@ -916,7 +921,7 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
   const lends = P.e.layerEndsAt(s.dev, stack, e, P.e.tunnelVrf(s.dev, s.local.l3.id));
   const first: Pkt = P.e.newPacket(e.src, e.dst, lends[0].vrf, m, [s.rel.id]);
   // (its header — and each layer carrying it its own: ESP 50 …; a policy keeps them apart from another protocol's)
-  first.l4 = hdr;
+  first.l4 = l4;
   // wrapped from layer k on; a layer whose session is not up yet: it waits for it, then is wrapped in it and the rest
   const wrap = (k: number, pkt: Pkt): void => {
     for (; k < stack.length; k++) {
@@ -931,7 +936,7 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
         return;
       }
       const outer: Msg = { ...m, data: { ...(m.data || {}), outer: layer.relation ? P.e.relProtocol(layer.relation) : '' } };
-      pkt = { ...P.e.newPacket(le.src, le.dst, le.vrf, outer, pkt.rides.concat(layer.relation ? [layer.relation] : [])), inner: pkt, encap: layer.label, encapProto: layer.relation ? P.e.relProtocol(layer.relation) : 'gre' };
+      pkt = { ...P.e.newPacket(le.src, le.dst, le.vrf, outer, pkt.rides.concat(layer.relation ? [layer.relation] : [])), inner: { ...pkt, layer: true }, encap: layer.label, encapProto: layer.relation ? P.e.relProtocol(layer.relation) : 'gre' };
       pkt.l4 = (layer.relation && P.outerL4(layer.relation, s.dev)) || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
     }
     P.e.send(s.dev, pkt);
@@ -1064,9 +1069,11 @@ const session: TcpBehaviour = {
     if (!ka) return;
     every(P, s, () => P.timer(s, p, 'hello').ms, () => {
       if (!ka.both && !s.initiator) return;
-      if (!ka.both || s.up || !p.handshake || !p.handshake.length) sessionSend(P, s, ka.msg, `${ka.reply ? 'expects ' + ka.reply : 'liveness'}`, { ka: true });
-      // a session that is down starts its handshake again (over TCP: a new connection)
-      if (!s.up && s.initiator && p.handshake && p.handshake.length && P.e.now - s.since >= P.timer(s, p, 'dead').ms) {
+      // (one with a handshake keeps only a session alive that it has set up)
+      if (s.up || !p.handshake || !p.handshake.length) sessionSend(P, s, ka.msg, `${ka.reply ? 'expects ' + ka.reply : 'liveness'}`, { ka: true });
+      // a session that is down starts its handshake again: at the next interval, or over TCP, whose connection repeats its
+      // own packets, a new connection after the dead time
+      if (!s.up && s.initiator && p.handshake && p.handshake.length && P.e.now - s.since >= P.timer(s, p, overTcp(s) ? 'dead' : 'hello').ms) {
         if (overTcp(s)) {
           tcpClose(P, s, 'the session starts again', true);
           tcpConnect(P, s);
@@ -1124,8 +1131,9 @@ const session: TcpBehaviour = {
       } else if (!next) up();
       return;
     }
-    if (p.keepalive && msg.type === p.keepalive.msg && p.keepalive.reply) sessionSend(P, s, p.keepalive.reply, `answers ${msg.type}`, { ka: true });
-    if (!p.handshake || !p.handshake.length || s.up || msg.type === (p.keepalive || { reply: '' }).reply) up();
+    // (a keepalive of a session this end does not have — it restarted — is not answered: the peer finds out and sets it up again)
+    if (p.keepalive && msg.type === p.keepalive.msg && p.keepalive.reply && (s.up || !p.handshake || !p.handshake.length)) sessionSend(P, s, p.keepalive.reply, `answers ${msg.type}`, { ka: true });
+    if (!p.handshake || !p.handshake.length || s.up) up();
   },
 };
 
@@ -1716,7 +1724,7 @@ const DEMAND_BYTES = 1420;
 
 /** The model's demands: representative data packets from the source to the destination, more often for more bandwidth; delivered or lost. */
 export function installDemands(P: ProtocolSim): void {
-  type D = { id: string; label: string; dev: string; src: IpAddr; dst: IpAddr; every: number; sent: number; got: number; last: number; multicast: boolean; bps: number };
+  type D = { id: string; label: string; dev: string; src: IpAddr; dst: IpAddr; every: number; sent: number; got: number; last: number; multicast: boolean; bps: number; service?: string; l4: L4; unevaluated: string[] };
   const list: D[] = [];
   for (const dm of P.m.demands.slice().sort((a, b) => cmp(a.id, b.id))) {
     const se = parseTraceEnd(P.m, dm.source);
@@ -1732,17 +1740,45 @@ export function installDemands(P: ProtocolSim): void {
     // a multicast demand is a stream (multicast.ts)
     if (isMulticastIp(dstAddr)) continue;
     const ms = Math.round(Math.max(1000, Math.min(4000, 4000 / (1 + Math.log10(1 + dm.bps / 1e7)))));
-    list.push({ id: dm.id, label: dm.label || dm.id, dev, src: srcAddr, dst: dstAddr, every: ms, sent: 0, got: 0, last: -1, multicast: isMulticastIp(dstAddr), bps: dm.bps });
+    list.push({ id: dm.id, label: dm.label || dm.id, dev, src: srcAddr, dst: dstAddr, every: ms, sent: 0, got: 0, last: -1, multicast: isMulticastIp(dstAddr), bps: dm.bps, service: dm.service, l4: demandL4(dm.service, dstAddr.version, list.length), unevaluated: [] });
   }
+  // a protocol break decides a demand that states its service as it decides a transfer: by the profile that listens there and its rule
+  const refusedByBreak = (dev: string, iface: string, pkt: Pkt, id: string): boolean => {
+    const l4 = pkt.l4;
+    if (!l4 || (l4.proto !== 'tcp' && l4.proto !== 'udp')) return false;
+    const d = P.sd(dev).dev;
+    const none = noTransferAt(d, iface, l4.proto, l4.dport);
+    if (none) {
+      P.e.note('drop', 'demand', dev, '', 'denied', '', `${none}: demand ${id} is refused`);
+      return true;
+    }
+    const at = profileAt(d, iface, l4.proto, l4.dport as number);
+    const r = at && P.e.sep.breakDecision(d, iface, pkt, at.profile.id);
+    return !!r && !r.ok;
+  };
+  // (also without a unicast demand: a multicast one's datagrams are counted at their receivers here)
+  P.handlers.set('demand', (dev, l3, msg, pkt) => {
+    const d = (msg.data || {}) as { demand?: string; source?: string };
+    // multicast data: the members take it (multicast.ts)
+    if (pkt && isMulticastIp(pkt.dst)) {
+      const m = P.shared.get('multicast') as { dataIn(dev: string, l3: L3Iface, pkt: Pkt): boolean } | undefined;
+      if (m && l3) m.dataIn(dev, l3, pkt);
+      return;
+    }
+    const x = list.find((q) => q.id === d.demand);
+    if (!x || (x.service && l3 && pkt && refusedByBreak(dev, l3.id, pkt, x.id))) return;
+    x.unevaluated = (x.service && msg.unevaluated) || [];
+    x.got++;
+    x.last = P.e.now;
+  });
   if (!list.length) return;
   P.bootHooks.push(() => {
     for (const x of list) {
       const tick = (): void => {
         x.sent++;
-        const msg: Msg = { protocol: 'demand', type: 'Data', label: `Data ${x.label}`, detail: `demand ${x.id} (${x.label}): representative data packet ${x.sent} from ${x.dev} (${formatAddr(x.src)}) to ${formatAddr(x.dst)} — it shows the demand's way, not its ${bpsText(x.bps)}`, data: { from: x.dev, demand: x.id, n: x.sent, source: formatAddr(x.src) } };
+        const msg: Msg = { protocol: 'demand', type: 'Data', label: `Data ${x.label}`, detail: `demand ${x.id} (${x.label}): representative data packet ${x.sent} from ${x.dev} (${formatAddr(x.src)}${x.service && x.l4.sport !== undefined ? ', source port ' + x.l4.sport : ''}) to ${formatAddr(x.dst)} — it shows the demand's way, not its ${bpsText(x.bps)}; ${demandRulesText(x.service)}`, data: { from: x.dev, demand: x.id, n: x.sent, source: formatAddr(x.src), ...(x.service ? { service: x.service } : {}) } };
         const pkt = P.e.newPacket(x.src, x.dst, '', msg, []);
-        // the transport of a load test (iperf's default port)
-        pkt.l4 = { proto: 'udp', num: 17, sport: 5001, dport: 5001 };
+        pkt.l4 = { ...x.l4 };
         P.e.note('message', 'demand', x.dev, '', 'Data', '', msg.detail, P.e.now, msg);
         if (x.multicast) {
           const out = Array.from(P.sd(x.dev).l3.values()).find((l) => l.kind !== 'loopback' && l.kind !== 'tunnel' && l.addrs.some((a) => compareAddr(a.addr, x.src) === 0)) || Array.from(P.sd(x.dev).l3.values()).find((l) => l.kind !== 'loopback');
@@ -1754,23 +1790,10 @@ export function installDemands(P: ProtocolSim): void {
       P.e.at(DATA_START + P.e.jitter(x.dev), tick);
     }
   });
-  P.handlers.set('demand', (dev, l3, msg, pkt) => {
-    const d = (msg.data || {}) as { demand?: string; source?: string };
-    // multicast data: the members take it (multicast.ts)
-    if (pkt && isMulticastIp(pkt.dst)) {
-      const m = P.shared.get('multicast') as { dataIn(dev: string, l3: L3Iface, pkt: Pkt): boolean } | undefined;
-      if (m && l3) m.dataIn(dev, l3, pkt);
-      return;
-    }
-    const x = list.find((q) => q.id === d.demand);
-    if (!x) return;
-    x.got++;
-    x.last = P.e.now;
-  });
   P.extraStatus.push((): SessionStatus[] =>
     list.map((x) => {
       const lost = x.sent - x.got;
-      return { protocol: 'demand', name: `${x.id}: ${x.dev} → ${formatAddr(x.dst)}`, device: x.dev, peer: '', state: x.multicast ? 'multicast' : x.got && P.e.now - x.last < 3 * x.every + 3000 ? 'Delivered' : x.sent ? 'Lost' : 'Waiting', detail: `${x.got} of ${x.sent} representative packets delivered${lost > 0 ? ` (${lost} lost or on their way)` : ''}; ${representativeText(x.bps, x.every, DEMAND_BYTES)}`, up: x.multicast || (x.got > 0 && P.e.now - x.last < 3 * x.every + 3000) };
+      return { protocol: 'demand', name: `${x.id}: ${x.dev} → ${formatAddr(x.dst)}`, device: x.dev, peer: '', state: x.multicast ? 'multicast' : x.got && P.e.now - x.last < 3 * x.every + 3000 ? 'Delivered' : x.sent ? 'Lost' : 'Waiting', detail: `${x.got} of ${x.sent} representative packets delivered${lost > 0 ? ` (${lost} lost or on their way)` : ''}; ${representativeText(x.bps, x.every, DEMAND_BYTES)}; ${demandRulesText(x.service, x.unevaluated)}`, up: x.multicast || (x.got > 0 && P.e.now - x.last < 3 * x.every + 3000) };
     }),
   );
 }

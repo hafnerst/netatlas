@@ -1,0 +1,390 @@
+# NetAtlas example: two data centers
+#
+# One application in two sites, and its users in an office. Site A leads: it
+# holds the shared addresses and the main database. Site B's application
+# server answers requests too; the rest of site B stands by. The point is what
+# still runs when a site, the line between the sites or one of the office's
+# lines is lost.
+#
+#   The way in: users only know the service address 10.80.10.10. The two load
+#     balancers share it by VRRP: a-lb holds it, b-lb takes it over. The
+#     routers share the servers' gateway addresses the same way.
+#   The network: the front and data VLANs span both sites, over the line
+#     between the switches. OSPF prefers the office's line to site A (cost 10
+#     against 100), so the users' traffic takes line B only when line A or
+#     site A is lost.
+#   The data: a-db is the main database, b-db copies from it.
+#
+# What NetAtlas simulates: VRRP, OSPF, the load balancers' health checks,
+# and each application's requests as TCP exchanges.
+# What the file only states: which database is the main one, that b-db
+# takes its place when site A is lost, and the vote about it. b-app must then
+# use b-db: here that is a second application, which the experiment
+# starts. A copy that lags behind loses its last seconds of data.
+#
+# When only the line between the sites is cut, both sites live, and both hold
+# the service address: VRRP can't tell a dead peer from a cut line. Users are
+# still served by site A alone, because OSPF leads them there. The databases
+# must not both become the main one, so each asks a third place, the witness in
+# the office. With everything up it answers both, and its vote decides nothing.
+# Once they have lost each other, only the one that gets its vote may write.
+# Here that is a-db: the witness's answer to b-db follows the same route to
+# site A and is lost.
+#
+# When site A comes back, it takes the shared addresses back at once, but its
+# database missed all changes since. A real site is therefore brought back by
+# hand, after a-db has copied from b-db.
+#
+# There are no firewalls in this example, to keep the failover in view.
+#
+# Simulate: a-app's queries to the database run from the start. OSPF needs
+# about 45 s; after that, start "Orders" at users. Simulate → Experiments…
+# runs both outages.
+netatlas: 1
+title: Two data centers — a stated failover between an active and a standby site
+description: |
+  An application behind a shared service address in two sites, its database copied from the active to the standby site, and an office with a line to each. Turn off a site, the line between the sites or one office line, and see what still runs.
+
+groups:
+  - {id: office, label: Office, kind: site}
+  - {id: site-a, label: "Site A (active)", kind: site}
+  - {id: site-b, label: "Site B (standby)", kind: site}
+
+devices:
+  - id: users
+    type: endpoint
+    kind: pc
+    group: office
+    services:
+      applications:
+        - {id: shop, name: Orders, profile: tcp_client, peer: 10.80.10.10, port: 443, interval: 2s, retries: 0}
+    interfaces:
+      - {id: eth0, ip: 10.80.50.20/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.50.1, name: default gateway}
+  - id: witness
+    label: witness (vote)
+    type: server
+    group: office
+    services:
+      applications:
+        - {id: vote, name: Vote, profile: tcp_server, port: 2379}
+    interfaces:
+      - {id: eth0, ip: 10.80.50.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.50.1, name: default gateway}
+  - id: of-sw
+    type: switch
+    group: office
+    igmp_mld_snooping: {50: enabled}
+    interfaces:
+      - {id: p1, vlans: 50, description: to the router}
+      - {id: p2, vlans: 50}
+      - {id: p3, vlans: 50}
+  - id: of-rtr
+    type: router
+    role: edge
+    group: office
+    router_id: lo0
+    protocols:
+      ospf: {}
+    interfaces:
+      - {id: lan, ip: 10.80.50.1/24}
+      - {id: line-a, ip: 10.80.0.1/30}
+      - {id: line-b, ip: 10.80.0.5/30}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.80.1/32}
+
+  # site A
+  - id: a-rtr
+    type: router
+    role: edge
+    group: site-a
+    router_id: lo0
+    protocols:
+      ospf: {}
+      vrrp: {}
+    interfaces:
+      - {id: wan, ip: 10.80.0.2/30, description: the office's line}
+      - {id: lan, description: trunk to the switch}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.80.2/32}
+      - id: lan.10
+        type: virtual
+        vlan: 10
+        ip: 10.80.10.2/24
+        protocols:
+          vrrp: {group: 10, virtual_ip: 10.80.10.1, priority: 200}
+      - id: lan.20
+        type: virtual
+        vlan: 20
+        ip: 10.80.20.2/24
+        protocols:
+          vrrp: {group: 20, virtual_ip: 10.80.20.1, priority: 200}
+      - {id: lan.99, type: virtual, vlan: 99, ip: 10.80.99.1/30}
+  - id: a-sw
+    type: switch
+    group: site-a
+    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}
+    interfaces:
+      - {id: p1, vlans: [10, 20, 99], description: to the router}
+      - {id: p2, vlans: 10}
+      - {id: p3, vlans: 20}
+      - {id: p4, vlans: 20}
+      - {id: p5, vlans: 20}
+      - {id: between, vlans: [10, 20, 99], description: to site B}
+  - id: a-lb
+    type: load_balancer
+    group: site-a
+    protocols:
+      vrrp: {}
+    services:
+      load_balancing:
+        virtual_address: 10.80.10.10
+        port: 443
+        backends: [a-app, b-app]
+    interfaces:
+      - id: front
+        ip: 10.80.10.11/24
+        protocols:
+          vrrp: {group: 100, virtual_ip: 10.80.10.10, priority: 200}
+      - {id: data, ip: 10.80.20.11/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.10.1, name: default gateway}
+  - id: a-app
+    type: server
+    group: site-a
+    services:
+      applications:
+        - {id: web, name: Orders, profile: tcp_server, port: 443}
+        - {id: sql, name: To the main database, profile: tcp_client, peer: a-db/sql, interval: 2s, retries: 0, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.80.20.21/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.20.1, name: default gateway}
+  - id: a-db
+    label: a-db (main)
+    type: server
+    group: site-a
+    services:
+      applications:
+        - {id: sql, name: Database, profile: tcp_server, port: 5432}
+        - {id: ask, name: Ask for the vote, profile: tcp_client, peer: witness/vote, interval: 5s, retries: 0}
+    interfaces:
+      - {id: eth0, ip: 10.80.20.31/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.20.1, name: default gateway}
+
+  # site B
+  - id: b-rtr
+    type: router
+    role: edge
+    group: site-b
+    router_id: lo0
+    protocols:
+      ospf: {}
+      vrrp: {}
+    interfaces:
+      - {id: wan, ip: 10.80.0.6/30, description: the office's line}
+      - {id: lan, description: trunk to the switch}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.80.3/32}
+      - id: lan.10
+        type: virtual
+        vlan: 10
+        ip: 10.80.10.3/24
+        protocols:
+          vrrp: {group: 10, virtual_ip: 10.80.10.1, priority: 100}
+      - id: lan.20
+        type: virtual
+        vlan: 20
+        ip: 10.80.20.3/24
+        protocols:
+          vrrp: {group: 20, virtual_ip: 10.80.20.1, priority: 100}
+      - {id: lan.99, type: virtual, vlan: 99, ip: 10.80.99.2/30}
+  - id: b-sw
+    type: switch
+    group: site-b
+    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}
+    interfaces:
+      - {id: p1, vlans: [10, 20, 99], description: to the router}
+      - {id: p2, vlans: 10}
+      - {id: p3, vlans: 20}
+      - {id: p4, vlans: 20}
+      - {id: p5, vlans: 20}
+      - {id: between, vlans: [10, 20, 99], description: to site A}
+  - id: b-lb
+    type: load_balancer
+    group: site-b
+    protocols:
+      vrrp: {}
+    services:
+      load_balancing:
+        virtual_address: 10.80.10.10
+        port: 443
+        backends: [a-app, b-app]
+    interfaces:
+      - id: front
+        ip: 10.80.10.12/24
+        protocols:
+          vrrp: {group: 100, virtual_ip: 10.80.10.10, priority: 100}
+      - {id: data, ip: 10.80.20.12/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.10.1, name: default gateway}
+  - id: b-app
+    type: server
+    group: site-b
+    services:
+      applications:
+        - {id: web, name: Orders, profile: tcp_server, port: 443}
+        - {id: sql, name: To the main database, profile: tcp_client, peer: a-db/sql, interval: 2s, retries: 0}
+        - {id: sql-after, name: "To b-db, once it is the main one", profile: tcp_client, peer: b-db/sql, interval: 2s, retries: 0}
+    interfaces:
+      - {id: eth0, ip: 10.80.20.22/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.20.1, name: default gateway}
+  - id: b-db
+    label: b-db (copy)
+    type: server
+    group: site-b
+    services:
+      applications:
+        - {id: sql, name: Database, profile: tcp_server, port: 5432}
+        - {id: copy, name: Copy from the main database, profile: tcp_client, peer: a-db/sql, interval: 1s, retries: 0}
+        - {id: ask, name: Ask for the vote, profile: tcp_client, peer: witness/vote, interval: 5s, retries: 0}
+    interfaces:
+      - {id: eth0, ip: 10.80.20.32/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.80.20.1, name: default gateway}
+
+links:
+  - {id: l-users, a: "users:eth0", b: "of-sw:p2", medium: copper, speed: 1G}
+  - {id: l-witness, a: "witness:eth0", b: "of-sw:p3", medium: copper, speed: 1G}
+  - {id: l-office, a: "of-sw:p1", b: "of-rtr:lan", medium: copper, speed: 1G}
+  - {id: l-line-a, a: "of-rtr:line-a", b: "a-rtr:wan", medium: fiber, speed: 1G, label: Line A}
+  - {id: l-line-b, a: "of-rtr:line-b", b: "b-rtr:wan", medium: fiber, speed: 1G, label: Line B}
+  - {id: l-between, a: "a-sw:between", b: "b-sw:between", medium: fiber, speed: 10G, label: between the sites}
+  - {id: l-a-rtr, a: "a-rtr:lan", b: "a-sw:p1", medium: fiber, speed: 10G}
+  - {id: l-a-front, a: "a-sw:p2", b: "a-lb:front", medium: fiber, speed: 10G}
+  - {id: l-a-data, a: "a-sw:p3", b: "a-lb:data", medium: fiber, speed: 10G}
+  - {id: l-a-app, a: "a-sw:p4", b: "a-app:eth0", medium: fiber, speed: 10G}
+  - {id: l-a-db, a: "a-sw:p5", b: "a-db:eth0", medium: fiber, speed: 10G}
+  - {id: l-b-rtr, a: "b-rtr:lan", b: "b-sw:p1", medium: fiber, speed: 10G}
+  - {id: l-b-front, a: "b-sw:p2", b: "b-lb:front", medium: fiber, speed: 10G}
+  - {id: l-b-data, a: "b-sw:p3", b: "b-lb:data", medium: fiber, speed: 10G}
+  - {id: l-b-app, a: "b-sw:p4", b: "b-app:eth0", medium: fiber, speed: 10G}
+  - {id: l-b-db, a: "b-sw:p5", b: "b-db:eth0", medium: fiber, speed: 10G}
+
+networks:
+  - {id: net-office, label: Office, cidr: 10.80.50.0/24, vlan: 50}
+  - {id: net-front, label: Front, cidr: 10.80.10.0/24, vlan: 10}
+  - {id: net-data, label: Data, cidr: 10.80.20.0/24, vlan: 20}
+  - {id: net-transit, label: Between the routers, cidr: 10.80.99.0/30, vlan: 99}
+
+relations:
+  - {id: ospf-line-a, protocol: ospf, endpoints: ["of-rtr:line-a", "a-rtr:wan"], over: l-line-a, attrs: {area: 0, cost: 10}}
+  - {id: ospf-line-b, protocol: ospf, endpoints: ["of-rtr:line-b", "b-rtr:wan"], over: l-line-b, attrs: {area: 0, cost: 100}}
+  - {id: ospf-sites, protocol: ospf, endpoints: ["a-rtr:lan.99", "b-rtr:lan.99"], over: net-transit, attrs: {area: 0, cost: 10}}
+  - {id: vrrp-service, protocol: vrrp, label: service address 10.80.10.10, endpoints: ["a-lb:front", "b-lb:front"], over: net-front}
+  - {id: vrrp-front, protocol: vrrp, label: gateway 10.80.10.1, endpoints: ["a-rtr:lan.10", "b-rtr:lan.10"], over: net-front}
+  - {id: vrrp-data, protocol: vrrp, label: gateway 10.80.20.1, endpoints: ["a-rtr:lan.20", "b-rtr:lan.20"], over: net-data}
+
+failure_domains:
+  - {id: lose-site-a, label: Site A, kind: site, members: [site-a]}
+  - {id: lose-site-b, label: Site B, kind: site, members: [site-b]}
+
+expectations:
+  - {id: use, name: Users reach the service at site A, expect: available, from: users, to: 10.80.10.10, service: tcp/443}
+  - {id: use-no-b, name: "… without site B", expect: available, from: users, to: 10.80.10.10, service: tcp/443, failure: [lose-site-b]}
+  - id: use-no-between
+    name: "… without the line between the sites"
+    expect: available
+    from: users
+    to: 10.80.10.10
+    service: tcp/443
+    failure: [l-between]
+  - id: use-no-line-a
+    name: "… without line A, through site B"
+    expect: available
+    from: users
+    to: 10.80.10.10
+    service: tcp/443
+    failure: [l-line-a]
+  - id: use-no-a
+    name: Users reach the service at site B without site A
+    expect: available
+    from: users
+    to: 10.80.10.10
+    service: tcp/443
+    failure: [lose-site-a]
+  - {id: b-app-after, name: "… and b-app its own database", expect: available, from: b-app/sql-after, failure: [lose-site-a]}
+  - id: copy
+    name: "Site B copies the data, without the office's lines too"
+    expect: available
+    from: b-db/copy
+    failure: [l-line-a, l-line-b]
+  - id: copy-no-between
+    name: Nothing is copied without the line between the sites
+    expect: blocked
+    from: b-db/copy
+    failure: [l-between]
+  - {id: vote-a, name: Without the line between the sites a-db gets the vote, expect: available, from: a-db/ask, failure: [l-between]}
+  - {id: vote-not-b, name: "… and b-db does not", expect: blocked, from: b-db/ask, failure: [l-between]}
+  - {id: vote-b, name: Without site A b-db gets the vote, expect: available, from: b-db/ask, failure: [lose-site-a]}
+
+experiments:
+  - id: site-a-lost
+    name: Site A is lost, site B takes over
+    duration: 90s
+    settle: 60s
+    actions:
+      - {id: before, at: 0s, do: send, target: users, to: 10.80.10.10, service: tcp/443}
+      - {id: outage, at: 10s, do: fail, target: lose-site-a}
+      - {id: after, at: 60s, do: send, target: users, to: 10.80.10.10, service: tcp/443}
+      - {id: old, at: 60s, do: start_app, target: b-app/sql, for: 5s}
+      - {id: new, at: 65s, do: start_app, target: b-app/sql-after, for: 10s}
+    observe:
+      - {at: 0s, within: 9s, of: send, target: before, expect: delivered}
+      - {at: 60s, within: 15s, of: send, target: after, expect: delivered}
+      - {at: 60s, within: 15s, of: app, target: old, expect: failed}
+      - {at: 65s, within: 15s, of: app, target: new, expect: delivered}
+  - id: between-cut
+    name: The line between the sites is cut
+    duration: 60s
+    settle: 60s
+    actions:
+      - {id: cut, at: 0s, do: fail, target: l-between}
+      - {id: use, at: 20s, do: send, target: users, to: 10.80.10.10, service: tcp/443}
+      - {id: copy, at: 20s, do: start_app, target: b-db/copy, for: 10s}
+      - {id: vote-a, at: 20s, do: start_app, target: a-db/ask, for: 10s}
+      - {id: vote-b, at: 20s, do: start_app, target: b-db/ask, for: 10s}
+    observe:
+      - {at: 20s, within: 15s, of: send, target: use, expect: delivered}
+      - {at: 20s, within: 20s, of: app, target: copy, expect: failed}
+      - {at: 20s, within: 20s, of: app, target: vote-a, expect: delivered}
+      - {at: 20s, within: 20s, of: app, target: vote-b, expect: failed}
+
+views:
+  - id: way-in
+    name: The users' way to the service
+    view: logical
+    devices: [users, of-rtr, a-rtr, b-rtr, a-lb, b-lb]
+    options: {networks: false}
+
+layout:
+  logical:
+    a-app: [-600, 850]
+    a-db: [-600, 1130]
+    a-lb: [-600, 480]
+    a-rtr: [-600, 40]
+    b-app: [600, 850]
+    b-db: [600, 1130]
+    b-lb: [600, 480]
+    b-rtr: [600, 40]
+    net-data: [0, 800]
+    net-front: [0, 300]
+    net-office: [0, -960]
+    net-transit: [0, -240]
+    of-rtr: [0, -600]
+    users: [-420, -900]
+    witness: [420, -900]

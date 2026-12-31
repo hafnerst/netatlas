@@ -40,7 +40,8 @@ import { ThemeController, applyTheme, themeButtonText } from './theme';
 import { ReportDiagram, designReportHtml, designReportPdf, reportViews, viewCaption } from './design-report';
 import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
 import { svgToVectors } from './vector-walk';
-import { applyFar, clearFar, farStep } from './far-view';
+import { applyFar, clearFar, drawnBoxes, farStep } from './far-view';
+import { fitView } from './fit';
 import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { exportDevice } from '../analysis/device-config';
@@ -62,7 +63,7 @@ import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
-import { FIRST_EXAMPLE, exampleInfo, findExample } from './examples';
+import { FIRST_EXAMPLE, exampleGroups, exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
@@ -774,8 +775,12 @@ export class App {
     if (show) {
       const menu = entry.closest('.dropdown') as HTMLElement | null;
       if (menu) this.keepInWindow(menu);
-      // a menu that scrolls (a short window, or many entries) shows the whole submenu that was just opened
-      if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') sub.scrollIntoView({ block: 'nearest' });
+      // a menu that scrolls (a short window, or many entries) shows the whole submenu that was just opened; one taller than
+      // the menu starts under its entry, which stays in view at the top, so that a second press closes it again
+      if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') {
+        if (sub.offsetHeight + entry.offsetHeight > menu.clientHeight) entry.scrollIntoView({ block: 'start' });
+        else sub.scrollIntoView({ block: 'nearest' });
+      }
       if (focus) {
         const first = sub.querySelector('button:not(:disabled)') as HTMLElement | null;
         if (first) first.focus();
@@ -1722,7 +1727,7 @@ export class App {
     // the banner of an analysis mode covers the top of the diagram: fit below it
     const banner = this.doc.getElementById('mode-banner');
     const top = banner && !banner.hidden ? banner.getBoundingClientRect().height : 0;
-    const H = Math.max(40, (this.svg.clientHeight || 700) - top);
+    const H = this.svg.clientHeight || 700;
     let b = this.bounds;
     // the simulation's indicators beside the boxes (statuses, querier marks, snooping badges) are in view too
     const marks = this.svg.querySelector('.layer-sim-power') as SVGGraphicsElement | null;
@@ -1738,8 +1743,11 @@ export class App {
         /* not rendered */
       }
     }
-    const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
-    this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
+    // (no box under the zoom bar, which lies over the diagram: ui/fit.ts)
+    const bar = this.svg.parentElement ? this.svg.parentElement.querySelector('.zoombar') : null;
+    const r = bar ? bar.getBoundingClientRect() : null;
+    const s = this.svg.getBoundingClientRect();
+    this.zoom = fitView(b, W, H, top, r && r.width ? { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height } : null, drawnBoxes(this.svg));
     this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty, w: this.svg.clientWidth, h: this.svg.clientHeight };
     this.applyZoom();
   }
@@ -3186,26 +3194,39 @@ export class App {
   }
 
   private fillExamples(): void {
-    // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
+    // by category, each group named by its heading; the headings are no entries, so the arrow keys pass over them
     const menu = this.$('menu-examples');
-    EXAMPLES.forEach((ex, i) => {
-      const info = exampleInfo(ex);
-      menu.appendChild(
-        el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
-          el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
-          el(this.doc, 'span', { class: 'mi-hint mi-state' }),
-          info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
-        ]),
-      );
-    });
-    // the start screen's picker names each example by its title
+    const groups = exampleGroups();
+    for (const g of groups) {
+      const headId = 'ex-cat-' + g.id;
+      const box = el(this.doc, 'div', { class: 'ex-group', role: 'group', 'aria-labelledby': headId }, [
+        el(this.doc, 'div', { id: headId, class: 'ex-cat', role: 'presentation' }, [g.label]),
+      ]);
+      for (const { example: ex, index } of g.items) {
+        // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
+        const info = exampleInfo(ex);
+        box.appendChild(
+          el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(index), title: `Open the example ${ex.name}` }, [
+            el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
+            el(this.doc, 'span', { class: 'mi-hint mi-state' }),
+            info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
+          ]),
+        );
+      }
+      menu.appendChild(box);
+    }
+    // the start screen's picker names each example by its title, under the same headings
     // (and the empty-model card's)
     for (const pick of [this.$('start-example'), this.$('ec-example')]) {
-      EXAMPLES.forEach((ex, i) => {
-        const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
-        const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [(title || ex.name) + (ex.name === FIRST_EXAMPLE ? ' (start here)' : '')]));
-      });
+      for (const g of groups) {
+        const box = el(this.doc, 'optgroup', { label: g.label });
+        for (const { example: ex, index } of g.items) {
+          const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
+          const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
+          box.appendChild(el(this.doc, 'option', { value: String(index) }, [(title || ex.name) + (ex.name === FIRST_EXAMPLE ? ' (start here)' : '')]));
+        }
+        pick.appendChild(box);
+      }
     }
   }
 

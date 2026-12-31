@@ -559,7 +559,45 @@ it.
   (an echo by its identifier) belongs to it. Exempt only what is scoped to
   the link (224.0.0.0/24, ff02::/16, fe80::/10). The path tracer applies
   the rows to a tunnel's outer packet (its source, protocol and, over UDP,
-  port); a denial there stops the tunnel.
+  its ports as the protocol fixes them); a denial there stops the tunnel, and a
+  row that can't be decided leaves the traffic in it undecided. Where the
+  exchange that opens a tunnel is refused on one of several equal-cost ways, the
+  result is partial.
+* **What opens a tunnel** is the first end of its relation: it sends the
+  keepalive or handshake, and a stateful policy lets a tunnel's packets back
+  only for a session opened that way. For IPsec, an end set to `initiate:
+  respond` leaves IKE (UDP 500) to the other; if both are, the tunnel never
+  comes up. Where both may start, the first end of the relation does, and
+  `traffic` counts as `start`. Rows match a tunnel's packets by their protocol
+  (ESP, GRE) or by any IPv4/IPv6 row; the format has no p-type for IP-in-IP.
+  IP-in-IP, and VXLAN inside IPsec, have no exchange of their own: the traffic
+  itself opens the session, so each direction that starts traffic needs its own
+  row. The input and output rows of a tunnel's end decide each layer of its
+  packets: GRE over IPsec needs a row for GRE beside those for ESP and IKE.
+* **Tunnels through NAT.** A tunnel's outer packets are translated by the source
+  NAT rows, so the end behind the NAT has to open it, or a port forward has to
+  take its packets: UDP by the port; GRE, ESP and IP-in-IP only by a row for
+  every protocol. Without a source NAT row beside the port forward, a tunnel's
+  first packet leaves with its inside address and later ones with the
+  forward's: Trace path decides the rows by the first. An L2TP keepalive comes
+  every 60 s and a firewall keeps a UDP session for 30 s: in between, the
+  simulation can still let an answer in that Trace path calls denied.
+* **No NAT traversal** (UDP 4500): ESP is translated by its addresses only. Of
+  two inside hosts with ESP to one peer, the last to send gets the answers; a
+  client behind a router with its own IPsec tunnel to the same gateway gets
+  none; and ESP from the far side doesn't pass a source NAT until the inside has
+  sent ESP.
+* **Several tunnel peers that take each other's answers** are not decided: behind
+  one NAT address with a protocol without ports (GRE, IP-in-IP, ESP), or on one
+  tunnel destination of a WireGuard, OpenVPN or L2TP hub. Trace path says that
+  they share it; the simulation answers the one that sent last.
+* **At most six tunnels of other devices are drawn around a tunnel.** A deeper
+  one, and one whose `over` doesn't say which end is on which side, is drawn
+  between its own devices.
+* **Two DHCP scopes may not overlap**, also not in separate networks behind NAT:
+  each needs its own private range.
+* **A `remote_access` `pool` starts no client sessions:** model each client with
+  its own tunnel interface.
 * **A router's or Layer 3 switch's policy filters what it routes**, not
   what it bridges within a VLAN; it is stateless unless written stateful.
   A **Layer 2 switch's** policy filters the IP packets it bridges, port to
@@ -726,8 +764,11 @@ Network events, attributed to their event.
   no C-RP advertisements, no priorities, no group ranges); routers that
   disagree keep their own (said, and their trees do not meet); the DR is
   elected by the priorities the neighbours' Hellos announce; an RPT prune
-  acts at the next router up only, and the RP prunes the source's (S,G)
-  towards it once nothing else wants it (RFC 7761 §4.5.7); the shared
+  is sent only by a router with members of its own whose two trees arrive on
+  different interfaces, and acts at the next router up only; otherwise the RP
+  keeps receiving a stream that its receivers get on the source's tree. With
+  such a prune the RP prunes the source's (S,G) towards it once nothing else
+  wants it (RFC 7761 §4.5.7); the shared
   tree's (S,G,rpt) prune is not refreshed in the periodic Join/Prune and
   does not expire; register suppression lasts while the source sends.
 * **IGMPv3 / MLDv2.** A join is a state-change record (TO_EX, ALLOW), an
@@ -1167,7 +1208,10 @@ application's configured dependencies.
   address of the family), the client's address it sends from (its egress
   interface towards the peer), as the simulation's applications pick them;
   a bound listener whose interface is down is not carried, never rerouted
-  to another address. Demands and applications with an interval (payload
+  to another address. The traffic is traced with its port, so the rules on
+  its way and port forwards decide it. An end that is only a DNS name, or a
+  client that gets its address at run time, is not evaluated: the result counts
+  it as not known. Demands and applications with an interval (payload
   rates: one MQTT publication per topic, each subscriber a matching
   publication once; a client's answers at its responder's response size,
   assumed and said when the responder is not known; a written 0 is 0)
@@ -1177,6 +1221,16 @@ application's configured dependencies.
   assumed (an equal split and all on one path are both evaluated). Not
   modeled: queues, delay, microbursts, QoS, hardware forwarding
   performance, the throughput a protocol achieves.
+* **A demand is checked against rules only when it states its `service`.** Then
+  every ruleset on its way decides its packets, in the simulation and in the
+  design report. Without one the simulation asks no rule (a firewall that routes
+  a multicast demand sees it as `udp/5001`), and the texts say "not checked
+  against rules". A demand's packets go one way and open the flow; whether
+  something listens at the destination, or an answer comes back, is not part of
+  it: use an application, a test message or an expectation. A gateway's second
+  leg is not part of a demand either: it arrives at the gateway. A row by the
+  source port can't be decided for one, as the simulation's source port is made
+  up.
 * **Dependencies are what the model configures** (an application's peer, an
   MQTT client's broker, resolvers, DHCP servers, a timing source, syslog
   senders and AAA clients, as the server lists them or their settings say; a

@@ -460,6 +460,33 @@ test('deterministic: the same model gives the same bytes, also with its lists in
   }
 });
 
+test('deterministic: where labels compete for the same room, the order of the networks and relations in the file does not decide which gets it', () => {
+  const text = `netatlas: 1
+title: Labels
+devices:
+  - {id: r1, type: router, interfaces: [{id: a, ip: 10.0.1.1/24}, {id: b, ip: 10.0.2.1/24}]}
+  - {id: r2, type: router, interfaces: [{id: a, ip: 10.0.1.2/24}, {id: b, ip: 10.0.2.2/24}]}
+  - {id: r3, type: router, interfaces: [{id: a, ip: 10.0.1.3/24}, {id: b, ip: 10.0.2.3/24}]}
+networks:
+  - {id: n1, cidr: 10.0.1.0/24}
+  - {id: n2, cidr: 10.0.2.0/24}
+relations:
+  - {id: o1, protocol: ospf, label: first, endpoints: ["r1:a", "r2:a", "r3:a"]}
+  - {id: o2, protocol: ospf, label: second, endpoints: ["r1:b", "r2:b", "r3:b"]}
+layout:
+  logical: {r1: [0, 0], r2: [1200, 0], r3: [600, 900], n1: [600, -30], n2: [600, 30], o1: [600, 450], o2: [640, 450]}
+`;
+  const of = (...reversed) => {
+    const m = sessionFromYaml(text).session.model;
+    for (const k of reversed) m[k].reverse();
+    return fileOf(m).text;
+  };
+  const a = of();
+  assert.equal((a.match(/member-label/g) || []).length, 6);
+  assert.equal(of('networks'), a, 'networks reversed');
+  assert.equal(of('relations'), a, 'relations reversed');
+});
+
 const VIEWS = `netatlas: 1
 title: Views
 groups:

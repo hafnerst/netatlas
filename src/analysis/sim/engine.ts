@@ -82,11 +82,12 @@ import { PPPOE_MTU, runtimeIpv4 } from '../../model/pppoe';
 import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
 import { protocolBase } from '../../model/protocols';
-import { ND_DELAY_DEFAULT } from '../../model/sim-profiles';
+import { followsPeer } from '../relation-profile';
+import { ND_DELAY_DEFAULT, demonstrates } from '../../model/sim-profiles';
 import { Link, Model, Relation, ifaceKey, relationDevices } from '../../model/types';
 import { deviceTypeInText } from '../../model/device-types';
 import { isGuest, vethNetwork, isContainer, isVm } from '../../model/virtual';
-import { compareAddr, formatAddr, inPrefix, prefixText } from '../ipmath';
+import { compareAddr, formatAddr, inPrefix, networkOf, prefixText } from '../ipmath';
 import { walkToOwner } from '../address-owner';
 import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup } from '../routing';
 import { virtualGateways } from '../identity';
@@ -1199,7 +1200,10 @@ export class Engine {
     const base = this.snapshot();
     const conn = new Map<string, Connected[]>();
     const routes = new Map<string, RibEntry[]>();
+    const locals = new Map<string, Connected[]>();
     for (const d of this.model.devices) {
+      const ll = this.linkLocalsOf(d.id);
+      if (ll.length) locals.set(d.id, ll);
       const c = this.leaseConnected(d.id);
       if (c.length) conn.set(d.id, c.map((x) => ({ ...x, net: { ...x.net, bytes: x.net.bytes.slice() }, addr: { ...x.addr, bytes: x.addr.bytes.slice() } })));
       for (const vrf of deviceVrfs(this.model, d.id)) {
@@ -1221,6 +1225,7 @@ export class Engine {
       ...base,
       leases: (device: string) => conn.get(device) || [],
       extraRoutes: (device: string, vrf: string) => routes.get(device + '\0' + vrf) || [],
+      linkLocals: (device: string) => locals.get(device) || [],
     };
     // each router's installed routes: what it had learned at its last recomputation (its own interfaces as they are now)
     const per = new Map<string, RoutingCtx>();
@@ -1233,6 +1238,18 @@ export class Engine {
     const at = this.now;
     const key = `${at}|${this.stateVersion}|${this.routingVersion}|${down.join(',')}`;
     return { at, ctx, addresses, down: down.slice().sort(cmpS), key };
+  }
+
+  /** A device's link-local addresses in use now, by interface. */
+  private linkLocalsOf(device: string): Connected[] {
+    const sd = this.net.devices.get(device);
+    const out: Connected[] = [];
+    for (const l3 of sd ? sd.l3.values() : []) {
+      if (!l3.ll) continue;
+      const addr: IpAddr = { version: 6, bytes: l3.ll.addr.bytes.slice() };
+      out.push({ device, iface: l3.id, vrf: l3.vrf, net: networkOf({ ...addr, prefix: 64 }), addr, address: l3.ll.text });
+    }
+    return out;
   }
 
   // ------------------------------------------------------------ DHCP leases (the client's side)
@@ -2653,7 +2670,7 @@ export class Engine {
   }
 
   /** Does a VPN gateway forward a packet: in or out of one of its tunnels, or to or from its remote-access clients? (It says so when not.) */
-  private vpnTransit(sd: SimDevice, from: L3Iface, out: L3Iface, pkt: Pkt): boolean {
+  vpnTransit(sd: SimDevice, from: L3Iface, out: L3Iface, pkt: Pkt): boolean {
     const v = sd.dev.vpn;
     if (!v) return false;
     if (v.tunnels.indexOf(from.id) >= 0 || v.tunnels.indexOf(out.id) >= 0) return true;
@@ -2843,29 +2860,33 @@ export class Engine {
    * A translation of the NAT table: the outside address, the remote end and
    * the protocol, and the flow's own identity there — TCP and UDP their
    * source port, an ICMP echo its identifier (RFC 5508 §3.1: two inside
-   * hosts pinging one destination are two translations, never one) —
+   * hosts pinging one destination are two translations, never one), any other
+   * its protocol number alone (GRE, ESP: one inside host at a time) —
    * translated when it collides (PAT); returns the identity used outside.
    */
   private translate(dev: string, to: IpAddr, pkt: Pkt, vrf: string, pat: boolean): number | undefined {
     const proto = pkt.l4 ? pkt.l4.proto : '';
     const sport = natPort(pkt.l4, 'src');
-    const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${proto}|`;
+    const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${natProto(pkt.l4)}|`;
     const mine = (e: NatEntry | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
     let port = sport;
     if (pat && sport !== undefined) {
       const cur = this.natGet(base + sport);
-      if (cur && !mine(cur)) {
+      // (the device's own tunnel to that peer holds its port: an inside host that uses it too gets another)
+      if ((cur && !mine(cur)) || (proto === 'udp' && this.ownTunnelPort(dev, to, pkt.dst, sport))) {
         // the same flow translated before keeps its port
         const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e) && !!this.natGet(k));
         if (again) port = Number(again[0].slice(base.length));
         else {
           let n = this.patNext.get(dev) || 1024;
-          while (this.natGet(base + n)) n = n >= 65535 ? 1024 : n + 1;
+          while (this.natGet(base + n) || (proto === 'udp' && this.ownTunnelPort(dev, to, pkt.dst, n))) n = n >= 65535 ? 1024 : n + 1;
           this.patNext.set(dev, n >= 65535 ? 1024 : n + 1);
           port = n;
         }
       }
     }
+    // (a tunnel's demonstration data is translated, but keeps no translation for others to come in by)
+    if (demonstrates(pkt.msg.protocol)) return port;
     // (each packet out refreshes its translation: RFC 4787 REQ-6; a TCP one keeps its state)
     const k = base + (port !== undefined ? port : '');
     const was = this.natGet(k);
@@ -2971,7 +2992,7 @@ export class Engine {
     const q = pkt.l4 && pkt.l4.proto === 'icmp' ? pkt.l4.quote : undefined;
     if (q) {
       const qport = q.proto === 'icmp' ? q.echoId : q.sport;
-      const e = this.natGet(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
+      const e = this.natGet(`${dev}|${q.src}|${q.dst}|${natProto(q)}|${qport !== undefined ? qport : ''}`);
       if (e) {
         const inside = formatAddr(e.inside);
         const quote = { ...q, src: inside, sport: q.proto === 'icmp' ? q.sport : e.port, echoId: q.proto === 'icmp' ? e.port : q.echoId, flow: q.flow.replace(`${q.src}:${qport !== undefined ? qport : 0}>`, `${inside}:${e.port !== undefined ? e.port : 0}>`) };
@@ -2979,22 +3000,15 @@ export class Engine {
         return { ...pkt, dst: e.inside, vrf: e.vrf, l4: { ...(pkt.l4 as L4), quote } };
       }
     }
+    const reply = this.natReply(dev, pkt);
+    if (reply) return reply;
     const dport = natPort(pkt.l4, 'dst');
-    const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
-    // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
-    const back = this.natGet(k, true);
-    if (back) {
-      this.natTcp(back, pkt.l4, true);
-      const moved = back.port !== undefined && back.port !== dport;
-      this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
-      return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
-    }
     // a DNAT row of p-type ANY: the whole address, whatever the protocol
     const every = nat ? dnatFor(nat, inIface, pkt.dst, proto, dport) : null;
     if (every && every.anyProto && every.translationIp) {
       const to = every.translationIp;
       this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards ${formatAddr(pkt.dst)} to ${formatAddr(to)} (${every.id}, destination NAT, every protocol) (${pkt.msg.label})`, this.now, pkt.msg);
-      this.dnatWhole.set(`${dev}|${formatAddr(to)}|${formatAddr(pkt.src)}|${proto}`, pkt.dst);
+      if (!demonstrates(pkt.msg.protocol)) this.dnatWhole.set(`${dev}|${formatAddr(to)}|${formatAddr(pkt.src)}|${proto}`, pkt.dst);
       return { ...pkt, dst: to };
     }
     // a published port: on to the container (TCP and UDP); a NAT service's port forward: on to its inside address
@@ -3005,7 +3019,7 @@ export class Engine {
       if (r && to) {
         const toPort = r.translationPort !== undefined ? r.translationPort : dport;
         this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards port ${dport}/${pkt.l4.proto} to ${formatAddr(to)}:${toPort} (${r.id}, destination NAT) (${pkt.msg.label})`, this.now, pkt.msg);
-        if (pkt.l4.sport !== undefined) this.dnatTable.set(`${dev}|${formatAddr(to)}|${toPort}|${formatAddr(pkt.src)}|${pkt.l4.sport}`, { addr: pkt.dst, port: dport });
+        if (pkt.l4.sport !== undefined && !demonstrates(pkt.msg.protocol)) this.dnatTable.set(`${dev}|${formatAddr(to)}|${toPort}|${formatAddr(pkt.src)}|${pkt.l4.sport}`, { addr: pkt.dst, port: dport });
         return { ...pkt, dst: to, l4: { ...pkt.l4, dport: toPort } };
       }
       if (nat.state !== 'off' && dnatMeant(nat, pkt.dst)) this.natUnsimulated(dev, nat, pkt, true);
@@ -3025,6 +3039,49 @@ export class Engine {
       }
     }
     return null;
+  }
+
+  /** The reply to a packet this device translated, translated back to its inside address and port; else null. */
+  private natReply(dev: string, pkt: Pkt): Pkt | null {
+    const dport = natPort(pkt.l4, 'dst');
+    const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${natProto(pkt.l4)}|${dport !== undefined ? dport : ''}`;
+    // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
+    const back = this.natGet(k, true);
+    if (!back) return null;
+    this.natTcp(back, pkt.l4, true);
+    const moved = back.port !== undefined && back.port !== dport;
+    this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
+    return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
+  }
+
+  /** Is there a tunnel of the device's own whose outer header `is` accepts: that header's transport, and the ends it goes between? */
+  private someOwnTunnel(dev: string, is: (l4: L4, ends: { src: IpAddr; dst: IpAddr }) => boolean): boolean {
+    const sd = this.net.devices.get(dev) as SimDevice;
+    return Array.from(sd.l3.values()).some((t) => {
+      if (t.kind !== 'tunnel') return false;
+      const rel = tunnelRelation(this.model, dev, t.id);
+      const layers = rel ? encapStack(this.model, rel) : [{ label: 'GRE' }];
+      const top = layers[layers.length - 1];
+      const o = top.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(top.relation, dev) : undefined;
+      const l4: L4 = o || { proto: 'other', num: /ESP/i.test(top.label) ? 50 : 47 };
+      return this.tunnelEnds(dev, t.id).some((e) => {
+        const ends = this.layerEndsAt(dev, layers, e, this.tunnelVrf(dev, t.id));
+        return is(l4, ends[ends.length - 1]);
+      });
+    });
+  }
+
+  /** Is this outer packet for a tunnel of the device's own: between that tunnel's ends, with its outer header's protocol (and UDP port)? */
+  private ownTunnelPacket(dev: string, pkt: Pkt): boolean {
+    const l4 = pkt.l4;
+    // (an IPsec tunnel's IKE, port 500, is for it too)
+    const its = (o: L4): boolean => !!l4 && (l4.proto === o.proto && (o.proto === 'udp' ? l4.dport === o.dport : l4.num === o.num) || o.num === 50 && l4.proto === 'udp' && l4.dport === 500);
+    return !!l4 && this.someOwnTunnel(dev, (o, x) => its(o) && compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0);
+  }
+
+  /** Does a tunnel of the device's own send from this address and UDP port to that peer (an IPsec one: its IKE, port 500)? */
+  private ownTunnelPort(dev: string, src: IpAddr, dst: IpAddr, port: number): boolean {
+    return this.someOwnTunnel(dev, (o, x) => (o.proto === 'udp' ? o.sport === port : o.num === 50 && port === 500) && compareAddr(x.src, src) === 0 && compareAddr(x.dst, dst) === 0);
   }
 
   /** "VLAN mismatch" notes already written: "<device>:<port>|<from>|<to>" → the time (at most one every 10 s per pair). */
@@ -3144,8 +3201,9 @@ export class Engine {
       return;
     }
     // to a container host's address: a reply to a translated packet, or to a published port, goes on to its container
-    if (own && !bcast && !isMulticastIp(pkt.dst) && !pkt.encap) {
-      const back = this.dnat(dev, l3.id, pkt);
+    // (an outer packet too, by its outer header, as in Trace path: unless it is for a tunnel of the device's own)
+    if (own && !bcast && !isMulticastIp(pkt.dst)) {
+      const back = !this.ownTunnelPacket(dev, pkt) ? this.dnat(dev, l3.id, pkt) : pkt.encap ? null : this.natReply(dev, pkt);
       if (back) {
         this.forward(dev, back, { l3, frame });
         return;
@@ -3154,7 +3212,8 @@ export class Engine {
     if (isMulticastIp(pkt.dst) || own || bcast) {
       // (a fragment of an outer packet is reassembled first: its inner packet is decapsulated once, whole)
       if (pkt.encap && pkt.inner && !pkt.frag) {
-        this.decapsulate(dev, l3, pkt);
+        // (the tunnel's packet is traffic to the device itself: its input groups decide it before anything is taken out of it)
+        if (this.inputPasses(dev, l3, pkt)) this.decapsulate(dev, l3, pkt);
         return;
       }
       // delivered in the VRF of the interface it arrived for (its answer is routed there), not its sender's
@@ -3246,22 +3305,64 @@ export class Engine {
     else if (this.protocols) this.protocols.ip(dev, b.l3, whole);
   }
 
+  /** Where a peer's packets last came from, by "<device>|<tunnel relation>|<configured destination>" (relation-profile.ts followsPeer). */
+  private peerAt = new Map<string, { addr: IpAddr; port: number }>();
+
+  /** Where a relation's peer is sent to from a device: the address and port it was last heard from; undefined: as configured. */
+  peerOf(dev: string, relation: string, configured: IpAddr): { addr: IpAddr; port: number } | undefined {
+    return this.peerAt.get(`${dev}|${relation}|${formatAddr(configured)}`);
+  }
+
+  /** The peer of a tunnel interface of a relation was heard from this address and port (a NAT may have given it both). */
+  learnPeer(dev: string, relation: string, iface: string, pkt: Pkt): void {
+    const rel = this.model.index.relations.get(relation);
+    if (!rel || !pkt.l4 || pkt.l4.proto !== 'udp' || pkt.l4.sport === undefined) return;
+    if (!followsPeer(this.base(rel))) return;
+    for (const e of this.tunnelEnds(dev, iface)) if (e.dst.version === pkt.src.version) this.peerAt.set(`${dev}|${rel.id}|${formatAddr(e.dst)}`, { addr: pkt.src, port: pkt.l4.sport });
+  }
+
   /** The tunnels a packet's outer header ends at: the inner packet continues as if it came in on the tunnel interface. */
   private decapsulate(dev: string, at: L3Iface, pkt: Pkt): void {
     const sd = this.net.devices.get(dev) as SimDevice;
     const inner = pkt.inner as Pkt;
-    // the tunnel interface whose source is the outer destination
-    const tun = Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel' && this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0)) || Array.from(sd.l3.values()).find((l) => l.kind === 'tunnel');
-    if (inner.encap && inner.inner && this.ownsAddress(dev, inner.dst)) {
-      this.decapsulate(dev, at, inner);
+    // (who passed the outer packet without a decision passed what it carries without one)
+    const marks = inner.msg.unevaluated || [];
+    const more = (pkt.msg.unevaluated || []).filter((d) => marks.indexOf(d) < 0);
+    if (more.length) inner.msg.unevaluated = marks.concat(more);
+    // the tunnel interface of a relation the packet travels in (its key names it, whatever address NAT gave the peer), else
+    // the one of that protocol whose destination is the outer source (one without a relation is GRE)
+    const tunnels = Array.from(sd.l3.values()).filter((l) => l.kind === 'tunnel');
+    let own: L3Iface | undefined;
+    const from = (l: L3Iface): boolean => this.tunnelEnds(dev, l.id).some((x) => compareAddr(x.dst, pkt.src) === 0);
+    for (let k = pkt.rides.length - 1; k >= 0 && !own; k--) {
+      const its = tunnels.filter((l) => (tunnelRelation(this.model, dev, l.id) || { id: '' }).id === pkt.rides[k]);
+      own = its.find(from) || its[0];
+    }
+    const speaks = (l: L3Iface): string => {
+      const r = tunnelRelation(this.model, dev, l.id);
+      return r ? this.base(r) : 'gre';
+    };
+    const isEnd = pkt.rides.some((r) => (this.model.index.relations.get(r) || { endpoints: [] as Array<{ device: string }> }).endpoints.some((e) => e.device === dev));
+    const tun = own || tunnels.find((l) => speaks(l) === pkt.encapProto && from(l)) || (isEnd ? tunnels[0] : undefined);
+    const heard = own && tunnelRelation(this.model, dev, own.id);
+    if (own && heard) this.learnPeer(dev, heard.id, own.id, pkt);
+    // (only an end of the tunnel takes anything out: a packet that merely reaches one of the device's addresses is not its own)
+    if (!tun && !isEnd) {
+      this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `dropped at ${dev}: it has no tunnel that ends this ${pkt.encap} packet from ${formatAddr(pkt.src)} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-routed' }, pkt) });
       return;
     }
     const via = tun || at;
+    // (a layer of the same tunnel arrived where its outer packet did; a tunnel inside this one, from the tunnel interface)
+    const arrived = inner.layer ? at : via;
+    if (inner.encap && inner.inner && this.ownsAddress(dev, inner.dst)) {
+      if (this.inputPasses(dev, arrived, inner)) this.decapsulate(dev, at, inner);
+      return;
+    }
     // a routed group out of a tunnel: multicast routing, as if it came in on the tunnel interface
     if (isMulticastIp(inner.dst) && !inner.encap && sd.routes && this.protocols && this.protocols.mroute && this.protocols.mroute(dev, via, inner)) return;
     if (this.ownsAddress(dev, inner.dst) || isMulticastIp(inner.dst)) {
       if (inner.encap && inner.inner) this.decapsulate(dev, via, inner);
-      else this.deliverLocal(dev, this.ownsAddress(dev, inner.dst) || via, inner, via);
+      else this.deliverLocal(dev, this.ownsAddress(dev, inner.dst) || via, inner, arrived);
       return;
     }
     if (!sd.routes) return;
@@ -3437,6 +3538,10 @@ export class Engine {
     }
     // what the device sends itself: its output groups (decision 17: only when it has one)
     if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, out, out, hop.gateway || null, { traffic: 'output' })) return;
+    // (and each layer its own tunnel put into it — GRE inside ESP: a stateful device knows the answer to every one of them)
+    if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter) {
+      for (let p = pkt.inner; p && p.layer; p = p.inner) if (!this.protocols.filter(dev, p, out, out, hop.gateway || null, { traffic: 'output' })) return;
+    }
     // then source NAT on the way out (its policy saw the packet as it came, its sessions stay those of the inside addresses):
     // a container bridge's masquerade, a NAT service's PAT / SNAT, the reply of a port forward
     if (came) pkt = this.snat(dev, came.l3, out, pkt);
@@ -3774,15 +3879,18 @@ export class Engine {
   private encapsulate(dev: string, pkt: Pkt, layers: Array<{ label: string; relation?: string }>, defs: Array<{ def: EncapDef; outer: 4 | 6 }>, ends: Array<{ src: IpAddr; dst: IpAddr }>, rides: string[], vrf: string): void {
     let cur = pkt;
     for (const layer of layers) {
-      const e = ends[layers.indexOf(layer)];
+      const set = ends[layers.indexOf(layer)];
+      const at = layer.relation ? this.peerOf(dev, layer.relation, set.dst) : undefined;
+      const e = at && at.addr.version === set.dst.version ? { src: set.src, dst: at.addr } : set;
       const proto = layer.relation ? this.relProtocol(layer.relation) : 'gre';
       const msg: Msg = { ...pkt.msg, label: pkt.msg.label, detail: `${pkt.msg.detail} — in ${layers.map((l) => l.label).slice(0, layers.indexOf(layer) + 1).join(' in ')} (${formatAddr(e.src)} → ${formatAddr(e.dst)})`, data: { ...(pkt.msg.data || {}), encap: (((pkt.msg.data || {}) as { encap?: string[] }).encap || []).concat([layer.label]), outer: proto } };
-      const inner: Pkt = cur;
+      const inner: Pkt = cur === pkt ? cur : { ...cur, layer: true };
       cur = { ...this.newPacket(e.src, e.dst, vrf, msg, rides.slice()), inner, encap: layer.label, encapProto: defs[layers.indexOf(layer)].def.protocol, df: inner.df };
       // (the outer header the relation's own data has — IP-in-IP 4 (an IPv6 inner packet: 41), WireGuard and VXLAN UDP to their
       // port, IPsec ESP; a tunnel without a relation: GRE)
       const o = layer.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(layer.relation, dev) : undefined;
       cur.l4 = o && o.proto === 'other' && o.num === 4 && inner.dst.version === 6 ? { proto: 'other', num: 41 } : o || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
+      if (at && at.addr.version === set.dst.version && cur.l4.proto === 'udp') cur.l4 = { ...cur.l4, dport: at.port };
     }
     this.forward(dev, cur, null);
   }
@@ -5500,6 +5608,11 @@ function inspectionMatch(model: Model, dev: string, frame: Frame): string | null
   const pkt = frame.ip;
   if (!pkt || !pkt.l4) return null;
   return inspectionBlock(model, dev, pkt.l4.proto, pkt.l4.dport as number);
+}
+
+/** A flow's protocol in the NAT table: one without ports by its number, so GRE and ESP between two addresses are two translations. */
+function natProto(l4: { proto: string; num?: number } | undefined): string {
+  return !l4 ? '' : l4.proto === 'other' && l4.num !== undefined ? 'ip' + l4.num : l4.proto;
 }
 
 /** A flow's identity at NAT, one side of it: TCP and UDP the port, an ICMP echo (request or reply) its identifier. */

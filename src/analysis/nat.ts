@@ -161,6 +161,28 @@ export function snatMeant(nat: NatFeature, inIface: string, outIface: string): b
   return nat.rules.some((r) => r.type === 'SNAT' && (r.iface === undefined || r.iface === inIface) && (r.outside === undefined ? outIface !== inIface : r.outside === outIface));
 }
 
+/**
+ * Why it is open whether NAT translates what goes from one interface out of another: a source NAT or exemption row that may
+ * hold it and can't be evaluated, or NAT whose service does not state that it is on (null: nothing open). The simulation
+ * sends it untranslated and says so; a static check can't claim the way.
+ */
+export function natOpen(nat: NatFeature, inIface: string, outIface: string, src: IpAddr, proto: string, dst?: IpAddr): string | null {
+  if (nat.state === 'off' || src.version !== 4) return null;
+  const decides = snatFor(nat, inIface, outIface, src, proto, dst);
+  if (decides) return decides.gaps.length ? `its NAT row ${decides.id} can't be evaluated (${decides.gaps.join('; ')})` : null;
+  const r = nat.rules.find(
+    (x) =>
+      x.type === 'SNAT' &&
+      (nat.state === 'unstated' || x.gaps.length > 0) &&
+      (x.iface === undefined || x.iface === inIface) &&
+      (x.outside === undefined ? outIface !== inIface : x.outside === outIface) &&
+      ((!x.anyProto && !x.protos.length) || translates(x, proto)) &&
+      (x.natIp ? compareAddr(x.natIp, src) === 0 : !x.natNet || inPrefix(networkOf(x.natNet), src)),
+  );
+  if (!r) return null;
+  return r.gaps.length ? `its NAT row ${r.id} can't be evaluated (${r.gaps.join('; ')})` : `the model does not say whether its NAT is on (row ${r.id})`;
+}
+
 /** Is a destination NAT row that is not simulated (the row, or the whole NAT) written for this address? */
 export function dnatMeant(nat: NatFeature, dst: IpAddr): boolean {
   return nat.rules.some((r) => r.type === 'DNAT' && !!r.natIp && compareAddr(r.natIp, dst) === 0 && (nat.state !== 'on' || r.gaps.length > 0));

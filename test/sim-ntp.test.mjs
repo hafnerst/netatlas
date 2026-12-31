@@ -274,3 +274,33 @@ links:
   assert.equal(st.verdict, 'satisfied', st.text);
   assert.match(st.text, /a configured reference \(stratum 2\)/);
 });
+
+test('a VPN gateway serves time to the devices behind it, and to nobody through it: the check, the timing chain and the simulation agree', () => {
+  const m = model(`netatlas: 1
+devices:
+  - {id: ref, type: server, services: {ntp: {stratum: 1}}, interfaces: [{id: eth0, ip: 192.0.2.1/24}], routes: [{prefix: 10.0.0.0/24, via: 192.0.2.2}]}
+  - id: gw
+    type: vpn_gateway
+    interfaces: [{id: wan, ip: 192.0.2.2/24}, {id: lan, ip: 10.0.0.1/24}]
+    logical_interfaces: [{id: st0, type: tunnel, ip: 169.254.0.1/30, source: wan, destination: 192.0.2.9}]
+    services:
+      vpn: {operation: site_to_site, technology: ipsec, tunnels: [st0], protected: [10.0.0.0/24]}
+      ntp: {upstreams: [192.0.2.1]}
+  - {id: pc, type: server, services: {ntp: {upstreams: [10.0.0.1]}}, interfaces: [{id: eth0, ip: 10.0.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.0.1}]}
+links:
+  - {id: l1, a: "ref:eth0", b: "gw:wan"}
+  - {id: l2, a: "gw:lan", b: "pc:eth0"}
+`);
+  const C = load('analysis/communication.js');
+  const s = withClock(new S.Simulation(m));
+  s.runTo(150000);
+  assert.deepEqual(['gw', 'pc'].map((d) => s.ntp.stratum(d)), [2, 3]);
+  assert.match(s.ntp.text('pc'), /^synchronized to 10\.0\.0\.1/);
+  for (const [to, ok] of [['gw', true], ['ref', false]]) {
+    assert.equal(C.checkCommunication(m, { from: 'pc', to, service: 'udp/123' }).verdict, ok ? 'satisfied' : 'violated', to);
+    const t = s.sendTest({ from: 'pc', to, kind: 'udp', port: 123 });
+    s.runTo(s.now + 10000);
+    assert.equal(!!t.ok, ok, `${to}: ${t.result}`);
+  }
+  assert.equal(T.timingSource(m, 'pc', {}, 'ntp').verdict, 'satisfied');
+});

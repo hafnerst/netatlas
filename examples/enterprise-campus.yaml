@@ -26,8 +26,8 @@
 # the staff, server and management VLANs (they may still ask srv for DNS);
 # Trace path from visitor to srv over tcp/22 names the rule. The Staff VLAN's
 # relay has two DHCP servers, srv and srv2 (each with its own part of the
-# range): Single points of failure says that losing srv leaves the staff an
-# alternative, and the guests none. The expectations are decided on a
+# range): when srv fails, the staff have an alternative and the guests
+# none. The expectations are decided on a
 # simulation snapshot (the clients take their addresses by DHCP); with the
 # Trace path of visitor → srv on screen, Start simulation offers that
 # communication as the execution scope. The saved view "Guest VLAN" focuses

@@ -1,0 +1,467 @@
+# NetAtlas example: remote access
+#
+# Three people work from home. Each has an ordinary internet line with a home
+# router that does NAT in front of a private range. (Real homes often use the
+# same range; each has its own here, so that no address is used twice.)
+# Their laptops reach the company by WireGuard through one VPN gateway (ragw,
+# operation remote_access), which stands on its own public address beside the
+# company firewall. What comes out of a tunnel crosses the gateway and then
+# the firewall.
+#
+# What a home worker may reach inside: the intranet (HTTPS) and the file
+# server (SMB). Not the database, not the office PCs and not the gateway or
+# the firewall themselves. Office staff reach all three servers.
+#
+# Internet beside the tunnel (split tunnel): a laptop sends only the company's
+# 10.20.0.0/16 into the tunnel. Everything else goes straight out through the
+# home router, past every company rule, and the company sees none of it. A
+# company that wants to filter that traffic too has to route it all into the
+# tunnel; this example does not.
+#
+# NetAtlas's address pool creates no client sessions. So every home worker has
+# a tunnel interface on the gateway (tun-anna, tun-ben, tun-chris), with the
+# public address of their home line as its destination and a /30 of the pool,
+# which is also the gateway's route back to the laptop. A new home worker
+# needs a new one. Two people on one home line can't be told apart this way.
+#
+# Without the gateway, nobody at home reaches anything inside; the office
+# works on, and the laptops still have their internet.
+#
+# The laptops' home addresses are written so that Trace path and the checks can
+# decide them without a simulation. Simulate → Experiments… runs the gateway's
+# outage: it shows the homes cut off, the office working on and Anna's internet
+# still there.
+netatlas: 1
+title: Remote access — home workers reach the company through one VPN gateway
+description: |
+  Three home workers behind NAT reach an intranet and a file server by
+  WireGuard. Their internet traffic goes beside the tunnel. Losing the
+  gateway cuts off the homes and nobody in the office.
+
+groups:
+  - {id: internet, label: Internet, kind: provider}
+  - {id: company, label: Company, kind: site}
+  - {id: home-anna, label: Anna's home, kind: site}
+  - {id: home-ben, label: Ben's home, kind: site}
+  - {id: home-chris, label: Chris's home, kind: site}
+
+networks:
+  - {id: office, cidr: 10.20.10.0/24}
+  - {id: lan-anna, label: Anna's home LAN, cidr: 192.168.1.0/24}
+  - {id: lan-ben, label: Ben's home LAN, cidr: 192.168.2.0/24}
+  - {id: lan-chris, label: Chris's home LAN, cidr: 192.168.3.0/24}
+
+devices:
+  - id: isp
+    label: Internet
+    type: router
+    tier: 0
+    role: provider
+    group: internet
+    interfaces:
+      - {id: anna, ip: 198.51.100.1/30}
+      - {id: ben, ip: 198.51.100.5/30}
+      - {id: chris, ip: 198.51.100.9/30}
+      - {id: company, ip: 203.0.113.1/30}
+      - {id: vpn, ip: 203.0.113.5/30}
+      - {id: web, ip: 192.0.2.1/24}
+  - id: web
+    label: web (any public site)
+    type: server
+    tier: 0
+    group: internet
+    services:
+      applications:
+        - {id: site, name: Web site, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 192.0.2.80/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.0.2.1}
+
+  # Anna's home: the router and the work laptop
+  - id: router-anna
+    label: Anna's router
+    type: router
+    group: home-anna
+    services:
+      nat: {enabled: true}
+    interfaces:
+      - {id: wan, ip: 198.51.100.2/30}
+      - {id: lan, ip: 192.168.1.1/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1}
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: lan-anna, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - id: laptop-anna
+    label: Anna's laptop
+    type: endpoint
+    group: home-anna
+    interfaces:
+      - {id: eth0, ip: 192.168.1.10/24}
+    logical_interfaces:
+      - {id: vpn0, type: tunnel, ip: 10.250.0.2/30, source: eth0, destination: 203.0.113.6}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.1.1, name: the home router}
+      - {prefix: 10.20.0.0/16, via: 10.250.0.1, name: only the company goes into the tunnel}
+
+  # Ben's home: the router and the work laptop
+  - id: router-ben
+    label: Ben's router
+    type: router
+    group: home-ben
+    services:
+      nat: {enabled: true}
+    interfaces:
+      - {id: wan, ip: 198.51.100.6/30}
+      - {id: lan, ip: 192.168.2.1/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.5}
+    nat_rules:
+      - {id: nat-2, nat-type: SNAT, s-host: lan-ben, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - id: laptop-ben
+    label: Ben's laptop
+    type: endpoint
+    group: home-ben
+    interfaces:
+      - {id: eth0, ip: 192.168.2.10/24}
+    logical_interfaces:
+      - {id: vpn0, type: tunnel, ip: 10.250.0.6/30, source: eth0, destination: 203.0.113.6}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.2.1, name: the home router}
+      - {prefix: 10.20.0.0/16, via: 10.250.0.5, name: only the company goes into the tunnel}
+
+  # Chris's home: the router and the work laptop
+  - id: router-chris
+    label: Chris's router
+    type: router
+    group: home-chris
+    services:
+      nat: {enabled: true}
+    interfaces:
+      - {id: wan, ip: 198.51.100.10/30}
+      - {id: lan, ip: 192.168.3.1/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.9}
+    nat_rules:
+      - {id: nat-3, nat-type: SNAT, s-host: lan-chris, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}
+  - id: laptop-chris
+    label: Chris's laptop
+    type: endpoint
+    group: home-chris
+    interfaces:
+      - {id: eth0, ip: 192.168.3.10/24}
+    logical_interfaces:
+      - {id: vpn0, type: tunnel, ip: 10.250.0.10/30, source: eth0, destination: 203.0.113.6}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 192.168.3.1, name: the home router}
+      - {prefix: 10.20.0.0/16, via: 10.250.0.9, name: only the company goes into the tunnel}
+
+  # the company
+  - id: ragw
+    label: ragw (VPN gateway)
+    type: vpn_gateway
+    role: border
+    group: company
+    services:
+      vpn:
+        operation: remote_access
+        technology: wireguard
+        listener: wan
+        pool: 10.250.0.0/24
+        protected: [10.20.0.0/16]
+    interfaces:
+      - {id: wan, ip: 203.0.113.6/30}
+      - {id: lan, ip: 10.20.0.2/30}
+    logical_interfaces:
+      - {id: tun-anna, type: tunnel, ip: 10.250.0.1/30, source: wan, destination: 198.51.100.2}
+      - {id: tun-ben, type: tunnel, ip: 10.250.0.5/30, source: wan, destination: 198.51.100.6}
+      - {id: tun-chris, type: tunnel, ip: 10.250.0.9/30, source: wan, destination: 198.51.100.10}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 203.0.113.5}
+      - {prefix: 10.20.0.0/16, via: 10.20.0.1, name: the company via the firewall}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      filter_groups:
+        - {name: from-vpn, bind: [{at: tun-anna, dir: in}, {at: tun-ben, dir: in}, {at: tun-chris, dir: in}]}
+        - {name: to-gateway, kind: input, default_action: deny, bind: [{at: ANY}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: home workers
+        s-ip: 10.250.0.0/24
+        s-port: ANY
+        d-host: internal nets
+        d-ip: 10.20.0.0/16
+        d-port: ANY
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: lan
+        description: the tunnels lead to the company; the firewall decides what there
+        filter-group: from-vpn
+        source: remote access plan
+      - id: cm-2
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ragw
+        d-ip: 203.0.113.6/32
+        d-port: "51820"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: wan
+        egress: ANY
+        description: WireGuard from any home line
+        filter-group: to-gateway
+        source: remote access plan
+  - id: fw
+    label: fw (company firewall)
+    type: firewall
+    role: border
+    group: company
+    services:
+      nat: {enabled: true}
+    interfaces:
+      - {id: wan, ip: 203.0.113.2/30}
+      - {id: vpn, ip: 10.20.0.1/30}
+      - {id: office, ip: 10.20.10.1/24}
+      - {id: servers, ip: 10.20.20.1/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 203.0.113.1}
+      - {prefix: 10.250.0.0/24, via: 10.20.0.2, name: home workers via the VPN gateway}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: transit, bind: [{at: ANY, dir: in}]}
+        - {name: to-fw, kind: input, default_action: deny, bind: [{at: ANY}]}
+    communication_matrix:
+      - id: cm-4
+        s-host: home workers
+        s-ip: 10.250.0.0/24
+        s-port: ANY
+        d-host: intranet
+        d-ip: 10.20.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: vpn
+        egress: servers
+        description: home workers use the intranet
+        filter-group: transit
+        source: remote access plan
+      - id: cm-5
+        s-host: home workers
+        s-ip: 10.250.0.0/24
+        s-port: ANY
+        d-host: files
+        d-ip: 10.20.20.20/32
+        d-port: "445"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: vpn
+        egress: servers
+        description: home workers use the file server
+        filter-group: transit
+        source: remote access plan
+      - id: cm-6
+        s-host: office
+        s-ip: 10.20.10.0/24
+        s-port: ANY
+        d-host: intranet
+        d-ip: 10.20.20.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: office
+        egress: servers
+        description: the office uses the intranet
+        filter-group: transit
+        source: remote access plan
+      - id: cm-7
+        s-host: office
+        s-ip: 10.20.10.0/24
+        s-port: ANY
+        d-host: files
+        d-ip: 10.20.20.20/32
+        d-port: "445"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: office
+        egress: servers
+        description: the office uses the file server
+        filter-group: transit
+        source: remote access plan
+      - id: cm-8
+        s-host: office
+        s-ip: 10.20.10.0/24
+        s-port: ANY
+        d-host: database
+        d-ip: 10.20.20.30/32
+        d-port: "5432"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: office
+        egress: servers
+        description: the database is for the office only
+        filter-group: transit
+        source: remote access plan
+      - id: cm-9
+        s-host: office
+        s-ip: 10.20.10.0/24
+        s-port: ANY
+        d-host: Internet
+        d-ip: ANY
+        d-port: ANY
+        p-type: IPV4
+        dir: UNI
+        action: ACCEPT
+        ingress: office
+        egress: wan
+        description: the office reaches the internet
+        filter-group: transit
+        source: remote access plan
+    nat_rules:
+      - {id: nat-4, nat-type: SNAT, s-host: office, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: office}
+  - id: sw-office
+    type: switch
+    group: company
+    unmanaged: true
+    interfaces: [p1, p2, p3]
+  - id: pc1
+    type: endpoint
+    group: company
+    interfaces:
+      - {id: eth0, ip: 10.20.10.11/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.20.10.1}
+  - id: pc2
+    type: endpoint
+    group: company
+    interfaces:
+      - {id: eth0, ip: 10.20.10.12/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.20.10.1}
+  - id: sw-servers
+    type: switch
+    group: company
+    unmanaged: true
+    interfaces: [p1, p2, p3, p4]
+  - id: intranet
+    label: intranet
+    type: server
+    group: company
+    services:
+      applications:
+        - {id: web, name: Intranet, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 10.20.20.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.20.20.1}
+  - id: files
+    label: files (file server)
+    type: server
+    group: company
+    services:
+      applications:
+        - {id: smb, name: File shares, profile: tcp_server, port: 445}
+    interfaces:
+      - {id: eth0, ip: 10.20.20.20/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.20.20.1}
+  - id: database
+    label: database
+    type: server
+    group: company
+    services:
+      applications:
+        - {id: db, name: Database, profile: tcp_server, port: 5432}
+    interfaces:
+      - {id: eth0, ip: 10.20.20.30/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.20.20.1}
+
+links:
+  - {id: line-anna, a: "router-anna:wan", b: "isp:anna", label: Anna's internet line}
+  - {id: home-anna-cable, a: "laptop-anna:eth0", b: "router-anna:lan"}
+  - {id: line-ben, a: "router-ben:wan", b: "isp:ben", label: Ben's internet line}
+  - {id: home-ben-cable, a: "laptop-ben:eth0", b: "router-ben:lan"}
+  - {id: line-chris, a: "router-chris:wan", b: "isp:chris", label: Chris's internet line}
+  - {id: home-chris-cable, a: "laptop-chris:eth0", b: "router-chris:lan"}
+  - {id: line-company, a: "fw:wan", b: "isp:company", label: Company internet line}
+  - {id: line-vpn, a: "ragw:wan", b: "isp:vpn", label: VPN internet line}
+  - {id: l-web, a: "isp:web", b: "web:eth0"}
+  - {id: l-ragw-fw, a: "ragw:lan", b: "fw:vpn"}
+  - {id: l-office, a: "fw:office", b: "sw-office:p1"}
+  - {id: l-pc1, a: "sw-office:p2", b: "pc1:eth0"}
+  - {id: l-pc2, a: "sw-office:p3", b: "pc2:eth0"}
+  - {id: l-servers, a: "fw:servers", b: "sw-servers:p1"}
+  - {id: l-intranet, a: "sw-servers:p2", b: "intranet:eth0"}
+  - {id: l-files, a: "sw-servers:p3", b: "files:eth0"}
+  - {id: l-database, a: "sw-servers:p4", b: "database:eth0"}
+
+relations:
+  - {id: vpn-anna, protocol: wireguard, label: Anna's tunnel, endpoints: ["laptop-anna:vpn0", "ragw:tun-anna"]}
+  - {id: vpn-ben, protocol: wireguard, label: Ben's tunnel, endpoints: ["laptop-ben:vpn0", "ragw:tun-ben"]}
+  - {id: vpn-chris, protocol: wireguard, label: Chris's tunnel, endpoints: ["laptop-chris:vpn0", "ragw:tun-chris"]}
+
+# What the rules mean, as checks (`expectations`).
+expectations:
+  - {id: anna-intranet, name: Anna reaches the intranet, expect: available, from: laptop-anna, to: intranet, service: tcp/443}
+  - {id: ben-files, name: Ben reaches the file server, expect: available, from: laptop-ben, to: files, service: tcp/445}
+  - {id: chris-intranet, name: Chris reaches the intranet, expect: available, from: laptop-chris, to: intranet, service: tcp/443}
+  - id: home-no-database
+    name: A home worker can't reach the database
+    expect: blocked
+    from: laptop-anna
+    to: database
+    service: tcp/5432
+  - {id: home-no-office, name: A home worker can't reach an office PC, expect: blocked, from: laptop-ben, to: pc1, service: tcp/445}
+  - {id: home-no-manage, name: A home worker can't manage the firewall, expect: blocked, from: laptop-anna, to: fw, service: tcp/443}
+  - {id: home-internet, name: Anna's internet works beside the tunnel, expect: available, from: laptop-anna, to: web, service: tcp/443}
+  - {id: office-database, name: The office reaches the database, expect: available, from: pc1, to: database, service: tcp/5432}
+  - id: gateway-lost-home
+    name: Without the gateway a home worker is cut off
+    expect: blocked
+    from: laptop-anna
+    to: intranet
+    service: tcp/443
+    failure: [ragw]
+  - id: gateway-lost-office
+    name: Without the gateway the office works on
+    expect: available
+    from: pc1
+    to: intranet
+    service: tcp/443
+    failure: [ragw]
+
+experiments:
+  - id: gateway-outage
+    name: The VPN gateway fails and comes back
+    description: |
+      Anna's and the office's requests to the intranet, before the gateway
+      fails, while it is down and after it is back. Anna's internet traffic
+      runs on throughout. The gateway needs a minute to boot.
+    duration: 4min
+    settle: 30s
+    actions:
+      - {id: home-before, at: 5s, do: send, target: laptop-anna, to: intranet, service: tcp/443}
+      - {id: outage, at: 30s, do: fail, target: ragw, for: 1min}
+      - {id: home-during, at: 1min, do: send, target: laptop-anna, to: intranet, service: tcp/443}
+      - {id: office-during, at: 1min, do: send, target: pc1, to: intranet, service: tcp/443}
+      - {id: web-during, at: 1min, do: send, target: laptop-anna, to: web, service: tcp/443}
+      - {id: home-after, at: 3min, do: send, target: laptop-anna, to: intranet, service: tcp/443}
+    observe:
+      - {at: 5s, within: 20s, of: send, target: home-before, expect: delivered}
+      - {at: 1min, within: 20s, of: send, target: home-during, expect: failed}
+      - {at: 1min, within: 20s, of: send, target: office-during, expect: delivered}
+      - {at: 1min, within: 20s, of: send, target: web-during, expect: delivered}
+      - {at: 3min, within: 20s, of: send, target: home-after, expect: delivered}

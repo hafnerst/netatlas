@@ -5,14 +5,19 @@
   "cablePlan": "44e6aa5045dca432af1654a7993c9f29"
  },
  "datacenter-evpn.yaml": {
-  "report": "ddc7cca260f75ed23090fb05facf6ed9",
-  "withDiagrams": "0f49eaabc4f98fb4cf8c610c3c00b0b0",
-  "cablePlan": "e6583ac30bd98dbc40fc2d196f920b4b"
+  "report": "3a08ba4516664db0b481040d6c82f590",
+  "withDiagrams": "1c63110e700e6f24211d1015f7f4ec46",
+  "cablePlan": "9fdb213ea719c8a10a08a8e0cccefdda"
  },
  "dmz-services.yaml": {
   "report": "6a7a327b7761cc3adae94b6ac624b48d",
   "withDiagrams": "ea542d66b2a10d68777a91d97be6b315",
   "cablePlan": "73cd624cd36712ffbc95777993795508"
+ },
+ "dual-stack.yaml": {
+  "report": "9300b92b41d8ee2ce64b2cc0ae335599",
+  "withDiagrams": "22c4cb1f14010825c0f55d8164129987",
+  "cablePlan": "52198eab62dc1df0e33452849f70e8d2"
  },
  "edge-router.yaml": {
   "report": "36e8e88b1d592c2b5e9793637e4b0fc7",
@@ -20,8 +25,8 @@
   "cablePlan": "139ef2a8674895b6b0091691884375eb"
  },
  "enterprise-campus.yaml": {
-  "report": "0ede51b286b5784ef29d98914246c2ed",
-  "withDiagrams": "71b4c565f18dad5e240eed0f0259651a",
+  "report": "91f2d8fa70c4f7fc9c63ccdcf87f06a6",
+  "withDiagrams": "88703426ed5d969fd8b8bc150e7d86ca",
   "cablePlan": "cbd1c8c2860b35725890ca11b81f2edc"
  },
  "enterprise-wan.yaml": {
@@ -35,14 +40,24 @@
   "cablePlan": "390bd18913c67078b12478997b28d133"
  },
  "hybrid-cloud.yaml": {
-  "report": "74556ee456f230711721d7f7f1316d4e",
-  "withDiagrams": "b858bd8a5c80a3c2ad3a1d2fb1da1a26",
-  "cablePlan": "6047569da66e2421de836f2429d9ab65"
+  "report": "c847c48cb0a0c12c7f7e9962638f2553",
+  "withDiagrams": "8e0ba3939fd84cb974bc947de0425a80",
+  "cablePlan": "bdd6ef5ad322485d9fa01bb31197cd6e"
  },
  "lab-setup.yaml": {
   "report": "6a0e0b48fe5190a328d60868e06ce412",
   "withDiagrams": "09dc9fa1c788b7750a44b96f28a63428",
   "cablePlan": "61821272c29765bfd20aae594994669a"
+ },
+ "multicast-video.yaml": {
+  "report": "3958ca81df995a2548145b05bb0683d7",
+  "withDiagrams": "83191788d5fcae20295350f5311bc35f",
+  "cablePlan": "3adbbc5cc85e75f06ffcff530a62524b"
+ },
+ "operations-center.yaml": {
+  "report": "55acc3b0b2e28ad4a6d1613641855009",
+  "withDiagrams": "9b70dbdd440ea7de9db21e61eb2e79fa",
+  "cablePlan": "876a451978599619dc8aa64cfc090cbe"
  },
  "ot-network.yaml": {
   "report": "e59710929f7ba8700225dea94a6bfdeb",
@@ -50,18 +65,48 @@
   "cablePlan": "0b023ee5369ca0b893b019f0c3b7915c"
  },
  "private-house.yaml": {
-  "report": "62bf3357df3a57d0433521ca9728467b",
-  "withDiagrams": "8a129cd07c5f2abcbfdc8407cde1faa0",
+  "report": "ae4f09d03cf0b2c166a039996cb23587",
+  "withDiagrams": "b0c86239f835e958cc8274be7af40381",
   "cablePlan": "4fce49a336e2ebaa5f1b63ecb50a9c99"
+ },
+ "remote-access.yaml": {
+  "report": "125e8c87971020f76fb97835e2a75903",
+  "withDiagrams": "f216c136548b87b612c311f6f7c959af",
+  "cablePlan": "6f15ad71c968892fa7c0de5dd7e75cef"
+ },
+ "remote-sensor-site.yaml": {
+  "report": "a7345dabd320f2ae706ad35a484c3259",
+  "withDiagrams": "8d95b967992e6043868c29c3c61c29f3",
+  "cablePlan": "b601a57b285250a9ee3f9111c499dacf"
+ },
+ "segmented-plant.yaml": {
+  "report": "be7bf245ff6b647ba2decff5c933f084",
+  "withDiagrams": "98f8dea00a42a49b6f23c6f685070a13",
+  "cablePlan": "2b59253c534a0861fa1eeb1a1d617fb9"
+ },
+ "small-office.yaml": {
+  "report": "2bf0d3052f36ee5b9a55554766c36220",
+  "withDiagrams": "1ee067687031a37f24e3d8b995726230",
+  "cablePlan": "b8acad167b3cbc0755244b40816dc6f7"
+ },
+ "smart-building.yaml": {
+  "report": "cabac1fe50e567bdbfdd03ab2cd98161",
+  "withDiagrams": "3b3e55a04301e449bbcc9ad5be78470c",
+  "cablePlan": "c3a76963c5440a12e42d806dd009954b"
  },
  "timing-ptp.yaml": {
   "report": "3e2143295c6f362e1f07035991366bf2",
   "withDiagrams": "8455ac0caabd0aa6062d19b4febaf430",
   "cablePlan": "aa4f4b6914314e39d993ad2c84d10a1a"
  },
+ "two-datacenters.yaml": {
+  "report": "8aa0038373cdaa869492f9d256337c6a",
+  "withDiagrams": "1c9c63ca2e5a431642498506e5bb7ba0",
+  "cablePlan": "5b101c99a0c4b74bcc31e2676579b675"
+ },
  "virtualization.yaml": {
-  "report": "dfd5d95a1e40fe8a6c16802d1acbdc0d",
-  "withDiagrams": "31982fc016cd951ef358e90c87304eb1",
+  "report": "7d15c8e18bb6cfee976d31e1b57bf6ed",
+  "withDiagrams": "eeb4ab93edfd60310308f03b72479777",
   "cablePlan": "64d77103c5ecc2eaf528a268d95ab440"
  },
  "vme-rack.yaml": {

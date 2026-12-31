@@ -83,7 +83,7 @@ test('the simulation and the list agree, on every example and here: each made-up
     const sim = new S.Simulation(m);
     const inModel = new Set(m.relations.map((r) => r.id));
     const run = new Set(Array.from(sim.protocols.sessions.values()).filter((s) => !inModel.has(s.rel.id)).map((s) => `${s.protocol} ${[s.dev, s.peer].sort().join(' ')}`));
-    const listed = new Set(I.impliedConnections(m).connections.filter((c) => c.run === 'relation' && !c.coveredBy.length).map((c) => `${c.kind === 'aaa' ? 'radius' : c.kind} ${[c.client, c.server].sort().join(' ')}`));
+    const listed = new Set(I.impliedConnections(m).connections.filter((c) => c.run === 'relation' && !c.coveredBy.length).map((c) => `${{ aaa: 'radius', nts: 'nts-ke' }[c.kind] || c.kind} ${[c.client, c.server].sort().join(' ')}`));
     assert.deepEqual(Array.from(run).sort(), Array.from(listed).sort(), m.title);
     relations += run.size;
   }

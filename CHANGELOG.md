@@ -5,12 +5,169 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.15) names
+Two version numbers are involved. The **application version** (0.1.16) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.16] - 2026-12-31
+
+A release about **examples and tunnels**. Nine new built-in examples, now sorted
+into categories, show networks from a small office to an operations center with
+Security gateways. Trace path, the communication check and the simulation agree
+about tunnels in many more cases: through NAT, through port forwards, inside each
+other and with rules on the way. NetAtlas is still one self-contained, offline
+HTML file. The model format is still `netatlas: 1`
+([Changes since 0.1.15](docs/FORMAT.md#changes-since-0115)): a file valid for
+0.1.15 stays valid, but **some results change**, because wrong ones were
+corrected (see *Changed* and *Fixed*).
+
+### Added
+
+* A built-in example **Remote sensor site** (`remote-sensor-site.yaml`): a
+  pumping station whose sensor data and phone calls reach a control centre
+  through GRE over IPsec. Only the VPN gateways are on the internet, and only
+  their own requests for time (NTS) and names (a signed DNS zone) go there
+  outside the tunnel. NetAtlas shows DNSSEC as the model states it and verifies no
+  signature.
+* A built-in example **Small office** (`small-office.yaml`): one firewall, one
+  switch, Wi-Fi, a NAS, a printer and phones, with guests kept apart.
+* A built-in example **Segmented plant** (`segmented-plant.yaml`): office,
+  industrial DMZ, control level and two cells, separated by firewalls.
+* A built-in example **Operations center** (`operations-center.yaml`): three
+  networks of different confidentiality that exchange only named transfers
+  through Security gateways, and a private cloud over IPsec. The
+  confidentiality is a label: NetAtlas doesn't judge it and checks no contents.
+* A built-in example **Two data centers** (`two-datacenters.yaml`): a stated
+  failover between an active and a standby site, with two experiments.
+* A built-in example **Remote access** (`remote-access.yaml`): home workers
+  behind NAT reach the company through one VPN gateway.
+* A built-in example **Dual stack** (`dual-stack.yaml`): IPv4 and IPv6 side by
+  side, a VLAN with IPv6 only, and firewall rules for each family.
+* A built-in example **Smart building** (`smart-building.yaml`): heating, doors,
+  cameras and office share one network but are kept apart.
+* A built-in example **Multicast video** (`multicast-video.yaml`): live pictures
+  in a concert hall, only where a receiver has joined.
+* `service` on a traffic demand (`tcp/443`, `udp/16384`, `icmp`): the rules on
+  its way decide it, in the simulation and in the design report. A demand
+  without one is shown as not checked against rules. At a Security gateway that
+  breaks the protocol, its transfer profiles and rules decide it; where no rule
+  can, the report says "unknown".
+* A **VPN gateway** can run NTP and give the devices behind it the time.
+* **A tunnel through other devices' tunnel.** `over` can name a tunnel that other
+  devices on the way end, such as GRE between two routers through the IPsec
+  tunnel of their VPN gateways. The logical view draws it inside that tunnel.
+
+### Changed
+
+* **Multicast through a router with rules.** The rules of a router or Layer 3
+  switch now decide the multicast streams it routes, as they decide unicast;
+  before, only a firewall's did. A row's `egress` and a filter group bound to
+  `out` count for multicast too, also at a firewall. **A model whose router has
+  a policy and routes multicast needs a row that permits the group.** A stream
+  that an INSPECT row passes is marked as not evaluated, as unicast is.
+* **A tunnel inside a tunnel (GRE over IPsec).** The input and output rows of the
+  device that sends or ends it decide every layer, in Trace path and in the
+  simulation, and a stateful device lets the answers of each back in. **Such a
+  group needs a row for the inner tunnel's protocol beside those for ESP and
+  IKE.**
+* **Fit to screen** leaves no device under the zoom buttons where the window has
+  room for it.
+* **What to do about a stopped trace** names the setting and opens it: the NAT
+  row or switch, or the VPN peer that has to start the connection.
+* **File → Open example** and the example pickers group the examples by
+  category. The category headings stand out on a strip that stays in view, with
+  the examples indented under them. Links with an example's number
+  (`#example=0`) still open the same example. README.md describes the categories
+  and lists every example.
+
+### Fixed
+
+* **Tunnels in Trace path and the communication check.** A tunnel is no longer
+  called reachable when its own packets have no way there or back, when a rule
+  denies the packets that open it, when a policy on their way isn't evaluated,
+  or when a stateful firewall holds no session for them. Rows for ESP and GRE
+  match a tunnel's packets. Where one of several equal-cost ways refuses what
+  opens the tunnel, it is partially reachable.
+* The simulation applies a device's input rules to the tunnel packets it ends,
+  and a tunnel behind a NAT router receives its replies.
+* Trace path to a VRRP, HSRP, GLBP or CARP address ends at the active member
+  instead of a routing loop. On a simulation's state it finds a default router
+  learned from a router advertisement.
+* The check `tunnel-endpoint-mismatch` no longer reports a tunnel whose far end
+  is reached at the address of a NAT row that carries the tunnel's packets.
+* Renaming a device no longer renames ports of the same name in zones, rules,
+  routes and settings, nor a relation's attribute, an experiment's step or a
+  view's focus of that name. Renaming a port leaves a VLAN of the same number
+  alone.
+* An experiment's `member` observation reads a multicast router's IGMP / MLD
+  table and compares the whole group address. Before, `present` always failed
+  and `absent` always passed there. A device that keeps no memberships is now
+  indeterminate.
+* An experiment's `send` from a device without a named interface leaves by the
+  route, as Send test does.
+* A multicast demand is counted at its receivers in a model without other
+  demands.
+* **A device's own input and output rows.** Where such a row can't be evaluated,
+  the check and Trace path say "indeterminate" instead of "satisfied". They
+  follow DENY_REDIRECT in such a group, as the simulation does.
+* **Rules beyond a NAT** are decided by the translated source address in Trace
+  path and the check, for all traffic. Before, both could be wrong either way.
+* **Tunnels through NAT.** Trace path translates a tunnel's outer packets: a
+  tunnel that the outer end opens is unreachable unless a port forward lets it
+  in. In the simulation a port forward takes a tunnel's outer packets, and two
+  peers behind one address, or a client beside the router's own tunnel, get
+  their answers.
+* `initiate` of an IPsec peer decides which end opens the tunnel, in the
+  simulation and in Trace path. Two ends that both only respond never bring it
+  up.
+* Trace path follows a route that names only a tunnel interface, names a NAT row
+  that can't be evaluated and leaves the way undecided there, and calls the
+  routes of a DHCP client undecided in the model instead of missing.
+* **Tunnels in the simulation.** Ends without an address send their own packets
+  and protocol header; IKE waits for a DHCP lease; one relation with a hub and
+  several spokes works; L2TP comes up again after a restart. The demonstration
+  packets of IP-in-IP, VXLAN and similar tunnels no longer open a firewall
+  session or a NAT translation. A router that doesn't end a tunnel no longer
+  unwraps its packets and routes the content in clear text.
+* **Tunnel peers in each other's way.** Trace path no longer calls peers
+  reachable that share one NAT address or one tunnel destination and take each
+  other's answers: it says "indeterminate" and why. A GRE and an IPsec tunnel
+  behind one NAT address work side by side in the simulation.
+* Trace path from a PPPoE client's own router reaches its provider.
+* A file with wide networks under many tunnels opens fast.
+* A VPN gateway that runs PIM no longer routes multicast between its ordinary
+  interfaces: like any other traffic, a stream passes only to and from its VPN.
+* A Security gateway's transfer profile listens only at its own interface.
+* The check `tunnel-endpoint-mismatch` no longer accepts a NAT that the peer's
+  packets don't pass: a model that has one gets a new finding.
+* A powered-off device is no multicast member, and `..._LOG` rows log multicast
+  streams.
+* **Capacity.** An application's answers pass a stateful firewall that let the
+  request pass, its port decides at rules and port forwards, and an end without
+  an address in the model counts as not known, not as not carried.
+* VMs and containers in a VPC, VNet or cloud region are drawn in it again.
+  Reports and the default layout of such models change.
+* Zoomed out, container networks show their name, names are not broken inside a
+  word, ports without a cable no longer cover them, and the labels of automatic
+  connections are hidden like all others. A host's uplink no longer runs
+  through the host's name.
+* Findings, saved expectations and the diagnosis of a failed test show an id as
+  it is written, also at the start of a sentence.
+* The example **Data center (EVPN)** exports its MLAG pair's peer interface and
+  address, and its comment on the replication says which way it takes.
+* In the physical view, a cable that has to turn right under its own device no
+  longer crosses the port beside its own. The logical view and its draw.io page
+  place address labels the same way whatever the order of the file.
+
+### Known limitations
+
+As in [0.1.15](#0115---2026-12-29). IPsec has no NAT traversal (UDP 4500), and a
+VPN gateway's `remote_access` `pool` starts no client sessions. Tunnel peers that
+share one address are shown as indeterminate, not decided. See
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## [0.1.15] - 2026-12-29
 
@@ -5214,6 +5371,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.16]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.16
 [0.1.15]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.15
 [0.1.14]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.14
 [0.1.13]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.13

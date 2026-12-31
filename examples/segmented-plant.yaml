@@ -1,0 +1,566 @@
+# NetAtlas example: a plant separated into levels, with an industrial DMZ
+# between the office and the plant.
+#
+# Levels in the manner of the Purdue model, from top to bottom: the office,
+# the industrial DMZ, site operations and control, and two cells with a PLC
+# and an HMI each. In both views the control level and the two cells are
+# attached to fw-plant, each at its own port, not to one another. The example
+# shows how the levels are kept apart; it claims no conformance to IEC 62443
+# or any other standard.
+#
+# Two firewalls stand between the levels: fw-office between the office and the
+# DMZ, fw-plant between the DMZ, the control level and the cells. Both deny
+# what no row permits, and no row leads through the DMZ: what comes into it
+# ends at one of its three servers. This is everything that is permitted:
+#
+#   office PCs     -> hist-copy  the readings, as a web page (HTTPS)
+#   maint-ws       -> jump       remote maintenance (RDP)
+#   maint-ws       -> files      hands in patches and programs (HTTPS)
+#   historian      -> hist-copy  pushes its data out (TCP 8443)
+#   eng-ws         -> files      fetches what was handed in (HTTPS)
+#   jump           -> HMIs       the only connection out of the DMZ (RDP)
+#   control level  -> PLCs       readings and engineering (OPC UA)
+#
+# The DMZ opens nothing towards the control level: the historian pushes, and
+# the engineering workstation fetches. The one way from the DMZ into a cell is
+# the jump host's remote desktop on an HMI, never a PLC. But the HMI operates
+# its PLC, with no firewall between them: whoever holds the HMI's desktop can
+# operate the PLC. The cells open nothing at all, so neither reaches the other.
+#
+# Each firewall also has an input filter group that admits nothing: how the
+# firewalls themselves are managed isn't part of the example, and neither are
+# names, time and user accounts.
+#
+# The HTTPS connections are drawn in the logical view. Remote maintenance, the
+# historian's collection and its copy are applications of the devices: they
+# start with the simulation, each to the application its peer names.
+# OPC UA and RDP are only names here: NetAtlas simulates TCP requests and
+# answers on their ports, not the protocols themselves.
+#
+# Analyze ▾ → Trace path… from office-pc to plc-1 stops at fw-office, from
+# plc-1 to plc-2 at fw-plant. Simulate ▾ → Start simulation… shows the
+# permitted connections pass; Network events → Start application starts the
+# rest, such as an HMI's polling.
+netatlas: 1
+title: Segmented plant — office, industrial DMZ, control level and two cells
+description: |
+  A plant separated into levels in the manner of the Purdue model: two
+  firewalls, a DMZ that no connection passes through (a jump host, a copy of the
+  data historian, a file server), a control level and two cells that can't
+  reach each other.
+
+groups:
+  - {id: office, label: Office level, kind: zone}
+  - {id: idmz, label: Industrial DMZ, kind: zone}
+  - {id: control, label: Site operations and control, kind: zone}
+  - {id: cell-1, label: Cell 1, kind: zone}
+  - {id: cell-2, label: Cell 2, kind: zone}
+
+devices:
+  - id: office-pc
+    type: endpoint
+    kind: pc
+    group: office
+    tier: 0
+    services:
+      applications:
+        - {id: report, name: Production report, profile: tcp_client, peer: hist-copy/web, interval: 10s}
+    interfaces:
+      - {id: eth0, ip: 10.10.0.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.10.0.1, name: default gateway}
+  - id: maint-ws
+    type: endpoint
+    kind: pc
+    group: office
+    tier: 0
+    services:
+      applications:
+        - {id: remote, name: Remote maintenance, profile: tcp_client, peer: jump/desktop, interval: 10s, start: simulation_start}
+        - {id: hand-in, name: Hand in patches, profile: tcp_client, peer: files/share}
+    interfaces:
+      - {id: eth0, ip: 10.10.0.20/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.10.0.1, name: default gateway}
+  - id: office-sw
+    type: switch
+    group: office
+    tier: 1
+    igmp_mld_snooping: {10: enabled}
+    interfaces:
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: 10}
+      - {id: p3, vlans: 10}
+  - id: fw-office
+    type: firewall
+    tier: 2
+    interfaces:
+      - {id: office, ip: 10.10.0.1/24}
+      - {id: dmz, ip: 10.20.0.1/24}
+    # it knows the way down, so that its rules stop what doesn't belong there, not a missing route
+    routes:
+      - {prefix: 10.30.0.0/24, via: 10.20.0.2, name: the control level}
+      - {prefix: 10.41.0.0/24, via: 10.20.0.2, name: cell 1}
+      - {prefix: 10.42.0.0/24, via: 10.20.0.2, name: cell 2}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      filter_groups:
+        - {name: levels, bind: [{at: ANY, dir: in}]}
+        - {name: to-fw, kind: input, default_action: deny}
+    communication_matrix:
+      - id: cm-1
+        s-host: net-office
+        s-ip: 10.10.0.0/24
+        s-port: ANY
+        d-host: hist-copy
+        d-ip: 10.20.0.20/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: office
+        egress: dmz
+        description: the office reads the historian's copy
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-2
+        s-host: maint-ws
+        s-ip: 10.10.0.20/32
+        s-port: ANY
+        d-host: jump
+        d-ip: 10.20.0.10/32
+        d-port: "3389"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: office
+        egress: dmz
+        description: remote maintenance, to the jump host only
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-3
+        s-host: maint-ws
+        s-ip: 10.10.0.20/32
+        s-port: ANY
+        d-host: files
+        d-ip: 10.20.0.30/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: office
+        egress: dmz
+        description: patches and programs are handed in
+        filter-group: levels
+        source: Plant zone plan
+  - id: dmz-sw
+    type: switch
+    role: dmz
+    group: idmz
+    tier: 3
+    igmp_mld_snooping: {20: enabled}
+    interfaces:
+      - {id: p1, vlans: 20}
+      - {id: p2, vlans: 20}
+      - {id: p3, vlans: 20}
+      - {id: p4, vlans: 20}
+      - {id: p5, vlans: 20}
+  - id: jump
+    label: jump host
+    type: server
+    group: idmz
+    tier: 4
+    services:
+      applications:
+        - {id: desktop, name: Remote desktop, profile: tcp_server, port: 3389}
+        - {id: to-cell-1, name: Maintenance of cell 1, profile: tcp_client, peer: hmi-1/desktop, interval: 10s, start: simulation_start}
+        - {id: to-cell-2, name: Maintenance of cell 2, profile: tcp_client, peer: hmi-2/desktop, interval: 10s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.20.0.10/24}
+    routes:
+      - {prefix: 10.10.0.0/24, via: 10.20.0.1, name: the office}
+      - {prefix: 10.41.0.0/24, via: 10.20.0.2, name: cell 1}
+      - {prefix: 10.42.0.0/24, via: 10.20.0.2, name: cell 2}
+  - id: hist-copy
+    type: server
+    group: idmz
+    tier: 4
+    services:
+      applications:
+        - {id: web, name: Readings (web), profile: tcp_server, port: 443}
+        - {id: intake, name: Takes the historian's data, profile: tcp_server, port: 8443}
+    interfaces:
+      - {id: eth0, ip: 10.20.0.20/24}
+    routes:
+      - {prefix: 10.10.0.0/24, via: 10.20.0.1, name: the office}
+      - {prefix: 10.30.0.0/24, via: 10.20.0.2, name: the control level}
+  - id: files
+    label: file server
+    type: server
+    group: idmz
+    tier: 4
+    services:
+      applications:
+        - {id: share, name: File exchange, profile: tcp_server, port: 443}
+    interfaces:
+      - {id: eth0, ip: 10.20.0.30/24}
+    routes:
+      - {prefix: 10.10.0.0/24, via: 10.20.0.1, name: the office}
+      - {prefix: 10.30.0.0/24, via: 10.20.0.2, name: the control level}
+  - id: fw-plant
+    type: firewall
+    tier: 5
+    interfaces:
+      - {id: dmz, ip: 10.20.0.2/24}
+      - {id: control, ip: 10.30.0.1/24}
+      - {id: cell1, ip: 10.41.0.1/24}
+      - {id: cell2, ip: 10.42.0.1/24}
+    routes:
+      - {prefix: 10.10.0.0/24, via: 10.20.0.1, name: the office}
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      filter_groups:
+        - {name: levels, bind: [{at: ANY, dir: in}]}
+        - {name: to-fw, kind: input, default_action: deny}
+    communication_matrix:
+      - id: cm-4
+        s-host: historian
+        s-ip: 10.30.0.10/32
+        s-port: ANY
+        d-host: hist-copy
+        d-ip: 10.20.0.20/32
+        d-port: "8443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: control
+        egress: dmz
+        description: the historian pushes its data to the copy
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-5
+        s-host: eng-ws
+        s-ip: 10.30.0.20/32
+        s-port: ANY
+        d-host: files
+        d-ip: 10.20.0.30/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: control
+        egress: dmz
+        description: patches and programs are fetched
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-6
+        s-host: net-control
+        s-ip: 10.30.0.0/24
+        s-port: ANY
+        d-host: plc-1
+        d-ip: 10.41.0.10/32
+        d-port: "4840"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: control
+        egress: cell1
+        description: readings and engineering, cell 1
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-7
+        s-host: net-control
+        s-ip: 10.30.0.0/24
+        s-port: ANY
+        d-host: plc-2
+        d-ip: 10.42.0.10/32
+        d-port: "4840"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: control
+        egress: cell2
+        description: readings and engineering, cell 2
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-8
+        s-host: jump
+        s-ip: 10.20.0.10/32
+        s-port: ANY
+        d-host: hmi-1
+        d-ip: 10.41.0.20/32
+        d-port: "3389"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: dmz
+        egress: cell1
+        description: remote maintenance, cell 1's HMI only
+        filter-group: levels
+        source: Plant zone plan
+      - id: cm-9
+        s-host: jump
+        s-ip: 10.20.0.10/32
+        s-port: ANY
+        d-host: hmi-2
+        d-ip: 10.42.0.20/32
+        d-port: "3389"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: dmz
+        egress: cell2
+        description: remote maintenance, cell 2's HMI only
+        filter-group: levels
+        source: Plant zone plan
+  - id: control-sw
+    type: switch
+    kind: industrial
+    group: control
+    tier: 6
+    igmp_mld_snooping: {30: enabled}
+    interfaces:
+      - {id: p1, vlans: 30}
+      - {id: p2, vlans: 30}
+      - {id: p3, vlans: 30}
+  - id: historian
+    type: server
+    group: control
+    tier: 7
+    services:
+      applications:
+        - {id: collect-1, name: Collects from cell 1, profile: tcp_client, peer: plc-1/data, interval: 5s, start: simulation_start}
+        - {id: collect-2, name: Collects from cell 2, profile: tcp_client, peer: plc-2/data, interval: 5s, start: simulation_start}
+        - {id: copy, name: Copy to the DMZ, profile: tcp_client, peer: hist-copy/intake, interval: 5s, start: simulation_start}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.30.0.1, name: default gateway}
+  - id: eng-ws
+    type: endpoint
+    kind: pc
+    group: control
+    tier: 7
+    services:
+      applications:
+        - {id: fetch, name: Fetch patches, profile: tcp_client, peer: files/share}
+        - {id: program, name: Engineering of cell 1, profile: tcp_client, peer: plc-1/data}
+    interfaces:
+      - {id: eth0, ip: 10.30.0.20/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.30.0.1, name: default gateway}
+  - id: cell1-sw
+    type: switch
+    kind: industrial
+    group: cell-1
+    tier: 6
+    igmp_mld_snooping: {41: enabled}
+    interfaces:
+      - {id: p1, vlans: 41}
+      - {id: p2, vlans: 41}
+      - {id: p3, vlans: 41}
+  - id: plc-1
+    type: endpoint
+    kind: plc
+    group: cell-1
+    tier: 7
+    services:
+      applications:
+        - {id: data, name: OPC UA server, profile: tcp_server, port: 4840}
+    interfaces:
+      - {id: eth0, ip: 10.41.0.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.41.0.1, name: default gateway}
+  - id: hmi-1
+    type: endpoint
+    kind: hmi
+    group: cell-1
+    tier: 7
+    services:
+      applications:
+        - {id: poll, name: Polls the PLC, profile: tcp_client, peer: plc-1/data, interval: 2s}
+        - {id: desktop, name: Remote desktop, profile: tcp_server, port: 3389}
+    interfaces:
+      - {id: eth0, ip: 10.41.0.20/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.41.0.1, name: default gateway}
+  - id: cell2-sw
+    type: switch
+    kind: industrial
+    group: cell-2
+    tier: 6
+    igmp_mld_snooping: {42: enabled}
+    interfaces:
+      - {id: p1, vlans: 42}
+      - {id: p2, vlans: 42}
+      - {id: p3, vlans: 42}
+  - id: plc-2
+    type: endpoint
+    kind: plc
+    group: cell-2
+    tier: 7
+    services:
+      applications:
+        - {id: data, name: OPC UA server, profile: tcp_server, port: 4840}
+    interfaces:
+      - {id: eth0, ip: 10.42.0.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.42.0.1, name: default gateway}
+  - id: hmi-2
+    type: endpoint
+    kind: hmi
+    group: cell-2
+    tier: 7
+    services:
+      applications:
+        - {id: poll, name: Polls the PLC, profile: tcp_client, peer: plc-2/data, interval: 2s}
+        - {id: desktop, name: Remote desktop, profile: tcp_server, port: 3389}
+    interfaces:
+      - {id: eth0, ip: 10.42.0.20/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.42.0.1, name: default gateway}
+
+links:
+  - {id: l-office-pc, a: "office-sw:p2", b: "office-pc:eth0", speed: 1G}
+  - {id: l-maint, a: "office-sw:p3", b: "maint-ws:eth0", speed: 1G}
+  - {id: l-office, a: "office-sw:p1", b: "fw-office:office", speed: 1G}
+  - {id: l-dmz-up, a: "fw-office:dmz", b: "dmz-sw:p1", speed: 1G}
+  - {id: l-jump, a: "dmz-sw:p3", b: "jump:eth0", speed: 1G}
+  - {id: l-copy, a: "dmz-sw:p4", b: "hist-copy:eth0", speed: 1G}
+  - {id: l-files, a: "dmz-sw:p5", b: "files:eth0", speed: 1G}
+  - {id: l-dmz-down, a: "dmz-sw:p2", b: "fw-plant:dmz", speed: 1G}
+  - {id: l-control, a: "fw-plant:control", b: "control-sw:p1", speed: 1G}
+  - {id: l-historian, a: "control-sw:p2", b: "historian:eth0", speed: 1G}
+  - {id: l-eng, a: "control-sw:p3", b: "eng-ws:eth0", speed: 1G}
+  - {id: l-cell1, a: "fw-plant:cell1", b: "cell1-sw:p1", speed: 100M}
+  - {id: l-plc1, a: "cell1-sw:p2", b: "plc-1:eth0", speed: 100M}
+  - {id: l-hmi1, a: "cell1-sw:p3", b: "hmi-1:eth0", speed: 100M}
+  - {id: l-cell2, a: "fw-plant:cell2", b: "cell2-sw:p1", speed: 100M}
+  - {id: l-plc2, a: "cell2-sw:p2", b: "plc-2:eth0", speed: 100M}
+  - {id: l-hmi2, a: "cell2-sw:p3", b: "hmi-2:eth0", speed: 100M}
+
+networks:
+  - {id: net-office, label: Office, cidr: 10.10.0.0/24, vlan: 10}
+  - {id: net-dmz, label: Industrial DMZ, cidr: 10.20.0.0/24, vlan: 20}
+  - {id: net-control, label: Control level, cidr: 10.30.0.0/24, vlan: 30}
+  - {id: net-cell1, label: Cell 1, cidr: 10.41.0.0/24, vlan: 41}
+  - {id: net-cell2, label: Cell 2, cidr: 10.42.0.0/24, vlan: 42}
+
+relations:
+  - {id: r-report, protocol: https, label: Readings, endpoints: [office-pc, hist-copy], direction: unidirectional}
+  - {id: r-hand-in, protocol: https, label: Patches, endpoints: [maint-ws, files], direction: unidirectional}
+  - {id: r-fetch, protocol: https, label: Patches, endpoints: [eng-ws, files], direction: unidirectional}
+
+# The control room loses its power: the control level and its firewall. Both
+# cells run on by themselves, and the office still reads the copy.
+failure_domains:
+  - {id: control-room, label: Control room, kind: power, members: [fw-plant, control]}
+
+# What the separation promises, checked in the design report and by the
+# experiment. A blocked one names the firewall that has to deny it (boundary):
+# a missing route or a dead cable wouldn't count as separation.
+expectations:
+  - {id: office-copy, name: The office reads the historian's copy, expect: available, from: office-pc/report}
+  - {id: maint-jump, name: Maintenance reaches the jump host, expect: available, from: maint-ws/remote}
+  - {id: jump-cell1, name: The jump host reaches cell 1's HMI, expect: available, from: jump/to-cell-1}
+  - {id: jump-cell2, name: The jump host reaches cell 2's HMI, expect: available, from: jump/to-cell-2}
+  - {id: collect1, name: The historian collects from cell 1, expect: available, from: historian/collect-1}
+  - {id: collect2, name: The historian collects from cell 2, expect: available, from: historian/collect-2}
+  - {id: copy-out, name: The historian fills its copy, expect: available, from: historian/copy}
+  - {id: patch-hand-in, name: Maintenance hands in patches at the DMZ, expect: available, from: maint-ws/hand-in}
+  - {id: patch-in, name: Engineering fetches patches from the DMZ, expect: available, from: eng-ws/fetch}
+  - {id: eng-plc, name: Engineering reaches cell 1's PLC, expect: available, from: eng-ws/program}
+  - id: office-no-plc
+    name: The office can't reach a PLC
+    expect: blocked
+    from: office-pc
+    to: plc-1/data
+    enforce: boundary
+    boundary: fw-office
+  - id: maint-no-hmi
+    name: Maintenance can't pass the jump host
+    expect: blocked
+    from: maint-ws
+    to: hmi-1/desktop
+    enforce: boundary
+    boundary: fw-office
+  - id: jump-no-plc
+    name: The jump host can't reach a PLC
+    expect: blocked
+    from: jump
+    to: plc-1/data
+    enforce: boundary
+    boundary: fw-plant
+  - id: dmz-no-control
+    name: The DMZ can't open the control level
+    expect: blocked
+    from: hist-copy
+    to: historian
+    service: tcp/443
+    enforce: boundary
+    boundary: fw-plant
+  - id: cell1-no-cell2
+    name: Cell 1 can't reach cell 2
+    expect: blocked
+    from: hmi-1
+    to: plc-2/data
+    enforce: boundary
+    boundary: fw-plant
+  - id: cell2-no-cell1
+    name: Cell 2 can't reach cell 1
+    expect: blocked
+    from: hmi-2
+    to: plc-1/data
+    enforce: boundary
+    boundary: fw-plant
+  - id: cell1-no-control
+    name: Cell 1 can't open the control level
+    expect: blocked
+    from: hmi-1
+    to: historian
+    service: tcp/443
+    enforce: boundary
+    boundary: fw-plant
+  - id: cell2-no-dmz
+    name: Cell 2 can't reach the DMZ
+    expect: blocked
+    from: plc-2
+    to: hist-copy/web
+    enforce: boundary
+    boundary: fw-plant
+  - {id: cell-alone, name: Cell 1 runs without the control room, expect: available, from: hmi-1/poll, failure: [control-room]}
+
+# The control room is down for 60 s. The HMI goes on polling its PLC and the
+# office goes on reading the copy, without losing a message; the jump host
+# reaches the cell again once fw-plant has booted.
+experiments:
+  - id: control-room-outage
+    name: The control room loses its power
+    duration: 240s
+    settle: 60s
+    actions:
+      - {id: poll, at: 0s, do: start_app, target: hmi-1/poll}
+      - {id: report, at: 0s, do: start_app, target: office-pc/report}
+      - {id: down, at: 20s, do: fail, target: control-room}
+      - {at: 60s, after: down, do: restore, target: control-room}
+    observe:
+      - {at: 15s, of: reach, target: historian/copy, to: hist-copy/intake, expect: available}
+      - {at: 30s, after: down, of: reach, target: jump, to: hmi-1/desktop, expect: unavailable}
+      - {at: 30s, after: down, of: reach, target: hmi-1, to: plc-1/data, expect: available}
+      - {at: 30s, after: down, of: reach, target: office-pc, to: hist-copy/web, expect: available}
+      - {at: 80s, within: 150s, of: reach, target: jump, to: hmi-1/desktop, expect: available}
+      - {of: app, target: poll, expect: delivered}
+      - {of: app, target: report, expect: delivered}
+
+# What meets in the DMZ: the office and the control level each reach a server
+# there, and never each other.
+views:
+  - id: dmz-exchange
+    name: The exchange in the DMZ
+    view: logical
+    devices: [office-pc, maint-ws, hist-copy, files, eng-ws]
+    options: {networks: false, routes: false}
