@@ -363,7 +363,8 @@ export class CommTask implements AnalyzeTaskModule {
         }
       },
       swap: () => {
-        this.form = { ...this.form, from: this.form.to, to: this.form.from };
+        // (a source port is the client's, and the client is now the other end)
+        this.form = { ...this.form, from: this.form.to, to: this.form.from, sport: '' };
         this.renderWindow();
         const b = this.host.doc.getElementById('trace-swap');
         if (b) b.focus();

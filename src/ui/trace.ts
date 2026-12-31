@@ -383,14 +383,14 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
     input.value = form[id];
     // (a prefilled field is replaced by typing, not added to: a click selects what it holds, a second one places the caret)
     selectOnFocus(input);
-    if (formError && formError.indexOf(id === 'from' ? 'Source' : 'Destination') === 0) {
+    if (formError && formError.indexOf(id === 'from' ? 'Source: ' : 'Destination: ') === 0) {
       input.setAttribute('aria-invalid', 'true');
       input.setAttribute('aria-describedby', 'trace-error trace-' + id + '-bind');
     }
     const bind = el(doc, 'p', { class: 'help tf-help an-bind', id: 'trace-' + id + '-bind' }, [bindingText(model, id, form[id], form.from)]);
     binds[id] = bind;
     // (refused: the reason stands in the hint's place, at the field, until the field is changed)
-    const wrong = formError.indexOf(id === 'from' ? 'Source' : 'Destination') === 0 ? errorLine(doc, formError) : null;
+    const wrong = formError.indexOf(id === 'from' ? 'Source: ' : 'Destination: ') === 0 ? errorLine(doc, formError) : null;
     if (wrong) bind.hidden = true;
     input.addEventListener('input', () => {
       act.input(id, input.value);

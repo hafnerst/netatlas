@@ -61,6 +61,11 @@ test('Trace path: the source port decides a row by it; empty it names the field;
     const bad = await ask('70000');
     assert.deepEqual([bad.bad, bad.active], ['true', 'trace-sport'], JSON.stringify(bad));
     assert.match(bad.error, /from 1 to 65535/);
+    // said once, at its own field
+    assert.deepEqual(await page.eval(`({ errors: document.querySelectorAll('#trace-error').length, invalid: [...document.querySelectorAll('#ws-an-left [aria-invalid]')].map((x) => x.id) })`), { errors: 1, invalid: ['trace-sport'] });
+    // swapped ends: the port was the other end's
+    await page.click('#trace-swap');
+    assert.equal(await page.eval(`document.getElementById('trace-sport').value`), '');
   } finally {
     await page.close();
   }
