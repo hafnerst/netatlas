@@ -64,8 +64,14 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 New and optional: `service` on a [demand](#demands-traffic-demands). With it
 the rules on the way decide the demand's packets. A file valid for 0.1.15 stays
-valid and gives the same results, but for the change below. 0.1.15 reports the
-new key as an error.
+valid and gives the same results, but for the changes below and the corrections
+listed in the changelog. 0.1.15 reports the new key as an error.
+
+New: a `vpn_gateway` may run `services.ntp`, which 0.1.15 refuses. `over` of a
+tunnel relation may name a tunnel that other devices on the way end (GRE between
+two routers through the IPsec tunnel of their VPN gateways); 0.1.15 warns about
+it. `initiate` of an IPsec peer now decides which end opens the tunnel; before,
+it was configuration only.
 
 Changed: the rules of a **router** or **Layer 3 switch** decide the multicast
 streams it routes, as they decide unicast; before, only a firewall's did. A

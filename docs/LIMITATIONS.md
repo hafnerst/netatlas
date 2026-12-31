@@ -587,6 +587,13 @@ it.
   client behind a router with its own IPsec tunnel to the same gateway gets
   none; and ESP from the far side doesn't pass a source NAT until the inside has
   sent ESP.
+* **Several tunnel peers that take each other's answers** are not decided: behind
+  one NAT address with a protocol without ports (GRE, IP-in-IP, ESP), or on one
+  tunnel destination of a WireGuard, OpenVPN or L2TP hub. Trace path says that
+  they share it; the simulation answers the one that sent last.
+* **At most six tunnels of other devices are drawn around a tunnel.** A deeper
+  one, and one whose `over` doesn't say which end is on which side, is drawn
+  between its own devices.
 * **Two DHCP scopes may not overlap**, also not in separate networks behind NAT:
   each needs its own private range.
 * **A `remote_access` `pool` starts no client sessions:** model each client with

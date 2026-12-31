@@ -12,12 +12,25 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-31
+
+A release about **examples and tunnels**. Nine new built-in examples, now sorted
+into categories, show networks from a small office to an operations center with
+Security gateways. Trace path, the communication check and the simulation agree
+about tunnels in many more cases: through NAT, through port forwards, inside each
+other and with rules on the way. NetAtlas is still one self-contained, offline
+HTML file. The model format is still `netatlas: 1`
+([Changes since 0.1.15](docs/FORMAT.md#changes-since-0115)): a file valid for
+0.1.15 stays valid, but **some results change**, because wrong ones were
+corrected (see *Changed* and *Fixed*).
+
 ### Added
 
 * A built-in example **Remote sensor site** (`remote-sensor-site.yaml`): a
   pumping station whose sensor data and phone calls reach a control centre
-  through GRE over IPsec, with time by NTS and a signed DNS zone from the
-  internet. NetAtlas shows DNSSEC as the model states it and verifies no
+  through GRE over IPsec. Only the VPN gateways are on the internet, and only
+  their own requests for time (NTS) and names (a signed DNS zone) go there
+  outside the tunnel. NetAtlas shows DNSSEC as the model states it and verifies no
   signature.
 * A built-in example **Small office** (`small-office.yaml`): one firewall, one
   switch, Wi-Fi, a NAS, a printer and phones, with guests kept apart.
@@ -42,6 +55,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   without one is shown as not checked against rules. At a Security gateway that
   breaks the protocol, its transfer profiles and rules decide it; where no rule
   can, the report says "unknown".
+* A **VPN gateway** can run NTP and give the devices behind it the time.
+* **A tunnel through other devices' tunnel.** `over` can name a tunnel that other
+  devices on the way end, such as GRE between two routers through the IPsec
+  tunnel of their VPN gateways. The logical view draws it inside that tunnel.
 
 ### Changed
 
@@ -114,6 +131,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   packets of IP-in-IP, VXLAN and similar tunnels no longer open a firewall
   session or a NAT translation. A router that doesn't end a tunnel no longer
   unwraps its packets and routes the content in clear text.
+* **Tunnel peers in each other's way.** Trace path no longer calls peers
+  reachable that share one NAT address or one tunnel destination and take each
+  other's answers: it says "indeterminate" and why. A GRE and an IPsec tunnel
+  behind one NAT address work side by side in the simulation.
+* Trace path from a PPPoE client's own router reaches its provider.
+* A file with wide networks under many tunnels opens fast.
 * A VPN gateway that runs PIM no longer routes multicast between its ordinary
   interfaces: like any other traffic, a stream passes only to and from its VPN.
 * A Security gateway's transfer profile listens only at its own interface.
@@ -128,10 +151,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   Reports and the default layout of such models change.
 * Zoomed out, container networks show their name, names are not broken inside a
   word, ports without a cable no longer cover them, and the labels of automatic
-  connections are hidden like all others.
+  connections are hidden like all others. A host's uplink no longer runs
+  through the host's name.
 * Findings, saved expectations and the diagnosis of a failed test show an id as
   it is written, also at the start of a sentence.
-* The firewall of the example **Small office** can be exported.
+* The example **Data center (EVPN)** exports its MLAG pair's peer interface and
+  address, and its comment on the replication says which way it takes.
 * In the physical view, a cable that has to turn right under its own device no
   longer crosses the port beside its own. The logical view and its draw.io page
   place address labels the same way whatever the order of the file.
@@ -5338,6 +5363,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.16]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.16
 [0.1.15]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.15
 [0.1.14]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.14
 [0.1.13]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.13

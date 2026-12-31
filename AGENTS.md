@@ -490,7 +490,10 @@ does. Write each rule once and import it on both sides:
   port forward's reply entry. A relation can have several ends at one
   device: look a session up by its interface and a learned peer by the
   configured destination, never by device and relation alone. In the
-  trace's walk the source after a NAT is the translated one.
+  trace's walk the source after a NAT is the translated one. A tunnel in
+  `over` that none of the relation's devices ends is on the way, not a
+  layer: `isForeignTunnel` (`model/underlay.ts`) is the one rule for the
+  trace, the simulation, validation and the drawing.
 * **A demand's packets** come only from `analysis/demand-service.ts`;
   `ruledDemand` says whether rules decide them. A routed stream is decided
   per exit in `copyPasses` (`sim/multicast.ts`): a new way for a stream to
@@ -502,7 +505,9 @@ does. Write each rule once and import it on both sides:
   base too: a delivery can come by the wrong path. A rule row without all
   its columns is "not evaluated" and passes, so a test of a permit writes
   `s-host`, `s-port`, `ingress`, `egress` and `filter-group`, or it proves
-  nothing. A device is switched off with `powerOff`, not
+  nothing. A test of two peers sends both pings in the same moment: one
+  after the other, each finds the state its own packet just set. A device
+  is switched off with `powerOff`, not
   `fail('device:<id>')`, which returns `false`. A simulated network boots
   first, so a ping in its first seconds times out: run it on before
   sending. `Simulation.fail()` takes `link:<id>`; a bare id returns `false`
@@ -635,7 +640,11 @@ Never pick one side of the bundle.
   frames (`c.advance`) and acts in one `page.eval`: between two calls the
   page moves on. In the first frame of the startup burst a host's port can
   still be down, so wait for its route too.
-* **draw.io output:** containers (group frames) go on the bottom layer, or
+* **A drawing that nests objects by reference** needs a depth limit and a
+  test with a long chain.
+* **draw.io output:** its line layers lie above the boxes, so a line that
+  passes under a box is written in its visible stretches (`lane` in
+  `diagram/drawio.ts`). Containers (group frames) go on the bottom layer, or
   their fill hides the lines of the layers below. An image in a style is
   `image=data:image/svg+xml,<base64>` without `;base64` (whose `;` would
   end the style value). To look at a file without uploading it, open a
