@@ -76,6 +76,7 @@ export class CommTask implements AnalyzeTaskModule {
     const treq: TraceRequest = { from: req.from, to: req.to || '' };
     if (req.vrf !== undefined) treq.vrf = req.vrf;
     if (req.service !== undefined) treq.service = req.service;
+    if (req.sport !== undefined) treq.sport = req.sport;
     const trace: Trace = check.trace || { request: treq, paths: [], truncated: false, error: check.error || check.headline };
     let back: Trace | null = null;
     if (req.back) back = check.reverse ? check.reverse.trace : { request: { from: treq.to, to: treq.from }, paths: [], truncated: false, error: check.error ? 'Not traced' : 'The destination is not a device of the model: there is no way back to trace' };
@@ -262,7 +263,7 @@ export class CommTask implements AnalyzeTaskModule {
     // (the task first: opening it takes the selection into an empty field, which this question has chosen already)
     if (this.host.activeTask() !== 'communication') this.host.show('communication');
     // a new question: nothing of the one before it is carried over (its destination, service, VRF, family)
-    if (from || this.choice) this.form = { ...this.form, from, to, service: '', vrf: 'auto', family: '' };
+    if (from || this.choice) this.form = { ...this.form, from, to, service: '', sport: '', vrf: 'auto', family: '' };
     if (this.choice) {
       this.renderWindow();
       const b = this.host.doc.querySelector('#trace-choice button') as HTMLElement | null;
@@ -287,7 +288,7 @@ export class CommTask implements AnalyzeTaskModule {
   /** One of the choice's communications: into the form, checked when complete (else the keyboard on the field still open). */
   chooseQuestion(from: string, to: string): void {
     this.choice = null;
-    this.form = { ...this.form, from, to, service: '', vrf: 'auto', family: '' };
+    this.form = { ...this.form, from, to, service: '', sport: '', vrf: 'auto', family: '' };
     const ready = !!from && (!!to || from.indexOf('/') >= 0);
     if (!ready || !this.check()) {
       this.open();
@@ -340,10 +341,10 @@ export class CommTask implements AnalyzeTaskModule {
   private actions(): TracePanelActions {
     return {
       remedy: (at) => this.host.openInEdit(at.ref, at.field),
-      input: (field: 'from' | 'to' | 'vrf' | 'service' | 'family' | 'back', value: string | boolean) => {
+      input: (field: 'from' | 'to' | 'vrf' | 'service' | 'sport' | 'family' | 'back', value: string | boolean) => {
         if (field === 'back') this.form.back = !!value;
         else this.form[field] = String(value);
-        if (this.error && (field === 'from' || field === 'to')) {
+        if (this.error && (field === 'from' || field === 'to' || (field === 'sport' && /^Source port/.test(this.error)))) {
           this.error = '';
           const err = this.host.doc.getElementById('trace-error');
           if (err) err.remove();
@@ -429,7 +430,7 @@ export class CommTask implements AnalyzeTaskModule {
     const req = again && this.run ? this.run.request : formRequest(this.form);
     const snap = this.host.snapshot();
     const run = this.compute(req, snap);
-    if (run.check.error && /^(Source|Destination|Service): /.test(run.check.error)) {
+    if (run.check.error && /^(Source|Source port|Destination|Service): /.test(run.check.error)) {
       return this.refuse(run.check.error);
     }
     this.error = '';
@@ -450,7 +451,7 @@ export class CommTask implements AnalyzeTaskModule {
   private refuse(why: string): false {
     this.error = why;
     this.renderWindow();
-    const bad = this.host.doc.getElementById(/^Destination/.test(why) ? 'trace-to' : /^Service/.test(why) ? 'trace-service' : 'trace-from');
+    const bad = this.host.doc.getElementById(/^Destination/.test(why) ? 'trace-to' : /^Service/.test(why) ? 'trace-service' : /^Source port/.test(why) ? 'trace-sport' : 'trace-from');
     if (bad) bad.focus();
     return false;
   }
@@ -646,7 +647,7 @@ export class CommTask implements AnalyzeTaskModule {
       case 'communication':
         an.go(an.backLabel(), () => {
           const q = JSON.parse(r) as CommRequest;
-          this.form = { ...newTraceForm(), from: q.from, to: q.to || '', service: q.service || '', vrf: q.vrf !== undefined ? q.vrf : 'auto', family: q.family ? String(q.family) : '' };
+          this.form = { ...newTraceForm(), from: q.from, to: q.to || '', service: q.service || '', sport: q.sport !== undefined ? String(q.sport) : '', vrf: q.vrf !== undefined ? q.vrf : 'auto', family: q.family ? String(q.family) : '' };
           this.choice = null;
           this.host.show('communication');
           this.check();
@@ -674,7 +675,7 @@ export class CommTask implements AnalyzeTaskModule {
 
   /** Trace path from this device or interface (the destination still to give). */
   from(id: string): void {
-    this.form = { ...this.form, from: id, to: '', service: '', vrf: 'auto', family: '' };
+    this.form = { ...this.form, from: id, to: '', service: '', sport: '', vrf: 'auto', family: '' };
     this.choice = null;
     this.host.show('communication');
     const f = this.host.doc.getElementById('trace-to');
