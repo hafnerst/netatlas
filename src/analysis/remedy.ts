@@ -12,6 +12,7 @@ import { compareAddr, formatAddr, inPrefix } from './ipmath';
 import { relationProfile } from './relation-profile';
 import { RoutingCtx, connectedIn } from './routing';
 import type { Hop, Path, Trace } from './trace';
+import { IKE_PORT, NATT_PORT } from './nat-traversal';
 import { forwardsOf } from './trace';
 import { ikeOpener, respondField } from './tunnel-opener';
 import { tunnelRefusal } from './tunnel-settings';
@@ -44,7 +45,8 @@ function natRemedy(device: string, open: string, way: Remedy['way']): Remedy {
 
 /**
  * A tunnel whose packet a NAT stops (trace.ts 'tunnel-nat'): the end behind the NAT opens it, or, where that end does already
- * and the traffic starts outside (GRE and ESP have no port to translate back by), the NAT forwards the tunnel's packets.
+ * and the traffic starts outside (IP-in-IP has no packets of its own that keep a translation), the NAT forwards the tunnel's
+ * packets: IPsec's are UDP 500 and 4500, ESP inside (nat-traversal.ts).
  */
 function tunnelNat(model: Model, hop: Hop, detail: string): { text: string; ref: string } | null {
   const m = /no translation or port forward of (\S+) leads to (\S+)$/.exec(detail);
@@ -54,8 +56,9 @@ function tunnelNat(model: Model, hop: Hop, detail: string): { text: string; ref:
   const other = relationDevices(rel).find((d) => d !== inside);
   const ike = relationProfile(model, rel).behaviour === 'ike';
   const opener = other === undefined ? undefined : ike ? ikeOpener(model, rel, inside, other) : relationDevices(rel)[0];
-  if (opener === inside) return { text: `Start the traffic at ${inside}’s side, or add a port forward for the tunnel’s packets to ${inside} at ${nat}`, ref: 'device:' + nat };
-  return { text: `Let ${inside} open the tunnel from behind the NAT: name it as the first end of ${rel.id}${ike ? ', and don’t set it to wait for the peer' : ''}. Or add a port forward for the tunnel’s packets to ${inside} at ${nat}`, ref: 'relation:' + rel.id };
+  const packets = ike ? `UDP ${IKE_PORT} and ${NATT_PORT}` : 'the tunnel’s packets';
+  if (opener === inside) return { text: `Start the traffic at ${inside}’s side, or add a port forward for ${packets} to ${inside} at ${nat}`, ref: 'device:' + nat };
+  return { text: `Let ${inside} open the tunnel from behind the NAT: name it as the first end of ${rel.id}${ike ? ', and don’t set it to wait for the peer' : ''}. Or add a port forward for ${packets} to ${inside} at ${nat}`, ref: 'relation:' + rel.id };
 }
 
 function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: RoutingCtx): Remedy | null {
