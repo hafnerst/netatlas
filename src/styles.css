@@ -403,6 +403,14 @@ main { display: grid; grid-template-columns: 250px minmax(0, 1fr) min(var(--side
 /* the diagram takes the keyboard focus back from a tool window (F6) and after closing one: a ring inside the diagram area */
 #canvas:focus { outline: none; }
 #canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* the keyboard's ring in the diagram (ui/diagram-keys.ts): as wide at every zoom, on a band of the canvas colour, so that it stands out from the boxes, the selection and the marks of a workspace; seen while the diagram has the keyboard */
+.cursor-ring { pointer-events: none; }
+.cursor-ring > * { fill: none; vector-effect: non-scaling-stroke; }
+.cursor-ring .ring-back { stroke: var(--canvas); stroke-width: 7; }
+.cursor-ring .ring { stroke: var(--accent); stroke-width: 3; }
+.cursor-ring .ring-line { stroke: var(--accent); stroke-width: 12; stroke-opacity: .35; stroke-linecap: round; }
+#canvas:not(:focus) .cursor-ring { display: none; }
+@media (forced-colors: active) { .cursor-ring .ring, .cursor-ring .ring-line { stroke: Highlight; } }
 .zoombar {
   position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px;
