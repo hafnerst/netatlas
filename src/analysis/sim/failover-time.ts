@@ -295,6 +295,8 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
 
   // the paths to wait for: the failure analysis's ways that touch what is off (as the On / off view counts them)
   const res = simulate(model, off);
+  // (what loses its power with them notices nothing either: it is off)
+  res.powerless.forEach((_, d) => offDevs.add(d));
   const hit = new Set<string>();
   failureRefs(res).forEach((st, r) => {
     if (st === 'down' || r.indexOf('device:') !== 0) hit.add(r);

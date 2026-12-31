@@ -151,6 +151,50 @@ export function powerState(model: Model, dev: string, loss: ReferenceLoss = NOTH
   });
 }
 
+/**
+ * The devices that go off with their power: every power line they have in the model led to a supply that is on, and none
+ * does now (by device, why). One that has no power line in the model, or had no power before, is not judged; an antenna
+ * isn't either (its amplifier's power is the receiver's business: receiverState). A device that goes off takes what it
+ * feeds along, so the state is followed until nothing more goes.
+ */
+export function powerlessUnder(model: Model, loss: ReferenceLoss): Map<string, string> {
+  return kept(model, loss, 'powerless', () => {
+    const out = new Map<string, string>();
+    const loads = powerLoadsOf(model);
+    let gone = [...(loss.devices || [])];
+    let round = loads.fed.filter((d) => !has(loss.devices, d) && (loads.lines.get(d) as string[]).some((ic) => has(loss.interconnects, ic)));
+    // (a cut line, a port or an attachment that is off: looked at in the first round; afterwards what hangs on a device that went)
+    if (loss.ports?.size || loss.detached?.size) round = loads.fed.filter((d) => !has(loss.devices, d));
+    while (gone.length || round.length) {
+      const now = { ...loss, devices: new Set([...(loss.devices || []), ...out.keys()]) };
+      const look = new Set(round);
+      for (const g of gone) for (const d of loads.by.get(g) || []) if (!now.devices.has(d)) look.add(d);
+      gone = Array.from(look).sort(cmp).filter((d) => !powerState(model, d, now).live);
+      for (const d of gone) out.set(d, powerState(model, d, now).why.slice(d.length + 5));
+      round = [];
+    }
+    return out;
+  });
+}
+
+/** The devices with power lines that have power in the model (`fed`), their lines, and by supply the ones right behind it (`by`). */
+function powerLoadsOf(model: Model): { fed: string[]; lines: Map<string, string[]>; by: Map<string, string[]> } {
+  return kept(model, NOTHING, 'power-loads', () => {
+    const lines = new Map<string, string[]>();
+    const by = new Map<string, string[]>();
+    const fed: string[] = [];
+    for (const d of model.devices.slice().sort((a, b) => cmp(a.id, b.id))) {
+      if (!d.opaquePorts.length || isGnssAntenna(d)) continue;
+      const ics = d.opaquePorts.map((p) => attachmentOf(model.index, `${d.id}:${p.id}`)).filter((at) => !!at && at.ic.class === 'power' && at.a.role === 'load').map((at) => (at as NonNullable<typeof at>).ic);
+      if (!ics.length || !powerState(model, d.id).live) continue;
+      fed.push(d.id);
+      lines.set(d.id, ics.map((ic) => ic.id));
+      for (const s of new Set(ics.flatMap((ic) => ic.endpoints.filter((e) => e.role === 'supply').map((e) => e.device)))) by.set(s, (by.get(s) || []).concat(d.id));
+    }
+    return { fed, lines, by };
+  });
+}
+
 /** Why nothing passes an interconnect at one of its ports (null: it does). */
 function cutText(ic: string, key: string, loss: ReferenceLoss): string | null {
   if (has(loss.interconnects, ic)) return `${ic} is cut`;

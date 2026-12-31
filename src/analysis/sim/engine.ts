@@ -1037,7 +1037,7 @@ export class Engine {
     if (b !== undefined) return { state: 'booting', since: this.off.get(dev) as number, until: b };
     if (this.off.has(dev)) {
       const host = this.hostedOff.get(dev);
-      const why = host !== undefined ? (this.enginesOff.has(host) ? `stopped with the container engine of ${host}` : this.off.has(host) ? `down with its host ${host}` : `waits for its host ${host}`) : this.bypass.has(dev) ? 'failed open: frames pass unchecked' : undefined;
+      const why = host !== undefined ? (this.enginesOff.has(host) ? `stopped with the container engine of ${host}` : this.off.has(host) ? `down with its host ${host}` : `waits for its host ${host}`) : this.bypass.has(dev) ? 'failed open: frames pass unchecked' : this.unpowered.get(dev);
       return { state: 'off', since: this.off.get(dev) as number, why };
     }
     const md = this.model.index.devices.get(dev);
@@ -4826,7 +4826,27 @@ export class Engine {
       this.powerOff(g, ` with its host ${dev}`);
       if (isVm(this.model.index.devices.get(g))) this.haRestart(g, dev);
     }
+    // what it supplies goes off with it
+    if (this.onPower) this.onPower();
     return true;
+  }
+
+  /** devices that are off because no power line of theirs has power (power.ts): why */
+  readonly unpowered = new Map<string, string>();
+  /** power.ts: a device went off or on; does a device lack its power now (why) */
+  onPower: (() => void) | null = null;
+  powerLack: ((dev: string) => string | null) | null = null;
+
+  /** A device loses its power: off, until `powerBack` (one that is off already stays off then, unless it was booting). */
+  losePower(dev: string, why: string): void {
+    if (this.unpowered.has(dev) || (this.off.has(dev) && !this.booting.has(dev))) return;
+    this.unpowered.set(dev, why);
+    this.powerOff(dev, `: ${why}`);
+  }
+
+  /** A device has its power back: it boots. */
+  powerBack(dev: string): void {
+    if (this.unpowered.delete(dev)) this.powerOn(dev);
   }
 
   /** The VMs and containers on a device now (a VM restarted on another member counts there). */
@@ -4988,6 +5008,14 @@ export class Engine {
       this.note('link', 'link', dev, host, 'Waits for its host', 'off', `${dev} starts when ${this.enginesOff.has(host) ? 'the container engine of ' + host + ' is started again' : 'its host ' + host + ' is on'}`);
       return true;
     }
+    // a device whose supply is off waits for it
+    const lack = this.powerLack ? this.powerLack(dev) : null;
+    if (lack) {
+      this.unpowered.set(dev, lack);
+      this.note('link', 'link', dev, '', 'Waits for its power', 'off', `${dev} starts when it has power: ${lack}`);
+      return true;
+    }
+    this.unpowered.delete(dev);
     this.userStopped.delete(dev);
     const r = this.containerStart(dev) || this.params.get('boot-time', dev);
     const at = this.now + Number(r.value);
@@ -5009,6 +5037,8 @@ export class Engine {
       this.routingChanged();
       // its VMs start with it, its containers as their restart policy says
       this.wakeGuests(dev);
+      // what it supplies has power again
+      if (this.onPower) this.onPower();
     });
     return true;
   }
@@ -5030,6 +5060,10 @@ export class Engine {
       if (this.hostedOff.has(d) && !this.booting.has(d)) {
         const h = this.hostedOff.get(d) as string;
         out.push({ kind: 'power', ref: 'device:' + d, since: t, state: this.enginesOff.has(h) ? `stopped with the container engine of ${h}` : `down with its host ${h}`, hosted: true });
+        continue;
+      }
+      if (this.unpowered.has(d)) {
+        out.push({ kind: 'power', ref: 'device:' + d, since: t, state: this.unpowered.get(d) as string, hosted: true });
         continue;
       }
       const b = this.booting.get(d);

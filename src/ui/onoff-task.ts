@@ -693,6 +693,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     if (cut.length) out.push(`cuts off ${cut.slice(0, 4).join(', ')}${cut.length > 4 ? `, … (${cut.length})` : ''}`);
     if (s.relations.length) out.push(`${plural(s.relations.length, 'relation')} down`);
     if (s.guests.length) out.push(`${plural(s.guests.length, 'guest')} down`);
+    if (s.powerless.length) out.push(`${plural(s.powerless.length, 'device')} without power`);
     if (s.paths) out.push(`${plural(s.paths, 'path')} lost`);
     return out.join(' · ');
   }

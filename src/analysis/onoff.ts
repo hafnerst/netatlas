@@ -165,7 +165,8 @@ export function impactSentence(imp: OnOffImpact, model?: Model): string {
   const what = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
   const p = imp.pairs;
   const bits: string[] = [];
-  if (imp.lostDevices.length) bits.push(`${plural(imp.lostDevices.length, 'device')} lost (${imp.lostDevices.slice(0, 4).map(label).join(', ')}${imp.lostDevices.length > 4 ? ', …' : ''})`);
+  const noPower = imp.result ? imp.result.powerless.size : 0;
+  if (imp.lostDevices.length) bits.push(`${plural(imp.lostDevices.length, 'device')} lost (${imp.lostDevices.slice(0, 4).map(label).join(', ')}${imp.lostDevices.length > 4 ? ', …' : ''})${noPower ? `, ${noPower} of them without power` : ''}`);
   if (imp.lostRelations.length) bits.push(`${plural(imp.lostRelations.length, 'relation')} down`);
   if (p.total) bits.push(`${p.lost} of ${plural(p.total, 'path')} lost, ${p.rerouted} rerouted, ${p.kept} kept`);
   if (!bits.length) return `With ${what} off, nothing is lost${p.total ? `: all ${plural(p.total, 'path')} are kept` : ''}.`;

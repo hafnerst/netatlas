@@ -210,13 +210,14 @@ test('a device with opaque ports only is normal: no warning, no design finding, 
   // (the controller's one network port is the only IP-side fact about equipment here)
   const findings = Checks.runChecks(m).filter((f) => f.refs.some((x) => /^device:(?!pc$|mc$)/.test(x)));
   assert.deepEqual(findings, []);
-  // single points: only the IP side's (the cable between the PC and the controller), never an opaque-only device
+  // single points: the IP side's (the cable between the PC and the controller), and the supply and the box that feed the rest
   const spofs = Failure.singlePointsOfFailure(m);
   for (const s of spofs) for (const g of s.isolated) assert.ok(!g.some((d) => eq.has(d) && d !== 'mc'), JSON.stringify(s));
-  assert.ok(!spofs.some((s) => named([s.ref]) && s.ref !== 'device:mc'));
-  // an outage of an opaque-only device takes down only itself (no power-failure impact: out of scope)
-  const res = Failure.simulate(m, ['device:psu']);
-  assert.deepEqual(Failure.summarize(m, res).devices.map((d) => d.ref), ['device:psu']);
+  const fed = ['drv1', 'mc'];
+  assert.deepEqual(spofs.filter((s) => named([s.ref]) && s.ref !== 'device:mc').map((s) => [s.ref, s.powerless]).sort(), [['device:box', fed], ['device:psu', ['box', ...fed]]]);
+  // an outage of the supply takes down what it feeds, of another opaque-only device only itself
+  assert.deepEqual(Failure.summarize(m, Failure.simulate(m, ['device:psu'])).devices.map((d) => d.ref).sort(), ['box', ...fed, 'psu'].map((d) => 'device:' + d));
+  assert.deepEqual(Failure.summarize(m, Failure.simulate(m, ['device:stage'])).devices.map((d) => d.ref), ['device:stage']);
   // Send test lists it with its reason
   const sim = new S.Simulation(m);
   const src = sim.testSources().find((x) => x.id === 'stage');
