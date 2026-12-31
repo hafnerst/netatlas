@@ -2860,13 +2860,14 @@ export class Engine {
    * A translation of the NAT table: the outside address, the remote end and
    * the protocol, and the flow's own identity there — TCP and UDP their
    * source port, an ICMP echo its identifier (RFC 5508 §3.1: two inside
-   * hosts pinging one destination are two translations, never one) —
+   * hosts pinging one destination are two translations, never one), any other
+   * its protocol number alone (GRE, ESP: one inside host at a time) —
    * translated when it collides (PAT); returns the identity used outside.
    */
   private translate(dev: string, to: IpAddr, pkt: Pkt, vrf: string, pat: boolean): number | undefined {
     const proto = pkt.l4 ? pkt.l4.proto : '';
     const sport = natPort(pkt.l4, 'src');
-    const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${proto}|`;
+    const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${natProto(pkt.l4)}|`;
     const mine = (e: NatEntry | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
     let port = sport;
     if (pat && sport !== undefined) {
@@ -2991,7 +2992,7 @@ export class Engine {
     const q = pkt.l4 && pkt.l4.proto === 'icmp' ? pkt.l4.quote : undefined;
     if (q) {
       const qport = q.proto === 'icmp' ? q.echoId : q.sport;
-      const e = this.natGet(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
+      const e = this.natGet(`${dev}|${q.src}|${q.dst}|${natProto(q)}|${qport !== undefined ? qport : ''}`);
       if (e) {
         const inside = formatAddr(e.inside);
         const quote = { ...q, src: inside, sport: q.proto === 'icmp' ? q.sport : e.port, echoId: q.proto === 'icmp' ? e.port : q.echoId, flow: q.flow.replace(`${q.src}:${qport !== undefined ? qport : 0}>`, `${inside}:${e.port !== undefined ? e.port : 0}>`) };
@@ -3042,9 +3043,8 @@ export class Engine {
 
   /** The reply to a packet this device translated, translated back to its inside address and port; else null. */
   private natReply(dev: string, pkt: Pkt): Pkt | null {
-    const proto = pkt.l4 ? pkt.l4.proto : '';
     const dport = natPort(pkt.l4, 'dst');
-    const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
+    const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${natProto(pkt.l4)}|${dport !== undefined ? dport : ''}`;
     // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
     const back = this.natGet(k, true);
     if (!back) return null;
@@ -5608,6 +5608,11 @@ function inspectionMatch(model: Model, dev: string, frame: Frame): string | null
   const pkt = frame.ip;
   if (!pkt || !pkt.l4) return null;
   return inspectionBlock(model, dev, pkt.l4.proto, pkt.l4.dport as number);
+}
+
+/** A flow's protocol in the NAT table: one without ports by its number, so GRE and ESP between two addresses are two translations. */
+function natProto(l4: { proto: string; num?: number } | undefined): string {
+  return !l4 ? '' : l4.proto === 'other' && l4.num !== undefined ? 'ip' + l4.num : l4.proto;
 }
 
 /** A flow's identity at NAT, one side of it: TCP and UDP the port, an ICMP echo (request or reply) its identifier. */

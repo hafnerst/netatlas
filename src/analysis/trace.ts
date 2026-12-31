@@ -117,7 +117,7 @@ export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole
 /** How a path ends. */
 export type PathEnd =
   /** at the destination; `unsure`: the model does not establish the way there (a cable not drawn, a tunnel end without a known address, a NAT row that can't be evaluated), and why */
-  | { kind: 'reached'; device: string; iface?: string; unsure?: { ref: string; text: string } }
+  | { kind: 'reached'; device: string; iface?: string; unsure?: { ref: string; text: string; fix?: string } }
   /** handed to a network the destination is in, where no device of the model has it */
   | { kind: 'delivered'; device: string; network?: string }
   /** sent to a next hop outside the model, towards a destination outside it */
@@ -190,8 +190,8 @@ export interface Hop {
   notes: string[];
   /** the way to the next hop is not drawn: the interface without a cable ("gw:mgmt0"), and the note that says so (also in `notes`) */
   undrawn?: { iface: string; text: string };
-  /** the tunnel this hop takes may not be up: the interface at an end whose address is not known, and the note that says so */
-  unsure?: { iface: string; text: string };
+  /** the tunnel this hop takes may not be up, or another one gets in its way: the interface at the end this is about, the note that says so, and what to do about it where that is not an address */
+  unsure?: { iface: string; text: string; fix?: string };
   /** whether this device's NAT translates the traffic is open (a row that can't be evaluated, NAT not stated): why (also in `notes`) */
   natOpen?: string;
   /** why this hop forwards as it does: the decision data the tracer used ("Why this hop?") */
@@ -611,10 +611,10 @@ export function returnRequest(t: Trace): TraceRequest | null {
 }
 
 /** The first hop whose way the model does not establish (a tunnel's underlay included), or null. */
-function unsureOf(hops: Hop[]): { ref: string; text: string } | null {
+function unsureOf(hops: Hop[]): { ref: string; text: string; fix?: string } | null {
   for (const h of hops) {
-    const u = h.undrawn || h.unsure;
-    if (u) return { ref: 'iface:' + u.iface, text: u.text };
+    if (h.undrawn) return { ref: 'iface:' + h.undrawn.iface, text: h.undrawn.text };
+    if (h.unsure) return { ref: 'iface:' + h.unsure.iface, text: h.unsure.text, ...(h.unsure.fix !== undefined ? { fix: h.unsure.fix } : {}) };
     if (h.natOpen) return { ref: 'device:' + h.device, text: h.natOpen };
     const below = h.underlay ? unsureOf(h.underlay.hops) : null;
     if (below) return below;
@@ -1990,8 +1990,8 @@ interface TunnelStep {
   relations: string[];
   underlay?: Path;
   note?: string;
-  /** the tunnel may not be up: an end's address is not known */
-  unsure?: { iface: string; text: string };
+  /** the tunnel may not be up (an end's address is not known), or another peer gets in its way (rivalOf) */
+  unsure?: { iface: string; text: string; fix?: string };
   stop?: { reason: StopReason; detail: string };
   /** what the policies on the way of the tunnel's own packets could not decide */
   undecided?: HopWhy['policyUndecided'];
@@ -2100,8 +2100,8 @@ export function declaredUnderlay(model: Model, r: Relation): { links: string[]; 
  * destination; else the relation's `over:` chain).
  */
 function tunnelStep(w: Walk, device: string, t: Interface, farDevice: string): TunnelStep[] {
-  const unsure = tunnelEndUnknown(w.model, device, t, farDevice, w.ctx);
   const steps = tunnelSteps(w, device, t, farDevice);
+  const unsure = tunnelEndUnknown(w.model, device, t, farDevice, w.ctx) || (steps.some((x) => !x.stop) ? rivalOf(w, device, t, farDevice) : undefined);
   return unsure ? steps.map((x) => (x.stop ? x : { ...x, unsure })) : steps;
 }
 
@@ -2119,6 +2119,144 @@ function tunnelEndUnknown(model: Model, device: string, t: Interface, farDevice:
     const si = model.index.interfaces.get(ifaceKey(e.device, src));
     if (!si || connectedIn(model, e.device, ctx).some((c) => c.iface === src)) continue;
     return { iface: ifaceKey(e.device, src), text: `the tunnel ${e.device}:${e.iface} sends from ${src}, which ${si.dhcp || autoIpv6(si.ipv6) ? 'takes its address at runtime' : 'has no address in the model'}: whether the tunnel comes up is not known` };
+  }
+  return undefined;
+}
+
+/** A tunnel interface that sends to a peer: its outer packets' destination and transport, whatever carries them. */
+interface TunnelSender {
+  device: string;
+  t: Interface;
+  layers: EncapLayer[];
+  dest: IpAddr;
+}
+
+const SENDERS = new WeakMap<Model, Map<string, TunnelSender[]>>();
+/** Every tunnel interface of the model, by the address its outer packets go to (once per model). */
+function tunnelSenders(model: Model): Map<string, TunnelSender[]> {
+  let m = SENDERS.get(model);
+  if (m) return m;
+  SENDERS.set(model, (m = new Map()));
+  for (const d of model.devices) {
+    for (const t of deviceInterfaces(d)) {
+      if (t.type !== 'tunnel') continue;
+      const rel = tunnelRelation(model, d.id, t.id);
+      const layers = rel ? encapStack(model, rel) : [{ label: `tunnel ${t.id}` }];
+      const ends = outerEnds(model, d.id, t, layers);
+      if (!ends) continue;
+      const k = formatAddr(ends.dest);
+      m.set(k, (m.get(k) || []).concat({ device: d.id, t, layers, dest: ends.dest }));
+    }
+  }
+  return m;
+}
+
+/** Where the far end sees a tunnel's outer packets come from, and the NAT nearest to it that gave them that address (none: their own). */
+interface SeenFrom {
+  address: IpAddr;
+  nat?: string;
+}
+
+const SEEN = new WeakMap<Model, WeakMap<RoutingCtx, Map<string, SeenFrom | null>>>();
+/** The address the packets of a tunnel interface arrive from at another device, in the state traced; null: they don't arrive, or it does not come up. */
+function seenFrom(w: Walk, s: TunnelSender, far: string): SeenFrom | null {
+  const { model, ctx } = w;
+  let byCtx = SEEN.get(model);
+  if (!byCtx) SEEN.set(model, (byCtx = new WeakMap()));
+  let known = byCtx.get(ctx);
+  if (!known) byCtx.set(ctx, (known = new Map()));
+  const key = [s.device, s.t.id, far, w.dest.version].join('\n');
+  const was = known.get(key);
+  if (was !== undefined) return was;
+  known.set(key, null); // (a tunnel that runs through itself is no way)
+  const res = ((): SeenFrom | null => {
+    if (!isUp(model, ctx, s.device, s.t.id) || (ctx.relUp && s.layers.some((l) => l.relation && !(ctx.relUp as (id: string) => boolean)(l.relation)))) return null;
+    const ends = outerEnds(model, s.device, s.t, s.layers);
+    if (!ends || openingOf(w, s.device, s.t, far, s.layers).stop) return null;
+    const o = outerWalk(w, s.device, s.t, far, s.layers, ends, outerFlow(model, s.device, far, s.t, s.layers, w.dest.version));
+    const p = walk(o, { device: s.device, vrf: ends.vrf }, [], new Set()).find((x) => x.end.kind === 'reached' && x.end.device === far);
+    const nat = p && translationsOn(p)[0];
+    const address = nat ? parseAddress(nat.address) : o.src;
+    return p && address ? { address, ...(nat ? { nat: nat.device } : {}) } : null;
+  })();
+  known.set(key, res);
+  return res;
+}
+
+/**
+ * Another peer that gets in a tunnel's way: the far end sees both from the one address it sends to, and nothing in the
+ * packets tells the two apart.
+ * - A protocol without ports (GRE, IP-in-IP, ESP) behind one NAT address: the NAT has one translation for that protocol and
+ *   far end, which leads to the peer that sent last.
+ * - One that answers where its peer was heard from (WireGuard, OpenVPN, L2TP): an end keeps one such address per relation and
+ *   destination, so two peers that share it, behind a NAT or not, take each other's answers.
+ * The simulation does both (engine.ts natTable, peerAt); which peer sent last is not decided statically.
+ */
+function rivalOf(w: Walk, device: string, t: Interface, farDevice: string): TunnelStep['unsure'] {
+  const { model } = w;
+  if (w.depth >= MAX_DEPTH) return undefined;
+  const rel = tunnelRelation(model, device, t.id);
+  const far = tunnelFar(w, device, t);
+  const back = rel ? tunnelAt(model, rel, farDevice) : far && far.device === farDevice ? model.index.interfaces.get(ifaceKey(farDevice, far.iface)) : undefined;
+  if (!back || back.type !== 'tunnel') return undefined;
+  const layers = rel ? encapStack(model, rel) : [{ label: `tunnel ${t.id}` }];
+  const own = rel && layers.length === 1 && followsPeer(protocolBase(model.protocols, rel.protocol)) ? rel : undefined;
+  for (const [peer, pt, end, et] of [[device, t, farDevice, back], [farDevice, back, device, t]] as Array<[string, Interface, string, Interface]>) {
+    const mine = outerEnds(model, peer, pt, layers);
+    const to = outerEnds(model, end, et, layers);
+    if (!mine || !to) continue;
+    const others = (tunnelSenders(model).get(formatAddr(mine.dest)) || []).filter((s) => s.device !== peer && s.device !== end);
+    if (!others.length) continue;
+    const text = own ? sharedPeer(w, own, peer, pt, end, et, others) : sharedNat(w, peer, pt, end, to.dest, layers, others);
+    if (text) return text;
+  }
+  return undefined;
+}
+
+/** Another peer behind the NAT address an end sends a tunnel's packets to, with the same protocol without ports. */
+function sharedNat(w: Walk, peer: string, pt: Interface, end: string, to: IpAddr, layers: EncapLayer[], others: TunnelSender[]): TunnelStep['unsure'] {
+  const { model } = w;
+  const flow = outerFlow(model, peer, end, pt, layers, w.dest.version);
+  // (a device takes the packets of its own tunnel itself, before it translates anything back)
+  if (!('num' in flow) || !anyNat(model) || connectedIn(model, peer, w.ctx).some((c) => compareAddr(c.addr, to) === 0)) return undefined;
+  for (const s of others) {
+    const f = outerFlow(model, s.device, end, s.t, s.layers, w.dest.version);
+    if (!('num' in f) || f.num !== flow.num) continue;
+    const seen = seenFrom(w, s, end);
+    if (!seen || compareAddr(seen.address, to) !== 0) continue;
+    const at = seen.nat || s.device;
+    return {
+      iface: ifaceKey(peer, pt.id),
+      text: `${end} reaches both ${peer} and ${s.device} at ${formatAddr(to)}, and ${flowText(flow)} has no ports by which ${at} could tell their tunnels apart: it hands what ${end} sends to one of them, so whether the tunnel of ${peer} works is not known`,
+      fix: `Give ${peer} and ${s.device} an outside address each at ${at}, or let their tunnels go to different addresses of ${end}`,
+    };
+  }
+  return undefined;
+}
+
+/** Another peer of the relation whose packets an end takes in on the same tunnel destination, so that it answers the one heard last. */
+function sharedPeer(w: Walk, rel: Relation, peer: string, pt: Interface, end: string, et: Interface, others: TunnelSender[]): TunnelStep['unsure'] {
+  const { model } = w;
+  const d = model.index.devices.get(end);
+  const theirs = others.filter((s) => s.layers.length === 1 && s.layers[0].relation === rel.id);
+  if (!d || !theirs.length) return undefined;
+  // (as the simulation takes them out: the end's tunnel of the relation to the address they come from, else its first one)
+  const tunnels = deviceInterfaces(d).filter((i) => i.type === 'tunnel' && (tunnelRelation(model, end, i.id) || { id: '' }).id === rel.id);
+  const destOf = (i: Interface | undefined): IpAddr | undefined => (i ? (outerAddresses(model, end, i) || { dest: undefined }).dest : undefined);
+  const slot = (seen: SeenFrom): IpAddr | undefined => destOf(tunnels.find((i) => ((x) => !!x && compareAddr(x, seen.address) === 0)(destOf(i))) || tunnels[0]);
+  const self = (tunnelSenders(model).get(formatAddr((outerAddresses(model, peer, pt) as OuterEnds).dest)) || []).find((s) => s.device === peer && s.t.id === pt.id);
+  const seen = self && seenFrom(w, self, end);
+  const mine = seen ? slot(seen) : destOf(et);
+  if (!mine) return undefined;
+  for (const s of theirs) {
+    const x = seenFrom(w, s, end);
+    const its = x && slot(x);
+    if (!its || compareAddr(its, mine) !== 0) continue;
+    return {
+      iface: ifaceKey(end, et.id),
+      text: `${end} has one tunnel destination (${formatAddr(mine)}) for both ${peer} and ${s.device} in ${rel.id}, and sends to the one it heard from last, so whether the tunnel of ${peer} works is not known`,
+      fix: `Give ${peer} and ${s.device} a tunnel relation each, with a tunnel interface of its own at ${end}`,
+    };
   }
   return undefined;
 }

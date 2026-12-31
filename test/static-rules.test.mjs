@@ -999,3 +999,79 @@ relations: [{id: v1, protocol: l2tp, endpoints: ["c1:t", "gw:t1"]}]
   s.runTo(400000);
   assert.equal(ping(s), true, 'after the restart');
 });
+
+/** two clients behind the NAT of hr, a tunnel each to gw; `hub`: one relation and one tunnel interface at gw for both; `nat`: false routes them */
+const PEERS = (p, q = p, { hub = false, nat = true, second = '203.0.113.2' } = {}) => {
+  const client = (k) => `  - {id: c${k}, type: endpoint, interfaces: [{id: e, ip: 192.168.1.1${k}/24}], logical_interfaces: [{id: t, type: tunnel, ip: 10.250.0.1${k}/24, source: e, destination: ${k === 2 ? second : '203.0.113.2'}}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}, {prefix: 10.20.0.0/24, interface: t}]}\n`;
+  const at = (k) => (nat ? '203.0.113.1' : `192.168.1.1${k}`);
+  return `netatlas: 1
+title: t
+networks: [{id: home, cidr: 192.168.1.0/24}]
+devices:
+${client(1)}${client(2)}  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+  - {id: hr, type: router, interfaces: [{id: wan, ip: 203.0.113.1/29}, {id: lan, ip: 192.168.1.1/24}]${nat ? ', services: {nat: {enabled: true}}, nat_rules: [{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}]' : ''}}
+  - {id: gw, type: router, interfaces: [{id: wan, ip: [203.0.113.2/29, 203.0.113.3/29]}, {id: lan, ip: 10.20.0.1/24}], logical_interfaces: [{id: t1, type: tunnel, ip: 10.250.0.1/24, source: 203.0.113.2, destination: ${at(1)}}${hub ? '' : `, {id: t2, type: tunnel, source: ${second}, destination: ${at(2)}}`}], routes: [{prefix: 0.0.0.0/0, via: 203.0.113.1}, {prefix: 10.250.0.11/32, interface: t1}, {prefix: 10.250.0.12/32, interface: ${hub ? 't1' : 't2'}}]}
+  - {id: srv, type: server, interfaces: [{id: e, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}]}
+links: [{id: a, a: "c1:e", b: "sw:p1"}, {id: b, a: "c2:e", b: "sw:p2"}, {id: c, a: "hr:lan", b: "sw:p3"}, {id: d, a: "hr:wan", b: "gw:wan"}, {id: f, a: "gw:lan", b: "srv:e"}]
+relations: ${hub ? `[{id: v, protocol: ${p}, endpoints: ["c1:t", "c2:t", "gw:t1"]}]` : `[{id: v1, protocol: ${p}, endpoints: ["c1:t", "gw:t1"]}, {id: v2, protocol: ${q}, endpoints: ["c2:t", "gw:t2"]}]`}
+`;
+};
+/** which of the two clients' pings to srv are answered when both are sent in the same moment */
+const together = (text) => {
+  const s = new Simulation(model(text));
+  s.runTo(120000);
+  const sent = ['c1', 'c2'].map((from) => s.sendTest({ from, to: '10.20.0.10', kind: 'icmp' }));
+  s.runTo(130000);
+  return sent.map((r) => typeof r !== 'string' && r.ok);
+};
+
+test('two inside hosts with tunnels of different protocols without ports share no translation: GRE and ESP are told apart by their number', () => {
+  const text = PEERS('gre', 'ipsec');
+  assert.deepEqual(together(text), [true, true]);
+  for (const [from, to] of [['c1', 'srv'], ['c2', 'srv'], ['srv', 'c1:t']]) {
+    const x = both(text, from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+  }
+});
+
+test('two peers behind one NAT address with the same protocol without ports: which one gets the answers is not decided, and the check says why', () => {
+  for (const p of ['gre', 'ipip', 'ipsec']) {
+    const text = PEERS(p);
+    assert.notDeepEqual(together(text), [true, true], p);
+    for (const from of ['c1', 'c2']) {
+      const { c } = both(text, from, 'srv');
+      assert.equal(c.verdict, 'indeterminate', `${p}, ${from}: ${c.headline}`);
+      const said = JSON.stringify(c.layers);
+      assert.match(said, /gw reaches both c1 and c2|gw reaches both c2 and c1/);
+      assert.match(said, /has no ports by which hr could tell their tunnels apart/);
+      assert.ok(c.remedies.some((r) => /an outside address each at hr/.test(r.text)), JSON.stringify(c.remedies));
+    }
+    // (an address of its own at the gateway, or none of them translated: nothing is shared)
+    for (const o of [{ second: '203.0.113.3' }, { nat: false }]) {
+      if (o.nat === false) o.second = '203.0.113.2';
+      const free = PEERS(p, p, o);
+      assert.deepEqual(together(free), [true, true], `${p} ${JSON.stringify(o)}`);
+      for (const from of ['c1', 'c2']) assert.equal(both(free, from, 'srv').c.verdict, 'satisfied', `${p}, ${from}, ${JSON.stringify(o)}`);
+    }
+  }
+  // the other peer's tunnel is down: nobody is in the way
+  const m = model(PEERS('gre'));
+  assert.equal(pairWay(m, 'c1', '10.20.0.10').state, 'unsure');
+  assert.equal(pairWay(m, 'c1', '10.20.0.10', { up: (d) => d !== 'c2' }).state, 'ok');
+});
+
+test('one tunnel destination for two peers of WireGuard, OpenVPN and L2TP: the hub answers the one heard last, so neither is called reachable', () => {
+  for (const p of ['wireguard', 'openvpn', 'l2tp']) for (const nat of [true, false]) {
+    const text = PEERS(p, p, { hub: true, nat });
+    assert.notDeepEqual(together(text), [true, true], `${p} nat ${nat}`);
+    for (const from of ['c1', 'c2']) {
+      const { c } = both(text, from, 'srv');
+      assert.equal(c.verdict, 'indeterminate', `${p}, ${from}, nat ${nat}: ${c.headline}`);
+      assert.match(JSON.stringify(c.layers), /gw has one tunnel destination \(\S+\) for both c\d and c\d in v, and sends to the one it heard from last/);
+      assert.ok(c.remedies.some((r) => /a tunnel relation each/.test(r.text)), JSON.stringify(c.remedies));
+    }
+    // a relation and an interface each: both work, together too
+    assert.deepEqual(together(PEERS(p, p, { nat })), [true, true], `${p}, two interfaces, nat ${nat}`);
+    assert.equal(both(PEERS(p, p, { nat }), 'c1', 'srv').c.verdict, 'satisfied');
+  }
+});
