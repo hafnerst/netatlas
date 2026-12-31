@@ -4229,6 +4229,10 @@ An interconnect carries data unless its `class` says otherwise:
 * Warnings: a signal with no output, or with no input other than a
   monitor; a power line with no supply, or with no load. A load fed by two
   supplies is allowed (redundant supplies).
+* **A device goes off with its power.** In What breaks, the weak spots and
+  the simulation, a device whose power lines all lost their supply is off,
+  and what it supplies goes with it. A device with another supply left, or
+  with no power line in the model, stays on.
 * Signals and power never carry illustrative data, and the data rules (no
   data can move, controller and target) apply to data only. Nothing
   electrical is checked: voltages, currents, impedance, polarity.

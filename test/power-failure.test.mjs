@@ -111,12 +111,16 @@ test('a ring of PDUs behind one supply, and one that never had power', () => {
   const line = (id, from, to) => `  - {id: ${id}, class: power, topology: point_to_point, technology: {name: DC}, endpoints: [{port: "${from}", role: supply}, {port: "${to}", role: load}]}\n`;
   const ring = model(`netatlas: 1\ndevices:\n  - {id: psu, type: power, interfaces: [{id: o, stack: opaque}]}\n${box('x')}${box('y')}interconnects:\n${line('in', 'psu:o', 'x:a')}${line('xy', 'x:b', 'y:a')}${line('yx', 'y:b', 'x:c')}`);
   assert.deepEqual(down(ring, ['device:psu']), ['psu', 'x', 'y'], 'they do not keep each other up');
+  // two supplies that feed each other without passing power through: neither is a source either
+  const ups = (id) => `  - {id: ${id}, type: power, interfaces: [{id: a, stack: opaque}, {id: b, stack: opaque}, {id: c, stack: opaque}]}\n`;
+  const pair = model(`netatlas: 1\ndevices:\n  - {id: psu, type: power, interfaces: [{id: o, stack: opaque}]}\n${ups('x')}${ups('y')}interconnects:\n${line('in', 'psu:o', 'x:a')}${line('xy', 'x:b', 'y:a')}${line('yx', 'y:b', 'x:c')}`);
+  assert.deepEqual(down(pair, ['device:psu']), ['psu', 'x', 'y']);
   const dead = model(`netatlas: 1\ndevices:\n  - {id: psu, type: power, interfaces: [{id: o, stack: opaque}]}\n${box('x')}${box('y')}interconnects:\n${line('xy', 'x:b', 'y:a')}${line('yx', 'y:b', 'x:c')}`);
   assert.deepEqual(down(dead, ['device:psu']), ['psu'], 'what had no power before is not blamed on the failure');
 });
 
-test('a long chain of supplies stays fast', () => {
-  const n = 600;
+test('a long chain of supplies stays fast (each line looked at once)', () => {
+  const n = 1000;
   let d = '';
   let ic = '';
   for (let i = 0; i < n; i++) {

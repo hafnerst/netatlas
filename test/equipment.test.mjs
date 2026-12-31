@@ -216,7 +216,7 @@ test('a device with opaque ports only is normal: no warning, no design finding, 
   const fed = ['drv1', 'mc'];
   assert.deepEqual(spofs.filter((s) => named([s.ref]) && s.ref !== 'device:mc').map((s) => [s.ref, s.powerless]).sort(), [['device:box', fed], ['device:psu', ['box', ...fed]]]);
   // an outage of the supply takes down what it feeds, of another opaque-only device only itself
-  assert.deepEqual(Failure.summarize(m, Failure.simulate(m, ['device:psu'])).devices.map((d) => d.ref).sort(), ['box', ...fed, 'psu'].map((d) => 'device:' + d));
+  assert.deepEqual(Failure.summarize(m, Failure.simulate(m, ['device:psu'])).devices.map((d) => `${d.ref} ${d.state}`).sort(), ['device:box down', 'device:drv1 down', 'device:mc down', 'device:pc degraded', 'device:psu down']);
   assert.deepEqual(Failure.summarize(m, Failure.simulate(m, ['device:stage'])).devices.map((d) => d.ref), ['device:stage']);
   // Send test lists it with its reason
   const sim = new S.Simulation(m);

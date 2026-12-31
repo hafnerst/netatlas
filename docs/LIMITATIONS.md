@@ -1186,9 +1186,10 @@ application's configured dependencies.
   or the availability of the production network. *Unavailable together* is
   an assumption you make, not shared fate the model knows: objects drawn
   near each other, or in one group, are never assumed to share power, a
-  duct or a rack. A network, route, VLAN, interface, relation or
-  application is not switched off on its own (turn off its device or
-  cable). What is off is never applied to a simulation snapshot (it would
+  duct or a rack: only a power line or a failure domain in the model says so.
+  A network, route, VLAN, interface, relation, interconnect or application is
+  not switched off on its own (turn off its device or cable; a relation goes
+  off with a failure domain that lists it). What is off is never applied to a simulation snapshot (it would
   blend two states).
 * **The failover time is the simulation's, not a real network's.** How
   long until it notices runs a private simulation of the configured model
@@ -1281,18 +1282,20 @@ with the simulation).
   group may join data connections of different technologies (a USB–GPIB
   adapter). Nothing is converted on any other type, and what an adapter
   does to the data (framing, rates, protocol) is not modelled.
-* **No coupling with the IP side, except for satellite time and position.**
+* **No coupling with the IP side, except for power and satellite time and position.**
   An opaque port's device being powered off stops its data; nothing else of
-  the IP simulation affects or is affected by an interconnect. The exception
-  is an interconnect on the way from an antenna to a clock or a device that
-  takes its position from a receiver
+  the IP simulation affects or is affected by an interconnect. The exceptions
+  are a power line (a device without power goes off, see
+  [Equipment, signals and power](#equipment-signals-and-power)) and an
+  interconnect on the way from an antenna to a clock or a device that takes
+  its position from a receiver
   ([Time and position by satellite](#time-and-position-by-satellite)). A
   failure is one of the connection only: no electrical fault (a shorted bus
   taking everything down) is inferred.
-* **Not in Analyze, with the same exception.** The path trace, what breaks,
+* **Not in Analyze, with the same exceptions.** The path trace, what breaks,
   the weak spots, the failover time, requirements and experiments cover the
   IP side only. What breaks, the weak spots, the failover time and
-  experiments also follow satellite time and position over non-IP
+  experiments also follow power, and satellite time and position, over non-IP
   interconnects; no other interconnect has an effect there.
 
 ## Cable parts
@@ -1351,10 +1354,15 @@ report and the cable plan.
 
 **Simplifications.**
 
-* **Almost no power-failure analysis.** Switching off a supply, a PDU or a breakout
-  box shows only where a GNSS receiver or antenna hangs on it (a clock's stated
-  `reference`, a position); no other device goes down with its power. *Powered by* is read from the model, not computed from a
-  failure.
+* **Power failures follow the modeled power lines, nothing else.** A device
+  goes off when none of its power lines leads to a supply that is on; one with
+  a second supply stays on. A device without a power line in the model stays
+  on whatever fails, and so does one that had no power to begin with. Power
+  over Ethernet is not followed (an access point keeps running when its switch
+  is off). No battery run time, load, capacity or fuse: a UPS is a supply that is on or
+  off, and one with a power line of its own goes off with it. A power
+  line itself has no switch in Analyze and is not among the weak spots; the
+  simulation can fail it. *Powered by* shows the model, not a failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
   supplies, loads, inputs or outputs, and a way names at most 16
   pass-through devices; in a loop of PDUs the devices named are one way

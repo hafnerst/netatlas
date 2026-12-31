@@ -616,8 +616,10 @@ out of `sim/`.
   the model, whatever its loops or ports per device: the model is
   untrusted, and a walk per port was minutes on a model at the limits.
   *Trade-off:* nothing electrical is modelled (voltage, current,
-  polarity), and a power failure does not reach the what-if or
-  the weak spots: they stay about the IP side.
+  polarity). Which devices go off with their power is one rule,
+  `powerlessUnder` (`analysis/reference.ts`): power spreads from the real
+  sources along each line once, so a ring of supplies never keeps itself up.
+  `simulate` (`failure.ts`) and the simulation (`sim/power.ts`) both ask it.
 * **Labels are placed at render time, deterministically.** Floating labels
   (cable labels, relation labels, addresses) go through a `LabelPlacer` in id
   order: first free candidate, else least overlap. Routes and label places
