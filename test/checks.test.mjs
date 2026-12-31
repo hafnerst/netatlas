@@ -238,6 +238,25 @@ test('bgp-peer-as and bgp-session-type', () => {
   assert.match(found(base.replace('bgp: {asn: 65001}\n      ospf: {}\n      vrrp: {}\n    interfaces:\n      - {id: e0, ip: 10.0.12.2', 'bgp: {asn: 65002}\n      ospf: {}\n      vrrp: {}\n    interfaces:\n      - {id: e0, ip: 10.0.12.2'), 'bgp-session-type')[0].message, /ibgp-12 is iBGP, but its devices are in different AS numbers \(r1 AS 65001, r2 AS 65002\)/);
 });
 
+test('tunnel-underlay stays fast on wide networks: each joins its members once, not every pair of them for every tunnel', () => {
+  const list = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n');
+  const text = `netatlas: 1
+devices:
+${list(500, (i) => `  - {id: d${i}, type: router, interfaces: [{id: e, ip: 10.1.${i >> 8}.${i % 256}/8}]}`)}
+  - {id: far, type: router}
+networks:
+${list(50, (i) => `  - {id: n${i}, cidr: 10.0.0.0/8}`)}
+relations:
+${list(20, (i) => `  - {id: r${i}, protocol: gre, endpoints: [d0, ${i ? 'd499' : 'far'}], over: [${Array.from({ length: 50 }, (_, k) => 'n' + k).join(', ')}]}`)}
+`;
+  const t = process.cpuUsage().user;
+  const f = found(text, 'tunnel-underlay');
+  const ms = (process.cpuUsage().user - t) / 1000;
+  assert.equal(f.length, 1);
+  assert.match(f[0].message, /tunnel r0: .* does not connect d0 with far/);
+  assert.ok(ms < 3000, `${Math.round(ms)} ms of CPU`);
+});
+
 test('tunnel-endpoint-mismatch and tunnel-underlay', () => {
   assert.deepEqual(found(base, 'tunnel-endpoint-mismatch').concat(found(base, 'tunnel-underlay')), []);
   assert.match(found(base.replace('source: e1, destination: 10.0.13.2}', 'source: e1, destination: 10.0.13.9}'), 'tunnel-endpoint-mismatch')[0].message, /the destination of r1:tun0 does not match its peer: 10\.0\.13\.9 is not the address r3:tun0 is sourced from \(10\.0\.13\.2\/30\)/);

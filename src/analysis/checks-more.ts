@@ -12,7 +12,7 @@
 import { IpAddr, parseAddress, parsePrefix } from '../model/ip';
 import { protocolBase } from '../model/protocols';
 import { bgpAsn, bgpExternal } from '../model/services';
-import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
+import { Interface, LinkEnd, Model, Network, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
 import { lacpNeverForms, passivePair } from './lacp';
 import { natOf } from './nat';
@@ -676,31 +676,37 @@ export const MORE_CHECKS: MoreCheck[] = [
     title: 'Tunnel whose underlay does not connect its endpoints',
     reads: 'tunnel relations: endpoints, over (links, networks and their members, relations and their endpoints)',
     run(model, emit) {
+      // the devices with an address in a network, each network looked up once
+      const inNet = new Map<string, string[]>();
+      const membersOf = (n: Network): string[] => {
+        let ds = inNet.get(n.id);
+        if (!ds) {
+          const p = n.cidr ? parsePrefix(n.cidr) : null;
+          const on = (a: string): boolean => ((x) => !!p && !!x && inPrefix(p, x))(parsePrefix(a, false));
+          inNet.set(n.id, (ds = model.devices.filter((d) => deviceInterfaces(d).some((i) => i.addresses.some(on))).map((d) => d.id)));
+        }
+        return ds;
+      };
       for (const r of model.relations) {
         if (r.category !== 'tunnel' || !r.over.length) continue;
         const devs = relationDevices(r);
         if (devs.length < 2) continue;
         // the devices the underlay joins, as a graph
         const adj = new Map<string, Set<string>>();
+        // (each with the first of them, not every pair: a wide network has many)
         const join = (xs: string[]): void => {
           for (const x of xs) {
             if (!adj.has(x)) adj.set(x, new Set());
-            for (const y of xs) if (x !== y) (adj.get(x) as Set<string>).add(y);
+            if (x === xs[0]) continue;
+            (adj.get(x) as Set<string>).add(xs[0]);
+            (adj.get(xs[0]) as Set<string>).add(x);
           }
         };
         for (const o of r.over) {
           const l = model.index.links.get(o);
           if (l) join([l.a.device, l.b.device]);
           const n = model.index.networks.get(o);
-          if (n) {
-            const members: string[] = [];
-            for (const d of model.devices) for (const i of deviceInterfaces(d)) for (const a of i.addresses) {
-              const p = n.cidr ? parsePrefix(n.cidr) : null;
-              const x = parsePrefix(a, false);
-              if (p && x && inPrefix(p, x) && members.indexOf(d.id) < 0) members.push(d.id);
-            }
-            join(members);
-          }
+          if (n) join(membersOf(n));
           const c = model.index.relations.get(o);
           if (c) join(relationDevices(c));
         }
