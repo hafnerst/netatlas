@@ -29,6 +29,7 @@ import { tunnelOuter } from '../trace';
 import { serviceRelations } from '../implied';
 import { followsPeer, relationProfile, upstreamOf } from '../relation-profile';
 import { ikeOpener } from '../tunnel-opener';
+import { tunnelRefusal } from '../tunnel-settings';
 import { ClientService, managementEnds } from '../service-clients';
 import type { Transport } from './transport';
 
@@ -471,10 +472,13 @@ export class ProtocolSim implements Protocols {
       toB = x ? { ...sides.b, addr: x.to } : sides.b;
       toA = y ? { ...sides.a, addr: y.to } : sides.a;
     }
-    const opener = profile.behaviour === 'ike' ? ikeOpener(this.m, r, a, b) : a;
+    // (WireGuard ends that send to a port nobody listens on: nothing answers; IKE's refusals are answers of its exchange)
+    const deaf = profile.id === 'wireguard' ? tunnelRefusal(this.m, r, a, b) : null;
+    if (deaf) this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: the tunnel does not come up: ${deaf.text}`, 0);
+    const opener = profile.behaviour === 'ike' ? ikeOpener(this.m, r, a, b) : deaf ? null : a;
     const s1 = this.add(r, profile, sides.a, toB, opener === a);
     const s2 = this.add(r, profile, sides.b, toA, opener === b);
-    if (opener === null) this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond), so the tunnel never comes up`, 0);
+    if (opener === null && !deaf) this.e.note('note', profile.id, a, b, 'not opened', '', `${r.id}: ${a} and ${b} both wait for the other to start the connection (initiate: respond), so the tunnel never comes up`, 0);
     return [s1, s2];
   }
 

@@ -28,6 +28,7 @@ import { L4, Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
 import { routerId } from './proto-routing';
 import { VIRTUAL_KEYS, fhrpAuth, fhrpPreempts, fhrpRelation, fhrpTrack, trackedPriority } from '../identity';
+import { rekeyRefusal, tunnelRefusal } from '../tunnel-settings';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const addr = (s: string): IpAddr => parseAddress(s) as IpAddr;
@@ -613,8 +614,10 @@ function ikeStale(P: ProtocolSim, s: Sess, type: string, mid: number | undefined
  *   belongs to (the initiator's SPI): a delayed IKE_SA_INIT or IKE_AUTH of
  *   the SA already established, or an old request of it (neither the last
  *   one answered nor the next), is dropped — outside the window (§2.2).
- * Cryptography stays abstract (proposals, keys and authentication are not
- * checked).
+ * Cryptography stays abstract (no key is computed), but the settings both
+ * ends write are compared (tunnel-settings.ts): the responder refuses the
+ * exchange that carries one they don't agree on, and the initiator tries
+ * again after the DPD interval.
  */
 const ike: Behaviour = {
   refresh(P, s) {
@@ -625,7 +628,7 @@ const ike: Behaviour = {
     if (s.initiator) ikeInit(P, s);
   },
   rx(P, s, msg) {
-    const d = (msg.data || {}) as { response?: boolean; mid?: number; what?: string; sa?: string; newSa?: string; del?: boolean };
+    const d = (msg.data || {}) as { response?: boolean; mid?: number; what?: string; sa?: string; newSa?: string; del?: boolean; refused?: string };
     const x = s.x as IkeX;
     const up = s.state === 'Established' || s.state === 'No Child SA';
     // a request of an IKE SA this side does not have (an old one, replaced or deleted): not taken
@@ -661,6 +664,7 @@ const ike: Behaviour = {
             P.e.note('drop', s.protocol, s.dev, s.peer, 'IKE_SA_INIT', s.state, `IKEv2 ${s.rel.id}: ${s.dev} drops an IKE_SA_INIT request (message ID ${d.mid}) of the IKE SA it already has with ${s.peer}: a retransmission, outside the window (RFC 7296 §2.2)`);
             return;
           }
+          if (ikeRefuses(P, s, 'IKE_SA_INIT', 'init', d.mid, d.sa)) return;
           if (up) {
             // a new IKE SA from the peer while this side's is up: answered; the old SAs serve until the new one is authenticated
             x.replacing = true;
@@ -675,6 +679,7 @@ const ike: Behaviour = {
           ikeAnswer(P, s, 'IKE_SA_INIT', d.mid, 'chosen proposal, KE, Nr', {}, 'IKE_SA_INIT');
           P.setState(s, 'IKE_SA_INIT', false, 'request from the peer');
         } else if (s.state === 'IKE_SA_INIT' && ikeResponse(P, s, 'IKE_SA_INIT', d.mid, d.sa)) {
+          if (d.refused) return ikeFailed(P, s, d.refused);
           P.setState(s, 'IKE_AUTH', false, 'IKE SA keys derived');
           ikeRequest(P, s, 'IKE_AUTH', 'IDi, AUTH, SAi2, TSi, TSr (encrypted)', 'IKE_AUTH', (why) => ikeFailed(P, s, why));
         }
@@ -688,6 +693,10 @@ const ike: Behaviour = {
             if (up && d.sa === x.sa) ikeStale(P, s, 'IKE_AUTH', d.mid);
             return;
           }
+          if (ikeRefuses(P, s, 'IKE_AUTH', 'auth', d.mid, d.sa)) {
+            if (!replacing) P.setState(s, 'Idle', false, 'refused the peer');
+            return;
+          }
           if (replacing) {
             x.sa = x.newSa;
             x.newSa = undefined;
@@ -695,7 +704,10 @@ const ike: Behaviour = {
           ikeAnswer(P, s, 'IKE_AUTH', d.mid, 'IDr, AUTH, SAr2 (the first Child SA)', {}, 'Established');
           if (replacing) P.e.note('state', s.protocol, s.dev, s.peer, 'IKE SA replaced', 'Established', `IKEv2 ${s.rel.id}: the new IKE SA with ${s.peer} is authenticated: it and its Child SA replace ${s.dev}'s old ones (deleted now)`);
           ikeUp(P, s);
-        } else if (s.state === 'IKE_AUTH' && ikeResponse(P, s, 'IKE_AUTH', d.mid, d.sa)) ikeUp(P, s);
+        } else if (s.state === 'IKE_AUTH' && ikeResponse(P, s, 'IKE_AUTH', d.mid, d.sa)) {
+          if (d.refused) ikeFailed(P, s, d.refused);
+          else ikeUp(P, s);
+        }
         return;
       case 'INFORMATIONAL':
         if (d.del) {
@@ -721,12 +733,20 @@ const ike: Behaviour = {
         if (!d.response) {
           if (ikeRepeat(P, s, 'CREATE_CHILD_SA', d.mid, d.sa)) return;
           if (!up || foreign() || ikeStale(P, s, 'CREATE_CHILD_SA', d.mid)) return;
+          if (d.what !== 'ike' && ikeRefuses(P, s, 'CREATE_CHILD_SA', 'rekey', d.mid, d.sa)) return;
           // the rekeyed SA replaces this side's: a new lifetime from now; a new IKE SA — the answer is the old one's, then
           // this side is in the new one, its message IDs from 0 (RFC 7296 §2.18)
           ikeAnswer(P, s, 'CREATE_CHILD_SA', d.mid, d.what === 'ike' ? 'the new IKE SA' : 'the new Child SA', { what: d.what });
           if (d.what === 'ike') ikeRekeyed(P, s, d.newSa as string, false);
           ikeRenew(P, s, d.what === 'ike' ? 'ike' : 'child');
         } else if (ikeResponse(P, s, 'CREATE_CHILD_SA', d.mid, d.sa, false)) {
+          if (d.refused) {
+            // (the traffic keys in use serve until their lifetime ends; without any, the two start over)
+            if (s.state === 'No Child SA') return ikeDown(P, s, `${d.refused}: its SAs are deleted`);
+            P.e.note('state', s.protocol, s.dev, s.peer, 'rekey failed', s.state, `IKEv2 ${s.rel.id}: ${s.dev}'s rekey failed (${d.refused}): the Child SA lives until its lifetime ends`);
+            ikeNext(s);
+            return;
+          }
           if (d.what === 'ike') ikeRekeyed(P, s, (x.pendingNewSa as string) || ikeSpi(P, s), true);
           ikeRenew(P, s, d.what === 'ike' ? 'ike' : 'child');
           // (what waited goes now: in the new IKE SA, its message IDs from 0)
@@ -738,6 +758,15 @@ const ike: Behaviour = {
     }
   },
 };
+
+/** The responder's refusal of an exchange that carries a setting the two ends don't agree on (tunnel-settings.ts); false: none. */
+function ikeRefuses(P: ProtocolSim, s: Sess, type: string, when: 'init' | 'auth' | 'rekey', mid: number | undefined, sa?: string): boolean {
+  const no = (when === 'rekey' ? rekeyRefusal : tunnelRefusal)(P.m, s.rel, s.dev, s.peer);
+  if (!no || no.when !== when) return false;
+  ikeAnswer(P, s, type, mid, `${no.notify}: ${no.text}`, { refused: `${no.notify}: ${no.text}` }, '', sa);
+  P.e.note('drop', s.protocol, s.dev, s.peer, type, s.state, `IKEv2 ${s.rel.id}: ${s.dev} refuses ${s.peer}'s ${type} (${no.notify}): ${no.text}`);
+  return true;
+}
 
 function ikeInit(P: ProtocolSim, s: Sess): void {
   P.restart(s);
