@@ -151,6 +151,56 @@ function textOf(e: Element): string {
   return lines.length ? lines.join(' ') : e.textContent || '';
 }
 
+/**
+ * The wires drawn inside a device (a host's uplink to its virtual switch) are interrupted where a far name stands on
+ * them, as `rooms` says: the names of a picture are centred in their boxes. The result is a dash pattern for the line `pts`.
+ */
+export function wireGaps(pts: ReadonlyArray<readonly [number, number]>, rooms: readonly Box[]): string | null {
+  const gaps: Array<[number, number]> = [];
+  let at = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1];
+    const [bx, by] = pts[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    for (const r of rooms) {
+      // (the part of the line inside the rectangle, 0 to 1)
+      let from = 0;
+      let to = 1;
+      for (const [p, d, lo, hi] of [[ax, bx - ax, r.x, r.x + r.w], [ay, by - ay, r.y, r.y + r.h]]) {
+        if (!d) {
+          if (p <= lo || p >= hi) to = -1;
+          continue;
+        }
+        const [t, u] = [(lo - p) / d, (hi - p) / d];
+        from = Math.max(from, Math.min(t, u));
+        to = Math.min(to, Math.max(t, u));
+      }
+      if (to > from) gaps.push([at + from * len, at + to * len]);
+    }
+    at += len;
+  }
+  if (!gaps.length) return null;
+  gaps.sort((a, b) => a[0] - b[0]);
+  const dashes: number[] = [];
+  let done = 0;
+  for (const [a, b] of gaps) {
+    if (b <= done) continue;
+    if (a > done || !dashes.length) dashes.push(a - done, b - a);
+    else dashes[dashes.length - 1] += b - done;
+    done = b;
+  }
+  return dashes.concat(at - done + 1, 0).map((x) => Math.round(x * 10) / 10).join(' ');
+}
+
+/** The room the lines of a far name take (no more to the sides: a wire can end right beside a name). */
+function nameRooms(far: Element): Box[] {
+  return Array.from(far.querySelectorAll('.far-text')).map((t) => {
+    const size = Number(t.getAttribute('font-size'));
+    const w = textWidth(t.textContent || '', size);
+    return { x: Number(t.getAttribute('x')) - w / 2, y: Number(t.getAttribute('y')) - size, w, h: size * 1.3 };
+  });
+}
+
 /** The name and icon of a box, centred in it. */
 function farNode(name: string, b: Box, most: number, glyph: string | null, layer3?: boolean): VNode {
   const f = farName(name, b.w, b.h, most, glyph !== null);
@@ -172,6 +222,8 @@ export function clearFar(root: Element): void {
   root.classList.remove('far');
   const old = root.querySelectorAll('.far-name');
   for (let i = 0; i < old.length; i++) old[i].remove();
+  const wires = root.querySelectorAll('.vwire[stroke-dasharray]');
+  for (let i = 0; i < wires.length; i++) wires[i].removeAttribute('stroke-dasharray');
 }
 
 /** Show the diagram in `svg` as seen from far away (step 0: from near). */
@@ -205,4 +257,12 @@ export function applyFar(svg: Element, model: Model, k: number): void {
   const roomsOf = (icon: boolean): number[] => deciding.map((x) => nameRoom(x.name, x.b.w, x.b.h, most, icon));
   const size = farSize(roomsOf(false), roomsOf(true), k);
   for (const { n, name, b, d } of named) n.appendChild(materialize(farNode(name, b, size, d ? typeGlyph(d.type, d.layer3) : null, d && d.layer3), svg.ownerDocument as Document, true));
+  const wires = Array.from(svg.querySelectorAll('.layer-vwires path.vwire'));
+  if (!wires.length) return;
+  const rooms = Array.from(svg.querySelectorAll('.layer-nodes .far-name')).flatMap(nameRooms);
+  for (const w of wires) {
+    const pts = (w.getAttribute('d') || '').slice(1).split('L').map((p) => p.trim().split(' ').map(Number) as [number, number]);
+    const gaps = wireGaps(pts, rooms);
+    if (gaps) w.setAttribute('stroke-dasharray', gaps);
+  }
 }
