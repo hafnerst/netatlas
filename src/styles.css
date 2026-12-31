@@ -597,7 +597,7 @@ button.ref:hover { text-decoration: underline; }
 /* seen from far away (ui/far-view.ts): the name and the icon of each box; what could not be read is hidden */
 .far-name { pointer-events: none; }
 .far-text { font-weight: 600; }
-svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .group-kind { visibility: hidden; }
+svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .layer-auto-labels, svg.far .group-kind { visibility: hidden; }
 .dev-sub { font-size: 10.5px; fill: var(--muted) !important; }
 /* a switch's layer: "L2" / "L3" in a framed badge over the icon's corner (text and frame, not colour) */
 .dev-badge rect { fill: var(--panel); stroke: var(--text); stroke-width: 1; }

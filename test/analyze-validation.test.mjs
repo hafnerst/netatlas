@@ -670,6 +670,24 @@ test('findings: a problem line, a class, the consequence and the next step; find
 
 // ------------------------------------------------------------ freshness and exports
 
+test('a sentence that starts with an id keeps it as written: findings and saved expectations', () => {
+  const { asSentence } = load('model/sentence.js');
+  assert.deepEqual(['visitor:wlan0 has none', 'visitor has none', 'visitors have none', 'no route', ''].map((t) => asSentence(t, ['device:visitor', 'iface:visitor:wlan0'])), ['visitor:wlan0 has none', 'visitor has none', 'Visitors have none', 'No route', '']);
+  const m = validate.loadModel(example('consistency-checks.yaml')).model;
+  let starts = 0;
+  for (const f of load('analysis/checks.js').runChecks(m, m.checks)) {
+    const id = /^[^\s:,;()]+/.exec(f.message)[0];
+    if (!m.index.devices.has(id)) continue;
+    starts++;
+    assert.ok(FI.presentFinding(f).problem.startsWith(id), FI.presentFinding(f).problem);
+  }
+  assert.ok(starts > 50, String(starts));
+  const campus = validate.loadModel(example('enterprise-campus.yaml')).model;
+  const reasons = E.evaluateExpectations(campus).results.map((r) => r.reason);
+  assert.equal(reasons.length, 4);
+  for (const r of reasons) assert.match(r, /^(visitor|laptop1):wlan0 takes its IPv4 address by DHCP/);
+});
+
 test('freshness: moving a node or a comment keeps the fingerprint; an address change does not', () => {
   const a = model(corp);
   const moved = model(corp + 'layout:\n  physical:\n    pc: {x: 10, y: 20}\n');

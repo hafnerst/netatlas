@@ -40,7 +40,7 @@ test('a name breaks between its words only: no line starts with the hyphen, none
 
 test('a long word is never broken inside: the name gets smaller, or is cut with an ellipsis', () => {
   // (as drawn before: "Carri / er PE", "(Secon / d floor)", "(Basem / ent)")
-  for (const name of ['Carrier PE', 'Access point (Second floor)', 'Core switch (Basement)', 'Kerngeschäftsanwendung 12', 'a  b\u00a0supercalifragilistic']) {
+  for (const name of ['Carrier PE', 'Access point (Second floor)', 'Core switch (Basement)', 'Kerngeschäftsanwendung 12', 'a  b\u00a0supercalifragilistic', '\u{1f3ed} Carrier PE', 'Carrier \u{1f3ed} Kerngeschäft']) {
     const words = name.split(/[\s\-_/.:]+/);
     let several = 0;
     for (let w = 40; w <= 220; w += 5) {

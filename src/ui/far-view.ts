@@ -54,8 +54,10 @@ function betweenWords(name: string, lines: readonly string[]): boolean {
   let at = 0;
   for (const l of lines.slice(0, -1)) {
     // (the wrapping drops and joins spaces: they are passed over on both sides)
-    for (const c of l.replace(/\s/g, '')) {
-      while (at < name.length && name[at] !== c) at++;
+    // (by UTF-16 units on both sides: an emoji is two)
+    const s = l.replace(/\s/g, '');
+    for (let i = 0; i < s.length; i++) {
+      while (at < name.length && name[at] !== s[i]) at++;
       at++;
     }
     if (at < name.length && !apart(name[at - 1]) && !apart(name[at])) return false;
