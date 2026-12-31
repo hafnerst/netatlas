@@ -34,7 +34,7 @@ const FORMS = [
   ...['modem', 'tap', 'media_converter', 'repeater', 'patch_panel'].map((t) => [t, '', `Identity · Ports · ${END}`]),
   ['ids_ips', '', `Identity · Inspection! · Ports · Configuration · ${END}`],
   ['ids_ips', 'mode: passive', `Identity · Inspection! · Ports · Configuration · ${END}`],
-  ['vpn_gateway', '', `Identity · VPN! · Interfaces · Routing · ACL · NAT rules · Configuration · ${END}`],
+  ['vpn_gateway', '', `Identity · VPN! · Interfaces · Routing · Services · ACL · NAT rules · Configuration · ${END}`],
   ['security_gateway', '', `Identity · Domain separation! · Interfaces · Management · Configuration · ${END}`],
   ['security_gateway', 'services: {separation: {implementation: filtering_bridge}}', `Identity · Domain separation! · Interfaces · Management · Configuration · ${END}`],
   ['security_gateway', 'services: {separation: {implementation: filtering_router}}', `Identity · Domain separation! · Interfaces · Routing · Configuration · ${END}`],
@@ -74,7 +74,8 @@ test('services: every one the type can run is offered, no other; NAT and built-i
   assert.equal(off('gnss_receiver', ''), 'ntp ptp applications', 'its reception has a category of its own');
   assert.equal(off('firewall', 'mode: transparent'), 'ntp ptp');
   assert.equal(off('system', 'purpose: l2_forwarder'), 'ptp');
-  for (const t of ['ap', 'load_balancer', 'proxy', 'wireless_controller', 'modem', 'tap', 'media_converter', 'repeater', 'patch_panel', 'ids_ips', 'vpn_gateway', 'security_gateway', 'cloud']) assert.equal(off(t, ''), '', t);
+  for (const t of ['ap', 'load_balancer', 'proxy', 'wireless_controller', 'modem', 'tap', 'media_converter', 'repeater', 'patch_panel', 'ids_ips', 'security_gateway', 'cloud']) assert.equal(off(t, ''), '', t);
+  assert.equal(off('vpn_gateway', ''), 'ntp', 'its VPN has a category of its own');
   const f = form('server', 'services: {ntp: {stratum: 2}}');
   assert.equal(ids(f.services.on), 'ntp');
   assert.ok(!f.services.off.some((s) => s.id === 'ntp'));

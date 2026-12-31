@@ -1640,7 +1640,9 @@ from its remote-access pool; anything else between its interfaces is
 refused, in the path tracer and in the simulation ("hq-vpn is a VPN
 Gateway: it forwards only to and from its VPN"). Its tunnels behave as any
 tunnel does (IKE, ESP, the encapsulation, the underlay and the
-decapsulation in the trace and the simulation). A VPN is not a separation:
+decapsulation in the trace and the simulation). It may run NTP
+(`services.ntp`) and give the devices behind it the time: what it asks and
+answers itself is not forwarded. A VPN is not a separation:
 it protects traffic on its way, it does not decide what may cross between
 domains.
 
@@ -2656,7 +2658,7 @@ boundary.
 | DHCP server | `dhcp` | DHCP |  | Router, Switch, Firewall, Server, Virtual machine, Container | a Layer 2 switch routes nothing: make it a Layer 3 switch first; a transparent firewall forwards no IP of its own: make it routed |
 | PPPoE server | `pppoe` | PPPOE |  | Router, Firewall | a transparent firewall forwards no IP of its own: make it routed |
 | DNS server | `dns` | DNS |  | Router, Firewall, Server, Virtual machine, Container | a transparent firewall forwards no IP of its own: make it routed |
-| NTP | `ntp` | NTP |  | Router, Switch, Firewall, Server, Virtual machine, System, GNSS receiver | only a System whose purpose is Host runs services |
+| NTP | `ntp` | NTP |  | Router, Switch, Firewall, VPN gateway, Server, Virtual machine, System, GNSS receiver | only a System whose purpose is Host runs services |
 | AAA | `aaa` | AAA |  | Server, Virtual machine, Container |  |
 | Syslog collector | `syslog` | LOG |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
 | Monitoring | `monitoring` | MON |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
