@@ -527,12 +527,13 @@ export class ProtocolSim implements Protocols {
     return x && y ? { a: x, b: y, shared: false } : null;
   }
 
-  /** IKE between tunnel interfaces without addresses of their own: the outer sides are all it needs. */
+  /** IKE between tunnel interfaces without addresses of their own: the outer sides are all it needs; buildPair takes them from the tunnel interfaces, with the destination as written. */
   private outerSides(r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
     const side = (dev: string): Side | null => {
       const e = r.endpoints.find((x) => x.device === dev && x.iface !== undefined);
       const l3 = e && this.sd(dev) ? this.sd(dev).l3.get(e.iface as string) : undefined;
-      return l3 ? this.outerSide(dev, l3) : null;
+      const out = l3 ? this.outerSide(dev, l3) : null;
+      return l3 && out ? { dev, l3, addr: out.addr } : null;
     };
     const x = side(a);
     const y = side(b);
