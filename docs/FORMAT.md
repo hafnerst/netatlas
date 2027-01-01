@@ -2361,10 +2361,38 @@ vrfs:
 | `rd` | the route distinguisher, `<asn>:<number>` or `<IPv4 address>:<number>`; two VRFs of a device with the same one are an error |
 | `import`, `export` | the route targets, lists in the same form (at most 32); `[]` says: none |
 
-All of it is configuration only. A missing `rd` is worked out by the
+The `rd` is configuration only. A missing one is worked out by the
 [export](DEVICE-CONFIG.md); a missing target is listed as not stated, because
-a made-up one could join two tenants. With a `vni` both follow from it. Importing another VRF's target joins
-them on the real device: the analysis and the simulation keep them apart.
+a made-up one could join two tenants. With a `vni` both follow from it.
+
+**Route targets join VRFs of one device.** A VRF that imports a target another
+VRF of the device exports (written, or following from the `vni`) has that VRF's
+routes, in Trace path, in what breaks and in the simulation:
+
+* **What is exported**: the VRF's own routes — connected networks, static routes
+  (a default and a blackhole route too) and routes learned by a routing protocol or
+  with an address — IPv4 and IPv6, without link-local networks. An
+  imported route is never exported again: with *green → blue → red*, red doesn't
+  have green's. Whether a platform needs a `redistribute` for that is not asked.
+* **One way is one way.** If only red imports blue's target, traffic from red
+  reaches blue and no answer comes back, unless blue has another route there.
+* **Which route is used**: the longest prefix, as always. For one prefix an
+  imported route has distance 20: the VRF's own connected and static routes
+  win, an OSPF route loses; at equal distance its own route wins. Of two
+  VRFs that export one prefix, the better route (distance, then metric) is used, then the
+  first VRF's by name.
+* **The next hop** is found in the VRF the route comes from; the traffic leaves
+  by that VRF's interface. Rules between the two interfaces and NAT decide it as
+  any other traffic. When the route is withdrawn there, it is gone here.
+* **The device's own addresses** in the other VRF: platforms answer
+  differently, so Trace path leaves it undecided, and the simulation drops the
+  packet and says so.
+
+**Between devices** no VPN route is carried. Where a target says the real network
+has a better route (another device exports it, or a router that imported one could pass
+it on to a neighbour of its routing protocol), Trace path and the checks
+of a communication say *not decided* with that reason, and the simulation uses
+the routes it has.
 
 ### VXLAN fabric (`vtep_source`, `vni`, `anycast`)
 
@@ -6074,7 +6102,7 @@ VLANs is routed, not "access in VLAN 1").
 | `anycast-mac-differs` | warning | anycast gateways of one address whose devices state different `l3.anycast_mac`, or only some state one | interfaces: `anycast`; `settings.l3` |
 | `evpn-session-no-auth` | warning | an `evpn` relation whose BGP session has no `auth`, on a device that authenticates another BGP session | relations: `auth` |
 | `vni-shared` | warning | one VNI for two networks of different VLANs, or for two VRFs of different names on different devices. A network and a VRF with one VNI is a format error | `networks`: `vni`; `vrfs` |
-| `vrf-targets-shared` | info | a VRF whose `import` holds a target that a VRF of another name exports, written or derived from its `vni`. It is a legal way to join them; the static analysis and the simulation keep them apart | `vrfs` |
+| `vrf-targets-shared` | info | a VRF whose `import` holds a target that a VRF of another name exports, written or derived from its `vni`. It is a legal way to join them. Within one device they are joined here too, and the message says when only one of them has the other's routes; between devices no VPN routes are carried (see [VRFs](#vrfs-vrfs)) | `vrfs` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
 | `unmanaged-behind-port-security` | info | two or more devices on an unmanaged switch behind a port with `l2.port_security_max_macs: 1` | `settings` of the port |
