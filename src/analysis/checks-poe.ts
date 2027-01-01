@@ -12,7 +12,7 @@ export const POE_CHECKS: CheckDef[] = [
       for (const l of poeLines(model).byLoad.values()) {
         if (l.supply) continue;
         const refs = [`iface:${l.device}:${l.port}`].concat(l.links.map((x) => `link:${x}`));
-        emit({ message: `${l.device}:${l.port} is powered over Ethernet, but ${l.problem}: ${l.device} counts as a device whose power the model doesn’t know`, refs, at: { ref: refs[0], field: 'poe_powered' } });
+        emit({ message: `${l.device}:${l.port} is powered over Ethernet, but ${(l.problem || '').replace(`${l.device}:${l.port} has no cable`, 'it has no cable')}: ${l.device} counts as a device whose power the model doesn’t know`, refs, at: { ref: refs[0], field: 'poe_powered' } });
       }
     },
   },

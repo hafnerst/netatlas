@@ -9,17 +9,20 @@ import { Spof } from './failure';
 
 export const WEAK_KIND: { readonly [k in Spof['kind']]: string } = { device: 'device', cable: 'cable', lag: 'LAG', vswitch: 'virtual switch', passthrough: 'passthrough port', interconnect: 'interconnect', domain: 'failure domain' };
 
+/** The first four names, and how many there are when that is not all. */
+const few = (names: string[]): string => names.slice(0, 4).join(', ') + (names.length > 4 ? `, … (${names.length})` : '');
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** What losing it takes down, one entry per kind of loss: "cuts off pc1, pc2", "3 relations down", "DHCP lost for 2 devices". */
 export function weakLosses(s: Spof): string[] {
   const out: string[] = [];
   const cut = s.isolated.reduce((a, g) => a.concat(g), [] as string[]);
-  if (cut.length) out.push(`cuts off ${cut.slice(0, 4).join(', ')}${cut.length > 4 ? `, … (${cut.length})` : ''}`);
+  if (cut.length) out.push(`cuts off ${few(cut)}`);
   if (s.relations.length) out.push(`${count(s.relations.length, 'relation')} down`);
   if (s.guests.length) out.push(`${count(s.guests.length, 'guest')} down`);
-  if (s.powerless.length) out.push(`${count(s.powerless.length, 'device')} without power`);
-  if (s.wires.length) out.push(`data or a signal lost for ${count(s.wires.length, 'device')}`);
+  if (s.powerless.length) out.push(`without power: ${few(s.powerless)}`);
+  if (s.wires.length) out.push(`no data or signal: ${few(s.wires)}`);
   if (s.paths) out.push(`${count(s.paths, 'path')} lost`);
   for (const x of s.services) out.push(serviceBreakText(x));
   return out;

@@ -90,7 +90,7 @@ for (const theme of ['light', 'dark']) {
       assert.deepEqual([await menu(), await page.eval('document.activeElement.id')], [[], 'canvas']);
       // the weak spot turns it on again
       const row = `[data-weak-row="interconnect:trig"]`;
-      assert.match(await text(row), /^Signal line trig data or a signal lost for 2 devices/);
+      assert.match(await text(row), /^Signal line trig no data or signal: las, scope/);
       await page.eval(`document.querySelector(${jsLiteral(row + ' button')}).click(), true`);
       await page.settle(200);
       assert.deepEqual(await off(), []);
