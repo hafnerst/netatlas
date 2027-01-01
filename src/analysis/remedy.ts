@@ -116,6 +116,8 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
     case 'runtime-route':
       return r(`Trace in a simulation snapshot: it knows the address and the routes ${dev.id} gets at runtime`, 'device:' + dev.id);
+    case 'vpn-route':
+      return r(`To separate the two, take the route target out of the VRF’s import. To show the way in the model, give ${dev.id} a static route to ${dest}`, 'device:' + dev.id, 'vrfs');
     case 'not-translated':
       return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
     case 'tunnel-nat': {

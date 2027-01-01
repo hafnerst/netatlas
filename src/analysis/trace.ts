@@ -58,6 +58,7 @@ import { followsPeer, relationProfile } from './relation-profile';
 import { ikeOpener } from './tunnel-opener';
 import { tunnelRefusal } from './tunnel-settings';
 import type { Verdict } from './result';
+import { vpnUndecided } from './vpn-routes';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
 import {
@@ -71,6 +72,7 @@ import {
   connectedOf,
   ifaceVrf,
   lookup,
+  ownInOtherVrf,
   ribOf,
   routeRef,
   routeText,
@@ -114,7 +116,7 @@ export function traceEndText(e: TraceEnd): string {
 
 // ------------------------------------------------------------ results
 
-export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'not-translated' | 'tunnel-nat';
+export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'vpn-route' | 'not-translated' | 'tunnel-nat';
 
 /** How a path ends. */
 export type PathEnd =
@@ -798,6 +800,10 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     const what = d.type === 'generic' ? 'device without a type' : isLayer2Switch(d) ? 'Layer 2 switch' : deviceTypeLine(d);
     return stop('not-forwarding', `${at.device} is ${withArticle(what)} and does not forward traffic for others`);
   }
+  // (an own address in the VRF an imported route leads to; a better route that only route targets between devices would bring)
+  const group = decision.entries.length && decision.entries[0].leak ? vipHere(w, { ...at, vrf: decision.entries[0].leak.vrf }) : undefined;
+  const open = decision.undecided || (group && ownInOtherVrf(at.device, w.destText, at.vrf, ifaceVrf(model, at.device, group.iface))) || vpnUndecided(model, at.device, at.vrf, w.dest, decision, w.ctx);
+  if (open) return stop('vpn-route', open);
   if (decision.kind === 'blackhole') {
     const e = decision.entries[0];
     hop.via = viaOf(model, e);
@@ -1142,6 +1148,10 @@ function cableWithParts(model: Model, id: string): string {
 
 /** What a table entry is, in words. */
 function viaOf(model: Model, e: RibEntry): HopVia {
+  if (e.leak) {
+    const v = viaOf(model, e.leak.entry);
+    return { ...v, text: `route of ${vrfName(e.leak.vrf)}, imported by target ${e.leak.target}: ${v.text}` };
+  }
   if (e.kind === 'connected') return { kind: 'connected', text: `connected network ${prefixText(e.net)}` };
   if (e.kind === 'dynamic') {
     const p = protoLabel(model, e.protocol || '');
@@ -1177,7 +1187,7 @@ function explainDecision(model: Model, at: At, dest: IpAddr, destText: string, d
     else if (v.relation) c.ref = 'relation:' + v.relation;
     return c;
   };
-  const same = (a: RibEntry, b: RibEntry): boolean => a.kind === b.kind && compareEntries(a, b) === 0;
+  const same = (a: RibEntry, b: RibEntry): boolean => a.kind === b.kind && !a.leak === !b.leak && compareEntries(a, b) === 0;
   why.selected = d.entries.map(choice);
   const best = d.entries[0];
   if (best) {
@@ -1197,6 +1207,7 @@ function explainDecision(model: Model, at: At, dest: IpAddr, destText: string, d
     else if (!best) continue;
     else if (e.net.prefix < best.net.prefix) why.alternatives.push({ ...c, lost: 'longer-prefix', detail: `${prefixText(best.net)} is a longer match` });
     else if (e.distance > best.distance) why.alternatives.push({ ...c, lost: 'distance', detail: `distance ${e.distance} is higher than ${best.distance}` });
+    else if (e.leak) why.alternatives.push({ ...c, lost: 'metric', detail: best.leak ? `${vrfName(best.leak.vrf)} has the better route` : 'the VRF’s own route is preferred' });
     else why.alternatives.push({ ...c, lost: 'metric', detail: `metric ${e.metric} is higher than ${best.metric}` });
   }
   return why;
@@ -2833,7 +2844,11 @@ export const STOP_LABEL: { [r in StopReason]: string } = {
   denied: 'denied by policy',
   'other-device': 'reaches another device with the address',
   'runtime-route': 'the route is known only at runtime',
+  'vpn-route': 'route targets leave it open',
 };
+
+/** Is a stop no answer: the model doesn't know the route, so nothing says that the traffic ends there? */
+const openStop = (r: StopReason): boolean => r === 'runtime-route' || r === 'vpn-route';
 
 /** One kind of end of the evaluated paths, with how many paths end so. */
 export interface OutcomeGroup {
@@ -2874,7 +2889,7 @@ export function traceOutcome(t: Trace): TraceOutcome {
     const e = p.end;
     const unsure = e.kind === 'reached' ? e.unsure : undefined;
     // a route that only the running network knows: nothing is established, so it is no failure either
-    const runtime = e.kind === 'stopped' && e.reason === 'runtime-route';
+    const runtime = e.kind === 'stopped' && openStop(e.reason);
     const kind: OutcomeGroup['kind'] = unsure || runtime ? 'unsure' : e.kind;
     const detail = unsure ? unsure.text : e.kind === 'stopped' ? e.detail : undefined;
     const key = (g: OutcomeGroup): boolean => g.kind === kind && g.device === e.device && g.detail === detail && (e.kind !== 'stopped' || g.reason === e.reason);

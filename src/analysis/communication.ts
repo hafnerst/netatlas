@@ -52,7 +52,7 @@ import { NamedService, appListeners, boundInterfaces, deviceListening, namedServ
 import { ManagementAnswer, managementAnswer } from './management-access';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
-import { RoutingCtx, connectedIn, isUp, lookup } from './routing';
+import { RoutingCtx, connectedIn, isUp, lookup, ownWays } from './routing';
 import { AnalysisSnapshot, ADDR_METHOD_TEXT, methodOf } from './snapshot';
 import { Trace, TraceEnd, TraceOutcome, TraceService, arrivingSource, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
 import { portsMatch } from './ports';
@@ -225,7 +225,7 @@ export function egressSource(model: Model, dev: string, dest: string, ctx: Routi
     const d = lookup(model, dev, v, a, ctx);
     return d.kind === 'forward' && d.hops.length ? d.hops[0].iface : null;
   };
-  const withRoute = vrfs.filter((v) => routed(v) !== null);
+  const withRoute = ownWays(vrfs.filter((v) => routed(v) !== null), (v) => lookup(model, dev, v, a, ctx));
   const vrf = withRoute.indexOf('') >= 0 ? '' : withRoute.length === 1 ? withRoute[0] : null;
   if (vrf === null) return null;
   const out = routed(vrf) as string;
