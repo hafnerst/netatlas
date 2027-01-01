@@ -35,6 +35,8 @@ export interface SpofRow {
   relationsDown: number;
   /** paths lost between devices that stay up */
   paths: number;
+  /** the services lost for devices that stay up and connected ("DNS: tv, laptop") */
+  services: string;
   /** devices cut off (guests that go down included) + relations down: kept for the CSV export only, never shown as a measure */
   impact: number;
   /** the configured dependencies that become unavailable (null: not checked yet) */
@@ -109,6 +111,7 @@ export function spofRows(model: Model, list: Spof[], service: Map<string, DepCha
       devicesCut,
       relationsDown: s.relations.length,
       paths: s.paths,
+      services: s.services.map((x) => `${DEP_LABEL[x.kind]}: ${x.devices.join(', ')}`).join('; '),
       impact: devicesCut + s.relations.length,
       ...fill(s.ref),
       fail: s.fail,
@@ -120,7 +123,7 @@ export function spofRows(model: Model, list: Spof[], service: Map<string, DepCha
       if (rows.some((r) => r.ref === c.ref)) continue;
       const f = fill(c.ref);
       if (!f.service) continue;
-      rows.push({ ref: c.ref, element: elementText(model, c), type: TYPE[c.kind], cuts: '', relations: '', devicesCut: 0, relationsDown: 0, paths: 0, impact: 0, ...f, fail: c.fail, rank: rows.length });
+      rows.push({ ref: c.ref, element: elementText(model, c), type: TYPE[c.kind], cuts: '', relations: '', devicesCut: 0, relationsDown: 0, paths: 0, services: '', impact: 0, ...f, fail: c.fail, rank: rows.length });
     }
   }
   return rows;

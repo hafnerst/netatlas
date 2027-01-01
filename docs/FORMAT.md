@@ -4782,7 +4782,8 @@ power, a shared conduit, a shared provider. Membership is explicit: a
 group of the diagram is never a failure domain by itself (it may stay
 purely organizational), only one written here is. A failure domain is
 analysis data: an experiment can take it as its scope, the design report lists it, and
-Analyze has a switch for it that turns all its members off at once. It is a what-if
+Analyze has a switch for it that turns all its members off at once and tries it
+as one loss among the weak spots. It is a what-if
 condition, never a probability, and a file means the same network with or
 without it.
 

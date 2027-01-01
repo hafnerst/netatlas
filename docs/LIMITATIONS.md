@@ -1164,9 +1164,10 @@ parameters, CPU limits, full TCP-stack fidelity.
 **Implemented.** In Analyze: **What breaks** for the devices and cables you
 turn off together, compared with the same configured architecture without
 them (paths lost, rerouted and kept, devices lost besides, static routes
-blackholed); **Weak spots**, the single-component failures (each cable,
-device and LAG alone) with the devices each one cuts off, the relations
-it takes down and the paths it ends between devices that stay up; **How long until it notices**, the failover time measured in
+blackholed); **Weak spots**, the single failures (each cable, device, LAG
+and interconnect alone, and each failure domain as one loss) with the
+devices each one cuts off, the relations it takes down, the paths it ends
+between devices that stay up and the services those lose; **How long until it notices**, the failover time measured in
 the protocol simulation. In the design report: the weak spots and the
 stated capacity. The contextual focus shows an
 application's configured dependencies.
@@ -1181,11 +1182,13 @@ application's configured dependencies.
   does. A static route fails over to a floating route only when its own
   interface goes down; behind a switch a failed next hop *blackholes* it
   (still in use, its traffic lost), and What breaks lists such routes. The
-  weak spots fail each cable, device and LAG alone; combinations are the
-  switches you turn off, never enumerated. The measures are counted apart
-  and never added up: none is a business criticality. What breaks names the
-  services lost for what you turned off; the weak spots don't count them. A
-  device that is off or down itself is not counted as one without a service.
+  weak spots fail each cable, device, LAG and interconnect alone, and the
+  failure domains the model writes; other combinations are the switches you
+  turn off, never enumerated. The measures are counted apart
+  and never added up: none is a business criticality. What breaks and the
+  weak spots name the services lost by the same rule. A device that is off or
+  down itself is not counted as one without a service, and a weak spot doesn't
+  list the services of the devices it cuts off.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
@@ -1254,9 +1257,6 @@ application's configured dependencies.
   Security gateway or an IDS/IPS asks the servers its settings name by a
   management interface only). A DHCP server's loss stops new assignments; leases
   already given are taken to last.
-* **Failure domains are switches, not weak spots.** On / off turns a whole
-  domain of `failure_domains` off at once. The weak spots don't try
-  domains: they fail one component at a time.
 * **Contextual focus shows configured structure** (VLAN members, configured
   dependencies, a multicast group's configured senders and receivers, a
   timing domain's clocks); being shown together proves no path.
@@ -1377,8 +1377,7 @@ report and the cable plan.
   over Ethernet is not followed (an access point keeps running when its switch
   is off). No battery run time, load, capacity or fuse: a UPS is a supply that
   is on or off, and one with a power line of its own goes off with it. A power
-  line itself has no switch in Analyze, and is among the weak spots only where a
-  clock's reference or a position hangs on it; the simulation can fail it. *Powered by* shows the model, not a failure.
+  line has a switch in Analyze, and the simulation can fail it. *Powered by* shows the model, not a failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
   supplies, loads, inputs or outputs, and a way names at most 16
   pass-through devices; in a loop of PDUs the devices named are one way
@@ -1511,14 +1510,16 @@ file leaves out (`not_represented`).
 
 **Implemented.** *Compare with model…* and `npm run diff` compare the open
 model with a NetAtlas file: what was edited, and what that does to service
-dependencies, to each device's configuration export and to the findings.
+dependencies, to the weak spots, to each device's configuration export and to
+the findings.
 
 **Simplifications.**
 
 * **Static, and only these questions.** Nothing is simulated or traced beyond
   the dependencies the model configures (applications, MQTT, DNS, DHCP, time
-  sources, syslog, AAA). A path no service uses, the failure analysis
-  and capacity are not compared.
+  sources, syslog, AAA). Of the failure analysis the weak spots are
+  compared: which appear and which disappear, not what an unchanged one takes
+  down. A path no service uses and capacity are not compared.
 * **By id.** An object with another id is removed and added; "probably renamed"
   is said only when nothing else changed and no other object fits. Relations
   or devices that were split or merged are not recognized.

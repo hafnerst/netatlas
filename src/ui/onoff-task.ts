@@ -18,8 +18,9 @@
  */
 import { OnOffImpact, canBeOff, domainSwitches, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
 import { anyPathWorks } from '../analysis/any-path';
-import { type Breaks, serviceBreakText, serviceBreaks } from '../analysis/breaks';
+import { type Breaks, lostServices, serviceBreakText, serviceBreaks } from '../analysis/breaks';
 import { Spof, WeakSpotsJob } from '../analysis/failure';
+import { WEAK_KIND, weakLosses } from '../analysis/weak-text';
 import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText } from '../analysis/sim/failover-time';
 import type { Session } from '../diagram/session';
 import { deviceTypeLine } from '../model/device-types';
@@ -68,8 +69,6 @@ const CHIPS: ReadonlyArray<{ id: OnOffChip; label: string }> = [
 
 /** At most this many weak spots are listed (the rest is counted). */
 const WEAK_SHOWN = 40;
-
-const KIND_TEXT: { [k in Spof['kind']]: string } = { device: 'device', cable: 'cable', lag: 'LAG', vswitch: 'virtual switch', passthrough: 'passthrough port', interconnect: 'interconnect', domain: 'failure domain' };
 
 /** The failover bars' log scale: from this many ms (and below: at the start) … */
 const SCALE_MIN = 10;
@@ -159,14 +158,14 @@ export class OneViewTask implements AnalyzeTaskModule {
     return this.impact.value;
   }
 
-  /** The weak spots of the model, most impact first (once per model): the structural ones at once, the paths each loses counted in slices. */
+  /** The weak spots of the model, most impact first (once per model): the structural ones at once, the paths and services each loses counted in slices. */
   weak(): WeakSpotsJob {
     const s = this.host.session() as Session;
     if (this.weakJob && this.weakJob.model === s.model) {
       if (!this.weakJob.job.done && !this.weakTicking) this.countWeak(this.weakJob.job);
       return this.weakJob.job;
     }
-    const job = new WeakSpotsJob(s.model);
+    const job = new WeakSpotsJob(s.model, lostServices(s.model));
     this.weakJob = { model: s.model, job };
     this.countWeak(job);
     return job;
@@ -764,7 +763,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     const job = this.weak();
     const spofs = job.spots;
     const sec = el(doc, 'section', { class: 'onoff-weak', id: 'onoff-weak', 'aria-labelledby': 'onoff-weak-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-weak-h' }, ['Weak spots'])]);
-    if (!job.done) sec.appendChild(el(doc, 'p', { class: 'muted small', 'data-weak-counting': '' }, ['Counting the paths that each device and line carries alone …']));
+    if (!job.done) sec.appendChild(el(doc, 'p', { class: 'muted small', 'data-weak-counting': '' }, ['Counting the paths and services that each device and line carries alone …']));
     if (!spofs.length && !job.done) return sec;
     const nothing = spofs.length ? '' : nothingToLose((this.host.session() as Session).model);
     if (nothing) {
@@ -775,7 +774,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       sec.appendChild(el(doc, 'p', { class: 'onoff-green', 'data-onoff-none': '' }, [icon(doc, 'ok'), ' No single device or line takes anything down on its own.']));
       return sec;
     }
-    sec.appendChild(el(doc, 'p', { class: 'muted small' }, [`${plural(spofs.length, 'component')} whose loss alone cuts something off or ends a path between others, most first.`]));
+    sec.appendChild(el(doc, 'p', { class: 'muted small' }, [`${plural(spofs.length, 'component')} whose loss alone cuts something off, ends a path between others or takes a service away, most first. A failure domain counts as one loss.`]));
     const ul = el(doc, 'ul', { class: 'onoff-weak-list' });
     for (const s of spofs.slice(0, WEAK_SHOWN)) ul.appendChild(this.weakRow(s));
     if (spofs.length > WEAK_SHOWN) ul.appendChild(el(doc, 'li', { class: 'muted small', 'data-more': '' }, [`… and ${spofs.length - WEAK_SHOWN} more (the first ${WEAK_SHOWN} are listed)`]));
@@ -783,27 +782,14 @@ export class OneViewTask implements AnalyzeTaskModule {
     return sec;
   }
 
-  /** What losing a weak spot takes down, in a few words. */
-  private takes(s: Spof): string {
-    const out: string[] = [];
-    const cut = s.isolated.reduce((a, g) => a.concat(g), [] as string[]);
-    if (cut.length) out.push(`cuts off ${cut.slice(0, 4).join(', ')}${cut.length > 4 ? `, … (${cut.length})` : ''}`);
-    if (s.relations.length) out.push(`${plural(s.relations.length, 'relation')} down`);
-    if (s.guests.length) out.push(`${plural(s.guests.length, 'guest')} down`);
-    if (s.powerless.length) out.push(`${plural(s.powerless.length, 'device')} without power`);
-    if (s.wires.length) out.push(`data or a signal lost for ${plural(s.wires.length, 'device')}`);
-    if (s.paths) out.push(`${plural(s.paths, 'path')} lost`);
-    return out.join(' · ');
-  }
-
   private weakRow(s: Spof): HTMLElement {
     const doc = this.host.doc;
     const model = (this.host.session() as Session).model;
-    const refs = s.fail.filter((r) => switchable(model, r));
+    const refs = s.fail.filter((r) => (s.kind === 'domain' ? canBeOff(model, r) : switchable(model, r)));
     const isOff = refs.length > 0 && refs.every((r) => this.off.has(r));
     const ic = s.kind === 'interconnect' ? model.index.interconnects.get(nameOf(s.ref)) : undefined;
-    const name = `${ic ? lineKind(ic) : KIND_TEXT[s.kind]} ${weakName(model, s.ref)}`;
-    const kids: Array<Node | string | null> = [el(doc, 'span', { class: 'onoff-weak-name' }, [name[0].toUpperCase() + name.slice(1)]), el(doc, 'span', { class: 'muted small onoff-weak-takes' }, [' ' + this.takes(s) + (s.note ? ` (${s.note})` : '')])];
+    const name = `${ic ? lineKind(ic) : WEAK_KIND[s.kind]} ${weakName(model, s.ref)}`;
+    const kids: Array<Node | string | null> = [el(doc, 'span', { class: 'onoff-weak-name' }, [name[0].toUpperCase() + name.slice(1)]), el(doc, 'span', { class: 'muted small onoff-weak-takes' }, [' ' + weakLosses(s).join(' · ') + (s.note ? ` (${s.note})` : '')])];
     if (refs.length) {
       const b = el(doc, 'button', { type: 'button', class: 'mini', 'data-weak': s.ref, 'aria-label': `${isOff ? 'Turn on' : 'Turn off'} ${name}` }, [isOff ? 'Turn on' : 'Turn off']);
       b.addEventListener('click', () => {
@@ -828,6 +814,8 @@ function weakName(model: Model, ref: string): string {
   const id = nameOf(ref);
   const d = ref.indexOf('device:') === 0 ? model.index.devices.get(id) : undefined;
   if (d) return nameWithId(d);
+  const f = ref.indexOf('domain:') === 0 ? model.failureDomains.find((x) => x.id === id) : undefined;
+  if (f) return f.label && f.label !== id ? `${f.label} (${id})` : id;
   const l = ref.indexOf('link:') === 0 ? model.index.links.get(id) : undefined;
   return l ? `${id} (${cableEnds(l)})` : id;
 }

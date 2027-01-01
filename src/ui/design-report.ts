@@ -35,6 +35,7 @@ import { DEMAND_NOT_CHECKED } from '../analysis/demand-service';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
 import { impliedConnections } from '../analysis/implied';
+import { lostServices } from '../analysis/breaks';
 import { singlePointsOfFailure } from '../analysis/failure';
 import { positionConsumers, positionState, receiverState, referenceState, referencesOf } from '../analysis/reference';
 import { CLASS_TEXT, presentFinding } from '../analysis/findings';
@@ -239,7 +240,7 @@ export function designReportSpec(input: ReportInput): ReportSpec {
   const addr = addressingOverview(model);
   const findings = input.issues.findings.slice().sort(issueSort);
   const problems = input.issues.errors.concat(input.issues.warnings).sort(issueSort);
-  const spofs = model.devices.length ? singlePointsOfFailure(model) : [];
+  const spofs = model.devices.length ? singlePointsOfFailure(model, lostServices(model)) : [];
 
   const sections: H.DocSection[] = [];
   sections.push(diagramsSection(input, lost, pictures, pdfLost));
@@ -962,7 +963,7 @@ function demandsSection(model: Model): H.DocSection {
 // ------------------------------------------------------------------ 11 resilience
 
 function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOfFailure>): H.DocSection {
-  const rows = spofRows(model, spofs).map((r) => [r.element, r.type, r.cuts, r.relations, r.paths ? String(r.paths) : '']);
+  const rows = spofRows(model, spofs).map((r) => [r.element, r.type, r.cuts, r.relations, r.paths ? String(r.paths) : '', r.services]);
   const doms = byKey(model.failureDomains, (d) => d.id).map((d) => {
     const k = FAILURE_DOMAIN_KINDS.find((x) => x.id === d.kind);
     return [d.label && d.label !== d.id ? [d.label, ' ', H.span('muted', `(${d.id})`)] : d.id, k ? k.label : d.kind, d.members.slice().sort(cmp).join(', '), d.description || ''];
@@ -973,8 +974,8 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate, virtual switch or interconnect whose failure alone cuts devices off from the rest of the network, takes their power, their data or a signal, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services each one breaks are not evaluated.'),
-      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }], rows, empty: model.devices.length ? 'No single device, cable, aggregate or interconnect cuts anything off.' : 'The model has no devices.' }),
+      H.para('Each device, cable, aggregate, virtual switch or interconnect, and each failure domain (all its members at once), whose failure alone cuts devices off from the rest of the network, takes their power, their data or a signal, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). A service is listed when devices that stay up and connected lose their last provider.'),
+      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }, 'Services lost'], rows, empty: model.devices.length ? 'No single device, cable, aggregate or interconnect cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
       H.heading('Saved experiments'),

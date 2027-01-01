@@ -18,6 +18,7 @@ export function weakLosses(s: Spof): string[] {
   if (s.relations.length) out.push(`${count(s.relations.length, 'relation')} down`);
   if (s.guests.length) out.push(`${count(s.guests.length, 'guest')} down`);
   if (s.powerless.length) out.push(`${count(s.powerless.length, 'device')} without power`);
+  if (s.wires.length) out.push(`data or a signal lost for ${count(s.wires.length, 'device')}`);
   if (s.paths) out.push(`${count(s.paths, 'path')} lost`);
   for (const x of s.services) out.push(serviceBreakText(x));
   return out;
