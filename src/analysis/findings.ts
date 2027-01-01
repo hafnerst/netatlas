@@ -101,6 +101,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'clock-reference-unstated': M('missing', 'Write what disciplines the clock (reference), or give it the class or stratum of a clock without a reference.', 'The analysis takes its time as given: losing an antenna or a receiver changes nothing in it.'),
   'clock-reference-port': M('contradiction', 'Name the port the reference comes in at, give that port its signal_role, or connect it.', 'The clock has no time from this reference.'),
   'grandmasters-one-antenna': M('risk', 'Give one of the grandmasters another antenna or another kind of reference.', 'One failure takes the reference of every grandmaster: they all go into holdover together.'),
+  'poe-no-supply': M('contradiction', 'Connect the port by a copper cable to a switch, router or injector, or remove poe_powered.', 'The model can’t show that the device goes off with what supplies it.'),
   'antenna-split-unamplified': M('risk', 'Put an amplifier before or after the split (an adapter in the cable’s parts), or say that the split is amplified.', 'The signal may be too weak for the receivers.'),
   'antenna-unpowered': M('missing', 'Connect a power line (an interconnect of class power), or write powered_by: rf when the receiver feeds it over the cable.', 'The receivers behind it have no satellites.'),
   'gnss-mode-mismatch': M('contradiction', 'Change the receiver’s mode, or take the time or the position from another receiver.'),

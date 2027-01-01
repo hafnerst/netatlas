@@ -178,7 +178,7 @@ devices:
       - {id: p6, vlans: [10, 30]}
       - p7
       - p8
-      - {id: p9, vlans: 1}
+      - {id: p9, vlans: 1, poe_powered: true}   # poe-no-supply: its cable t9 is fibre on the way
     logical_interfaces:
       - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   # multicast: no RP for the sparse-mode group (multicast-no-rp); mc-rx's subnet has no querier (multicast-no-querier);
