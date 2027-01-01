@@ -49,7 +49,7 @@ export interface SpofRow {
   rank: number;
 }
 
-const TYPE: { [k in Spof['kind']]: string } = { device: 'Device', cable: 'Cable', lag: 'LAG', vswitch: 'Virtual switch', passthrough: 'Passthrough port', interconnect: 'Interconnect' };
+const TYPE: { [k in Spof['kind']]: string } = { device: 'Device', cable: 'Cable', lag: 'LAG', vswitch: 'Virtual switch', passthrough: 'Passthrough port', interconnect: 'Interconnect', domain: 'Failure domain' };
 
 /** "esx-01 vSwitch0" for a virtual switch ref. */
 function vswitchName(ref: string): string {

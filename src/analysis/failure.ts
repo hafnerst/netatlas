@@ -43,6 +43,7 @@
  * Deterministic: the result depends on the set of failed objects and the
  * model, never on the order of either.
  */
+import type { DepKind } from './dependencies';
 import { configuredWay, pairWay } from './pair-way';
 import { lacpHeld, lacpNeverForms } from './lacp';
 import { lookupProtocol, protocolBase } from '../model/protocols';
@@ -518,9 +519,15 @@ export function lostReachability(model: Model, res: FailureResult, scope: ReachS
 
 // ------------------------------------------------------------ single points of failure
 
+/** A kind of service that is lost, and the devices that are up and depend on it, sorted (breaks.ts counts them). */
+export interface LostService {
+  kind: DepKind;
+  devices: string[];
+}
+
 export interface Spof {
-  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough' | 'interconnect';
-  /** the object (link, device or aggregate interface) */
+  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough' | 'interconnect' | 'domain';
+  /** the object (link, device, aggregate interface or failure domain) */
   ref: string;
   /** what the simulation fails for it */
   fail: string[];
@@ -534,6 +541,8 @@ export interface Spof {
   powerless: string[];
   /** the paths lost between devices that stay up (ordered pairs, there and back; of at most SPOF_PAIRS) */
   paths: number;
+  /** the services lost for devices that stay up and connected (empty when they are not asked for) */
+  services: LostService[];
   /** a virtual switch: why it is one ("one uplink", "its uplinks all go to tor1") */
   note?: string;
 }
@@ -650,14 +659,20 @@ export function spofCandidates(model: Model): SpofCandidate[] {
   }
   cands.push(...virtualCandidates(model));
   for (const id of referenceInterconnects(model)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
+  // a failure domain: its members together (one that holds a single thing is that thing's own row)
+  for (const d of model.failureDomains) {
+    const fail = domainRefs(model, d);
+    if (fail.length > 1) cands.push({ kind: 'domain', ref: 'domain:' + d.id, fail });
+  }
   return cands;
 }
 
 /**
  * What one candidate takes down (null: nothing), with the failure it was computed from. `count`: also the paths lost
- * between devices that stay up, which costs a trace per path it touches (false: `paths` stays 0).
+ * between devices that stay up, which costs a trace per path it touches (false: `paths` stays 0), and the services lost
+ * (`services`, breaks.ts `lostServices`).
  */
-export function structuralImpact(model: Model, c: SpofCandidate, res: FailureResult = simulate(model, c.fail), count = false): Spof | null {
+export function structuralImpact(model: Model, c: SpofCandidate, res: FailureResult = simulate(model, c.fail), count = false, services: ((res: FailureResult) => LostService[]) | null = null): Spof | null {
   const before = baseComponents(model);
   const compOf = new Map<string, number>();
   before.forEach((g, i) => g.forEach((d) => compOf.set(d, i)));
@@ -697,8 +712,13 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
       .sort(cmp);
     const paths = count ? lostPaths(model, res, after) : 0;
     const powerless = Array.from(res.powerless.keys()).sort(cmp);
-    if (isolated.length || relations.length || guests.length || powerless.length || paths) {
-      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, powerless, paths };
+    // (a device that is cut off or down with its host is named as that: it is not listed once more for each service)
+    const cut = new Set(guests.concat(...isolated));
+    const lost = count && services
+      ? services(res).map((s) => ({ kind: s.kind, devices: s.devices.filter((d) => !cut.has(d)) })).filter((s) => s.devices.length)
+      : [];
+    if (isolated.length || relations.length || guests.length || powerless.length || paths || lost.length) {
+      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, powerless, paths, services: lost };
       if (c.note !== undefined) s.note = c.note;
       return s;
     }
@@ -754,11 +774,14 @@ export function structuralWeight(s: Spof): number {
   return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length + s.powerless.length;
 }
 
-const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4, interconnect: 5 };
+const KIND_RANK: { [k in Spof['kind']]: number } = { domain: 0, device: 1, lag: 2, vswitch: 3, passthrough: 4, cable: 5, interconnect: 6 };
 
-/** Most structural impact first, then most paths lost, then devices before LAGs … cables, then by ref. */
+/** How many devices lose a service, each kind counted apart. */
+const serviceWeight = (s: Spof): number => s.services.reduce((n, x) => n + x.devices.length, 0);
+
+/** Most structural impact first, then most paths lost, then most services, then domains before devices, LAGs … cables, then by ref. */
 export function compareSpofs(a: Spof, b: Spof): number {
-  return structuralWeight(b) - structuralWeight(a) || b.paths - a.paths || KIND_RANK[a.kind] - KIND_RANK[b.kind] || cmp(a.ref, b.ref);
+  return structuralWeight(b) - structuralWeight(a) || b.paths - a.paths || serviceWeight(b) - serviceWeight(a) || KIND_RANK[a.kind] - KIND_RANK[b.kind] || cmp(a.ref, b.ref);
 }
 
 /**
@@ -767,17 +790,19 @@ export function compareSpofs(a: Spof, b: Spof): number {
  * leaving out the failed device itself), bring down relations whose
  * endpoints are still up (no redundant underlay), or end the last way
  * between two devices that stay up (the only router between two VLANs:
- * the cables are whole, the routing is not). Most impact first.
+ * the cables are whole, the routing is not); and the failure domains, whose
+ * members fail together. With `services` (breaks.ts `lostServices`) also what
+ * takes the last provider of a service away. Most impact first.
  */
-export function singlePointsOfFailure(model: Model): Spof[] {
-  const job = new WeakSpotsJob(model);
+export function singlePointsOfFailure(model: Model, services: ((res: FailureResult) => LostService[]) | null = null): Spof[] {
+  const job = new WeakSpotsJob(model, services);
   while (!job.step(Infinity, () => 0));
   return job.spots;
 }
 
 /**
  * The same in slices, for a page that stays responsive: `spots` holds the structural ones at once, and each step counts
- * the lost paths of more candidates; a candidate that only loses paths joins the list then. When `done`, the result is
+ * the lost paths and services of more candidates; a candidate that only loses those joins the list then. When `done`, the result is
  * the one `singlePointsOfFailure` returns.
  */
 export class WeakSpotsJob {
@@ -789,7 +814,7 @@ export class WeakSpotsJob {
   private readonly found = new Map<string, Spof>();
   private next = 0;
 
-  constructor(private readonly model: Model) {
+  constructor(private readonly model: Model, private readonly services: ((res: FailureResult) => LostService[]) | null = null) {
     this.cands = spofCandidates(model);
     this.spots = [];
     for (const c of this.cands) this.put(c, structuralImpact(model, c));
@@ -804,7 +829,7 @@ export class WeakSpotsJob {
     const end = clock() + budget;
     for (let n = 0; this.next < this.cands.length; ) {
       const c = this.cands[this.next++];
-      this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true));
+      this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true, this.services));
       if (++n >= most || clock() >= end) break;
     }
     this.fraction = this.cands.length ? this.next / this.cands.length : 1;

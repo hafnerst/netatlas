@@ -5,7 +5,7 @@
  */
 import { Model } from '../model/types';
 import { DEP_LABEL, DepKind, DepState, ServiceDependency, compareDependencies, dependencyBaseline, serviceDependencies } from './dependencies';
-import { FailureResult, failureRefs } from './failure';
+import { FailureResult, LostService, failureRefs } from './failure';
 
 export interface ServiceBreak {
   kind: DepKind;
@@ -60,8 +60,13 @@ export function serviceBreaks(model: Model, res: FailureResult): Breaks {
   return out;
 }
 
+/** The services lost under a failure, for the weak spots (failure.ts), by the rule of What breaks. */
+export function lostServices(model: Model): (res: FailureResult) => LostService[] {
+  return (res) => serviceBreaks(model, res).services.filter((s) => s.state === 'lost').map(({ kind, devices }) => ({ kind, devices }));
+}
+
 /** "Name resolution lost for 12 devices" (what the device misses, where the kind's own name says whom it asks) */
 const MISSED: { [k in DepKind]?: string } = { application: 'Application connection', mqtt: 'MQTT connection', timing: 'Time synchronization', position: 'Position', syslog: 'Syslog', aaa: 'Login (AAA)' };
-export function serviceBreakText(b: ServiceBreak): string {
-  return `${MISSED[b.kind] || DEP_LABEL[b.kind]} ${b.state} for ${b.devices.length} device${b.devices.length === 1 ? '' : 's'}`;
+export function serviceBreakText(b: LostService & { state?: ServiceBreak['state'] }): string {
+  return `${MISSED[b.kind] || DEP_LABEL[b.kind]} ${b.state || 'lost'} for ${b.devices.length} device${b.devices.length === 1 ? '' : 's'}`;
 }
