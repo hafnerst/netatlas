@@ -2,6 +2,7 @@
  * A weak spot in words (failure.ts `Spof`): one definition for Analyze, the design report and the comparison of two
  * models. Only ids of the model are in it, never a label. Pure, DOM-free.
  */
+import { lineKind } from '../model/interconnect';
 import { Model, endpointText } from '../model/types';
 import { serviceBreakText } from './breaks';
 import { Spof } from './failure';
@@ -24,10 +25,11 @@ export function weakLosses(s: Spof): string[] {
   return out;
 }
 
-/** "device gw", "cable l1 (r1:eth0 ↔ inet)", "failure domain rack-a". */
+/** "device gw", "cable l1 (r1:eth0 ↔ inet)", "power line pw", "failure domain rack-a". */
 export function weakElement(model: Model, s: Spof): string {
   // (a LAG or a port: "iface:sw1:po1")
   const id = s.ref.slice(s.ref.indexOf(':') + 1);
   const l = s.ref.indexOf('link:') === 0 ? model.index.links.get(id) : undefined;
-  return `${WEAK_KIND[s.kind]} ${l ? `${id} (${endpointText(l.a)} ↔ ${endpointText(l.b)})` : id}`;
+  const ic = s.kind === 'interconnect' ? model.index.interconnects.get(id) : undefined;
+  return `${ic ? lineKind(ic) : WEAK_KIND[s.kind]} ${l ? `${id} (${endpointText(l.a)} ↔ ${endpointText(l.b)})` : id}`;
 }

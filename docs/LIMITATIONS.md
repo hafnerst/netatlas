@@ -1164,7 +1164,7 @@ parameters, CPU limits, full TCP-stack fidelity.
 
 ## Failure analysis and dependencies
 
-**Implemented.** In Analyze: **What breaks** for the devices and cables you
+**Implemented.** In Analyze: **What breaks** for the devices, cables and interconnects you
 turn off together, compared with the same configured architecture without
 them (paths lost, rerouted and kept, devices lost besides, static routes
 blackholed); **Weak spots**, the single failures (each cable, device, LAG
@@ -1191,8 +1191,10 @@ application's configured dependencies.
   and never added up: none is a business criticality. What breaks and the
   weak spots name the services lost by the same rule. A device that is off or
   down itself is not counted as one without a service, and a weak spot doesn't
-  list the services of the devices it cuts off.
-* **What breaks is a static comparison.** The devices and cables you turn
+  list the services of the devices it cuts off. A service is what a device's
+  settings, services and applications depend on: a relation that is only drawn
+  counts as a relation that is down.
+* **What breaks is a static comparison.** The devices, cables and interconnects you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
   ordered pairs of addressed devices, each traced there and back: a path
@@ -1292,7 +1294,7 @@ with the simulation).
   series keeps its last 50 transfers in detail and counts all of them.
 * **Editing.** Interconnects, their endpoints and a System's transit
   groups have their controls in the Edit tab; an interconnect's `traffic:`
-  is written in YAML, and its references (initiator, source, recipients)
+  has its form there too, and its references (initiator, source, recipients)
   follow a renamed device or port and are reported when one is deleted.
 * **Text, not semantics.** Technology, version, protocol and connector are
   free text: nothing checks that a USB version matches on both ends, that
@@ -1311,11 +1313,13 @@ with the simulation).
   receiver ([Time and position by satellite](#time-and-position-by-satellite)).
   A failure is one of the connection only: no electrical fault (a shorted bus
   taking everything down) is inferred.
-* **Not in Analyze, with the same exceptions.** The path trace, what breaks,
-  the weak spots, the failover time and experiments cover the
-  IP side only. What breaks, the weak spots, the failover time and
-  experiments also follow power, and satellite time and position, over non-IP
-  interconnects; no other interconnect has an effect there.
+* **In Analyze, only what is lost.** On / off, What breaks and the weak spots say
+  which devices lose data, a signal or power over an interconnect. They do not
+  look for another way: data takes the one way the simulation takes, and is lost
+  when a part of it is off. At most 2000 connections are looked at; What breaks
+  says when some are left out, the weak spots don't. The path trace covers the IP
+  side only. The failover time and experiments follow power, and satellite time
+  and position, over interconnects, nothing else.
 
 ## Cable parts
 
