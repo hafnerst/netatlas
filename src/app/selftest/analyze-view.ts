@@ -245,7 +245,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     const aPort = (q('#viewport rect.port[data-endpoint]') as unknown as Element).getAttribute('data-ref') as string;
     const portItems = menuAt(aPort);
     const byCall = app.startConnection('device:muc-rtr');
-    check('in Analyze a right-click starts no connection: a device’s menu holds Trace path to…, Device view… and Export device configuration… only, a port has none', devItems.join('|') === 'Trace path to…|Device view…|Export device configuration…' && !portItems.length && !byCall && !app.connecting && /exit Analyze first/.test(q('#toast')!.textContent || ''), `${devItems.join('|')} ${portItems.join('|')} ${q('#toast')!.textContent}`);
+    check('in Analyze a right-click starts no connection: a device’s menu holds Turn off, Trace path to…, Device view… and Export device configuration… only, a port has none', devItems.join('|') === 'Turn off|Trace path to…|Device view…|Export device configuration…' && !portItems.length && !byCall && !app.connecting && /exit Analyze first/.test(q('#toast')!.textContent || ''), `${devItems.join('|')} ${portItems.join('|')} ${q('#toast')!.textContent}`);
     await app.exitWorkspace();
     const node = q('#viewport g[data-ref="device:muc-rtr"]') as unknown as Element;
     const nr = node.getBoundingClientRect();

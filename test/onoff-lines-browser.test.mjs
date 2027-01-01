@@ -59,6 +59,17 @@ for (const theme of ['light', 'dark']) {
       await page.mouse('mouseReleased', at.x, at.y, 'left');
       await page.settle(200);
       assert.deepEqual(await off(), ['interconnect:pw'], 'a click on the line');
+      // the right-click menu turns it on again, and holds nothing that edits
+      await page.mouse('mousePressed', at.x, at.y, 'right');
+      await page.mouse('mouseReleased', at.x, at.y, 'right');
+      await page.settle(100);
+      const menu = () => page.eval(`Array.from(document.querySelectorAll('#cable-menu [role="menuitem"]')).map((b) => b.textContent)`);
+      assert.deepEqual(await menu(), ['Turn on']);
+      await page.key('Enter');
+      await page.settle(150);
+      assert.deepEqual([await off(), await menu()], [[], []]);
+      assert.equal(await page.eval(`netatlas.toggleSelectionOff()`), true);
+      assert.deepEqual(await off(), ['interconnect:pw'], 'Space turns it off');
       // Space on the selection puts it back; the ring and Enter switch the bus
       assert.equal(await page.eval(`netatlas.selectionSwitchable() && netatlas.toggleSelectionOff()`), true);
       assert.deepEqual(await off(), []);
@@ -71,6 +82,12 @@ for (const theme of ['light', 'dark']) {
       assert.deepEqual(await off(), ['interconnect:trig']);
       assert.equal(await page.eval(`getComputedStyle(document.querySelector('#canvas g.ic.bus[data-ref="interconnect:trig"] .ic-bar')).strokeDasharray.replace(/px/g, '')`), '2, 6', 'the bar of a bus too');
       assert.match(await text('#onoff-sentence'), /signals lost for 2 devices/);
+      // Shift+F10 on the ring opens the same menu
+      await page.key('F10', 'F10', 121, 8);
+      await page.settle(80);
+      assert.deepEqual(await menu(), ['Turn on']);
+      await page.key('Escape', 'Escape', 27);
+      assert.deepEqual([await menu(), await page.eval('document.activeElement.id')], [[], 'canvas']);
       // the weak spot turns it on again
       const row = `[data-weak-row="interconnect:trig"]`;
       assert.match(await text(row), /^Signal line trig data or a signal lost for 2 devices/);
