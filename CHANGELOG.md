@@ -34,6 +34,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * Trace path takes an optional source port (TCP and UDP): a rule by source port
   is then decided, on the way there and back, also through a source NAT and a
   port forward.
+* **Send network packets** has an optional source port (TCP and UDP), and Trace
+  path hands its source port over.
 * Rule import: **Use the row order of the file** takes the file's order with
   the ticked rows; the review shows which rules move and which pairs may then
   decide the same traffic differently.
@@ -61,6 +63,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   tunnel whose two ends write settings that can't agree no longer comes up. With a
   NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
   4500, no longer ESP.
+
+* **Two sites may use the same private DHCP range.** DHCP ranges, reservations and
+  static addresses are compared only where they can meet: in a segment the scope
+  serves, relays included. When the segment can't be told, it is a warning
+  instead of an error. The duplicate-address warning no longer fires between
+  parts of the model that nothing connects.
 
 ### Removed
 

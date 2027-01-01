@@ -602,8 +602,14 @@ it.
 * **At most six tunnels of other devices are drawn around a tunnel.** A deeper
   one, and one whose `over` doesn't say which end is on which side, is drawn
   between its own devices.
-* **Two DHCP scopes may not overlap**, also not in separate networks behind NAT:
-  each needs its own private range.
+* **Addresses across sites.** DHCP ranges and static addresses are compared per
+  segment. The Addressing view, the design report and the duplicate-address
+  warning still call one address used twice in one connected part of the model a
+  conflict, also behind different NATs. Two `networks:` entries with the same
+  prefix list the same members (membership is by address, not by site): a
+  warning and a "same prefix" overlap remain, and with different VLANs no VLAN
+  is derived. A PPPoE server's pool is still compared with every static address
+  of the model.
 * **A `remote_access` `pool` starts no client sessions:** model each client with
   its own tunnel interface.
 * **A router's or Layer 3 switch's policy filters what it routes**, not
@@ -1079,7 +1085,7 @@ and device actions) from the user.
   change of a switch's VLANs or snooping needs the simulation started again
   (the model is locked meanwhile).
 * **Send test.** A series plays at the animation's pace; the source port is
-  always an ephemeral one; a directed broadcast must name a subnet of the
+  an ephemeral one unless you give one; a directed broadcast must name a subnet of the
   model; Stop ends a series but not the messages on their way. At most 50
   finished events are kept.
 
