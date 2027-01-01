@@ -33,7 +33,7 @@ import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
 import { checkPppoe, readPppoeClient } from './pppoe';
-import { isLinkLocal, segmentOf, separateParts } from '../analysis/scope';
+import { architectureParts, isLinkLocal, joined, segmentOf } from '../analysis/scope';
 import { checkReferences, readAntenna, readDate, readSignalRole } from './gnss';
 import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
@@ -111,19 +111,78 @@ interface AddrWritten {
  * (An anycast gateway: every device has the address, and says so.)
  */
 function checkTwins(c: Ctx, model: Model, uses: Map<string, AddrWritten[]>): void {
-  const apart = (a: AddrWritten, b: AddrWritten): boolean => {
-    if (separateParts(model, a.device, b.device)) return true;
-    if (!a.linkLocal && a.vrf === b.vrf) return false;
-    const x = segmentOf(model, a.device, a.iface);
-    return !!x && !x.has(b.device + ':' + b.iface) && !!segmentOf(model, b.device, b.iface);
+  const parts = architectureParts(model);
+  const segments = new Map<string, Set<string> | null>();
+  const segment = (u: AddrWritten): Set<string> | null => {
+    const k = u.device + ':' + u.iface;
+    let s = segments.get(k);
+    if (s === undefined) segments.set(k, (s = segmentOf(model, u.device, u.iface)));
+    return s;
   };
+  // (each address's earlier uses are looked up by what could make them meet, never compared pair by pair: a file
+  // may write one address on thousands of interfaces)
   uses.forEach((list) => {
-    for (let k = 1; k < list.length; k++) {
+    if (list.length < 2) return;
+    // the first use in each bucket, per part ('*': any part), and the first that is no anycast gateway
+    const first = new Map<string, { any: number; plain: number }>();
+    const put = (bucket: string, part: string, k: number): void => {
+      for (const key of [bucket + '|' + part, bucket + '|*']) {
+        const e = first.get(key) || first.set(key, { any: Infinity, plain: Infinity }).get(key)!;
+        e.any = Math.min(e.any, k);
+        if (!list[k].anycast) e.plain = Math.min(e.plain, k);
+      }
+    };
+    const partOf = (u: AddrWritten): string => (joined(model, u.device) ? String(parts.get(u.device)) : 'loose');
+    const find = (u: AddrWritten, bucket: string): number => {
+      // (a device joined to nothing may be anywhere)
+      const mine = partOf(u);
+      let best = Infinity;
+      for (const part of mine === 'loose' ? ['*'] : [mine, 'loose']) {
+        const e = first.get(bucket + '|' + part);
+        if (e) best = Math.min(best, u.anycast ? e.plain : e.any);
+      }
+      return best;
+    };
+    /** interface → the segment of an earlier use that reaches it */
+    const reached = new Map<string, number>();
+    let seen = 0;
+    const takeSegments = (upTo: number): void => {
+      for (; seen < upTo; seen++) {
+        const o = list[seen];
+        const part = partOf(o);
+        const known = reached.get(o.device + ':' + o.iface);
+        if (known !== undefined) {
+          put('segment ' + known, part, seen);
+          continue;
+        }
+        const s = segment(o);
+        if (!s) {
+          put('unknown', part, seen);
+          continue;
+        }
+        put('segment ' + seen, part, seen);
+        for (const m of s) if (!reached.has(m)) reached.set(m, seen);
+      }
+    };
+    for (let k = 0; k < list.length; k++) {
       const u = list[k];
-      const other = list.slice(0, k).find((o) => !(u.anycast && o.anycast) && !apart(o, u));
-      if (!other) continue;
-      const silent = u.anycast ? other.where : u.where;
-      c.warn(u.node, u.path, `address ${u.address} is also assigned to ${other.where}${u.anycast || other.anycast ? `, and ${silent} doesn't say that it is an anycast gateway (anycast: true)` : ''}`);
+      if (k) {
+        let at = u.linkLocal ? Infinity : find(u, 'vrf ' + u.vrf);
+        if (at === Infinity) {
+          // another VRF, or link-local: they meet on one segment, or where a segment is not known
+          takeSegments(k);
+          const own = segment(u);
+          const seg = reached.get(u.device + ':' + u.iface);
+          at = own ? Math.min(find(u, 'unknown'), seg === undefined ? Infinity : find(u, 'segment ' + seg)) : find(u, 'all');
+        }
+        if (at !== Infinity) {
+          const other = list[at];
+          const silent = u.anycast ? other.where : u.where;
+          c.warn(u.node, u.path, `address ${u.address} is also assigned to ${other.where}${u.anycast || other.anycast ? `, and ${silent} doesn't say that it is an anycast gateway (anycast: true)` : ''}`);
+        }
+      }
+      put('vrf ' + u.vrf, partOf(u), k);
+      put('all', partOf(u), k);
     }
   });
 }

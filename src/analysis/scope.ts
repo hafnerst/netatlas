@@ -124,19 +124,29 @@ export function architectureParts(model: Model): Map<string, number> {
     if (h) join(d.id, h.id);
   }
   const roots = Array.from(new Set(model.devices.map((d) => find(d.id)))).sort(cmp);
+  const index = new Map(roots.map((r, k) => [r, k] as [string, number]));
   const out = new Map<string, number>();
-  for (const d of model.devices) out.set(d.id, roots.indexOf(find(d.id)));
+  for (const d of model.devices) out.set(d.id, index.get(find(d.id)) as number);
   partCache.set(model, out);
   return out;
 }
 
+const joinedCache = new WeakMap<Model, Set<string>>();
+
 /** Is a device joined to anything at all (a cable, a relation, a host or guest)? */
 export function joined(model: Model, device: string): boolean {
-  if (model.links.some((l) => l.a.device === device || l.b.device === device)) return true;
-  if (model.relations.some((r) => relationDevices(r).indexOf(device) >= 0)) return true;
-  const d = model.index.devices.get(device);
-  if (d && isGuest(d) && hostOf(model, d)) return true;
-  return model.devices.some((g) => g.host === device);
+  let all = joinedCache.get(model);
+  if (!all) {
+    const set = new Set<string>();
+    for (const l of model.links) set.add(l.a.device).add(l.b.device);
+    for (const r of model.relations) for (const d of relationDevices(r)) set.add(d);
+    for (const d of model.devices) {
+      if (isGuest(d) && hostOf(model, d)) set.add(d.id);
+      if (d.host !== undefined) set.add(d.host);
+    }
+    joinedCache.set(model, (all = set));
+  }
+  return all.has(device);
 }
 
 /** Is an address link-local (IPv6 fe80::/10, IPv4 169.254.0.0/16)? */

@@ -178,3 +178,29 @@ test('a relay is not served by another site’s server at the same address', () 
   assert.deepEqual(r.errors, []);
   assert.deepEqual(unserved(r.model), ['pcb:eth0']);
 });
+
+/** CPU seconds of loading, for files at the format's limits. */
+function loadSeconds(text) {
+  const before = process.cpuUsage();
+  const r = validate.loadModel(text);
+  const used = process.cpuUsage(before);
+  return { r, seconds: (used.user + used.system) / 1e6 };
+}
+
+/** Routers of 64 interfaces each, cabled in pairs: `n` interfaces in all. */
+function routers(n, iface) {
+  const count = n / 64;
+  let devices = '';
+  let links = '';
+  for (let d = 0; d < count; d++) devices += `  - id: h${d}\n    type: router\n    interfaces: [${Array.from({ length: 64 }, (_, i) => iface(d, i)).join(', ')}]\n`;
+  for (let d = 0; d + 1 < count; d += 2) for (let i = 0; i < 64; i++) links += `  - {id: m${d}x${i}, a: "h${d}:p${i}", b: "h${d + 1}:p${i}"}\n`;
+  return { devices, links };
+}
+
+test('one address on thousands of interfaces loads quickly', () => {
+  // (the earlier pairwise comparison took over 100 s here)
+  const x = routers(5120, (d, i) => `{id: p${i}, vrf: v${d}x${i}, ip: 10.0.0.1/24}`);
+  const { r, seconds } = loadSeconds(`netatlas: 1\ndevices:\n${x.devices}links:\n${x.links}`);
+  assert.deepEqual(r.errors, []);
+  assert.ok(seconds < 15, `${seconds} s`);
+});
