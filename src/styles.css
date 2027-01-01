@@ -2323,6 +2323,8 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 /* Analyze, the one view: what is off (dashed red), what is lost besides (solid red outline, heavier), the new way of a rerouted path (the accent, solid); text is never faded */
 .has-an-marks .an-off .dev-box, .has-an-marks .an-off .net-box { stroke: var(--error) !important; stroke-width: 3.5 !important; stroke-dasharray: 2 4 !important; stroke-linecap: round; }
 .has-an-marks .an-off .cable-line, .has-an-marks .an-off .rel-line, .has-an-marks .an-off .tube-outer { stroke: var(--error) !important; stroke-width: 4 !important; stroke-dasharray: 2 6 !important; stroke-linecap: round; }
+.has-an-marks .an-off:is(.ic) :is(.ic-line, .ic-bar) { stroke: var(--error) !important; stroke-width: 4 !important; stroke-dasharray: 2 6 !important; stroke-linecap: round; }
+.has-an-marks text.ic-label.an-off, .has-an-marks text.an-off { text-decoration: line-through; }
 .has-an-marks .an-lost .dev-box { stroke: var(--error) !important; stroke-width: 4 !important; stroke-dasharray: none !important; }
 .has-an-marks .an-new .dev-box, .has-an-marks .an-new .cable-line, .has-an-marks .an-new .rel-line { stroke: var(--accent) !important; stroke-width: 4 !important; stroke-dasharray: none !important; }
 .has-an-marks .an-off :is(text, tspan) { text-decoration: line-through; }

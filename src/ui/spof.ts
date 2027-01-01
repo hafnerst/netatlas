@@ -97,14 +97,14 @@ export function spofRows(model: Model, list: Spof[], service: Map<string, DepCha
     };
   };
   const rows: SpofRow[] = list.map((s, i) => {
-    const devicesCut = s.isolated.reduce((n, g) => n + g.length, 0) + s.guests.length + s.powerless.length;
+    const devicesCut = s.isolated.reduce((n, g) => n + g.length, 0) + s.guests.length + s.powerless.length + s.wires.length;
     const cuts = s.isolated.map((g) => g.join(', ')).join('; ');
     return {
       ref: s.ref,
       // the Type column says what it is: a cable by its id alone (not "cable l-1"); a virtual switch with why it is one
       element: elementText(model, s),
       type: TYPE[s.kind],
-      cuts: [cuts, s.guests.length ? 'guests: ' + s.guests.join(', ') : '', s.powerless.length ? 'without power: ' + s.powerless.join(', ') : ''].filter((x) => x).join('; '),
+      cuts: [cuts, s.guests.length ? 'guests: ' + s.guests.join(', ') : '', s.powerless.length ? 'without power: ' + s.powerless.join(', ') : '', s.wires.length ? 'without data or a signal: ' + s.wires.join(', ') : ''].filter((x) => x).join('; '),
       relations: s.relations.join(', '),
       devicesCut,
       relationsDown: s.relations.length,
