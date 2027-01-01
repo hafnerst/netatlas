@@ -52,7 +52,8 @@ import { networkMembers, subinterfaceParent } from '../model/derive';
 import { clusterMembers, hostOf, isGuest, portGroupAttachments, portGroupOf, uplinkPorts, vethNetwork, vnicHost, vnicPortGroup, vswitchRef, isVm } from '../model/virtual';
 import { prefixText } from './ipmath';
 import { RoutingCtx, connectedOf, resolveEntry, routeRef, routeText, staticEntry } from './routing';
-import { powerlessUnder, referenceInterconnects } from './reference';
+import { powerlessUnder } from './reference';
+import { wireLosses } from './wire-loss';
 import { StaticRouteVerdict, blackholedRoutes, selectedFor } from './static-route';
 import { portsOf, tunnelRelation } from './trace';
 import { capabilities } from '../model/capabilities';
@@ -539,6 +540,8 @@ export interface Spof {
   guests: string[];
   /** devices that go down with their power, sorted */
   powerless: string[];
+  /** devices that no longer get data or a signal over the non-IP side from a device that is still on, sorted (wire-loss.ts) */
+  wires: string[];
   /** the paths lost between devices that stay up (ordered pairs, there and back; of at most SPOF_PAIRS) */
   paths: number;
   /** the services lost for devices that stay up and connected (empty when they are not asked for) */
@@ -635,8 +638,8 @@ export interface SpofCandidate {
  * The candidates the single-point analysis evaluates: every cable, every
  * device, every LAG (its member cables at once), and for virtualization the
  * virtual switches whose uplinks are one port or all go to one device, and
- * the passthrough ports, and the interconnects a clock's stated reference or a
- * position hangs on (an antenna's cable, its power line). Nothing else is a candidate (a relation, an
+ * the passthrough ports, and every interconnect (a data or signal line, a
+ * bus, a power line). Nothing else is a candidate (a relation, an
  * interface alone, a combination: those are what-if conditions).
  */
 export function spofCandidates(model: Model): SpofCandidate[] {
@@ -658,7 +661,7 @@ export function spofCandidates(model: Model): SpofCandidate[] {
     }
   }
   cands.push(...virtualCandidates(model));
-  for (const id of referenceInterconnects(model)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
+  for (const id of model.interconnects.map((x) => x.id).sort(cmp)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
   // a failure domain: its members together (one that holds a single thing is that thing's own row)
   for (const d of model.failureDomains) {
     const fail = domainRefs(model, d);
@@ -712,13 +715,14 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
       .sort(cmp);
     const paths = count ? lostPaths(model, res, after) : 0;
     const powerless = Array.from(res.powerless.keys()).sort(cmp);
+    const wires = wireLosses(model, res.ctx.lost || {}).cut;
     // (a device that is cut off or down with its host is named as that: it is not listed once more for each service)
     const cut = new Set(guests.concat(...isolated));
     const lost = count && services
       ? services(res).map((s) => ({ kind: s.kind, devices: s.devices.filter((d) => !cut.has(d)) })).filter((s) => s.devices.length)
       : [];
-    if (isolated.length || relations.length || guests.length || powerless.length || paths || lost.length) {
-      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, powerless, paths, services: lost };
+    if (isolated.length || relations.length || guests.length || powerless.length || wires.length || paths || lost.length) {
+      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, powerless, wires, paths, services: lost };
       if (c.note !== undefined) s.note = c.note;
       return s;
     }
@@ -769,9 +773,9 @@ function baseComponents(model: Model): string[][] {
   return b;
 }
 
-/** A single point's structural impact: devices cut off (guests that go down and devices that lose their power included) plus relations that go down. */
+/** A single point's structural impact: devices cut off (guests that go down and devices that lose their power included), relations that go down, and devices that lose data or a signal. */
 export function structuralWeight(s: Spof): number {
-  return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length + s.powerless.length;
+  return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length + s.powerless.length + s.wires.length;
 }
 
 const KIND_RANK: { [k in Spof['kind']]: number } = { domain: 0, device: 1, lag: 2, vswitch: 3, passthrough: 4, cable: 5, interconnect: 6 };

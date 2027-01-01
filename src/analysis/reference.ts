@@ -278,7 +278,7 @@ function cutText(ic: string, key: string, loss: ReferenceLoss): string | null {
 
 // ------------------------------------------------------------------ signals
 
-interface Feeds {
+export interface Feeds {
   /** the outputs that feed the port, in the order they are met */
   outputs: Array<{ device: string; port: string }>;
   /** why others do not feed it */
@@ -288,7 +288,7 @@ interface Feeds {
 }
 
 /** The outputs whose signal or data reaches a port: over its interconnect, and on through boxes that pass it on (`opaque_transit`). */
-function feedsOf(model: Model, key: string, loss: ReferenceLoss): Feeds {
+export function feedsOf(model: Model, key: string, loss: ReferenceLoss): Feeds {
   return kept(model, loss, 'feeds|' + key, () => {
     const out: Feeds = { outputs: [], broken: [], refs: [] };
     const refs = new Set<string>();

@@ -90,6 +90,11 @@ export function technologyText(ic: Pick<Interconnect, 'technology'>): string {
   return ic.technology.version ? `${ic.technology.name} ${ic.technology.version}` : ic.technology.name;
 }
 
+/** What an interconnect is called in a sentence or a list: "power line", "signal line", "data line", "data bus". */
+export function lineKind(ic: Pick<Interconnect, 'class' | 'topology'>): string {
+  return `${ic.class} ${ic.class === 'data' && ic.topology === 'shared' ? 'bus' : 'line'}`;
+}
+
 /** The conversion between two interconnects a transit joins, "USB → GPIB" ('' when they share a technology). */
 export function conversionText(from: Pick<Interconnect, 'technology'>, to: Pick<Interconnect, 'technology'>): string {
   return from.technology.name.toLowerCase() === to.technology.name.toLowerCase() ? '' : `${from.technology.name} → ${to.technology.name}`;
