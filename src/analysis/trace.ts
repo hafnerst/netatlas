@@ -2584,7 +2584,18 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
     const no = r && tunnelRefusal(model, r, device, farDevice);
     if (r && no) return { stop: { reason: 'down', detail: `the tunnel ${r.id} does not come up: ${no.text}` } };
   }
-  if (!anyFilter(model) && !anyNat(model)) return {};
+  // (the innermost layer with a session of its own: its first packet, in what carries it, is the first the policies see)
+  const own = rels.find((r) => !!r && relationProfile(model, r).behaviour === 'session');
+  // what a layer inside needs, whatever its outermost packets met: the way of this direction, and of both where it has a session
+  const stray = (natt: boolean): string | null => {
+    if (layers.length < 2) return null;
+    const back = own && own !== rels[rels.length - 1] ? tunnelAt(model, rels[0] as Relation, farDevice) : undefined;
+    return strayLayer(w, device, t, farDevice, layers, natt) || (own && back ? strayLayer(w, farDevice, back, device, layers, natt, own.id) : null);
+  };
+  if (!anyFilter(model) && !anyNat(model)) {
+    const no = stray(false);
+    return no ? { stop: { reason: 'down', detail: no } } : {};
+  }
   const key = [device, t.id, farDevice].concat(w.inside, layers.map((l) => l.relation || '')).join('\n');
   const known = w.openings && w.openings.get(key);
   if (known) return known;
@@ -2658,8 +2669,6 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
     }
     res.by = undefined;
   }
-  // (the innermost layer with a session of its own: its first packet, in what carries it, is the first the policies see)
-  const own = rels.find((r) => !!r && relationProfile(model, r).behaviour === 'session');
   if (own && !res.stop) {
     const natt = res.natt;
     const opened = exchange(own, (from, ti) => (natt ? NATT_FLOW : outerFlow(model, from, from === device ? farDevice : device, ti, layers, w.dest.version)), true, natt);
@@ -2669,9 +2678,35 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       if (hello) res.every = hello.seconds * 1000;
     }
   }
+  const no = res.stop ? null : stray(!!res.natt);
+  if (no) res.stop = { reason: 'down', detail: no };
   if (!w.openings) w.openings = new Map();
   w.openings.set(key, res);
   return res;
+}
+
+/**
+ * A layer inside a tunnel that `from` sends to an address `to` does not have: a NAT translates the outermost packets only, and
+ * what WireGuard, OpenVPN, L2TP or an ESP carry arrives with the addresses it was sent with. (A GRE between the ends of the
+ * IPsec that carries it follows that one's addresses, as ESP in transport mode does.) Null: every layer arrives at an address
+ * of `to`, or an address of `to` is known only at runtime.
+ */
+function strayLayer(w: Walk, from: string, ti: Interface, to: string, layers: EncapLayer[], natt: boolean, only?: string): string | null {
+  const { model } = w;
+  const top = outerEnds(model, from, ti, layers);
+  const far = model.index.devices.get(to);
+  if (!top || !far) return null;
+  const leased = deviceInterfaces(far).some((i) => runtimeIpv4(i) || autoIpv6(i.ipv6));
+  for (let k = 0; k < layers.length - 1; k++) {
+    const id = layers[k].relation;
+    const e = outerEnds(model, from, ti, layers.slice(0, k + 1));
+    if (!e || id === undefined || (only !== undefined && id !== only)) continue;
+    if (natt && compareAddr(e.dest, top.dest) === 0 && (!e.src || !top.src || compareAddr(e.src, top.src) === 0)) continue;
+    const held = endHolders(model, e.dest, {});
+    if (held.some((h) => h.device === to) || (!held.length && leased)) continue;
+    return `the tunnel ${id} does not come up: ${from} sends its packets inside ${layers[layers.length - 1].relation} to ${formatAddr(e.dest)}, which is no address of ${to}${anyNat(model) ? ' (a NAT translates only the outermost packets)' : ''}`;
+  }
+  return null;
 }
 
 /**

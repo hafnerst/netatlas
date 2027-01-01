@@ -101,6 +101,9 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       const wait = /the tunnel (\S+) does not come up: (\S+) and (\S+) both wait for the other/.exec(e.detail);
       const rel = wait ? model.index.relations.get(wait[1]) : undefined;
       if (wait && rel) return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + wait[2], respondField(model, rel, wait[2], wait[3]) || undefined);
+      const stray = /the tunnel (\S+) does not come up: (\S+) sends its packets inside (\S+) to (\S+), which is no address of ([^\s(]+)/.exec(e.detail);
+      const end = stray ? (model.index.relations.get(stray[1]) || { endpoints: [] }).endpoints.find((x) => x.device === stray[2]) : undefined;
+      if (stray && end) return r(`Write an address of ${stray[5]} itself as the tunnel’s destination at ${stray[2]}: ${stray[3]} carries the packets there unchanged`, end.iface !== undefined ? `iface:${end.device}:${end.iface}` : 'device:' + end.device, 'destination');
       const off = /the tunnel (\S+) does not come up: /.exec(e.detail);
       const tun = off ? model.index.relations.get(off[1]) : undefined;
       for (const far of tun ? relationDevices(tun) : []) {
