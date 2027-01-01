@@ -23,6 +23,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * **Failure domains have a switch.** On / off lists the model's failure domains
   (a rack, a room, shared power) at the top; one switch turns all members of a
   domain off or on.
+* **Weak spots name the services they take away** ("Name resolution lost for 3
+  devices"), in Analyze and in the design report. A device whose loss only takes
+  the last provider of a service away is listed now. Each failure domain is
+  tried as one loss: two name servers in one rack are a weak spot when the rack
+  is a domain.
+* **Compare with model** and `npm run diff` list the weak spots that appear or
+  disappear, with what the loss of each takes down. The window counts them
+  while the rest can be read.
 * Trace path takes an optional source port (TCP and UDP): a rule by source port
   is then decided, on the way there and back, also through a source NAT and a
   port forward.
