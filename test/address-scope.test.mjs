@@ -165,3 +165,16 @@ links:
 `);
   assert.deepEqual(about(vrfs.warnings), []);
 });
+
+test('a relay is not served by another site’s server at the same address', () => {
+  const { runChecks } = load('analysis/checks.js');
+  const unserved = (m) => runChecks(m).filter((f) => f.check === 'dhcp-no-server').map((f) => f.message.split(' ')[0]).sort();
+  assert.deepEqual(unserved(run(model([relayed('a'), relayed('b')])).model), []);
+  // site b has the same relay, but its server runs no DHCP
+  const without = relayed('b');
+  without.devices = without.devices.replace(/^    services: \{dhcp.*\n/m, '');
+  without.network = '';
+  const r = run(model([relayed('a'), without]));
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(unserved(r.model), ['pcb:eth0']);
+});

@@ -24,7 +24,9 @@
  *
  * Pure and deterministic; cached per model.
  */
-import { Model, relationDevices } from '../model/types';
+import { Model, deviceInterfaces, relationDevices } from '../model/types';
+import { parsePrefix } from '../model/ip';
+import { formatAddr } from './ipmath';
 import { hostOf, isGuest } from '../model/virtual';
 import { L2State, l2Domain, netOf, portKey } from './net';
 import type { RoutingCtx } from './routing';
@@ -151,4 +153,32 @@ export function separateParts(model: Model, a: string, b: string): boolean {
   if (!joined(model, a) || !joined(model, b)) return false;
   const parts = architectureParts(model);
   return parts.get(a) !== parts.get(b);
+}
+
+/**
+ * The DHCP servers a relay's server address stands for, as device ids (empty:
+ * none). Two sites may give their servers the same address: the one on a
+ * segment with the relaying device wins, else every one the model does not
+ * draw apart from it. Validation (which addresses meet) and the consistency
+ * checks (is a client served) share this.
+ */
+export function relayResolver(model: Model): (relay: string, address: string) => string[] {
+  const servers = new Map<string, Array<{ dev: string; iface: string }>>();
+  for (const d of model.devices) {
+    if (!d.netServices || !d.netServices.dhcp) continue;
+    for (const i of deviceInterfaces(d)) {
+      for (const t of i.addresses) {
+        const p = parsePrefix(t, false);
+        if (!p || p.version !== 4) continue;
+        const k = formatAddr({ version: 4, bytes: p.bytes });
+        (servers.get(k) || servers.set(k, []).get(k)!).push({ dev: d.id, iface: i.id });
+      }
+    }
+  }
+  return (relay, address) => {
+    const all = servers.get(address) || [];
+    const near = all.filter((s) => Array.from(segmentOf(model, s.dev, s.iface) || []).some((m) => m.startsWith(relay + ':')));
+    const left = near.length ? near : all.filter((s) => !separateParts(model, relay, s.dev));
+    return Array.from(new Set(left.map((s) => s.dev)));
+  };
 }

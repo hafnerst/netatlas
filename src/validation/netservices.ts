@@ -15,7 +15,7 @@
  * interface's DHCP relay (`dhcp_relay:`).
  */
 import { formatAddr, inPrefix, networkOf, prefixText } from '../analysis/ipmath';
-import { segmentOf, separateParts } from '../analysis/scope';
+import { relayResolver, segmentOf, separateParts } from '../analysis/scope';
 import { ParamDef, parseValue } from '../analysis/sim/params';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { DEFAULT_LEASE, cmpAddr, derivedRecords, inRange, inZone, recordFqdn } from '../model/netservices';
@@ -319,26 +319,7 @@ export function checkAddressScopes(c: Ctx, model: Model, uses: ScopeUses): void 
     const a = parsePrefix(t, false);
     return !!a && a.version === p.version && inPrefix(p, { version: a.version, bytes: a.bytes });
   });
-  // the DHCP servers that have an address (a relay names one)
-  const servers = new Map<string, Array<{ dev: string; iface: string }>>();
-  for (const d of model.devices) {
-    if (!d.netServices || !d.netServices.dhcp) continue;
-    for (const i of deviceInterfaces(d)) {
-      for (const t of i.addresses) {
-        const p = parsePrefix(t, false);
-        if (!p || p.version !== 4) continue;
-        const k = formatAddr({ version: 4, bytes: p.bytes });
-        (servers.get(k) || servers.set(k, []).get(k)!).push({ dev: d.id, iface: i.id });
-      }
-    }
-  }
-  /** The servers a relay's address stands for: the one on a segment with the relay, else those in its part. */
-  const relayedTo = (relay: string, addr: string): string[] => {
-    const all = servers.get(addr) || [];
-    const near = all.filter((s) => Array.from(segment(s.dev, s.iface) || []).some((m) => m.startsWith(relay + ':')));
-    const left = near.length ? near : all.filter((s) => !separateParts(model, relay, s.dev));
-    return Array.from(new Set(left.map((s) => s.dev)));
-  };
+  const relayedTo = relayResolver(model);
   const relays: Array<{ dev: string; i: Interface; to: string[] }> = [];
   for (const d of model.devices) {
     for (const i of deviceInterfaces(d)) {
