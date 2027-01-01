@@ -204,3 +204,20 @@ test('one address on thousands of interfaces loads quickly', () => {
   assert.deepEqual(r.errors, []);
   assert.ok(seconds < 15, `${seconds} s`);
 });
+
+test('many scopes against many static addresses load quickly', () => {
+  // (9216 addresses in every range, none on a scope's segment; the earlier scan of all of them per scope grew with the product)
+  const x = routers(9216, (d, i) => `{id: p${i}, vrf: v${i}, ip: 10.0.${1 + (d % 200)}.${i + 1}/16}`);
+  let servers = '';
+  let networks = '';
+  let cables = '';
+  for (let s = 0; s < 500; s++) {
+    servers += `  - {id: s${s}, type: server, interfaces: [{id: e0, ip: 10.0.0.1/16}], services: {dhcp: {scopes: [{network: n${s}, range: ${s % 2 ? '10.0.101.0-10.0.200.200' : '10.0.1.0-10.0.100.200'}, gateway: 10.0.0.2, dns: 10.0.0.2}]}}}\n`;
+    networks += `  - {id: n${s}, cidr: 10.0.0.0/16}\n`;
+  }
+  for (let s = 0; s < 500; s += 2) cables += `  - {id: c${s}, a: "s${s}:e0", b: "s${s + 1}:e0"}\n`;
+  const { r, seconds } = loadSeconds(`netatlas: 1\ndevices:\n${servers}${x.devices}networks:\n${networks}links:\n${cables}${x.links}`);
+  // (no error: every pair was gone through, none was cut short by the limit on reported problems)
+  assert.deepEqual(r.errors, []);
+  assert.ok(seconds < 30, `${seconds} s`);
+});
