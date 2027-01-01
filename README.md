@@ -373,7 +373,7 @@ model and never sends anything.
 ![The one Analyze view in the dark theme: the switches of every device and cable on the left with one cable off, the diagram with what is lost marked, and on the right what breaks and how long until the network notices, with two static routes that never notice](docs/img/readme-analyze.png)
 
 *Analyze on `enterprise-campus.yaml` with the cable between core and
-distribution turned off. Four devices are lost. The ports notice at once. The
+distribution turned off. Seven devices are lost. The ports notice at once. The
 access points' static default routes behind the switch never notice, so their
 traffic is lost until someone fixes it. The weak spots follow below; Addressing
 is folded to one line at the bottom.*
