@@ -3737,6 +3737,22 @@ devices:
   analysis and in the simulation. `management.interface` alone does not: the
   routes decide (but see the management interfaces of an IDS/IPS and a Security
   gateway).
+* **Management access** is decided the same way in Trace path and in the
+  simulation, for SSH (on its `ssh_port`), Telnet, HTTP, HTTPS and SNMP:
+
+  | The settings say | A request to the port |
+  |---|---|
+  | the service is on | is answered |
+  | the service is off | is refused, also when a relation uses the port |
+  | nothing about the service | undecided: the device's own default decides. A relation the device serves on that port, or a monitoring server that lists the device, says that it is used, and it is answered. The simulation takes what stays undecided as closed and says why |
+  | `allowed_networks` | is refused when its source, as it arrives after NAT, is in none of them. They limit both families: a list of IPv4 networks refuses every IPv6 source. In the simulation a login gets a reset, an SNMP query no answer |
+  | a VRF for the service | is refused at an address in another VRF |
+  | an interface for the service | is undecided at another interface's address, unless a relation uses the port |
+
+  An IDS/IPS and a Security gateway answer at their management interfaces only.
+  The device's `input` or `control-plane` rules come first and are a condition of
+  their own. Where another service of the device listens on the port, that
+  service answers. No login, user or community is checked.
 * **Trap receivers** are hosts, or rows `{host, version, user}`; a list of plain
   hosts stays one. The `user` is one of `snmp.v3_users`, a v3 user's `view` one
   of `snmp.views`: a name that is not there is an error.
@@ -3772,18 +3788,18 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `system.location` | device | every class | text (line) | Where the device is (also SNMP sysLocation) | `Building A, rack 3` | configuration only |
 | `management.banner_pre_login` | device | every class | banner | The text shown before a user logs in (a legal notice) | `"Authorized access only."` | configuration only |
 | `management.banner_post_login` | device | every class | banner | The text shown after a user has logged in (message of the day) | `"Changes need a ticket."` | configuration only |
-| `management.ssh` | device | every class | bool | Whether the device accepts SSH logins | `true` | configuration only |
+| `management.ssh` | device | every class | bool | Whether the device accepts SSH logins | `true` | yes |
 | `management.ssh_version` | device | every class | 2 / 1-2 | The SSH protocol versions it accepts (2 only, or 1 and 2) | `"2"` | configuration only |
 | `management.ssh_timeout` | device | every class | 1–3600 s | How long an SSH login may take before the device drops it (seconds) | `60` | configuration only |
 | `management.ssh_password_login` | device | every class | bool | Whether SSH accepts passwords (off: SSH keys only) | `false` | configuration only |
-| `management.ssh_port` | device | every class | 1–65535 | The TCP port SSH answers on (not stated: 22) | `22` | configuration only |
-| `management.telnet` | device | every class | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | configuration only |
-| `management.http` | device | every class | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | configuration only |
-| `management.https` | device | every class | bool | Whether its web interface answers on HTTPS | `true` | configuration only |
-| `management.vrf` | device | every class | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | configuration only |
-| `management.interface` | device | every class | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | configuration only |
-| `management.sources` | device | every class | rows: service, interface, vrf | The services that use another interface or VRF than the management interface and VRF | `[{service: syslog, interface: Loopback0}]` | configuration only |
-| `management.allowed_networks` | device | every class | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | configuration only |
+| `management.ssh_port` | device | every class | 1–65535 | The TCP port SSH answers on (not stated: 22) | `22` | yes |
+| `management.telnet` | device | every class | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | yes |
+| `management.http` | device | every class | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | yes |
+| `management.https` | device | every class | bool | Whether its web interface answers on HTTPS | `true` | yes |
+| `management.vrf` | device | every class | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | yes |
+| `management.interface` | device | every class | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | yes |
+| `management.sources` | device | every class | rows: service, interface, vrf | The services that use another interface or VRF than the management interface and VRF | `[{service: syslog, interface: Loopback0}]` | yes |
+| `management.allowed_networks` | device | every class | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | yes |
 | `management.console_timeout` | device | every class | 0–1440 min | Idle minutes before a console session is closed (0: never) | `10` | configuration only |
 | `management.vty_timeout` | device | every class | 0–1440 min | Idle minutes before an SSH or Telnet session is closed (0: never) | `10` | configuration only |
 | `management.session_limit` | device | every class | 1–64 | The most management sessions at the same time | `4` | configuration only |
@@ -3831,12 +3847,12 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `logging.sflow_sample_rate` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 256–16777216 | One packet in this many is sampled | `16384` | configuration only |
 | `logging.sflow_interval` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 1–3600 s | How often it sends the counters of its ports (seconds) | `20` | configuration only |
 | `logging.sflow_port` | interface | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether the port’s traffic is sampled (not stated: as the device) | `false` | configuration only |
-| `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | configuration only |
+| `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | yes |
 | `snmp.version` | device | every class | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
 | `snmp.communities` | device | every class | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
 | `snmp.v3_users` | device | every class | rows: name, auth, auth_key (secret), priv, priv_key (secret), access, view | The v3 users, their authentication and privacy, with their keys as references | `[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]` | configuration only |
 | `snmp.views` | device | every class | rows: name, oid, mode | The parts of the SNMP tree a v3 user can be limited to; a view may have several rows | `[{name: interfaces, oid: 1.3.6.1.2.1.2, mode: include}]` | configuration only |
-| `snmp.allowed_networks` | device | every class | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | configuration only |
+| `snmp.allowed_networks` | device | every class | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | yes |
 | `snmp.trap_receivers` | device | every class | hosts, or rows: host, version, user | Where it sends its SNMP traps, each a host or a row | `[10.0.99.30, {host: 10.0.99.31, version: v3, user: monitor}]` | configuration only |
 | `discovery.lldp` | interface | every class | bool | Whether the port sends and receives LLDP (written on the device: every port’s) | `true` | configuration only |
 | `discovery.cdp` | interface | every class | bool | Whether the port sends and receives CDP (written on the device: every port’s) | `false` | configuration only |
@@ -5600,6 +5616,8 @@ README's limitations):
   also on the ports it passes requests on to; a protocol break on its
   transfer profiles' ports). A request of a
   relation to a port its `listening` leaves out is refused like any other.
+  A managed network device answers SSH, Telnet, HTTP(S) and SNMP as its
+  settings say (*Management access* in [Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles)).
 - **Firewalls** (routing ones) and devices with a policy: an enabled
   `policy:` decides each packet by its communication matrix (see
   *Rulesets*), keeping sessions when it is stateful: a reply passes when it

@@ -324,6 +324,7 @@ const MANUAL: Section[] = [
     notes: [
       'Every change on these cards and sheets is one undo step (`Ctrl+Z`). A sheet redraws after its own actions: reopen it after an Undo done elsewhere.',
       'Settings are *configuration only* unless the manual says that the path trace or the simulation acts on them: they are written to a device-configuration export and checked, not simulated. Each tab of the card says so once; the few settings the simulation uses are marked *simulated*.',
+      'Trace path and the simulation answer **SSH**, **Telnet**, **HTTP**, **HTTPS** and **SNMP** as the settings say: on or off, on the SSH port, in the management VRF, and only from the **Allowed management networks** (SNMP: **SNMP allowed networks**). A service that is not stated is neither open nor closed: Trace path says *not stated*, and **What to do** opens the setting. No login is checked.',
       '**Export → Device configuration (YAML)…** (or **Export device configuration…** in a device’s right-click menu) saves the selected device’s configuration as a YAML file of its own. A dialog first lists what blocks it and what the file leaves out.',
       'A setting per VLAN range (**Bridge priority per VLAN**) is shown, not edited, in the card; the model’s file holds it.',
     ],
