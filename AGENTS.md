@@ -302,6 +302,11 @@ policy, results, the support catalog) instead of writing parallel ones.
   view in a short window.
 * **Keys belong to the focused control.** A global `Space` or `Enter`
   shortcut (Analyze's toggle) skips a focused button, link, field or switch.
+* **The diagram's keyboard ring** (`ui/diagram-keys.ts`): a new kind of box
+  or line goes into `REACH` / `BOX`, or the keys can't reach it. What a click
+  does goes into `App.clickObject`, never into the pointer handler alone. A
+  focus that only passes through (`F6`) doesn't change what the next `Esc`
+  does.
 * **Live regions sit outside redrawn panes.** A live region inside a pane
   that is rebuilt is announced again on every redraw: keep it outside (as
   `#onoff-live`) and write it only when its text changes.
@@ -477,7 +482,9 @@ does. Write each rule once and import it on both sides:
   per-result extra behind an on-demand function cached per result
   (`blackholedUnder`), and time `singlePointsOfFailure` over the examples
   before and after. The page counts in slices (`WeakSpotsJob`), never all
-  at once.
+  at once. Its constructor works out every structural loss: pass
+  `structuralFirst` false where nothing is shown before the end. The words of
+  a weak spot come only from `analysis/weak-text.ts`.
 * **Reading the simulation's log** for "the network changed", count only
   control protocols, cables and route recomputations (`isChange` in
   `sim/failover-time.ts`): application and test traffic log state and route
@@ -494,6 +501,32 @@ does. Write each rule once and import it on both sides:
   `over` that none of the relation's devices ends is on the way, not a
   layer: `isForeignTunnel` (`model/underlay.ts`) is the one rule for the
   trace, the simulation, validation and the drawing.
+* **NAT and tunnels.** Whether IPsec goes on in UDP 4500 is decided only by
+  `natFound` (`analysis/nat-traversal.ts`). Ask `sentFlow` (`trace.ts`) or
+  `outerL4` (`sim/protocols.ts`) for a tunnel's transport, never
+  `tunnelOuter` alone, which doesn't know the NAT. A NAT translates the
+  outermost layer only: an inner tunnel's destination must be an address
+  the far end itself has (`strayLayer`).
+* **Management access** (SSH, Telnet, HTTP(S), SNMP at a device) is decided
+  only in `analysis/management-access.ts`, for Trace path and the
+  simulation. Not stated is neither on nor off. What counts as use of a
+  service includes the implied relations (`serviceRelations`). Compare a
+  change to what listens before and after in the simulation's sessions of
+  every example too, not only in Trace path.
+* **Power.** A new kind of supply goes into `powerNetOf` and `lineCut`
+  (`analysis/reference.ts`) only, as Power over Ethernet does
+  (`poeLines`, `model/poe.ts`). An engine change that can cut power calls
+  `onPower` once the state is whole.
+* **What a data or signal line takes along** comes only from `wireLosses`
+  (`analysis/wire-loss.ts`), and what can be switched in On / off only from
+  `switchable` (`analysis/onoff.ts`): the click, `Space`, the list and the
+  right-click menus ask it.
+* **One address at two places.** Whether two devices are in separate
+  architectures is `separateParts`, which servers a relay's address stands for
+  is `relayResolver` (both in `analysis/scope.ts`). Never match an address
+  across the whole model: two sites may use the same plan. `netOf(model)`,
+  and so `segmentOf`, is cached per model: call it in validation only when
+  the model is complete, or later analysis reads a stale network.
 * **A demand's packets** come only from `analysis/demand-service.ts`;
   `ruledDemand` says whether rules decide them. A routed stream is decided
   per exit in `copyPasses` (`sim/multicast.ts`): a new way for a stream to
@@ -543,7 +576,9 @@ Never pick one side of the bundle.
 * **Changing an example or fixture** in `examples/` or `test/examples/` can
   move its Default layout. Run `test/default-arrange.test.mjs`. Update the
   snapshot (`UPDATE_SNAPSHOTS=1`) only after checking that just the edited
-  example's entries changed.
+  example's entries changed. What an example promises (who reaches
+  whom, and what is blocked) is, for 15 of the public ones, in `test/example-communications.json`: a
+  changed verdict there is a changed promise, not a number to update.
 
 ## Verifying
 
@@ -604,11 +639,17 @@ Never pick one side of the bundle.
   noise on a shared machine hides a few percent.
 * A string in `src/` that reads like code to the bundle guard (`import x`,
   `interface X {`, also prose such as "the import is") fails
-  `build.test.mjs`: avoid those words in messages. A new model key or
+  `build.test.mjs`: avoid those words in messages and in the manual
+  (`ui/help.ts`). A new model key or
   device capability moves pins that only the full unit run shows
   (`derive.test`'s schema lists, FORMAT.md's capability matrix).
   `INVISIBLE` (`model/doc-tree.ts`) is a `/g` regex: use `search()` or
   `replace()`, never `test()`, which keeps state between calls.
+* A test that says "this makes no difference" on random input counts how many
+  cases really differ and asserts that there are some: a weak generator makes
+  it pass on nothing.
+* A timer in the simulation that waits for "what is left" compares with a
+  tolerance: a rounding rest re-arms it without end.
 * A browser test puts a value into page code with `jsLiteral`
   (`test/helpers.mjs`), never with a bare `JSON.stringify`: that leaves
   `</script>`, U+2028 and U+2029 unescaped (CodeQL
@@ -701,6 +742,13 @@ fix the code, reply in the thread, then resolve it.
   V8 retries it from every position. Trim with a loop or apply the length
   limit first, and add a test with a limit-sized input
   (`test/yaml.test.mjs` has one).
+* **A check that runs on every load never compares pairs.** Time it with an
+  input at the limits in which all objects share the compared value (one
+  address, one route target): that is where pairs freeze the page. Group by
+  the value and keep the members once per value, since a list per object of
+  all the others is a square in memory; a message reads only the first names.
+  What a search along supplies or links visits per arrival doesn't grow with
+  the device's ports.
 * **Tests are scanned too.** CodeQL flags regex HTML stripping
   (`/<script…/`, `/<[^>]*>/g`) even in a test: read markup with a small
   scanner (`splitMarkup` in `test/name.test.mjs`) instead.
