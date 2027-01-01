@@ -4370,8 +4370,12 @@ transfers or until the simulation ends):
 | `count` | | Transfers in all; empty: until the simulation ends. |
 | `size` | | Illustrative size in bytes, shown only (0–65536; empty: 64). |
 
+In the editor: the interconnect's **Illustrative data**, with a field for
+every key.
+
 The same rules apply as to Send illustrative data, checked when each
-transfer is sent (a transfer the rules refuse says why in the log). Its
+transfer is sent (a transfer the rules refuse says why in the log, and the
+editor says it under the recipient). Its
 dots are the background's and are drawn every time (the setup's list
 shows or hides them as **Non-IP data**), never summarized as the steady
 state and never waited for: they cause nothing on the IP side.
