@@ -61,9 +61,11 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 ### Changes since 0.1.16
 
-`expectations` (saved design requirements) is gone: delete the section. Nothing
-else has to change in a file that is valid for 0.1.16. Some results change,
-because more of what a file already says is evaluated:
+`expectations` (saved design requirements) is gone: delete the section. New and
+optional: `poe_powered` on an [interface](#interfaces), which 0.1.16 reports as
+unknown, and the [consistency check](#consistency-checks) `poe-no-supply`.
+Nothing else has to change in a file that is valid for 0.1.16. Some results
+change, because more of what a file already says is evaluated:
 
 * A device whose [power lines](#signal-and-power-class) all lose their supply
   goes off in What breaks, the weak spots and the simulation.
@@ -2092,6 +2094,7 @@ devices:
 | `mtu` | the interface's MTU in bytes, a whole number from 68 to 65535: the largest IP packet it sends, and receives from its cable. Omitted: not modelled (no MTU is assumed, so nothing is compared; the simulation sends with its default MTU). On a tunnel interface: the largest inner packet it takes (omitted: what its underlay leaves room for). Read by the [consistency checks](#consistency-checks) `link-mtu-mismatch` and `tunnel-mtu`, the path MTU and the simulation. |
 | `multicast` | the groups the device joins on the interface and the streams it sends from it, for the protocol simulation. See [Multicast](#multicast). |
 | `voice_vlan` | a switch's physical port: the VLAN its phone tags, another one than the port's access VLAN. Configuration only: the simulation carries it only when it is one of the port's `vlans` too. |
+| `poe_powered` | on a physical port: `true`, the device takes its power from this cable. See [Power over Ethernet](#power-over-ethernet-poe_powered). |
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
 | `side` | Physical view: the edge of its device's box its port sits on, `top`, `bottom`, `left` or `right`. It wins over the device's `port_sides`. On an aggregate: the edge of its member ports (a member's own `side` wins). Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `logical_side` | Logical view: the side of its device's box (`left` or `right`) of the port beside its row. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
@@ -4340,7 +4343,8 @@ An interconnect carries data unless its `class` says otherwise:
 * **A device goes off with its power.** In What breaks, the weak spots and
   the simulation, a device whose power lines all lost their supply is off,
   and what it supplies goes with it. A device with another supply left, or
-  with no power line in the model, stays on.
+  with no power line in the model, stays on. A port powered over Ethernet
+  is one more power line ([below](#power-over-ethernet-poe_powered)).
 * **Every interconnect has a switch** in Analyze → On / off, and is a
   candidate of the weak spots. A power line that is off takes its supply
   from the devices it feeds. A data or signal line that is off, or a device
@@ -4356,6 +4360,38 @@ An interconnect carries data unless its `class` says otherwise:
   connection boxes that pass power on with `opaque_transit`) and what it
   supplies, and a device's signal inputs and outputs. A loop of transit
   devices ends where it starts.
+
+### Power over Ethernet (`poe_powered`)
+
+An access point, a phone or a camera that gets its power from its switch says
+so on its own port:
+
+```yaml
+devices:
+  - id: ap-1
+    type: ap
+    interfaces:
+      - {id: eth0, ip: 10.20.0.10/24, poe_powered: true}
+links:
+  - {id: l-ap, a: "sw:p8", b: "ap-1:eth0"}
+```
+
+* **The supply** is what the cable leads to, through patch panels and passive
+  TAPs: a device that passes traffic on (a switch, a router, a firewall, an
+  access point), or a powered device in the line (a repeater or a media
+  converter: an injector). It isn't written. A switch may be powered so and
+  supply others in turn.
+* **It counts as a power line.** In What breaks, the weak spots and the
+  simulation the device goes off with the switch, with a cable on the way, and
+  with the supplying port when that is shut down. With another supply, a power
+  line or a second powered port, it stays on.
+* **No supply** is there when the cable is fibre, wireless or has a media
+  converter among its `parts`, or when the other end is a host, is powered by
+  the cable itself or has `admin_state: down`. The check `poe-no-supply` names
+  the reason, and the device counts as one whose power the model doesn't know:
+  it stays on.
+* It is an error on a patch panel, a passive TAP, a cloud, a VM and a container. Watts,
+  PoE classes and a switch's power budget aren't modelled.
 
 ### Transit through a device (`opaque_transit`)
 
@@ -6073,6 +6109,7 @@ VLANs is routed, not "access in VLAN 1").
 | `grandmasters-one-antenna` | warning | two or more grandmasters of a PTP domain that all lose their reference when one antenna fails | `services.ptp` (`domain`, `reference`); the way of each reference to its antenna |
 | `antenna-split-unamplified` | warning | an interconnect that splits an antenna's signal with no amplifier (an `adapter`, or the split itself, whose text or label names one: `amplifier`, `LNA`, `preamp`) on the way to a receiver. No signal level is computed | interconnects: `parts` |
 | `antenna-unpowered` | warning | an antenna with `lna: true`, no `powered_by: rf`, and no power line that leads to a supply | sensors: `antenna`; interconnects of class `power` |
+| `poe-no-supply` | warning | a port with `poe_powered: true` whose cable leads to nothing that supplies it: no cable, fibre or wireless, a host at the other end, a supplying port that is shut down | interfaces: `poe_powered`, `admin_state`; links: `medium`, `parts`; `port_pairs` |
 | `gnss-mode-mismatch` | warning | a receiver in mode `position` that is a clock's reference, or one in mode `timing` that gives a position | `services.gnss` (`mode`); the clocks and position consumers behind it |
 | `gnss-key-missing` | warning | a receiver with a `secure` block that names no `key` | `services.gnss` (`secure`) |
 | `gnss-key-expired` | warning | a `key_expires` before the model's date `as_of`. Without `as_of` nothing is said: the machine's clock is never read | `services.gnss` (`secure`); `as_of` |

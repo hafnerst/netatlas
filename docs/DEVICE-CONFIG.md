@@ -83,7 +83,8 @@ method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`
 switching, with an address of its own), `tcp_mss` (a number, or `pmtu`), `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
 (an aggregate), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
 IPsec peer names is `ipsec` and the WireGuard interface `wireguard`), and `protocols` (the settings
-of a VRRP group and the like on that interface).
+of a VRRP group and the like on that interface). `poe_powered` isn't exported: it says
+where a device's power comes from and is no setting of the device.
 
 **LACP.** `lacp: {mode, rate}` says the aggregate uses LACP: `mode` (`active` or
 `passive`) and `rate` (`slow` or `fast`) come from the device's `simulation` block
