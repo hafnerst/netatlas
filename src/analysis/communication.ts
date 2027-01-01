@@ -52,7 +52,7 @@ import { NamedService, appListeners, boundInterfaces, deviceListening, namedServ
 import { ManagementAnswer, managementAnswer } from './management-access';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
-import { RoutingCtx, connectedIn, isUp, lookup, ownWays } from './routing';
+import { RoutingCtx, connectedIn, isUp, lookups, ownWays } from './routing';
 import { AnalysisSnapshot, ADDR_METHOD_TEXT, methodOf } from './snapshot';
 import { Trace, TraceEnd, TraceOutcome, TraceService, arrivingSource, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
 import { portsMatch } from './ports';
@@ -221,11 +221,12 @@ export function egressSource(model: Model, dev: string, dest: string, ctx: Routi
   if (!a) return null;
   const conn = connectedIn(model, dev, ctx).filter((c) => c.addr.version === a.version && (linkLocal(a) || !linkLocal(c.addr) || model.index.interfaces.get(ifaceKey(dev, c.iface))?.type === 'loopback') && isUp(model, ctx, dev, c.iface));
   const vrfs = Array.from(new Set(connectedIn(model, dev, ctx).map((c) => c.vrf))).sort();
+  const decision = lookups(model, dev, a, ctx);
   const routed = (v: string): string | null => {
-    const d = lookup(model, dev, v, a, ctx);
+    const d = decision(v);
     return d.kind === 'forward' && d.hops.length ? d.hops[0].iface : null;
   };
-  const withRoute = ownWays(vrfs.filter((v) => routed(v) !== null), (v) => lookup(model, dev, v, a, ctx));
+  const withRoute = ownWays(vrfs.filter((v) => routed(v) !== null), decision);
   const vrf = withRoute.indexOf('') >= 0 ? '' : withRoute.length === 1 ? withRoute[0] : null;
   if (vrf === null) return null;
   const out = routed(vrf) as string;

@@ -13,6 +13,7 @@ const { prefixText } = load('analysis/ipmath.js');
 const { importedFromAway, importedHere, joinedNames } = load('model/vrf-targets.js');
 const { onOffImpact } = load('analysis/onoff.js');
 const C = load('analysis/checks.js');
+const F = load('analysis/failure.js');
 const { pairWay } = load('analysis/pair-way.js');
 const { Simulation } = load('analysis/sim/simulation.js');
 
@@ -247,4 +248,15 @@ test('the names of a message are those of the full lists', () => {
       joined += here.length || away.length ? 1 : 0;
     }
   assert.ok(cut > 10 && joined > 50, `${cut} cut, ${joined} joined`);
+});
+
+test('the weak spots of routers with 200 VRFs that share a target stay quick', () => {
+  const n = 200;
+  const hops = 4;
+  const net = (rt) => `netatlas: 1\ntitle: t\ndevices:\n${Array.from({ length: hops }, (_, h) => `  - id: r${h}\n    type: router\n    vrfs: [${Array.from({ length: n }, (_, i) => `{name: v${i}${rt}}`).join(', ')}]\n    interfaces: [{id: a, vrf: v0, ip: 10.1.${h}.1/24}, {id: b, vrf: v0, ip: 10.1.${h + 1}.2/24}]\n    logical_interfaces: [${Array.from({ length: n - 1 }, (_, i) => `{id: lo${i}, vrf: v${i + 1}, type: loopback, ip: 172.${16 + h}.${i}.1/32}`).join(', ')}]\n    routes: [{prefix: 0.0.0.0/0, via: 10.1.${h + 1}.1, vrf: v0}, {prefix: 10.1.0.0/24, via: 10.1.${h}.2, vrf: v0}]\n`).join('')}  - {id: h1, type: server, interfaces: [{id: e, ip: 10.1.0.2/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}\n  - {id: h2, type: server, interfaces: [{id: e, ip: 10.1.${hops}.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.${hops}.2}]}\nlinks:\n  - {id: l0, a: "h1:e", b: "r0:a"}\n${Array.from({ length: hops - 1 }, (_, h) => `  - {id: l${h + 1}, a: "r${h}:b", b: "r${h + 1}:a"}\n`).join('')}  - {id: lz, a: "r${hops - 1}:b", b: "h2:e"}\n`;
+  const shared = model(net(', import: ["1:1"], export: ["1:1"]'));
+  const t0 = performance.now();
+  assert.ok(F.singlePointsOfFailure(shared).length > 0);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 5000, `the weak spots took ${ms.toFixed(0)} ms`);
 });

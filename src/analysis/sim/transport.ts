@@ -56,7 +56,7 @@ import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, u
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
-import { lookup, ownWays } from '../routing';
+import { lookup, lookups, ownWays } from '../routing';
 import { IcmpKind, fmtSec, hashIndex } from './engine';
 import { isMulticastIp } from '../mac';
 import { L3Iface } from '../net';
@@ -569,8 +569,9 @@ export class Transport {
       return down ? { why: `${dev}:${down.id} is down: no interface that is up has a ${fam} address to send from`, transient: true, down: `${dev}:${down.id}` } : { why: `${dev} has no ${fam} address to send from${vrf !== undefined ? ' in ' + (vrf ? 'VRF ' + vrf : 'its default table') : ''}` };
     }
     const vrfs = Array.from(new Set(ifs.map((l) => l.vrf))).sort(cmp);
+    const decision = lookups(this.P.m, dev, dst, this.e.ctx(dev));
     const routed = (v: string): { l3: L3Iface | null; local: boolean } | null => {
-      const d = lookup(this.P.m, dev, v, dst, this.e.ctx(dev));
+      const d = decision(v);
       if (d.kind === 'local') return { l3: ifs.find((l) => l.vrf === v && l.addrs.some((x) => compareAddr(x.addr, dst) === 0)) || null, local: true };
       if (d.kind !== 'forward' || !d.hops.length) return null;
       return { l3: sd.l3.get(d.hops[0].iface) || null, local: false };
@@ -580,7 +581,7 @@ export class Transport {
     if (ctx === undefined) {
       if (vrfs.indexOf('') >= 0 && routed('')) ctx = '';
       else {
-        const others = ownWays(vrfs.filter((v) => v !== '' && !!routed(v)), (v) => lookup(this.P.m, dev, v, dst, this.e.ctx(dev)));
+        const others = ownWays(vrfs.filter((v) => v !== '' && !!routed(v)), decision);
         if (others.length > 1) return { why: `${dev} reaches ${formatAddr(dst)} in VRFs ${others.join(', ')} and not in its default table: ambiguous — choose a source interface (its VRF)` };
         if (others.length === 1) {
           ctx = others[0];

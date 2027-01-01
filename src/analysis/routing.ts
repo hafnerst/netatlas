@@ -76,7 +76,7 @@ import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, p
 import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
 import { interfaceVlanPorts, subinterfaceParent } from '../model/derive';
-import { importedHere } from '../model/vrf-targets';
+import { VrfImport, importedOn } from '../model/vrf-targets';
 import { lacpHeld } from './lacp';
 import { l2Domain, netOf } from './net';
 import type { ReferenceLoss } from './reference';
@@ -378,15 +378,18 @@ export function ribOf(model: Model, device: string, vrf: string, ctx?: RoutingCt
  * (a default or a blackhole route too) and learned ones, of both families —, never what that one imports, and no
  * link-local network. `keep` leaves out what the caller doesn't ask for.
  */
-function importedRoutes(model: Model, device: string, vrf: string, table: (vrf: string) => RibEntry[], keep?: (net: IpPrefix) => boolean): RibEntry[] {
-  const out: RibEntry[] = [];
-  for (const from of importedHere(model, device, vrf))
-    for (const e of table(from.vrf)) {
-      if ((keep && !keep(e.net)) || linkLocalNet(e.net)) continue;
-      out.push({ ...e, vrf, distance: IMPORTED_DISTANCE, leak: { vrf: from.vrf, target: from.target, entry: e } });
-    }
-  return out;
+function importedRoutes(model: Model, device: string, vrf: string, table: (vrf: string) => RibEntry[], keep?: (net: IpPrefix) => boolean, found: Found = new Map()): RibEntry[] {
+  const list = importedOn(model, device, vrf);
+  let all = found.get(list);
+  if (!all) {
+    found.set(list, (all = []));
+    for (const from of list) for (const entry of table(from.vrf)) if (!(keep && !keep(entry.net)) && !linkLocalNet(entry.net)) all.push({ from, entry });
+  }
+  return all.filter((x) => x.from.vrf !== vrf).map(({ from, entry }) => ({ ...entry, vrf, distance: IMPORTED_DISTANCE, leak: { vrf: from.vrf, target: from.target, entry } }));
 }
+
+/** What `keep` left of the routes behind a list of imports, for the VRFs that share the list. */
+type Found = Map<readonly VrfImport[], Array<{ from: VrfImport; entry: RibEntry }>>;
 
 const linkLocalNet = (n: IpPrefix): boolean => n.version === 6 && n.prefix >= 10 && n.bytes[0] === 0xfe && (n.bytes[1] & 0xc0) === 0x80;
 
@@ -475,6 +478,8 @@ export const resolveStats = { evaluations: 0 };
  * position a loop or the depth limit referred to while the current route was resolved (the cache rule).
  */
 interface ResolveMemo {
+  /** the imported routes that match the destination asked for (importedRoutes) */
+  found: Found;
   rib: Map<string, RibEntry[]>;
   conn: Map<string, Connected[]>;
   res: Map<string, Resolution>;
@@ -483,7 +488,7 @@ interface ResolveMemo {
 }
 
 function newMemo(): ResolveMemo {
-  return { rib: new Map(), conn: new Map(), res: new Map(), low: Infinity, work: 0 };
+  return { found: new Map(), rib: new Map(), conn: new Map(), res: new Map(), low: Infinity, work: 0 };
 }
 
 /** The identity of a table entry in a recursion (not the object: tables are built again on every read). */
@@ -643,8 +648,24 @@ export function ownInOtherVrf(device: string, address: string, vrf: string, owne
 }
 
 /** The forwarding decision of `device` in `vrf` for `dest`. */
-export function lookup(model: Model, device: string, vrf: string, dest: IpAddr, ctx?: RoutingCtx): Decision {
-  const d = lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], newMemo());
+export const lookup = (model: Model, device: string, vrf: string, dest: IpAddr, ctx?: RoutingCtx): Decision => decide(model, device, vrf, dest, ctx, newMemo());
+
+/**
+ * The decisions of several VRFs of one device for one destination, each made when it is asked for, once. They share the
+ * tables they read: VRFs that import each other's routes each need all of them.
+ */
+export function lookups(model: Model, device: string, dest: IpAddr, ctx?: RoutingCtx): (vrf: string) => Decision {
+  const { rib, conn, found } = newMemo();
+  const made = new Map<string, Decision>();
+  return (vrf) => {
+    let d = made.get(vrf);
+    if (!d) made.set(vrf, (d = decide(model, device, vrf, dest, ctx, { ...newMemo(), rib, conn, found })));
+    return d;
+  };
+}
+
+function decide(model: Model, device: string, vrf: string, dest: IpAddr, ctx: RoutingCtx | undefined, memo: ResolveMemo): Decision {
+  const d = lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], memo);
   // a router spreads over at most its maximum paths (the first ones in the table's order, as the simulation forwards)
   const max = d.kind === 'forward' ? maxPathsOf(model, device, ctx) : 0;
   if (d.kind !== 'forward' || d.hops.length <= max) return d;
@@ -660,7 +681,7 @@ function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx
   // resolving a next hop (stack not empty): default routes don't count
   const covers = (net: IpPrefix): boolean => inPrefix(net, dest) && (!stack.length || net.prefix > 0);
   const table = (v: string): RibEntry[] => memoRib(model, device, v, ctx, memo);
-  const matching = table(vrf).filter((e) => covers(e.net)).concat(importedRoutes(model, device, vrf, table, covers));
+  const matching = table(vrf).filter((e) => covers(e.net)).concat(importedRoutes(model, device, vrf, table, covers, stack.length ? undefined : memo.found));
   // longest prefix first; within one prefix by distance and metric (the table's order)
   const byLen = matching.slice().sort((a, b) => b.net.prefix - a.net.prefix || compareEntries(a, b));
   const unusable: Array<{ entry: RibEntry; detail: string; reason?: ResolveFailure }> = [];
