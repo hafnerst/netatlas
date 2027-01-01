@@ -218,7 +218,7 @@ test('deterministic: the same timeline every time and whatever the order of the 
   const a = FT.failoverTimeline(m, ['device:r2', 'link:l5']);
   const b = FT.failoverTimeline(model(OSPF(true)), ['link:l5', 'device:r2']);
   assert.deepEqual(b, a);
-  const none = FT.failoverTimeline(m, ['relation:o1', 'device:nobody']);
+  const none = FT.failoverTimeline(m, ['iface:r1:p1', 'relation:nobody', 'device:nobody']);
   assert.deepEqual([none.off, none.rows, none.paths], [[], [], []]);
 });
 

@@ -22,6 +22,10 @@ devices:
 links: [{id: l, a: "r1:w", b: "r2:w"}]
 relations: [{id: v, protocol: ipsec, endpoints: ["r1:t", "r2:t"]}]
 `;
+// (settings of the two ends that don't agree, each in the second peer: one in sight, one in a fold; and WireGuard's endpoints)
+const DIFFER = (r1, r2) => WAIT.replace(/, initiate: respond/g, '').replace('remote: 198.51.100.2}', `remote: 198.51.100.2, ${r1}}`).replace('remote: 198.51.100.1}', `remote: 198.51.100.1, ${r2}}`);
+const wg = (endpoint) => `services: {vpn: {operation: site_to_site, technology: wireguard, tunnels: [t], protected: [10.9.9.0/24], wireguard: {private_key: "vault:w#k", listen_port: 51820, peers: [{public_key: xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=, endpoint: "${endpoint}", allowed_ips: [10.0.0.0/8]}]}}}`;
+const WG = WAIT.replace(/services: \{vpn.*?\]\}\}\}/, wg('198.51.100.2:9')).replace(/services: \{vpn: \{operation: site_to_site, technology: ipsec.*?\]\}\}\}/, wg('198.51.100.1:9')).replace('protocol: ipsec', 'protocol: wireguard');
 const NAT = (on, source) => `netatlas: 1
 title: t
 networks: [{id: home, cidr: 192.168.1.0/24}]
@@ -37,6 +41,10 @@ test('a remedy opens the form at the setting it names, with the focus in it', { 
   try {
     for (const [name, text, from, to, says, where] of [
       ['two peers that wait', WAIT, 'r1:t', 'r2:t', /^Let one end of the tunnel start/, /"r1".*"peers",1,"initiate"/],
+      ['another DH group', DIFFER('dh_group: 14', 'dh_group: 19'), 'r1:t', 'r2:t', /^Make the two ends of v agree/, /"r1".*"peers",1,"dh_group"/],
+      ['another identity, in a fold', DIFFER('remote_id: a.example', 'local_id: b.example'), 'r1:t', 'r2:t', /^Make the two ends of v agree/, /"r1".*"peers",1,"remote_id"/],
+      ['another data cipher, in a fold', DIFFER('esp_encryption: aes-128-gcm', 'esp_encryption: aes-256-gcm'), 'r1:t', 'r2:t', /^Make the two ends of v agree/, /"r1".*"peers",1,"esp_encryption"/],
+      ['WireGuard ports', WG, 'r1:t', 'r2:t', /^Make the two ends of v agree/, /"r1".*"wireguard","peers",0,"endpoint"/],
       ['a NAT row without a source', NAT('enabled: true', 'ANY'), 'c', 's', /^Complete the row nat-1/, /"hr".*Configure NAT rules/],
       ['a NAT not stated to be on', NAT('', 'home'), 'c', 's', /^Turn hr’s NAT on or off/, /"hr".*Turn on/],
     ]) {

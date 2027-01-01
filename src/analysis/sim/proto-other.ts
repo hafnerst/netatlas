@@ -17,7 +17,8 @@ import { demandL4, demandRulesText, noTransferAt } from '../demand-service';
 import { profileAt } from '../separation';
 import { parseTraceEnd } from '../trace';
 import { encapStack } from '../trace';
-import { fmtSec } from './engine';
+import { IKE_PORT, IkeEnds, NATT_KEEPALIVE, NATT_PORT, natFound } from '../nat-traversal';
+import { fmtSec, markSameEnds } from './engine';
 import { isMulticastIp, multicastMac, virtualMac } from '../mac';
 import { L3Iface, carries, otherEnd, portKey, linkPort } from '../net';
 import { durationText, ifaceRef, relRef } from './params';
@@ -28,6 +29,7 @@ import { L4, Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
 import { routerId } from './proto-routing';
 import { VIRTUAL_KEYS, fhrpAuth, fhrpPreempts, fhrpRelation, fhrpTrack, trackedPriority } from '../identity';
+import { rekeyRefusal, tunnelRefusal } from '../tunnel-settings';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const addr = (s: string): IpAddr => parseAddress(s) as IpAddr;
@@ -443,6 +445,75 @@ interface IkeX {
   old?: { sa: string; answered?: IkeX['answered']; peerMid?: number };
   /** the new IKE SA this side's own IKE rekey (its CREATE_CHILD_SA) proposes */
   pendingNewSa?: string;
+  /** a NAT is between the two (nat-traversal.ts): this side sends from and to UDP 4500, its ESP too */
+  natt?: boolean;
+  /** … and this side is behind it: it keeps the NAT's translation alive */
+  behind?: boolean;
+  /** where the peer was heard from, when that is not its configured address (and the port it answers to) */
+  replyTo?: IpAddr;
+  replyPort?: number;
+  /** when this side last sent it a message (protocols.ts unicast) */
+  sentAt?: number;
+}
+
+/** The ends an IKE_SA_INIT of this side is sent between, as it says them to the peer (NAT_DETECTION_SOURCE_IP, NAT_DETECTION_DESTINATION_IP). */
+function ikeEnds(s: Sess): IkeEnds {
+  const x = s.x as IkeX;
+  return { src: `${formatAddr(ipOf(s.local))}:${IKE_PORT}`, dst: `${formatAddr(x.replyTo || ipOf(s.remote))}:${x.replyPort || IKE_PORT}` };
+}
+
+/** What a NAT did to an IKE_SA_INIT that arrived: the ends it says against the ones it has. */
+function ikeNat(msg: Msg, pkt: Pkt | null): ReturnType<typeof natFound> {
+  const ends = ((msg.data || {}) as { ends?: IkeEnds }).ends;
+  return ends && pkt && pkt.l4 ? natFound(ends, { src: `${formatAddr(pkt.src)}:${pkt.l4.sport}`, dst: `${formatAddr(pkt.dst)}:${pkt.l4.dport}` }) : null;
+}
+
+/** This side's messages to the peer, and its ESP, go from now on to where this packet came from (null: to the peer's configured address again). */
+function ikeHear(P: ProtocolSim, s: Sess, pkt: Pkt | null): void {
+  const x = s.x as IkeX;
+  const port = pkt && pkt.l4 ? pkt.l4.sport : undefined;
+  x.replyTo = pkt && compareAddr(pkt.src, ipOf(s.remote)) !== 0 ? pkt.src : undefined;
+  x.replyPort = port;
+  P.e.setPeer(s.dev, s.rel.id, ipOf(s.remote), pkt && x.natt && port !== undefined ? { addr: pkt.src, port } : null);
+}
+
+/**
+ * IKE behind a NAT (nat-traversal.ts): the initiator learns of it from the answer to its IKE_SA_INIT and goes on from and to
+ * UDP 4500; the responder follows with the first message it gets there. Each answers where it hears the other from — but the
+ * initiator behind the NAT keeps to its configured peer (RFC 7296 §2.23).
+ */
+function ikeFloat(P: ProtocolSim, s: Sess, msg: Msg, pkt: Pkt | null): void {
+  const x = s.x as IkeX;
+  const nat = ikeNat(msg, pkt);
+  if (!nat) return;
+  x.natt = true;
+  x.behind = nat.dst;
+  ikeHear(P, s, null);
+  P.e.note('state', s.protocol, s.dev, s.peer, 'NAT found', s.state, `IKEv2 ${s.rel.id}: ${s.dev} finds a NAT between it and ${s.peer} (${[nat.dst ? `${s.dev}'s` : '', nat.src ? `${s.peer}'s` : ''].filter((t) => t).join(' and ')} address or port is translated): IKE and ESP go on in UDP ${NATT_PORT} (RFC 7296 §2.23)`);
+}
+
+/** A message arrived: where the peer is, and whether the two are behind a NAT. Returns what to do once it was taken. */
+function ikeArrives(P: ProtocolSim, s: Sess, msg: Msg, pkt: Pkt | null): () => void {
+  const x = s.x as IkeX;
+  const d = (msg.data || {}) as { response?: boolean; natt?: boolean; sa?: string };
+  const nothing = (): void => undefined;
+  if (!pkt || !pkt.l4) return nothing;
+  if (msg.type === 'IKE_SA_INIT' && !d.response) {
+    // (while the old IKE SA serves on, only the answer to the new one goes back to UDP 500)
+    const { natt, behind, replyTo, replyPort } = x;
+    const nat = ikeNat(msg, pkt);
+    const up = s.state === 'Established' || s.state === 'No Child SA';
+    x.natt = false;
+    x.behind = !!nat && nat.dst;
+    x.replyTo = compareAddr(pkt.src, ipOf(s.remote)) !== 0 ? pkt.src : undefined;
+    x.replyPort = pkt.l4.sport;
+    if (up) return () => void Object.assign(x, { natt, behind: behind || x.behind, replyTo, replyPort });
+    P.e.setPeer(s.dev, s.rel.id, ipOf(s.remote), null);
+    return nothing;
+  }
+  if (msg.type === 'IKE_AUTH' && !d.response && (!s.up || (x.newSa !== undefined && d.sa === x.newSa))) x.natt = !!d.natt;
+  if (!!d.natt === !!x.natt && !(s.initiator && x.behind)) ikeHear(P, s, pkt);
+  return nothing;
 }
 
 /**
@@ -559,6 +630,7 @@ function ikeClear(x: IkeX): void {
 /** Answer the peer's request (the same message ID, in its IKE SA); the answer is kept, and sent again if the request comes again. */
 function ikeAnswer(P: ProtocolSim, s: Sess, type: string, mid: number | undefined, detail: string, data: { [k: string]: unknown } = {}, state = '', sa = (s.x as IkeX).sa): void {
   const x = s.x as IkeX;
+  if (type === 'IKE_SA_INIT') data = { ...data, ends: ikeEnds(s) };
   x.answered = { mid: mid === undefined ? 0 : mid, type, detail, data, sa };
   x.peerMid = (mid === undefined ? 0 : mid) + 1;
   P.unicast(s, type, `response (message ID ${mid}): ${detail}`, { ...data, response: true, mid, sa }, state);
@@ -613,8 +685,10 @@ function ikeStale(P: ProtocolSim, s: Sess, type: string, mid: number | undefined
  *   belongs to (the initiator's SPI): a delayed IKE_SA_INIT or IKE_AUTH of
  *   the SA already established, or an old request of it (neither the last
  *   one answered nor the next), is dropped — outside the window (§2.2).
- * Cryptography stays abstract (proposals, keys and authentication are not
- * checked).
+ * Cryptography stays abstract (no key is computed), but the settings both
+ * ends write are compared (tunnel-settings.ts): the responder refuses the
+ * exchange that carries one they don't agree on, and the initiator tries
+ * again after the DPD interval.
  */
 const ike: Behaviour = {
   refresh(P, s) {
@@ -624,8 +698,8 @@ const ike: Behaviour = {
     s.state = 'Idle';
     if (s.initiator) ikeInit(P, s);
   },
-  rx(P, s, msg) {
-    const d = (msg.data || {}) as { response?: boolean; mid?: number; what?: string; sa?: string; newSa?: string; del?: boolean };
+  rx(P, s, msg, pkt) {
+    const d = (msg.data || {}) as { response?: boolean; mid?: number; what?: string; sa?: string; newSa?: string; del?: boolean; refused?: string };
     const x = s.x as IkeX;
     const up = s.state === 'Established' || s.state === 'No Child SA';
     // a request of an IKE SA this side does not have (an old one, replaced or deleted): not taken
@@ -661,6 +735,7 @@ const ike: Behaviour = {
             P.e.note('drop', s.protocol, s.dev, s.peer, 'IKE_SA_INIT', s.state, `IKEv2 ${s.rel.id}: ${s.dev} drops an IKE_SA_INIT request (message ID ${d.mid}) of the IKE SA it already has with ${s.peer}: a retransmission, outside the window (RFC 7296 §2.2)`);
             return;
           }
+          if (ikeRefuses(P, s, 'IKE_SA_INIT', 'init', d.mid, d.sa)) return;
           if (up) {
             // a new IKE SA from the peer while this side's is up: answered; the old SAs serve until the new one is authenticated
             x.replacing = true;
@@ -675,7 +750,9 @@ const ike: Behaviour = {
           ikeAnswer(P, s, 'IKE_SA_INIT', d.mid, 'chosen proposal, KE, Nr', {}, 'IKE_SA_INIT');
           P.setState(s, 'IKE_SA_INIT', false, 'request from the peer');
         } else if (s.state === 'IKE_SA_INIT' && ikeResponse(P, s, 'IKE_SA_INIT', d.mid, d.sa)) {
+          if (d.refused) return ikeFailed(P, s, d.refused);
           P.setState(s, 'IKE_AUTH', false, 'IKE SA keys derived');
+          ikeFloat(P, s, msg, pkt);
           ikeRequest(P, s, 'IKE_AUTH', 'IDi, AUTH, SAi2, TSi, TSr (encrypted)', 'IKE_AUTH', (why) => ikeFailed(P, s, why));
         }
         return;
@@ -688,6 +765,10 @@ const ike: Behaviour = {
             if (up && d.sa === x.sa) ikeStale(P, s, 'IKE_AUTH', d.mid);
             return;
           }
+          if (ikeRefuses(P, s, 'IKE_AUTH', 'auth', d.mid, d.sa)) {
+            if (!replacing) P.setState(s, 'Idle', false, 'refused the peer');
+            return;
+          }
           if (replacing) {
             x.sa = x.newSa;
             x.newSa = undefined;
@@ -695,7 +776,10 @@ const ike: Behaviour = {
           ikeAnswer(P, s, 'IKE_AUTH', d.mid, 'IDr, AUTH, SAr2 (the first Child SA)', {}, 'Established');
           if (replacing) P.e.note('state', s.protocol, s.dev, s.peer, 'IKE SA replaced', 'Established', `IKEv2 ${s.rel.id}: the new IKE SA with ${s.peer} is authenticated: it and its Child SA replace ${s.dev}'s old ones (deleted now)`);
           ikeUp(P, s);
-        } else if (s.state === 'IKE_AUTH' && ikeResponse(P, s, 'IKE_AUTH', d.mid, d.sa)) ikeUp(P, s);
+        } else if (s.state === 'IKE_AUTH' && ikeResponse(P, s, 'IKE_AUTH', d.mid, d.sa)) {
+          if (d.refused) ikeFailed(P, s, d.refused);
+          else ikeUp(P, s);
+        }
         return;
       case 'INFORMATIONAL':
         if (d.del) {
@@ -721,12 +805,20 @@ const ike: Behaviour = {
         if (!d.response) {
           if (ikeRepeat(P, s, 'CREATE_CHILD_SA', d.mid, d.sa)) return;
           if (!up || foreign() || ikeStale(P, s, 'CREATE_CHILD_SA', d.mid)) return;
+          if (d.what !== 'ike' && ikeRefuses(P, s, 'CREATE_CHILD_SA', 'rekey', d.mid, d.sa)) return;
           // the rekeyed SA replaces this side's: a new lifetime from now; a new IKE SA — the answer is the old one's, then
           // this side is in the new one, its message IDs from 0 (RFC 7296 §2.18)
           ikeAnswer(P, s, 'CREATE_CHILD_SA', d.mid, d.what === 'ike' ? 'the new IKE SA' : 'the new Child SA', { what: d.what });
           if (d.what === 'ike') ikeRekeyed(P, s, d.newSa as string, false);
           ikeRenew(P, s, d.what === 'ike' ? 'ike' : 'child');
         } else if (ikeResponse(P, s, 'CREATE_CHILD_SA', d.mid, d.sa, false)) {
+          if (d.refused) {
+            // (the traffic keys in use serve until their lifetime ends; without any, the two start over)
+            if (s.state === 'No Child SA') return ikeDown(P, s, `${d.refused}: its SAs are deleted`);
+            P.e.note('state', s.protocol, s.dev, s.peer, 'rekey failed', s.state, `IKEv2 ${s.rel.id}: ${s.dev}'s rekey failed (${d.refused}): the Child SA lives until its lifetime ends`);
+            ikeNext(s);
+            return;
+          }
           if (d.what === 'ike') ikeRekeyed(P, s, (x.pendingNewSa as string) || ikeSpi(P, s), true);
           ikeRenew(P, s, d.what === 'ike' ? 'ike' : 'child');
           // (what waited goes now: in the new IKE SA, its message IDs from 0)
@@ -739,6 +831,15 @@ const ike: Behaviour = {
   },
 };
 
+/** The responder's refusal of an exchange that carries a setting the two ends don't agree on (tunnel-settings.ts); false: none. */
+function ikeRefuses(P: ProtocolSim, s: Sess, type: string, when: 'init' | 'auth' | 'rekey', mid: number | undefined, sa?: string): boolean {
+  const no = (when === 'rekey' ? rekeyRefusal : tunnelRefusal)(P.m, s.rel, s.dev, s.peer);
+  if (!no || no.when !== when) return false;
+  ikeAnswer(P, s, type, mid, `${no.notify}: ${no.text}`, { refused: `${no.notify}: ${no.text}` }, '', sa);
+  P.e.note('drop', s.protocol, s.dev, s.peer, type, s.state, `IKEv2 ${s.rel.id}: ${s.dev} refuses ${s.peer}'s ${type} (${no.notify}): ${no.text}`);
+  return true;
+}
+
 function ikeInit(P: ProtocolSim, s: Sess): void {
   P.restart(s);
   const x = s.x as IkeX;
@@ -748,8 +849,11 @@ function ikeInit(P: ProtocolSim, s: Sess): void {
   x.answered = undefined;
   x.peerMid = undefined;
   x.sa = ikeSpi(P, s);
+  // (from the start again: to the peer's configured address, UDP 500)
+  x.natt = x.behind = false;
+  ikeHear(P, s, null);
   P.setState(s, 'IKE_SA_INIT', false, 'initiating');
-  ikeRequest(P, s, 'IKE_SA_INIT', `SA proposals, KE, Ni to ${formatAddr(ipOf(s.remote))} UDP 500`, 'IKE_SA_INIT', (why) => ikeFailed(P, s, why));
+  ikeRequest(P, s, 'IKE_SA_INIT', `SA proposals, KE, Ni to ${formatAddr(ipOf(s.remote))} UDP ${IKE_PORT}`, 'IKE_SA_INIT', (why) => ikeFailed(P, s, why), { ends: ikeEnds(s) });
 }
 
 /** The negotiation failed (a request unanswered): it starts again after the DPD interval (the initiator). */
@@ -789,7 +893,7 @@ function ikeDetail(P: ProtocolSim, s: Sess): void {
   const ike = P.timer(s, s.profile, 'ike-lifetime');
   const x = s.x as IkeX;
   const left = (t?: number): string => (t === undefined ? '' : ` (${fmtSec(Math.max(0, t - P.e.now))} left)`);
-  s.x.detail = `DPD ${dpd.text} × ${retries.text}; Child SA lifetime ${life.text}${left(x.childUntil)}; IKE SA lifetime ${ike.text}${left(x.ikeUntil)}; rekey margin ${P.paramText(P.param('rekey-margin', s.dev, relRef(s.rel.id)))}`;
+  s.x.detail = `DPD ${dpd.text} × ${retries.text}; Child SA lifetime ${life.text}${left(x.childUntil)}; IKE SA lifetime ${ike.text}${left(x.ikeUntil)}; rekey margin ${P.paramText(P.param('rekey-margin', s.dev, relRef(s.rel.id)))}${x.natt ? `; NAT traversal: IKE and ESP in UDP ${NATT_PORT}` : ''}`;
 }
 
 /**
@@ -851,6 +955,16 @@ function ikeUp(P: ProtocolSim, s: Sess): void {
   P.e.syncInterfaces();
   ikeRenew(P, s, 'child');
   ikeRenew(P, s, 'ike');
+  // the end behind a NAT keeps its translation: a keepalive when it sent nothing for 20 s, never answered (RFC 3948 §4)
+  if (x0.natt && x0.behind) {
+    const keep = (): void => {
+      // (what is left of the 20 s: under a millisecond is rounding, never a wait of its own)
+      const left = NATT_KEEPALIVE - (P.e.now - (x0.sentAt || 0));
+      if (left < 1) P.unicast(s, 'NAT-keepalive', 'one byte, so that the NAT keeps its translation');
+      P.later(s, left < 1 ? NATT_KEEPALIVE : left, keep);
+    };
+    P.later(s, NATT_KEEPALIVE, keep);
+  }
   // dead peer detection, on each side by its own timers: a request every interval, sent again every interval for its retries
   const g = s.gen;
   const dpd = (wait = P.timer(s, s.profile, 'dpd').ms): void => {
@@ -930,14 +1044,18 @@ function tunnelSend(P: ProtocolSim, s: Sess, type: string, detail: string, data:
       if (layer.relation && !P.sessionUp(layer.relation)) {
         // the tunnel's keepalives wait for what carries it (the newest only: they are periodic)
         const rid = layer.relation;
-        const at = k;
+        const from = k;
         const inner = pkt;
-        P.e.waitFor('rel:' + rid, `${layer.label} ${rid}`, s.dev, m, () => wrap(at, inner), `${s.dev}|${s.protocol}|${type}`);
+        P.e.waitFor('rel:' + rid, `${layer.label} ${rid}`, s.dev, m, () => wrap(from, inner), `${s.dev}|${s.protocol}|${type}`);
         return;
       }
       const outer: Msg = { ...m, data: { ...(m.data || {}), outer: layer.relation ? P.e.relProtocol(layer.relation) : '' } };
-      pkt = { ...P.e.newPacket(le.src, le.dst, le.vrf, outer, pkt.rides.concat(layer.relation ? [layer.relation] : [])), inner: { ...pkt, layer: true }, encap: layer.label, encapProto: layer.relation ? P.e.relProtocol(layer.relation) : 'gre' };
-      pkt.l4 = (layer.relation && P.outerL4(layer.relation, s.dev)) || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
+      // (an IPsec peer behind a NAT: to where it is heard from)
+      const at = layer.relation ? P.e.peerOf(s.dev, layer.relation, le.dst) : undefined;
+      pkt = { ...P.e.newPacket(le.src, at ? at.addr : le.dst, le.vrf, outer, pkt.rides.concat(layer.relation ? [layer.relation] : [])), inner: { ...pkt, layer: true }, encap: layer.label, encapProto: layer.relation ? P.e.relProtocol(layer.relation) : 'gre' };
+      pkt.l4 = (layer.relation && P.outerL4(layer.relation, s.dev, le.dst)) || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
+      if (at && pkt.l4.proto === 'udp') pkt.l4 = { ...pkt.l4, dport: at.port };
+      markSameEnds(pkt, le.dst);
     }
     P.e.send(s.dev, pkt);
   };
@@ -1868,5 +1986,15 @@ export function installCustomL2(P: ProtocolSim): void {
   P.extraStatus.push((): SessionStatus[] => feeds.map((f) => ({ protocol: f.protocol, name: `${f.rel.id}: ${f.from} → ${f.to}`, device: f.from, peer: f.to, state: f.got ? 'Sending' : 'Waiting', detail: `${f.got} of ${f.sent} packets arrived (frames over the cable)`, up: f.got > 0, relation: f.rel.id })));
 }
 
+/** IKE, each message first read for where it came from (ikeArrives): NAT traversal. */
+const ikeBehindNat: Behaviour = {
+  ...ike,
+  rx(P, s, msg, pkt, l3) {
+    const after = ikeArrives(P, s, msg, pkt);
+    ike.rx(P, s, msg, pkt, l3);
+    after();
+  },
+};
+
 /** The PIM messages between a source's first router and the RP (they are no neighbours): Register and Register-Stop. */
-export const OTHER_BEHAVIOURS: { [id: string]: Behaviour } = { ike, session, service, data, custom, pim };
+export const OTHER_BEHAVIOURS: { [id: string]: Behaviour } = { ike: ikeBehindNat, session, service, data, custom, pim };

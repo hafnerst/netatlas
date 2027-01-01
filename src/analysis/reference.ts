@@ -38,7 +38,7 @@ import { splitRefusal } from '../model/cable-parts';
 import { NMEA_PROTOCOL, ReferenceKind, SIGNAL_ROLES, STRATUM_LOST, classAfterLoss, CLASS_LOCKED, hasGnssReceiver, isGnssAntenna, portsWithRole, referenceLabel, signalRoleLabel } from '../model/gnss';
 import { protocolBase } from '../model/protocols';
 import { PTP_DEFAULTS } from '../model/ptp';
-import { Device, Model, Relation, SignalRole, relationDevices } from '../model/types';
+import { Device, Interconnect, Model, Relation, SignalRole, relationDevices } from '../model/types';
 
 /** What is lost in one state of the model (nothing named: nothing). A new object for every state: results are kept by its identity. */
 export interface ReferenceLoss {
@@ -149,6 +149,123 @@ export function powerState(model: Model, dev: string, loss: ReferenceLoss = NOTH
     }
     return { modelled, live, why: live ? '' : `${dev} has no power${why ? ` (${why})` : ''}`, refs: uniq(refs) };
   });
+}
+
+/** One end of a power line at a device: the line, and the ports as attached ("device:port"). */
+interface PowerEnd {
+  ic: string;
+  key: string;
+}
+/** Supplies of a device that get power together: from the load ends of their transit group, or from any of the device's. */
+interface PowerGroup {
+  device: string;
+  supplies: PowerEnd[];
+}
+interface PowerNet {
+  /** every device's load ends */
+  loads: Map<string, PowerEnd[]>;
+  /** the groups without a load end: the sources */
+  sources: PowerGroup[];
+  /** by line, the load ends on it, each with the groups it feeds */
+  onLine: Map<string, Array<{ end: PowerEnd; device: string; feeds: PowerGroup[] }>>;
+  /** the devices with power lines that have power in the model as it is, sorted (antennas left out) */
+  fed: string[];
+}
+
+function powerNetOf(model: Model): PowerNet {
+  return kept(model, NOTHING, 'power-net', () => {
+    const net: PowerNet = { loads: new Map(), sources: [], onLine: new Map(), fed: [] };
+    for (const d of model.devices) {
+      const loads = new Map<string, PowerEnd>();
+      const supplies: Array<PowerEnd & { port: string }> = [];
+      for (const p of d.opaquePorts) {
+        const key = `${d.id}:${p.id}`;
+        const at = attachmentOf(model.index, key);
+        if (!at || at.ic.class !== 'power') continue;
+        if (at.a.role === 'load') loads.set(p.id, { ic: at.ic.id, key });
+        else if (at.a.role === 'supply') supplies.push({ ic: at.ic.id, key, port: p.id });
+      }
+      if (loads.size) net.loads.set(d.id, Array.from(loads.values()).sort((a, b) => cmp(a.key, b.key)));
+      // the supplies by what feeds them: their transit group's load ends when it has any, else all of the device's
+      const groupOf = new Map<string, number>();
+      d.opaqueTransit.forEach((g, i) => g.ports.forEach((x) => groupOf.has(x) || groupOf.set(x, i)));
+      const fedGroups = new Set(d.opaqueTransit.map((_, i) => i).filter((i) => d.opaqueTransit[i].ports.some((x) => loads.has(x))));
+      const groups = new Map<number, PowerGroup>();
+      for (const s of supplies) {
+        const i = groupOf.get(s.port);
+        const k = i !== undefined && fedGroups.has(i) ? i : -1;
+        if (!groups.has(k)) groups.set(k, { device: d.id, supplies: [] });
+        (groups.get(k) as PowerGroup).supplies.push(s);
+      }
+      const feeds = new Map<string, PowerGroup[]>();
+      groups.forEach((g, k) => {
+        if (!loads.size) net.sources.push(g);
+        for (const x of k < 0 ? loads.keys() : d.opaqueTransit[k].ports) if (loads.has(x)) feeds.set(x, (feeds.get(x) || []).concat(g));
+      });
+      loads.forEach((end, x) => {
+        if (!net.onLine.has(end.ic)) net.onLine.set(end.ic, []);
+        (net.onLine.get(end.ic) as unknown[]).push({ end, device: d.id, feeds: feeds.get(x) || [] });
+      });
+    }
+    if (net.loads.size) {
+      const live = liveLines(net, NOTHING);
+      net.fed = Array.from(net.loads.keys()).filter((d) => !isGnssAntenna(model.index.devices.get(d) as Device) && (net.loads.get(d) as PowerEnd[]).some((l) => live.has(l.ic))).sort(cmp);
+    }
+    return net;
+  });
+}
+
+/**
+ * The power lines with power, followed from the sources on: a supply without a feed of its own is a source, any other
+ * passes on what reaches it. So supplies in a ring never keep each other up. Every group gets power once and every load
+ * end is looked at once: the cost grows with the ends, not with a device's loads times its supplies.
+ */
+function liveLines(net: PowerNet, loss: ReferenceLoss): Set<string> {
+  const live = new Set<string>();
+  const on = new Set<PowerGroup>();
+  const power = (g: PowerGroup): void => {
+    if (on.has(g) || has(loss.devices, g.device)) return;
+    on.add(g);
+    for (const s of g.supplies) if (!cutText(s.ic, s.key, loss)) live.add(s.ic);
+  };
+  net.sources.forEach(power);
+  // (a set is walked in the order it is filled, what is added on the way included)
+  for (const ic of live) for (const l of net.onLine.get(ic) || []) if (!cutText(ic, l.end.key, loss)) l.feeds.forEach(power);
+  return live;
+}
+
+/**
+ * The devices that go off with their power (by device, why): they have power lines in the model, had power, and none of
+ * the lines has any now. One without a power line in the model, or without power before, is not judged; an antenna isn't
+ * either (its amplifier's power is the receiver's business: receiverState). What such a device feeds goes with it.
+ */
+export function powerlessUnder(model: Model, loss: ReferenceLoss): Map<string, string> {
+  return kept(model, loss, 'powerless', () => {
+    const out = new Map<string, string>();
+    const net = powerNetOf(model);
+    if (!net.fed.length) return out;
+    const live = liveLines(net, loss);
+    const off: string[] = [];
+    for (const d of net.fed) if (!has(loss.devices, d) && !(net.loads.get(d) as PowerEnd[]).some((l) => live.has(l.ic) && !cutText(l.ic, l.key, loss))) off.push(d);
+    const gone = new Set([...(loss.devices || []), ...off]);
+    for (const d of off) out.set(d, noPower(model, net.loads.get(d) as PowerEnd[], loss, gone));
+    return out;
+  });
+}
+
+/** Why no power comes over a device's lines: "no power (pdu is off)". */
+function noPower(model: Model, loads: PowerEnd[], loss: ReferenceLoss, gone: ReadonlySet<string>): string {
+  for (const l of loads) {
+    const cut = cutText(l.ic, l.key, loss);
+    if (cut) return `no power (${cut})`;
+    const ends = (model.index.interconnects.get(l.ic) as Interconnect).endpoints.filter((e) => e.role === 'supply').sort((a, b) => cmp(a.device + ':' + a.port, b.device + ':' + b.port));
+    for (const e of ends) {
+      if (gone.has(e.device)) return `no power (${e.device} is off)`;
+      const c = cutText(l.ic, `${e.device}:${e.port}`, loss);
+      if (c) return `no power (${c})`;
+    }
+  }
+  return 'no power';
 }
 
 /** Why nothing passes an interconnect at one of its ports (null: it does). */

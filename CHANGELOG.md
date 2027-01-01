@@ -12,8 +12,55 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **Power failures.** A device whose power lines all lose their supply goes off,
+  and what it supplies goes with it; one with a second supply stays on. What
+  breaks, the weak spots, the failover time and the simulation use the same
+  rule. In the simulation the devices boot again when the power is back.
+* **What breaks names services and requirements.** Below the counted paths, one
+  line for each kind of service that is lost ("Name resolution lost for 3
+  devices") and one for each saved requirement that is no longer met, with its
+  reason.
+* **Failure domains have a switch.** On / off lists the model's failure domains
+  (a rack, a room, shared power) at the top; one switch turns all members of a
+  domain off or on.
+* Trace path takes an optional source port (TCP and UDP): a rule by source port
+  is then decided, on the way there and back, also through a source NAT and a
+  port forward.
+* Rule import: **Use the row order of the file** takes the file's order with
+  the ticked rows; the review shows which rules move and which pairs may then
+  decide the same traffic differently.
+* **NAT traversal for IPsec.** Where a NAT is between the two ends of an IPsec
+  tunnel, IKE and ESP go on in UDP 4500, as real devices do, in Trace path, the
+  checks and the simulation. There is nothing to set. Firewalls on the way then
+  need rows for UDP 500 and 4500 instead of ESP, a waiting gateway behind the
+  NAT needs port forwards of both, and each packet is 8 bytes larger. Several
+  clients behind one NAT can have tunnels to the same gateway. **Results
+  change** for models with a NAT between the ends of an IPsec tunnel.
+* The diagram works by keyboard. `Tab` or `F6` brings a ring onto an object; the arrow keys take it to the nearest box, group title,
+  cable or relation, `Page Down` / `Page Up` through all of them. `Enter` does what a click does, `Shift+F10` opens the menu,
+  `Ctrl` + an arrow key moves the object, `Esc` takes the ring away. A screen reader hears each object's name, type and state.
+* The settings that the two ends of an IPsec or WireGuard tunnel write are
+  compared: IKE version, ciphers, DH group, PFS, authentication, identities,
+  subnets, and WireGuard's ports. If they can't agree, the new check
+  `vpn-peer-mismatch` names the setting, Trace path says why the tunnel does not
+  come up and opens the field, and the simulation's key exchange is refused with
+  the same reason. Keys and certificates are not compared.
+
+### Changed
+
+* **Results of existing models can change:** a device goes off with its last
+  modeled supply (only GNSS receivers and antennas followed it before), and a
+  tunnel whose two ends write settings that can't agree no longer comes up. With a
+  NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
+  4500, no longer ESP.
+
 ### Fixed
 
+* The simulation sent the IKE messages of a tunnel interface without an address
+  of its own to the peer's inside address. They go to the tunnel's
+  `destination` now.
 * Zoomed out below 60 %, the titles of groups (locations, racks, sites) are
   enlarged like the names of the boxes. They kept their size before and were
   too small to read, 3 to 7 pixels in the built-in examples at Fit.

@@ -457,7 +457,9 @@ what the advertisements it received told it (below).
   IKE requests are retransmitted on strongSwan's schedule; either side
   rekeys by its own lifetime — the responder halfway between the
   initiator's rekey time and its lifetime's end (no simultaneous rekeying,
-  no nonce comparison). NAT-T is not modelled.
+  no nonce comparison). NAT traversal is always on: no
+  setting turns it off, and IKE and ESP go in UDP 4500 only where a NAT is on
+  the way.
 * **A cold start** learns nothing before an adjacency forms: a router's
   first tables hold its connected and static routes only.
 * **Equal-cost paths** are all listed (up to 16 end to end; each router
@@ -473,19 +475,26 @@ what the advertisements it received told it (below).
   flow takes is the simulation's forwarding choice — otherwise its `over:`
   chain is followed as written. A tunnel's own packets (GRE keepalives,
   WireGuard handshakes …) and its data go between its outer ends with the
-  protocol's outer header: GRE and mGRE 47, IP-in-IP 4, IPsec ESP 50 (no
-  NAT traversal), UDP to the protocol's port for WireGuard, OpenVPN, L2TP,
+  protocol's outer header: GRE and mGRE 47, IP-in-IP 4, IPsec ESP 50
+  (behind a NAT inside UDP 4500), UDP to the protocol's port for WireGuard, OpenVPN, L2TP,
   GTP-U, VXLAN and Geneve (IPv6 inside IP-in-IP: 41); other tunnels' outer
   header is not stated (GRE assumed). A tunnel's outer packets are routed in
   the VRF of its source interface. A tunnel interface follows its session's
   state. What each encapsulation adds is one definition for the static path
   MTU, the tunnel-MTU check and the simulation's packet lengths
   (*Encapsulation sizes*, below).
-* **VPN parameters are configuration only.** The peers, identities, keys,
-  ciphers, PFS and dead peer detection of `services.vpn` go into the checks and
-  the device configuration. The simulation's IKE and ESP follow the tunnel's
-  relation and its simulation attributes, so two gateways whose written
-  ciphers or identities don't match still bring the tunnel up here.
+* **VPN parameters are compared, not computed.** What both ends of a tunnel
+  relation write in `services.vpn` (FORMAT.md, *VPN parameters*) has to agree,
+  or the tunnel does not come up in Trace path and the simulation. A setting
+  that only one end writes is not compared. Neither are keys, certificates,
+  lifetimes and dead peer detection: two gateways with different pre-shared
+  keys still bring the tunnel up here. IPsec peers without a tunnel relation,
+  and peers that name the other end only by a DNS name or by a NAT's address
+  and no `tunnel`, are not compared. For IKEv1 the subnets only have to meet,
+  though many devices want them equal. Another PFS group with IKEv2 is a
+  warning, and the simulation fails the renewal of the keys; Trace path does
+  not say it. The simulation's timers follow its own attributes, not
+  `ike_lifetime`, `ipsec_lifetime` or `dpd_interval`.
 * **Routing services describe their configuration.** Each protocol has a
   fixed set of parameters (a protocol of the model may declare its own);
   areas, costs and timers are per relation end; one router ID per protocol.
@@ -570,27 +579,26 @@ it.
   comes up. Where both may start, the first end of the relation does, and
   `traffic` counts as `start`. Rows match a tunnel's packets by their protocol
   (ESP, GRE) or by any IPv4/IPv6 row; the format has no p-type for IP-in-IP.
-  IP-in-IP, and VXLAN inside IPsec, have no exchange of their own: the traffic
+  IP-in-IP, and VXLAN inside
+  IPsec without a NAT on the way, have no exchange of their own: the traffic
   itself opens the session, so each direction that starts traffic needs its own
   row. The input and output rows of a tunnel's end decide each layer of its
   packets: GRE over IPsec needs a row for GRE beside those for ESP and IKE.
 * **Tunnels through NAT.** A tunnel's outer packets are translated by the source
   NAT rows, so the end behind the NAT has to open it, or a port forward has to
-  take its packets: UDP by the port; GRE, ESP and IP-in-IP only by a row for
-  every protocol. Without a source NAT row beside the port forward, a tunnel's
+  take its packets: UDP by the port, IPsec by
+  UDP 500 and 4500; GRE and IP-in-IP only by a row for every protocol. Without a source NAT row beside the port forward, a tunnel's
   first packet leaves with its inside address and later ones with the
   forward's: Trace path decides the rows by the first. An L2TP keepalive comes
   every 60 s and a firewall keeps a UDP session for 30 s: in between, the
   simulation can still let an answer in that Trace path calls denied.
-* **No NAT traversal** (UDP 4500): ESP is translated by its addresses only. Of
-  two inside hosts with ESP to one peer, the last to send gets the answers; a
-  client behind a router with its own IPsec tunnel to the same gateway gets
-  none; and ESP from the far side doesn't pass a source NAT until the inside has
-  sent ESP.
-* **Several tunnel peers that take each other's answers** are not decided: behind
-  one NAT address with a protocol without ports (GRE, IP-in-IP, ESP), or on one
-  tunnel destination of a WireGuard, OpenVPN or L2TP hub. Trace path says that
-  they share it; the simulation answers the one that sent last.
+* **Several tunnel peers that take each other's answers** are not decided:
+  behind one NAT address with a protocol without ports (GRE, IP-in-IP), or on
+  one tunnel destination of a WireGuard, OpenVPN or L2TP hub, or of an IPsec
+  hub whose peers are behind one NAT. Trace path says that they share it; the
+  simulation answers the one that sent last.
+* **GRE over WireGuard between the same ends, through a NAT:** Trace path calls
+  it reachable, but in the simulation it gets no answer.
 * **At most six tunnels of other devices are drawn around a tunnel.** A deeper
   one, and one whose `over` doesn't say which end is on which side, is drawn
   between its own devices.
@@ -621,10 +629,15 @@ it.
   port can't match is skipped; one that might match stops the evaluation
   (first match). A decision that lacks the source or the service is
   undecided and says what it lacks. A row by **source port** (`s-port`) is
-  undecided for a trace and a communication check, which have no source
-  port (the client picks it at run time); the simulation decides it per
-  packet. LOG_ONLY and the _LOG actions write a log line in the
-  simulation; nothing else is logged.
+  decided by Trace path only when the question gives a **Source port** (the
+  client otherwise picks it at run time); the simulation decides it per packet,
+  from a port it picks itself (49152 and up), which a send can't be given. A
+  saved expectation, a demand, the communication matrix and a service's
+  dependencies give none, so such a row stays undecided there. Trace path takes a
+  source NAT to keep the port, which a real one often doesn't: behind a NAT that
+  changes it, an answer decided by such a row doesn't hold; the simulation's gives another only while a
+  different flow holds it. LOG_ONLY and the _LOG actions write a log line in
+  the simulation; nothing else is logged.
 * **DENY_REDIRECT sends the packet as it is** to the far end of its port's
   cable, in a frame addressed to the far end's interface: no tunnel, no
   rewriting, no copy (the original is not forwarded). A far end that is a
@@ -658,9 +671,14 @@ it.
   and refuses a cell with a formula, a date or TRUE / FALSE. The macros of an
   `.xlsm` are ignored, and an export never has any. A row is matched by its id
   or, without one, by what it matches; where that fits several rules, you
-  choose. Another row order in the file is shown, never applied. The
-  workbook's formulas mark malformed values, but not everything the import
-  checks (an IPv6 range only by its shape).
+  choose. Another row order in the file is applied only with **Use the row
+  order of the file**, never from a selection. A rule the file lacks then stays
+  after the rule it follows now. The pairs the review names are a warning from
+  the rows' cells (addresses, ports, protocol, direction), not an evaluation:
+  zones, interfaces and filter groups are not compared, so it can name pairs
+  that never meet; very large files are not compared completely, and the review
+  says so. The workbook's formulas mark malformed values, but not everything
+  the import checks (an IPv6 range only by its shape).
 * **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
   row translates its `p-type` only: with TCP or UDP, ICMP and other
   protocols leave untranslated; `ANY` takes them all); an ICMP error about a translated packet goes back to the
@@ -1167,9 +1185,12 @@ application's configured dependencies.
   (still in use, its traffic lost), and What breaks lists such routes. The
   weak spots fail each cable, device and LAG alone; combinations are the
   switches you turn off, never enumerated. The measures are counted apart
-  and never added up: none is a business criticality. The services and
-  requirements a failure breaks are not evaluated (requirements are
-  evaluated without a failure).
+  and never added up: none is a business criticality. What breaks names the
+  services lost and the requirements no longer met for what you turned off;
+  the weak spots don't count them.
+  At most 300 requirements with 40 different failure conditions are evaluated
+  for it; the view says how many are left out. A device that is off or down itself is not
+  counted as one without a service.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
@@ -1186,10 +1207,11 @@ application's configured dependencies.
   or the availability of the production network. *Unavailable together* is
   an assumption you make, not shared fate the model knows: objects drawn
   near each other, or in one group, are never assumed to share power, a
-  duct or a rack. A network, route, VLAN, interface, relation or
-  application is not switched off on its own (turn off its device or
-  cable). What is off is never applied to a simulation snapshot (it would
-  blend two states).
+  duct or a rack: only a power line or a failure domain in the model says so.
+  A network, route, VLAN, interface, relation, interconnect or application is
+  not switched off on its own (turn off its device or cable; a relation goes
+  off with a failure domain that lists it). What is off is never applied to a
+  simulation snapshot (it would blend two states).
 * **The failover time is the simulation's, not a real network's.** How
   long until it notices runs a private simulation of the configured model
   with its own timers: it settles, everything that is off goes off at the
@@ -1237,16 +1259,15 @@ application's configured dependencies.
   Security gateway or an IDS/IPS asks the servers its settings name by a
   management interface only). A DHCP server's loss stops new assignments; leases
   already given are taken to last.
-* **Failure domains are documentation and a scope.** `failure_domains` are
-  listed in the design report and can be an Experiments scope; Analyze
-  does not read them.
+* **Failure domains are switches, not weak spots.** On / off turns a whole
+  domain of `failure_domains` off at once. The weak spots don't try
+  domains: they fail one component at a time.
 * **Contextual focus shows configured structure** (VLAN members, configured
   dependencies, a multicast group's configured senders and receivers, a
   timing domain's clocks); being shown together proves no path.
 
 **Not supported.** Probabilities, business importance, dependencies nobody
-wrote down, requirements about sessions or timing accuracy, a requirement
-checked under a failure.
+wrote down, requirements about sessions or timing accuracy.
 
 ## Non-IP interconnects
 
@@ -1281,18 +1302,19 @@ with the simulation).
   group may join data connections of different technologies (a USB–GPIB
   adapter). Nothing is converted on any other type, and what an adapter
   does to the data (framing, rates, protocol) is not modelled.
-* **No coupling with the IP side, except for satellite time and position.**
-  An opaque port's device being powered off stops its data; nothing else of
-  the IP simulation affects or is affected by an interconnect. The exception
-  is an interconnect on the way from an antenna to a clock or a device that
-  takes its position from a receiver
-  ([Time and position by satellite](#time-and-position-by-satellite)). A
-  failure is one of the connection only: no electrical fault (a shorted bus
+* **No coupling with the IP side, except for power and satellite time and
+  position.** An opaque port's device being powered off stops its data; nothing
+  else of the IP simulation affects or is affected by an interconnect. The
+  exceptions are a power line (a device without power goes off, see [Equipment,
+  signals and power](#equipment-signals-and-power)) and an interconnect on the
+  way from an antenna to a clock or a device that takes its position from a
+  receiver ([Time and position by satellite](#time-and-position-by-satellite)).
+  A failure is one of the connection only: no electrical fault (a shorted bus
   taking everything down) is inferred.
-* **Not in Analyze, with the same exception.** The path trace, what breaks,
+* **Not in Analyze, with the same exceptions.** The path trace, what breaks,
   the weak spots, the failover time, requirements and experiments cover the
   IP side only. What breaks, the weak spots, the failover time and
-  experiments also follow satellite time and position over non-IP
+  experiments also follow power, and satellite time and position, over non-IP
   interconnects; no other interconnect has an effect there.
 
 ## Cable parts
@@ -1351,10 +1373,15 @@ report and the cable plan.
 
 **Simplifications.**
 
-* **Almost no power-failure analysis.** Switching off a supply, a PDU or a breakout
-  box shows only where a GNSS receiver or antenna hangs on it (a clock's stated
-  `reference`, a position); no other device goes down with its power. *Powered by* is read from the model, not computed from a
-  failure.
+* **Power failures follow the modeled power lines, nothing else.** A device
+  goes off when none of its power lines leads to a supply that is on; one with
+  a second supply stays on. A device without a power line in the model stays
+  on whatever fails, and so does one that had no power to begin with. Power
+  over Ethernet is not followed (an access point keeps running when its switch
+  is off). No battery run time, load, capacity or fuse: a UPS is a supply that
+  is on or off, and one with a power line of its own goes off with it. A power
+  line itself has no switch in Analyze, and is among the weak spots only where a
+  clock's reference or a position hangs on it; the simulation can fail it. *Powered by* shows the model, not a failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
   supplies, loads, inputs or outputs, and a way names at most 16
   pass-through devices; in a loop of PDUs the devices named are one way
@@ -1600,8 +1627,8 @@ dependencies, to each device's configuration export and to the findings.
   configuration-derived expectation, and a value the model leaves out shows
   as "—". Left out of the report: the protocol simulation and its results,
   simulation parameters, diagram positions, saved experiments' runs, the
-  services and requirements each single point of failure breaks (not
-  evaluated anywhere), relation attributes, service secrets and Wi-Fi
+  services and requirements each single point of failure breaks (What breaks
+  names them for what you turn off), relation attributes, service secrets and Wi-Fi
   passphrases. A saved view's zoom is not kept; its focus note is its
   caption. Diagrams are embedded as SVG pictures (no links inside them;
   the documentation links are listed in the appendix). The format has no
@@ -1656,9 +1683,14 @@ dependencies, to each device's configuration export and to the findings.
   the simulation panel's controls fit.
 * **Themes:** Dark and Light; the operating system's setting is not
   followed. A modal dialog blocks the page behind it.
-* **Keyboard access:** forms and panels are keyboard-operable; diagram
-  elements aren't individually focusable. The command palette's `Ctrl+K` /
-  `Cmd+K` is taken from the browser while NetAtlas has the focus.
+* **Keyboard access:** forms, panels and the objects of the diagram are
+  keyboard-operable. In the diagram the keys reach boxes, group titles, cables,
+  relations and interconnects; single ports, the rows inside a box,
+  documentation icons and the packets of a simulation are not reached there
+  (the forms, the Objects list and the event log hold them). A selection
+  rectangle and moving a port to another edge need the pointer; the form sets
+  the edge. It was not tested with a screen reader. The command palette's
+  `Ctrl+K` / `Cmd+K` is taken from the browser while NetAtlas has the focus.
 
 ## Browsers and files
 

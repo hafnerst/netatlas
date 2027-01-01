@@ -33,6 +33,10 @@
  *     host's port). A vNIC goes down when every uplink of its virtual switch
  *     is down (degraded while it has failed over to another), or with its
  *     passthrough port; a macvlan / ipvlan container with its parent;
+ *   * power: a device whose power lines are modelled goes down when none of
+ *     them leads to a supply that is on any more (analysis/reference.ts
+ *     `powerlessUnder`, the rule the simulation asks too); one with a second
+ *     supply left, or without a power line in the model, stays up;
  *   * the routing context (analysis/routing.ts RoutingCtx) of the result
  *     lets the routing tables and the path tracer see the failure.
  *
@@ -47,7 +51,7 @@ import { networkMembers, subinterfaceParent } from '../model/derive';
 import { clusterMembers, hostOf, isGuest, portGroupAttachments, portGroupOf, uplinkPorts, vethNetwork, vnicHost, vnicPortGroup, vswitchRef, isVm } from '../model/virtual';
 import { prefixText } from './ipmath';
 import { RoutingCtx, connectedOf, resolveEntry, routeRef, routeText, staticEntry } from './routing';
-import { referenceInterconnects } from './reference';
+import { powerlessUnder, referenceInterconnects } from './reference';
 import { StaticRouteVerdict, blackholedRoutes, selectedFor } from './static-route';
 import { portsOf, tunnelRelation } from './trace';
 import { capabilities } from '../model/capabilities';
@@ -74,6 +78,8 @@ export interface FailureResult {
   /** the failed objects (refs that exist), sorted */
   failed: string[];
   devices: Map<string, FailState>;
+  /** of the devices that are down: those that lost their power, not failed themselves (why) */
+  powerless: Map<string, string>;
   /** key "device:iface" */
   ifaces: Map<string, FailState>;
   links: Map<string, FailState>;
@@ -138,9 +144,13 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   }
   const why = new Map<string, string>();
   // guests: down with their host, or restarted by its HA cluster (see the module comment)
-  const guests = guestFates(model, fDev);
   const userFailed = new Set(fDev);
+  // (the power first: a host without power takes its guests down)
+  const powerless = powerlessUnder(model, { devices: new Set(fDev), interconnects: fIc });
+  powerless.forEach((_, id) => fDev.add(id));
+  const guests = guestFates(model, fDev);
   guests.down.forEach((_, id) => fDev.add(id));
+  const downWhy = (id: string): string => (userFailed.has(id) ? `${id} failed` : powerless.has(id) ? `${id} has ${powerless.get(id)}` : (guests.down.get(id) as string));
   // cables: failed, or a device or port at an end failed
   const links = new Map<string, FailState>();
   for (const l of model.links) {
@@ -153,7 +163,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
         if (st === 'down') break;
         if (fDev.has(e.device)) {
           st = 'down';
-          why.set('link:' + l.id, `${e.device} failed`);
+          why.set('link:' + l.id, powerless.has(e.device) ? downWhy(e.device) : `${e.device} failed`);
         } else if (e.iface !== undefined && fIf.has(ifaceKey(e.device, e.iface))) {
           st = 'down';
           why.set('link:' + l.id, `${e.device}:${e.iface} failed`);
@@ -186,7 +196,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
       const key = ifaceKey(i.device, i.id);
       const ref = 'iface:' + key;
       if (fDev.has(i.device)) {
-        changed = set(ifaces, key, 'down', ref, userFailed.has(i.device) ? `${i.device} failed` : (guests.down.get(i.device) as string)) || changed;
+        changed = set(ifaces, key, 'down', ref, downWhy(i.device)) || changed;
         continue;
       }
       if (fIf.has(key)) {
@@ -283,7 +293,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   for (const d of model.devices) {
     if (fDev.has(d.id)) {
       devices.set(d.id, 'down');
-      why.set('device:' + d.id, userFailed.has(d.id) ? 'failed' : (guests.down.get(d.id) as string));
+      why.set('device:' + d.id, userFailed.has(d.id) ? 'failed' : powerless.get(d.id) || (guests.down.get(d.id) as string));
       continue;
     }
     if (guests.moved.has(d.id) || guests.movedWhy.has(d.id)) {
@@ -309,7 +319,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   };
   if (guests.moved.size) ctx.hostOf = (g) => guests.moved.get(g);
   const routes = routeStates(model, ctx, why);
-  return { failed, devices, ifaces, links, relations, networks, routes, why, ctx };
+  return { failed, devices, powerless, ifaces, links, relations, networks, routes, why, ctx };
 }
 
 /**
@@ -520,6 +530,8 @@ export interface Spof {
   relations: string[];
   /** guests (VMs, containers) that go down or lose every network interface with it, sorted */
   guests: string[];
+  /** devices that go down with their power, sorted */
+  powerless: string[];
   /** the paths lost between devices that stay up (ordered pairs, there and back; of at most SPOF_PAIRS) */
   paths: number;
   /** a virtual switch: why it is one ("one uplink", "its uplinks all go to tor1") */
@@ -675,7 +687,7 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
     // guests (not the failed object itself) that go down, or keep no network interface that is up
     const failedDevs = new Set(c.fail.filter((f) => f.indexOf('device:') === 0).map((f) => f.slice(7)));
     const guests = model.devices
-      .filter((d) => isGuest(d) && d.host !== undefined && !failedDevs.has(d.id))
+      .filter((d) => isGuest(d) && d.host !== undefined && !failedDevs.has(d.id) && !res.powerless.has(d.id))
       .filter((d) => {
         if (res.devices.get(d.id) === 'down') return true;
         const nics = d.logical.filter((i) => i.type === 'vnic' || i.type === 'veth');
@@ -684,8 +696,9 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
       .map((d) => d.id)
       .sort(cmp);
     const paths = count ? lostPaths(model, res, after) : 0;
-    if (isolated.length || relations.length || guests.length || paths) {
-      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, paths };
+    const powerless = Array.from(res.powerless.keys()).sort(cmp);
+    if (isolated.length || relations.length || guests.length || powerless.length || paths) {
+      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, powerless, paths };
       if (c.note !== undefined) s.note = c.note;
       return s;
     }
@@ -736,9 +749,9 @@ function baseComponents(model: Model): string[][] {
   return b;
 }
 
-/** A single point's structural impact: devices cut off (guests that go down included) plus relations that go down. */
+/** A single point's structural impact: devices cut off (guests that go down and devices that lose their power included) plus relations that go down. */
 export function structuralWeight(s: Spof): number {
-  return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length;
+  return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length + s.powerless.length;
 }
 
 const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4, interconnect: 5 };

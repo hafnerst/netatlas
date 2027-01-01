@@ -12,7 +12,7 @@
  * File and model text reach the page only as text nodes.
  */
 import { GridColumn } from '../model/grid-columns';
-import { ImportPlan, PlanChoices, PlanEdits, PlanEntry, PlanKind, RowChoice, bulkChoices, planEdits } from '../model/ruleset-import-plan';
+import { ImportPlan, PlanChoices, PlanEdits, PlanEntry, PlanKind, RowChoice, bulkChoices, orderEffect, planEdits } from '../model/ruleset-import-plan';
 import { RulesetRow } from '../model/ruleset';
 import { el, icon } from './dom';
 
@@ -79,11 +79,26 @@ export function renderReview(h: ReviewHost): HTMLElement {
   const bar = el(d, 'div', { class: 'rs-rv-bar', role: 'toolbar', 'aria-label': 'Tick rows' });
   const chips = el(d, 'div', { class: 'rs-rv-chips', role: 'group', 'aria-labelledby': 'rs-rv-show' });
   const summary = el(d, 'p', { class: 'rs-rv-sum', role: 'status', 'aria-live': 'polite' });
+  // the file's row order: off unless chosen, its effect shown before anything is taken
+  const orderBox = el(d, 'div', { class: 'rs-rv-order' });
+  const orderCheck = el(d, 'input', { type: 'checkbox', 'data-act': 'rs-import-order' }) as HTMLInputElement;
+  const orderText = el(d, 'div', { id: 'rs-rv-order-effect' });
+  if (plan.orderDiffers) {
+    orderCheck.disabled = !!h.readOnly;
+    orderCheck.setAttribute('aria-describedby', 'rs-rv-order-effect');
+    orderCheck.addEventListener('change', () => {
+      choices = { ...choices, fileOrder: orderCheck.checked };
+      redraw(false);
+    });
+    orderBox.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [orderCheck, ' Use the row order of the file']));
+    orderBox.appendChild(orderText);
+  }
   const wrap = el(d, 'div', { class: 'rs-rv-wrap' });
   const foot = el(d, 'div', { class: 'rs-rv-foot' });
   root.appendChild(head);
   root.appendChild(el(d, 'div', { class: 'rs-rv-tools' }, [bar, chips]));
   root.appendChild(summary);
+  if (plan.orderDiffers) root.appendChild(orderBox);
   root.appendChild(wrap);
   root.appendChild(foot);
 
@@ -129,7 +144,7 @@ export function renderReview(h: ReviewHost): HTMLElement {
         nMissing === 0,
       ),
     );
-    bar.appendChild(button('Clear ticks', '', () => { choices = { rows: new Map() }; redraw(); }, 'Untick everything', choices.rows.size === 0));
+    bar.appendChild(button('Clear ticks', '', () => { choices = { rows: new Map(), fileOrder: choices.fileOrder }; redraw(); }, 'Untick everything', choices.rows.size === 0));
   };
 
   const drawChips = (): void => {
@@ -271,18 +286,41 @@ export function renderReview(h: ReviewHost): HTMLElement {
     }
   };
 
+  /** What the choice does, in words: nothing moves until the box is ticked, and the first matching row decides. */
+  const drawOrder = (): void => {
+    if (!plan.orderDiffers) return;
+    orderText.textContent = '';
+    const line = (t: string, cls = 'help'): void => void orderText.appendChild(el(d, 'p', { class: cls }, [t]));
+    const rule = 'A rule the file does not have stays right after the rule it follows now.';
+    const effect = orderEffect(plan, h.current(), choices);
+    if ('error' in effect) return line(effect.error);
+    if (!effect.moved.length) return line(`The rules that are ticked and matched are in the same order: nothing moves. ${rule}`);
+    const names = effect.moved.slice(0, 8).join(', ') + (effect.moved.length > 8 ? ` and ${effect.moved.length - 8} more` : '');
+    line(`${choices.fileOrder ? '' : 'If ticked: '}${plural(effect.moved.length, 'rule')} ${effect.moved.length === 1 ? 'moves' : 'move'} (${names}). ${rule}`);
+    if (!effect.turned.length) return line(effect.complete ? 'The first matching rule decides: no two rules that change places can match the same traffic and decide it differently.' : 'The first matching rule decides: too many pairs to compare them all — check the order before Apply.');
+    // (the line that matters most here: a warning, not one more hint)
+    const said = el(d, 'div', { class: 'rs-problem-text' }, ['The first matching rule decides. These may now decide the same traffic differently:']);
+    const list = el(d, 'ul', {});
+    for (const t of effect.turned.slice(0, 5)) list.appendChild(el(d, 'li', {}, [`${t.first} comes before ${t.second}`]));
+    said.appendChild(list);
+    if (effect.turned.length > 5 || !effect.complete) said.appendChild(d.createTextNode('… and possibly more pairs.'));
+    orderText.appendChild(el(d, 'div', { class: 'rs-problem rs-problem-warn rs-rv-turned' }, [icon(d, 'warning'), said]));
+  };
+
   const drawFoot = (): void => {
     foot.textContent = '';
     const edits = planEdits(plan, h.current(), choices);
     const ok = !('error' in edits);
     // the summary says what the FILE has and what is ticked, apart (R2-15): before any tick it never reads as "no changes"
     const has = [nNew ? `${nNew} new` : '', nChanged ? `${nChanged} changed` : '', nMissing ? `${nMissing} not in it` : ''].filter((x) => x).join(', ');
-    const fileLine = has ? `The file has ${has}.` : 'The file changes no rule.';
+    const fileLine = has ? `The file has ${has}.` : plan.orderDiffers ? 'The file changes no rule’s cells.' : 'The file changes no rule.';
+    const reorder = !('error' in edits) && !!edits.order;
     if ('error' in edits) summary.textContent = choices.rows.size ? edits.error : `Ticked: none yet. ${fileLine}`;
     else {
       const upd = new Set(edits.updates.map((u) => u.id)).size;
       const n = edits.appended.length + upd + edits.deletedIds.length;
-      summary.textContent = n ? `Ticked: ${edits.appended.length} to add, ${upd} to update, ${edits.deletedIds.length} to delete. ${fileLine} Nothing is in the model until the editor’s Apply.` : `Ticked: none yet. ${fileLine}`;
+      const order = reorder ? ' The rows take the file’s order.' : '';
+      summary.textContent = n || reorder ? `Ticked: ${edits.appended.length} to add, ${upd} to update, ${edits.deletedIds.length} to delete.${order} ${fileLine} Nothing is in the model until the editor’s Apply.` : `Ticked: none yet. ${fileLine}`;
     }
     const total = ok ? (edits as PlanEdits).appended.length + (edits as PlanEdits).updates.length + (edits as PlanEdits).deletedIds.length : 0;
     foot.appendChild(el(d, 'span', { class: 'rs-rv-notes' }, [h.notes.join(' ')]));
@@ -295,7 +333,7 @@ export function renderReview(h: ReviewHost): HTMLElement {
       }
       const err = h.apply(e, `Import ${plan.kind}`);
       if (err) summary.textContent = err;
-    }, 'Make the ticked changes in the editor’s draft as one step; Apply of the editor then writes them into the model', !ok || total === 0);
+    }, 'Make the ticked changes in the editor’s draft as one step; Apply of the editor then writes them into the model', !ok || (total === 0 && !reorder));
     go.setAttribute('data-act', 'rs-review-apply');
     foot.appendChild(go);
   };
@@ -308,6 +346,7 @@ export function renderReview(h: ReviewHost): HTMLElement {
       // a tick changes the rows' look and the summary, not which rows are shown
       drawTable();
     }
+    drawOrder();
     drawFoot();
   };
   redraw();

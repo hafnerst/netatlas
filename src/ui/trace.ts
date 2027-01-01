@@ -33,13 +33,15 @@ export interface TraceForm {
   vrf: string;
   /** what is sent ("tcp/443", "udp/53", "icmp"; empty: from the applications, else not given) */
   service: string;
+  /** the client's source port (TCP, UDP; empty: chosen at run time) */
+  sport: string;
   /** '' (automatic: the ends', or the client application's), '4' or '6' */
   family: string;
   back: boolean;
 }
 
 export function newTraceForm(): TraceForm {
-  return { from: '', to: '', vrf: 'auto', service: '', family: '', back: false };
+  return { from: '', to: '', vrf: 'auto', service: '', sport: '', family: '', back: false };
 }
 
 /** A check on screen: the request, the communication check, its trace and (when asked for) the return trace. */
@@ -66,6 +68,8 @@ export function formRequest(f: TraceForm): CommRequest {
   if (f.to.trim()) req.to = f.to.trim();
   if (f.vrf !== 'auto') req.vrf = f.vrf;
   if (f.service.trim()) req.service = f.service.trim();
+  // (anything that is no whole number is refused by the check, never dropped)
+  if (f.sport.trim()) req.sport = /^[0-9]{1,5}$/.test(f.sport.trim()) ? Number(f.sport.trim()) : 0;
   if (f.family === '4' || f.family === '6') req.family = f.family === '4' ? 4 : 6;
   if (f.back) req.back = true;
   return req;
@@ -73,17 +77,17 @@ export function formRequest(f: TraceForm): CommRequest {
 
 /** A request in words, for the history ("laptop → nas · tcp/445 · IPv4"). */
 export function commQuestion(r: CommRequest): string {
-  return `${r.from} → ${r.to || 'its configured peer'}${r.service ? ' · ' + r.service : ''}${r.family ? ' · IPv' + r.family : ''}${r.vrf !== undefined ? ' · ' + (r.vrf ? 'VRF ' + r.vrf : 'default table') : ''}${r.back ? ' · both directions' : ''}`;
+  return `${r.from} → ${r.to || 'its configured peer'}${r.service ? ' · ' + r.service : ''}${r.sport !== undefined ? ' · from port ' + r.sport : ''}${r.family ? ' · IPv' + r.family : ''}${r.vrf !== undefined ? ' · ' + (r.vrf ? 'VRF ' + r.vrf : 'default table') : ''}${r.back ? ' · both directions' : ''}`;
 }
 
-/** Does a request ask what another asks (the same ends, VRF, service, family and direction)? */
+/** Does a request ask what another asks (the same ends, VRF, service, source port, family and direction)? */
 export function sameRequest(a: CommRequest, b: CommRequest): boolean {
-  const k = (r: CommRequest): string => JSON.stringify([r.from, r.to || '', r.vrf === undefined ? null : r.vrf, r.service || '', r.family || 0, !!r.back]);
+  const k = (r: CommRequest): string => JSON.stringify([r.from, r.to || '', r.vrf === undefined ? null : r.vrf, r.service || '', r.sport === undefined ? null : r.sport, r.family || 0, !!r.back]);
   return k(a) === k(b);
 }
 
 export interface TracePanelActions extends ContextBarActions {
-  input(field: 'from' | 'to' | 'vrf' | 'service' | 'family' | 'back', value: string | boolean): void;
+  input(field: 'from' | 'to' | 'vrf' | 'service' | 'sport' | 'family' | 'back', value: string | boolean): void;
   submit(): void;
   swap(): void;
   exit(): void;
@@ -379,14 +383,14 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
     input.value = form[id];
     // (a prefilled field is replaced by typing, not added to: a click selects what it holds, a second one places the caret)
     selectOnFocus(input);
-    if (formError && formError.indexOf(id === 'from' ? 'Source' : 'Destination') === 0) {
+    if (formError && formError.indexOf(id === 'from' ? 'Source: ' : 'Destination: ') === 0) {
       input.setAttribute('aria-invalid', 'true');
       input.setAttribute('aria-describedby', 'trace-error trace-' + id + '-bind');
     }
     const bind = el(doc, 'p', { class: 'help tf-help an-bind', id: 'trace-' + id + '-bind' }, [bindingText(model, id, form[id], form.from)]);
     binds[id] = bind;
     // (refused: the reason stands in the hint's place, at the field, until the field is changed)
-    const wrong = formError.indexOf(id === 'from' ? 'Source' : 'Destination') === 0 ? errorLine(doc, formError) : null;
+    const wrong = formError.indexOf(id === 'from' ? 'Source: ' : 'Destination: ') === 0 ? errorLine(doc, formError) : null;
     if (wrong) bind.hidden = true;
     input.addEventListener('input', () => {
       act.input(id, input.value);
@@ -410,6 +414,15 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
   const serviceError = formError.indexOf('Service') === 0 ? errorLine(doc, formError) : null;
   svc.addEventListener('input', () => act.input('service', svc.value));
   grid.appendChild(el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-service' }, ['Service']), el(doc, 'div', { class: 'tf-col' }, [svc, serviceError, el(doc, 'p', { class: 'help tf-help', id: 'trace-service-help' }, ['An application or service end gives its own; policies decide by it, and the destination’s listener is checked.'])])]));
+  const sport = el(doc, 'input', { id: 'trace-sport', type: 'text', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', placeholder: 'any', 'aria-describedby': 'trace-sport-help', 'data-t': 'trace', 'data-p': 'sport', 'data-k': '' }) as HTMLInputElement;
+  sport.value = form.sport;
+  const badSport = formError.indexOf('Source port') === 0;
+  if (badSport) {
+    sport.setAttribute('aria-invalid', 'true');
+    sport.setAttribute('aria-describedby', 'trace-error trace-sport-help');
+  }
+  sport.addEventListener('input', () => act.input('sport', sport.value));
+  grid.appendChild(el(doc, 'div', { class: 'tf-row' }, [el(doc, 'label', { for: 'trace-sport' }, ['Source port']), el(doc, 'div', { class: 'tf-col' }, [sport, badSport ? errorLine(doc, formError) : null, el(doc, 'p', { class: 'help tf-help', id: 'trace-sport-help' }, ['TCP and UDP only; optional. A rule by source port is decided only with it.'])])]));
   f.appendChild(grid);
   // ---- advanced options: the routing context, the family, the return direction
   const adv = el(doc, 'details', { class: 'dc-adv', id: 'trace-adv' }, [el(doc, 'summary', {}, ['Advanced options: VRF, family, return direction'])]);
@@ -582,7 +595,7 @@ export function commResults(doc: Document, model: Model, run: TraceRun, view: Tr
   if (c.from) row('From', [c.from.text, pickSelect(doc, model, run, 'from', act)]);
   if (c.to) row('To', [c.to.text, pickSelect(doc, model, run, 'to', act)]);
   if (t.source) row('VRF', [t.source.vrf ? 'VRF ' + t.source.vrf : 'Default table']);
-  if (c.service) row('Service', [`${c.service.proto === 'icmp' ? 'ICMP' : c.service.proto.toUpperCase() + ' ' + c.service.port} (${c.serviceSource || 'given'})`]);
+  if (c.service) row('Service', [`${c.service.proto === 'icmp' ? 'ICMP' : c.service.proto.toUpperCase() + ' ' + c.service.port} (${c.serviceSource || 'given'})${c.request.sport !== undefined ? `, from source port ${c.request.sport}` : ''}`]);
   det.appendChild(ends);
   if (run.mtu) det.appendChild(mtuSection(doc, run.mtu));
   if (!t.error) {

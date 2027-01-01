@@ -318,7 +318,7 @@ electrical is checked.
 | Detector (`detector`) | Photodiode, photomultiplier, camera, spectrometer, particle detector | |
 | Instrument (`instrument`) | Oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in amplifier, power meter, counter | |
 | Source (`source`) | Laser, light, X-ray or RF source | |
-| Power (`power`) | Power supply, UPS, PDU, battery, converter | What it supplies is shown (*Supplies*, *Powered by*); losing a supply is analyzed only for GNSS receivers and antennas |
+| Power (`power`) | Power supply, UPS, PDU, battery, converter | What it supplies is shown (*Supplies*, *Powered by*); a device that loses its last supply goes off with it |
 | I/O module (`io_module`) | Digital or analog I/O, fieldbus coupler, remote I/O, ADC / DAC board | May join data interconnects of different technologies |
 | Adapter (`adapter`) | USB–serial, USB–GPIB or CAN adapter, protocol converter, level shifter | May join data interconnects of different technologies |
 | Connection box (`connection_box`) | Breakout or junction box, terminal block, feedthrough, patch box | |

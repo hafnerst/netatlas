@@ -268,7 +268,7 @@ test('an unknown tunnel format and an unwritten MTU: said as an estimate and as 
   const sb = new S.Simulation(bare);
   sb.runTo(40000);
   const tun = sb.engine.net.devices.get('a').l3.get('tun0');
-  const lim = sb.engine.tunnelLimit('a', tun, sb.engine.tunnelFormats([{ relation: 'gre1' }], 4), sb.engine.tunnelEnds('a', 'tun0')[0], '');
+  const lim = sb.engine.tunnelLimit('a', tun, sb.engine.tunnelFormats('a', [{ relation: 'gre1' }], sb.engine.tunnelEnds('a', 'tun0').slice(0, 1)), sb.engine.tunnelEnds('a', 'tun0')[0], '');
   assert.equal(lim.mtu, 1476);
   assert.match(lim.why, /underlay a:wan \(MTU 1500\)/, 'the simulation’s default MTU, as its parameter gives it');
   assert.match(P.resolvedText(sb.engine.mtu('a', sb.engine.net.devices.get('a').l3.get('wan'))), /^1500 .*default/i, 'from the default, not from the model');

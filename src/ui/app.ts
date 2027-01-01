@@ -33,6 +33,7 @@ import { CommTask } from './comm-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
 import { GHOST_ID, canHaveDoc, drawGhost } from './doc-ghost';
+import { CURSOR_ID, DiagramKeys } from './diagram-keys';
 import { NOTES_ID, drawNoteMarks, noteMarksStale, noteOf } from './note-marks';
 import { docRawOf } from '../diagram/doc-badges';
 import { docOpenUrl } from '../model/doc-link';
@@ -606,6 +607,7 @@ export class App {
     this.dropViewMode();
     const prevView = this.session ? this.session.state.view : 'physical';
     this.cancelConnection();
+    if (this.keys) this.keys.leave();
     this.mdoc = doc;
     this.handle = link.handle || null;
     this.example = link.example !== undefined ? link.example : null;
@@ -1394,6 +1396,7 @@ export class App {
     const s = this.session;
     if (!s) {
       while (this.viewport.firstChild) this.viewport.removeChild(this.viewport.firstChild);
+      if (this.keys) this.keys.sync();
       this.renderSide();
       return;
     }
@@ -1707,6 +1710,7 @@ export class App {
     const pct = this.doc.getElementById('zoom-level');
     if (pct) pct.textContent = Math.round(z.k * 100) + '%';
     this.syncFar();
+    if (this.keys) this.keys.sync();
   }
 
   /** From far away each box shows its name and icon only, as large as it can (ui/far-view.ts); while connecting the ports stay in sight. */
@@ -6241,6 +6245,7 @@ export class App {
       closeResults();
     });
 
+    this.keys = this.makeDiagramKeys();
     this.wireCanvas();
     this.wireConnect();
     // the Analyze panels: one delegated listener each, mounted once — an object named in a result (a hop's device,
@@ -6319,6 +6324,11 @@ export class App {
       const t = e.target as HTMLElement;
       // a modal dialog has the keyboard to itself: no shortcut acts on the page behind it
       if (t && t.closest && t.closest('dialog[open]')) return;
+      // the ring in the diagram: the keys that move it, and those that act on its object (Esc ends a connection being drawn first)
+      if (t === (this.svg as Element) && this.keys && !e.defaultPrevented && !(this.conn && e.key === 'Escape') && this.keys.key(e)) {
+        e.preventDefault();
+        return;
+      }
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
       // in the first field of an entry just created, before anything is typed there, Ctrl+Z undoes the create (the field has no text to undo)
       if (typing && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && this.editor.untouchedNew(t)) {
@@ -6680,30 +6690,25 @@ export class App {
       else if (ref.indexOf('device:') === 0 && this.deviceMenu) this.deviceMenu.open(ref.slice(7), (e as MouseEvent).clientX, (e as MouseEvent).clientY);
       else this.startConnection(ref);
     });
-    // the same menu from the keyboard: Shift+F10 or the Menu key on the selected device, at the device
+    // the same from the keyboard: Shift+F10 or the Menu key on the object the ring is on, else on the selected one, at the object
     this.$('canvas-wrap').addEventListener('keydown', (e) => {
       if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
-      const sel = this.session.state.selected;
-      if (sel && sel.indexOf('link:') === 0 && this.cableMenu && this.ws === 'edit' && this.session.state.view === 'physical') {
-        e.preventDefault();
-        if (this.editLock()) {
-          this.toast(this.editLock());
-          return;
-        }
-        const g = this.svg.querySelector(`g.cable[data-ref="${CSS.escape(sel)}"]`);
-        const r = g ? g.getBoundingClientRect() : this.svg.getBoundingClientRect();
-        this.cableMenu.open(sel.slice(5), r.left + r.width / 2, r.top + r.height / 2);
-        return;
-      }
-      if (!sel || sel.indexOf('device:') !== 0) return;
+      const ring = e.target === this.svg && this.keys ? this.keys.ref : null;
+      const sel = ring || this.session.state.selected;
+      const cable = !!sel && sel.indexOf('link:') === 0 && !!this.cableMenu && this.ws === 'edit' && this.session.state.view === 'physical';
+      if (!sel || !(cable || sel.indexOf('device:') === 0)) return;
       e.preventDefault();
       if (this.editLock()) {
         this.toast(this.editLock());
         return;
       }
-      const node = this.svg.querySelector(`[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
-      const r = node ? node.getBoundingClientRect() : this.svg.getBoundingClientRect();
-      this.deviceMenu.open(sel.slice(7), r.left + Math.min(r.width, 24), r.top + Math.min(r.height, 24));
+      const g = this.svg.querySelector(cable ? `g.cable[data-ref="${CSS.escape(sel)}"]` : `[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
+      const r = g ? g.getBoundingClientRect() : this.svg.getBoundingClientRect();
+      const at = ring && this.keys ? this.keys.point() : cable ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: r.left + Math.min(r.width, 24), y: r.top + Math.min(r.height, 24) };
+      if (cable && this.cableMenu) {
+        if (ring) this.select(sel);
+        this.cableMenu.open(sel.slice(5), at.x, at.y);
+      } else this.deviceMenu.open(sel.slice(7), at.x, at.y);
     });
   }
 
@@ -7242,15 +7247,8 @@ export class App {
         }
         const target = (e.target as Element).closest('[data-ref]');
         const ref = target ? target.getAttribute('data-ref') : d.ref;
-        this.select(ref && ref.indexOf('hub:') === 0 ? 'relation:' + ref.slice(4) : ref, false, ref === d.ref ? d.detail : null);
-        // in Analyze, a device or a cable clicked in the diagram is turned off or on (a what-if; Space does the same to the selection)
-        if (ref && this.ws === 'analyze' && this.an.task === 'analyze' && (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0)) this.onoff.toggle(ref);
-        // during the protocol simulation: Fail this link / Restore link, Show ARP table … at that spot
-        if (this.simCtl) {
-          const nodeEl = (e.target as Element).closest('.node, g.cable, g.rel, g.hub-rel');
-          const r = nodeEl ? nodeEl.getAttribute('data-ref') : ref;
-          this.simCtl.diagramClick(r, e.clientX, e.clientY);
-        }
+        const nodeEl = (e.target as Element).closest('.node, g.cable, g.rel, g.hub-rel');
+        this.clickObject(ref, nodeEl ? nodeEl.getAttribute('data-ref') : ref, e.clientX, e.clientY, ref === d.ref ? d.detail : null);
       } else if (d.set && (d.mode === 'node' || d.mode === 'group')) this.commitDrag(Array.from(d.set.keys()));
       else if (d.mode === 'node' && d.ref) {
         // an object outside a set of selected objects: it alone moves, and becomes the selection (the set ends);
@@ -7284,6 +7282,54 @@ export class App {
       tip.hidden = true;
       this.markAttached(null);
       if (this.simCtl) this.simCtl.pointerAt(null, this.zoom.k);
+    });
+  }
+
+  /**
+   * A click on an object of the diagram (null: on the background), by the pointer or by Enter on the ring: it is
+   * selected, and does what the workspace does with it. `whole`: the box or line around what was clicked.
+   */
+  private clickObject(ref: string | null, whole: string | null, x: number, y: number, detail: SelDetail | null = null): void {
+    this.select(ref && ref.indexOf('hub:') === 0 ? 'relation:' + ref.slice(4) : ref, false, detail);
+    // in Analyze, a device or a cable clicked in the diagram is turned off or on (a what-if; Space does the same to the selection)
+    if (ref && this.ws === 'analyze' && this.an.task === 'analyze' && (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0)) this.onoff.toggle(ref);
+    // during the protocol simulation: Fail this link / Restore link, Show ARP table … at that spot
+    if (this.simCtl) this.simCtl.diagramClick(whole, x, y);
+  }
+
+  /** The keyboard in the diagram (ui/diagram-keys.ts): its actions are those of a click, a drag and the Delete key. */
+  private keys: DiagramKeys | null = null;
+
+  private makeDiagramKeys(): DiagramKeys {
+    return new DiagramKeys(this.doc, {
+      svg: this.svg,
+      viewport: this.viewport,
+      live: this.$('diagram-live'),
+      model: () => (this.session ? this.session.model : null),
+      selected: () => (this.session ? this.session.state.selected : null),
+      zoom: () => this.zoom,
+      pan: (dx, dy) => {
+        this.zoom.tx += dx;
+        this.zoom.ty += dy;
+        this.applyZoom();
+      },
+      autoLines: (ref) => (isAutoRef(ref) ? this.auto.tooltip(ref) : null),
+      click: (ref, x, y, add) => {
+        if (this.conn) this.completeConnection(ref);
+        else if (add && this.session && !this.simulation && !this.viewOnly && (isMovableRef(ref, this.session.state.view) || (isAutoRef(ref) && this.ws === 'edit'))) this.toggleSelect(ref);
+        else this.clickObject(ref, ref, x, y);
+      },
+      nudge: (ref, e) => {
+        // (as a drag: an object outside the selection moves alone and becomes the selection)
+        if (!this.session || this.ws !== 'edit' || !isMovableRef(ref, this.session.state.view)) return false;
+        if (this.selection().indexOf(ref) < 0) this.select(ref);
+        return this.nudgeSelection(e);
+      },
+      remove: (ref) => {
+        if (this.ws !== 'edit') return false;
+        if (this.selection().indexOf(ref) < 0) this.select(ref);
+        return this.deleteSelected();
+      },
     });
   }
 
@@ -7510,6 +7556,9 @@ export class App {
     // a connection being drawn is screen state, not part of the picture
     const line = clone.querySelector('#conn-line');
     if (line) line.remove();
+    // … nor the keyboard's ring
+    const ring = clone.querySelector('#' + CURSOR_ID);
+    if (ring) ring.remove();
     // … nor is the ghost link icon (an invitation on the screen)
     const ghost = clone.querySelector('#' + GHOST_ID);
     if (ghost) ghost.remove();
@@ -7598,6 +7647,7 @@ export class App {
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     clone.removeAttribute('id');
     clone.removeAttribute('role');
+    for (const k of ['tabindex', 'aria-roledescription', 'aria-describedby']) clone.removeAttribute(k);
     clone.removeAttribute('aria-label');
     clone.setAttribute('class', cls);
     // the picture is drawn in the theme in effect, with resolved colours and an explicit background

@@ -316,8 +316,10 @@ export class ExperimentRunner {
         if (p && p.state === 'on' && e.powerOff(d.id, ' (a cold start: every device starts off)')) off.push(d.id);
       }
       for (const d of this.model.devices) if (isGuest(d) && e.off.has(d.id)) guests++;
+      // (one whose supply went off before it is off with it, and starts when it has power again)
+      const waiting = Array.from(e.unpowered.keys()).filter((d) => off.indexOf(d) < 0).length;
       for (const d of off) e.powerOn(d);
-      this.res.cold = { devices: off.length, guests };
+      this.res.cold = { devices: off.length + waiting, guests };
     } else if (this.exp.settle) this.sim.runTo(this.exp.settle);
     this.res.reached = this.now();
     const times = stepTimes(this.exp);

@@ -891,10 +891,13 @@ class RulesetEditor {
       },
       apply: (edits, label) => {
         void label;
-        const n = this.draft.applyUpdates(edits.updates.map((u) => ({ id: u.id, col: u.col, value: u.value })), edits.appended, edits.deletedIds);
+        // (the order names the device's rows by the ids they have in the draft the plan was made against)
+        const before = rows();
+        const order = edits.order && edits.order.map((r) => ('at' in r ? { id: String(before[r.at].id) } : r));
+        const n = this.draft.applyUpdates(edits.updates.map((u) => ({ id: u.id, col: u.col, value: u.value })), edits.appended, edits.deletedIds, order);
         this.endReview();
         this.update();
-        this.say(`Imported into the draft: ${plural(edits.appended.length, 'rule')} added, ${plural(n, 'cell')} updated, ${plural(edits.deletedIds.length, 'rule')} deleted. Nothing is in the model until Apply.`);
+        this.say(`Imported into the draft: ${plural(edits.appended.length, 'rule')} added, ${plural(n, 'cell')} updated, ${plural(edits.deletedIds.length, 'rule')} deleted${order ? ', the rows in the file’s order' : ''}. Nothing is in the model until Apply.`);
         return null;
       },
     });

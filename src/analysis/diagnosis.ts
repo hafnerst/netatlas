@@ -889,7 +889,7 @@ export function diagnose(input: DiagnosisInput): Diagnosis {
       from: c.from ? c.from.text : c.request.from,
       to: c.to ? c.to.text : c.request.to || '',
       family: fam,
-      service: svc + (c.serviceSource ? ` (${c.serviceSource})` : ''),
+      service: svc + (c.serviceSource ? ` (${c.serviceSource})` : '') + (c.request.sport !== undefined ? `, from source port ${c.request.sport}` : ''),
       vrf: c.request.vrf !== undefined ? c.request.vrf || 'the default table' : c.trace && c.trace.source ? c.trace.source.vrf || 'the default table' : 'the source interface’s',
       context: contextText(input.context),
       exact,

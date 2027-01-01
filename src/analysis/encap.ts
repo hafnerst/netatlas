@@ -63,7 +63,7 @@ export const ENCAPS: { [protocol: string]: EncapDef } = {
   gre: D('gre', 'GRE', false, 4, 'GRE without key, checksum or sequence number (RFC 2784): 4 bytes'),
   dmvpn: D('dmvpn', 'mGRE', false, 4, 'mGRE without key, checksum or sequence number (RFC 2784): 4 bytes'),
   ipip: D('ipip', 'IP-in-IP', false, 0, 'IP in IP (RFC 2003, RFC 2473): the outer IP header only'),
-  ipsec: D('ipsec', 'IPsec ESP', false, 24, 'ESP tunnel mode (RFC 4303) with AES-CBC and HMAC-SHA1-96: 8 SPI and sequence number + 16 IV, the inner padded with its 2 trailer bytes to 16, 12 ICV; no NAT traversal', { padExtra: 2, block: 16, trailer: 12 }),
+  ipsec: D('ipsec', 'IPsec ESP', false, 24, 'ESP tunnel mode (RFC 4303) with AES-CBC and HMAC-SHA1-96: 8 SPI and sequence number + 16 IV, the inner padded with its 2 trailer bytes to 16, 12 ICV', { padExtra: 2, block: 16, trailer: 12 }),
   wireguard: D('wireguard', 'WireGuard', true, 16, 'a WireGuard transport data message: 16 header bytes and a 16-byte tag; its padding (to 16 bytes, never beyond the interface MTU) is not counted, so a packet of the tunnel MTU is exact and a smaller one up to 15 bytes short', { trailer: 16 }),
   openvpn: D('openvpn', 'OpenVPN', true, 24, 'OpenVPN over UDP, tun mode, P_DATA_V2 with an AEAD cipher: 4 opcode and peer id + 4 packet id + 16 tag'),
   l2tp: D('l2tp', 'L2TPv3', true, 12, 'L2TPv3 over UDP (RFC 3931): 8 header and session id, no cookie, 4 L2-specific sublayer; the inner counted as an IP packet'),
@@ -72,8 +72,12 @@ export const ENCAPS: { [protocol: string]: EncapDef } = {
   geneve: D('geneve', 'Geneve', true, 8, 'Geneve without options (RFC 8926): 8 bytes, carrying the inner Ethernet frame (14, untagged, no FCS)', { innerL2: 14 }),
 };
 
-/** The format of a protocol (its base id), or null when the model has none. */
-export function encapDef(protocol: string): EncapDef | null {
+/** ESP behind a NAT (NAT traversal, nat-traversal.ts): the same, in UDP 4500 (RFC 3948). */
+const ESP_IN_UDP: EncapDef = { ...ENCAPS.ipsec, name: 'IPsec ESP in UDP', udp: true, assumes: ENCAPS.ipsec.assumes + '; in UDP 4500, because a NAT is on the way (RFC 3948: 8 more)' };
+
+/** The format of a protocol (its base id), or null when the model has none. `inUdp`: its packets go in UDP, though the protocol has none of its own (ESP behind a NAT). */
+export function encapDef(protocol: string, inUdp = false): EncapDef | null {
+  if (inUdp && protocol === 'ipsec') return ESP_IN_UDP;
   return Object.prototype.hasOwnProperty.call(ENCAPS, protocol) ? ENCAPS[protocol] : null;
 }
 

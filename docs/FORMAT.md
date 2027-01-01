@@ -60,6 +60,19 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.16
+
+No key is new or removed: a file valid for 0.1.16 stays valid. Some results
+change, because more of what a file already says is evaluated:
+
+* A device whose [power lines](#signal-and-power-class) all lose their supply
+  goes off in What breaks, the weak spots and the simulation.
+* The parameters of `services.vpn.ipsec` and `wireguard` that both ends of a
+  tunnel write are compared (*VPN parameters*); before, they were configuration
+  only.
+* With a NAT between the two ends of an IPsec tunnel, IKE and ESP go on in UDP
+  4500 (*NAT traversal*): rows on the way need UDP 500 and 4500 instead of ESP.
+
 ### Changes since 0.1.15
 
 New and optional: `service` on a [demand](#demands-traffic-demands). With it
@@ -1049,7 +1062,7 @@ traffic is permitted because of a relation.
 | Evaluated | How |
 |---|---|
 | `s-ip`, `d-ip` | the addresses (CIDR or ANY); `s-host` and `d-host` are names, never matched |
-| `s-port`, `d-port` | TCP, UDP (and SCTP); a trace without a client port can't decide by `s-port`: the simulation decides it per packet |
+| `s-port`, `d-port` | TCP, UDP (and SCTP). The client chooses its source port at run time, so a row by `s-port` is decided by Trace path only when a **Source port** is given there (1–65535, TCP and UDP): the request from it, and the answer back to it, also through a source NAT and a port forward. Without one the row stays undecided; the simulation decides it per packet |
 | `p-type` | TCP, UDP, ICMP (with `p-option-type` and `-code`; a trace's ICMP is an echo request), IPV4 / IPV6 (every protocol of that IP version), the others by their protocol number (PIM 103, IGMP 2, GRE 47, AH 51, ESP 50, OSPF 89, SCTP 132) |
 | `ingress`, `egress`, `filter-group` | where the traffic comes in and leaves; a row applies only where its group is bound (`in`: at its way in, `out`: at its way out) |
 | `dir` | UNI: the source opens (replies pass by the session on a stateful device; stateless, they need a row of their own); BI: either side opens, one row; MC and BC: labels, matched as UNI |
@@ -1652,6 +1665,24 @@ answers itself is not forwarded. A VPN is not a separation:
 it protects traffic on its way, it does not decide what may cross between
 domains.
 
+##### NAT traversal
+
+There is no key for it: where a NAT is between the two ends of an IPsec
+tunnel, IKE finds it and both ends use it (RFC 7296 §2.23, RFC 3948). A NAT
+is a source NAT row that translates the first IKE packet, or a port forward
+that takes it. IKE_SA_INIT goes from and to UDP 500; everything after it,
+ESP too, goes from and to UDP 4500. So:
+
+* the rules of the devices on the way need **UDP 500 and 4500**, and no row
+  for ESP. Without a NAT they need UDP 500 and ESP (`p-type: ESP`);
+* a gateway that is behind the NAT and does not open the tunnel itself needs
+  port forwards of **both** ports (or one row with `p-type: ANY`);
+* several gateways or clients behind one NAT address can have tunnels to one
+  gateway: their ports tell them apart. Each needs a tunnel interface of its
+  own there;
+* each packet is 8 bytes larger, so less fits (see *Encapsulation
+  sizes* below the table of checks).
+
 ##### VPN parameters
 
 What the configuration of a VPN needs beyond that, for any device that runs
@@ -1659,11 +1690,30 @@ one (a VPN gateway, a router, a firewall, a server). The block is optional
 and named after the technology: `wireguard:` or `ipsec:` (OpenVPN has none
 yet). Without it nothing changes. Once it is written, what a configuration
 needs and the block does not state is a warning at its key and is listed by
-the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The
-parameters are configuration only: the trace and the simulation do not use
-them, except that a rule's `ingress` can name an IPsec peer
-([rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)). The block of
-another technology is an error.
+the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The block of
+another technology is an error. A rule's `ingress` can name an IPsec peer
+([rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)).
+
+**Settings of the two ends that don't agree.** Where a tunnel relation joins
+two devices that both write such a block, their settings are compared. A
+tunnel whose ends can't agree does not come up in the path trace or in the
+simulation, with the reason, and the check `vpn-peer-mismatch` reports it:
+
+* IPsec: `ike_version`, `encryption`, `integrity`, `dh_group`, the data's
+  cipher and integrity (`esp_encryption`, `esp_integrity`; without them the
+  key exchange's), `auth`, one end's `remote_id` with the other's `local_id`,
+  one end's `local_subnets` with the other's `remote_subnets` (one common
+  address is enough), and `initiate: respond` on both ends.
+* `pfs`: with IKEv1 the tunnel does not come up. With IKEv2 it does, and ends
+  when its traffic keys are to be renewed.
+* WireGuard: the port in each end's `endpoint` with the `listen_port` of the
+  device that has the address. One end that names the right port is enough.
+
+What only one end writes is not compared, and neither are keys and
+certificates (two references can name one secret), lifetimes and the dead
+peer check. An IPsec peer is tied to the other end by its `tunnel`, or by an
+address of that end in `remote`; in a relation of more than two devices only
+by the address.
 
 A device that runs **IPsec and WireGuard** names the other one as
 `second_technology` (`ipsec` or `wireguard`) and writes both blocks;
@@ -4229,6 +4279,10 @@ An interconnect carries data unless its `class` says otherwise:
 * Warnings: a signal with no output, or with no input other than a
   monitor; a power line with no supply, or with no load. A load fed by two
   supplies is allowed (redundant supplies).
+* **A device goes off with its power.** In What breaks, the weak spots and
+  the simulation, a device whose power lines all lost their supply is off,
+  and what it supplies goes with it. A device with another supply left, or
+  with no power line in the model, stays on.
 * Signals and power never carry illustrative data, and the data rules (no
   data can move, controller and target) apply to data only. Nothing
   electrical is checked: voltages, currents, impedance, polarity.
@@ -4717,9 +4771,8 @@ power, a shared conduit, a shared provider. Membership is explicit: a
 group of the diagram is never a failure domain by itself (it may stay
 purely organizational), only one written here is. A failure domain is
 analysis data: a saved expectation can name it as its failure condition,
-an experiment can take it as its scope, and the design report lists it.
-Analyze has no screen for it (turn the
-devices and cables off one by one in the one view). It is a what-if
+an experiment can take it as its scope, the design report lists it, and
+Analyze has a switch for it that turns all its members off at once. It is a what-if
 condition, never a probability, and a file means the same network with or
 without it.
 
@@ -6031,6 +6084,7 @@ VLANs is routed, not "access in VLAN 1").
 | `fhrp-auth-partial` | warning | an HSRP or GLBP group without authentication on a device that authenticates another VRRP, HSRP or GLBP group | interfaces: `protocols` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1, or DH or PFS group 2 or 5 (`esp_encryption` and `esp_integrity` too) | `services.vpn` |
 | `vpn-pfs-off` | warning | an IPsec peer with `pfs: off`. PFS that is not stated is not reported (the export lists it) | `services.vpn` |
+| `vpn-peer-mismatch` | warning | two ends of an IPsec or WireGuard tunnel whose written settings can't agree ([VPN parameters](#vpn-parameters)). What only one end writes, keys and certificates are not compared | tunnel relations; `services.vpn` |
 | `vpn-cert-any-peer` | warning | an IPsec peer with `auth: certificate`, a `ca` and no `remote_id`: every certificate of that CA is accepted as this peer. Not for remote access, whose clients are meant to be any | `services.vpn` |
 | `vpn-cert-no-revocation` | warning | an IPsec peer with `auth: certificate` and a `ca` whose `revocation` is `off` or not stated | `services.vpn` |
 | `vpn-psk-identity-open` | warning | an IPsec peer with IKEv1, `auth: psk` and a `local_id` or `remote_id` that is no address: this needs aggressive mode, which shows the identity and lets a listener guess the key offline | `services.vpn` |
@@ -6107,7 +6161,8 @@ take it as GRE, the path MTU calling its limit an estimate).
 |---|---|---|
 | `gre`, `dmvpn` | 20 + 4 + *n* | GRE without key, checksum or sequence number |
 | `ipip` | 20 + *n* | the outer IP header only (protocol 4; 41 for an IPv6 inner packet) |
-| `ipsec` | 20 + 24 + ⌈(*n* + 2) / 16⌉ × 16 + 12 | ESP tunnel mode, AES-CBC (16-byte IV and blocks), HMAC-SHA1-96 (12-byte ICV); no NAT traversal |
+| `ipsec` | 20 + 24 + ⌈(*n* + 2) / 16⌉ × 16 + 12 | ESP tunnel mode, AES-CBC (16-byte IV and blocks), HMAC-SHA1-96 (12-byte ICV) |
+| `ipsec` through a NAT | 20 + 8 + 24 + ⌈(*n* + 2) / 16⌉ × 16 + 12 | the same, in UDP 4500 ([NAT traversal](#nat-traversal)) |
 | `wireguard` | 20 + 8 + 16 + *n* + 16 | transport data message; its padding (never beyond the interface MTU) not counted |
 | `openvpn` | 20 + 8 + 24 + *n* | UDP, tun mode, P_DATA_V2 with an AEAD cipher |
 | `l2tp` | 20 + 8 + 12 + *n* | L2TPv3 over UDP, no cookie, L2-specific sublayer; the inner as an IP packet |
@@ -6115,8 +6170,8 @@ take it as GRE, the path MTU calling its limit an estimate).
 | `vxlan` | 20 + 8 + 8 + 14 + *n* | the inner Ethernet frame, untagged, without FCS |
 | `geneve` | 20 + 8 + 8 + 14 + *n* | without options; the inner Ethernet frame |
 
-For 1500 bytes of underlay that leaves 1476 for GRE, 1438 for ESP, 1414 for
-GRE over ESP, 1440 for WireGuard and 1450 for VXLAN.
+For 1500 bytes of underlay that leaves 1476 for GRE, 1438 for ESP (1422
+through a NAT), 1414 for GRE over ESP, 1440 for WireGuard and 1450 for VXLAN.
 
 #### `checks`: switching checks off
 

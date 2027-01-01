@@ -741,9 +741,9 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
     // (the firewall beyond the NAT sees the router's address, never the inside one)
     [`${p}, only the inside address permitted`, NATTED(p, { rows: [{ 'p-type': 'IPV4', action: 'ACCEPT', 's-ip': '192.168.1.10/32', 'd-ip': GW }] }), false, /fw denies/],
   ], [IN, OUT]);
-  // nothing but the traffic itself opens ESP's translation: only what starts inside gets through
-  ends([['ESP from inside', NATTED('ipsec'), true]], [IN]);
-  ends([['ESP from outside', NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false, /no translation or port forward of hr leads to c/]], [OUT]);
+  // IPsec goes in the UDP 4500 session that its IKE opens (nat-traversal.test.mjs): both directions, when the inside end opens it
+  ends([['IPsec, opened from inside', NATTED('ipsec'), true]], [IN, OUT]);
+  ends([['IPsec, opened from outside', NATTED('ipsec', { first: 's', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false, /no translation or port forward of hr leads to c/]], [IN, OUT]);
   // a row for TCP and UDP translates no GRE: its packets keep the inside address, and nothing gets back
   const tcpUdp = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: "TCP,UDP", network-interface: lan}';
   ends([['GRE by a TCP,UDP row', NATTED('gre', { nat: tcpUdp, rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] }), false]], [IN, OUT]);
@@ -756,8 +756,8 @@ test('a tunnel through a NAT works when the end behind it opens it; what the out
   assert.deepEqual(c.remedies.map((r) => [r.text, r.at]), [['Let c open the tunnel from behind the NAT: name it as the first end of v. Or add a port forward for the tunnel’s packets to c at hr', { ref: 'relation:v' }]]);
   assert.match(c.headline, /a NAT on the way stops the tunnel/);
   // (the end behind the NAT opens it already: only the traffic from outside finds no translation, and the NAT's rules are the place)
-  const esp = checkCommunication(model(NATTED('ipsec', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'srv', to: 'c:t', service: 'icmp' });
-  assert.deepEqual(esp.remedies.map((r) => [r.text, r.at]), [['Start the traffic at c’s side, or add a port forward for the tunnel’s packets to c at hr', { ref: 'device:hr', field: 'nat' }]]);
+  const ipip = checkCommunication(model(NATTED('ipip', { extra: ', stateful: false', rows: [{ 'p-type': 'IPV4', action: 'ACCEPT' }] })), { from: 'srv', to: 'c:t', service: 'icmp' });
+  assert.deepEqual(ipip.remedies.map((r) => [r.text, r.at]), [['Start the traffic at c’s side, or add a port forward for the tunnel’s packets to c at hr', { ref: 'device:hr', field: 'nat' }]]);
 });
 
 test('the IPsec peer that starts the connection opens the tunnel, whichever end the relation names first; two that wait never bring it up', () => {
@@ -798,7 +798,8 @@ test('a tunnel’s demonstration data opens nothing: IP-in-IP, and VXLAN in IPse
     // through the NAT: what starts inside opens the way, what starts outside finds none
     ['IP-in-IP from inside a NAT', NATTED('ipip'), 'c', 'srv', true],
     ['IP-in-IP from outside a NAT', NATTED('ipip', { rows: [OUT, BACK] }), 'srv', 'c:t', false],
-    ['VXLAN in IPsec from outside a NAT', over('c')(NATTED('ipsec', { rows: [OUT, BACK] })), 'srv', 'c:t', false],
+    // (behind a NAT the IPsec's own UDP 4500 session carries it, whichever side asks)
+    ['VXLAN in IPsec from outside a NAT', over('c')(NATTED('ipsec', { rows: [OUT, BACK] })), 'srv', 'c:t', true],
     // without a NAT: the firewall's rows for one direction don't let the other start
     ['IP-in-IP, permitted direction', plain(noNat(NATTED('ipip', { rows: [direct(OUT)] }))), 'c', 'srv', true],
     ['IP-in-IP, the other direction', plain(noNat(NATTED('ipip', { rows: [direct(OUT)] }))), 'srv', 'c:t', false],
@@ -892,7 +893,7 @@ test('a protocol break listens only at the interface of its transfer profile', (
   }
 });
 
-test('a tunnel that the outer end opens comes in by a port forward of its outer packets: UDP by its port, GRE and IPsec only by a row for every protocol', () => {
+test('a tunnel that the outer end opens comes in by a port forward of its outer packets: UDP by its port, GRE only by a row for every protocol, IPsec by that or by UDP 500 and 4500', () => {
   const SNAT = '{id: nat-1, nat-type: SNAT, s-host: home, d-host: ANY, translation-ip: wan, p-type: ANY, network-interface: lan}';
   const row = (what) => `{id: nat-2, nat-type: DNAT, s-host: ANY, d-host: ANY, nat-ip: 198.51.100.2, translation-ip: 192.168.1.10, network-interface: wan, ${what}}`;
   const udp = (port) => row(`nat-port: ${port}, translation-port: ${port}, p-type: UDP`);
@@ -1035,7 +1036,7 @@ test('two inside hosts with tunnels of different protocols without ports share n
 });
 
 test('two peers behind one NAT address with the same protocol without ports: which one gets the answers is not decided, and the check says why', () => {
-  for (const p of ['gre', 'ipip', 'ipsec']) {
+  for (const p of ['gre', 'ipip']) {
     const text = PEERS(p);
     assert.notDeepEqual(together(text), [true, true], p);
     for (const from of ['c1', 'c2']) {
@@ -1054,14 +1055,20 @@ test('two peers behind one NAT address with the same protocol without ports: whi
       for (const from of ['c1', 'c2']) assert.equal(both(free, from, 'srv').c.verdict, 'satisfied', `${p}, ${from}, ${JSON.stringify(o)}`);
     }
   }
+  // IPsec goes in UDP 4500 there, whose ports tell the two apart
+  assert.deepEqual(together(PEERS('ipsec')), [true, true]);
+  for (const [from, to] of [['c1', 'srv'], ['c2', 'srv'], ['srv', 'c1:t'], ['srv', 'c2:t']]) {
+    const x = both(PEERS('ipsec'), from, to);
+    assert.deepEqual([x.ping, x.c.verdict], [true, 'satisfied'], `ipsec, ${from} to ${to}: ${x.sim}; ${x.c.headline}`);
+  }
   // the other peer's tunnel is down: nobody is in the way
   const m = model(PEERS('gre'));
   assert.equal(pairWay(m, 'c1', '10.20.0.10').state, 'unsure');
   assert.equal(pairWay(m, 'c1', '10.20.0.10', { up: (d) => d !== 'c2' }).state, 'ok');
 });
 
-test('one tunnel destination for two peers of WireGuard, OpenVPN and L2TP: the hub answers the one heard last, so neither is called reachable', () => {
-  for (const p of ['wireguard', 'openvpn', 'l2tp']) for (const nat of [true, false]) {
+test('one tunnel destination for two peers of WireGuard, OpenVPN and L2TP, or of IPsec behind a NAT: the hub answers the one heard last, so neither is called reachable', () => {
+  for (const [p, nat] of ['wireguard', 'openvpn', 'l2tp'].flatMap((p) => [[p, true], [p, false]]).concat([['ipsec', true]])) {
     const text = PEERS(p, p, { hub: true, nat });
     assert.notDeepEqual(together(text), [true, true], `${p} nat ${nat}`);
     for (const from of ['c1', 'c2']) {
@@ -1073,5 +1080,18 @@ test('one tunnel destination for two peers of WireGuard, OpenVPN and L2TP: the h
     // a relation and an interface each: both work, together too
     assert.deepEqual(together(PEERS(p, p, { nat })), [true, true], `${p}, two interfaces, nat ${nat}`);
     assert.equal(both(PEERS(p, p, { nat }), 'c1', 'srv').c.verdict, 'satisfied');
+  }
+});
+
+test('GRE over the IPsec of two peers behind one NAT: undecided where the hub has one IPsec destination for both, apart where each has its own', () => {
+  const over = (hub) => {
+    const pair = (id, ends) => `{id: ${id}, protocol: ipsec, endpoints: [${ends}]}, {id: g${id}, protocol: gre, endpoints: [${ends}], over: [${id}]}`;
+    return PEERS('ipsec', 'ipsec', { hub }).replace(/relations: .*\n$/, `relations: [${hub ? pair('v', '"c1:t", "c2:t", "gw:t1"') : `${pair('v1', '"c1:t", "gw:t1"')}, ${pair('v2', '"c2:t", "gw:t2"')}`}]\n`);
+  };
+  assert.deepEqual([together(over(false)), together(over(true))], [[true, true], [true, false]]);
+  for (const [hub, verdict] of [[false, 'satisfied'], [true, 'indeterminate']]) for (const [from, to] of [['c1', 'srv'], ['c2', 'srv'], ['srv', 'c1:t'], ['srv', 'c2:t']]) {
+    const c = checkCommunication(model(over(hub)), { from, to, service: 'icmp' });
+    assert.equal(c.verdict, verdict, `${from} to ${to}: ${c.headline}`);
+    if (hub) assert.match(c.headline, /gw has one tunnel destination \(203\.0\.113\.1\) for both c\d and c\d in v/);
   }
 });

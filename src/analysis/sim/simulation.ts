@@ -39,6 +39,7 @@ import { MqttSim } from './mqtt';
 import { Ipv6Sim } from './ipv6';
 import { NtpSim } from './ntp';
 import { GnssSim } from './gnss';
+import { PowerSim } from './power';
 import { OpaqueSim } from './opaque';
 import { PtpSim } from './ptp';
 import type { PositionState, ReferenceState, SignalFault } from '../reference';
@@ -282,7 +283,11 @@ export class Simulation {
     this.ntp.install();
     this.ptp = new PtpSim(this.protocols, this.multicast);
     this.gnss = new GnssSim(this.protocols, this.opaque, this.ptp, this.ntp);
-    this.opaque.onChange = () => this.gnss.refresh();
+    const power = new PowerSim(this.engine, this.model, this.opaque);
+    this.opaque.onChange = () => {
+      power.sync();
+      this.gnss.refresh();
+    };
     this.protocols.start();
   }
 

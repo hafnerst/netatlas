@@ -2,7 +2,7 @@
 // check and the simulation give the same answer; the network device types that only pass traffic on do so in both.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, validate } from './helpers.mjs';
+import { load, validate, rowPolicy } from './helpers.mjs';
 
 const { Simulation } = load('analysis/sim/simulation.js');
 const { checkCommunication } = load('analysis/communication.js');
@@ -202,4 +202,50 @@ test('the scope of a communication through a proxy holds both connections', () =
     s.runTo(s.now + 8000);
     assert.equal(t.ok, true, t.result);
   }
+});
+
+// The source port a question gives (Trace path) is the client's: it decides a row between the client and its proxy, and
+// the proxy's own connection, whose port the proxy picks, never takes it.
+const PROXIED = (rows) => model(NET(FWD + '}').replace('  - {id: r, type: router, interfaces: [{id: a, ip: 10.0.0.1/24}, {id: b, ip: 10.1.0.1/24}, {id: c, ip: 10.2.0.1/24}]}\n', `  - id: r
+    type: router
+    interfaces: [{id: a, ip: 10.0.0.1/24}, {id: b, ip: 10.1.0.1/24}, {id: c, ip: 10.2.0.1/24}]
+${rowPolicy('deny', rows, ', stateful: true')}`));
+const sentThroughProxy = (m) => {
+  const s = new Simulation(m);
+  s.runTo(70000);
+  const t = s.sendTest({ from: 'pc', to: 'w1', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 30000);
+  return t.ok;
+};
+const asked = (m, sport) => checkCommunication(m, { from: 'pc', to: 'w1', service: 'tcp/443', sport });
+const proxyLayer = (c) => c.layers.find((l) => l.id === 'proxy');
+
+test('a rule by source port between a client and its proxy is decided by the port asked', () => {
+  const m = PROXIED([
+    { 'p-type': 'TCP', 's-ip': '10.0.0.2/32', 's-port': '49152-65535', 'd-port': '3128', action: 'ACCEPT' },
+    { 'p-type': 'TCP', 's-ip': '10.1.0.2/32', 'd-port': '443', action: 'ACCEPT' },
+  ]);
+  const open = asked(m);
+  assert.equal(open.verdict, 'indeterminate', open.headline);
+  assert.match(open.headline, /source port/);
+  const inside = asked(m, 50000);
+  assert.equal(inside.verdict, 'satisfied', inside.headline);
+  assert.equal(proxyLayer(inside).verdict, 'satisfied');
+  assert.equal(sentThroughProxy(m), true, 'the client’s port is one of that range');
+  const outside = asked(m, 1234);
+  assert.equal(outside.verdict, 'violated', outside.headline);
+  assert.match(outside.headline, /at r\b/);
+});
+
+test('the proxy’s own connection never takes the port asked: a row by it stays undecided there', () => {
+  const m = PROXIED([
+    { 'p-type': 'TCP', 's-ip': '10.0.0.2/32', 'd-port': '3128', action: 'ACCEPT' },
+    { 'p-type': 'TCP', 's-ip': '10.1.0.2/32', 's-port': '1-1023', 'd-port': '443', action: 'DENY' },
+    { 'p-type': 'TCP', 's-ip': '10.1.0.2/32', 'd-port': '443', action: 'ACCEPT' },
+  ]);
+  // (the client's port 100 is inside the DENY row's range: taken by the proxy's connection it would be refused)
+  const c = asked(m, 100);
+  assert.equal(proxyLayer(c).verdict, 'indeterminate', c.headline);
+  assert.match(proxyLayer(c).detail.join('\n'), /source port/);
+  assert.equal(sentThroughProxy(m), true, 'the proxy sends from a port of its own, above 1023');
 });
