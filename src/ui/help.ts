@@ -560,6 +560,7 @@ const MANUAL: Section[] = [
     ],
     notes: [
       'The diagram writes **DHCP** and **DNS** in the server’s badge line and marks each client interface with *DHCP client*; the legend explains them. The checks report a client that reaches no DHCP server and a relay to an address that is none.',
+      'Ranges and static addresses are compared only where they can meet: on the segments a scope serves, relays included. Two sites may use the same private range. When the segment can’t be told it is a warning.',
       'Turning a service’s switch off removes it with its scopes or zones, after listing them; one step you can undo.',
     ],
     figures: [['services', 'srv’s Services card in enterprise-campus.yaml: DHCP with its two scopes, DNS with the zone campus.example.']],

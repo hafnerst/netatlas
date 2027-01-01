@@ -3243,12 +3243,26 @@ unless written; the Edit tab's *Services* have a switch for each.
 **DHCP scopes.** Each scope needs its `network`, `range`, `gateway` and
 `dns`; a missing one is an error, as is a DHCP server without a scope.
 The range lies inside the network and is written `start-end`; it may not
-contain the gateway or an address configured statically in the model. The
+contain the gateway or an address configured statically on a segment the
+scope serves (below). The
 gateway must be in the network; the lease time is a duration (`8h`,
 `1d`, a bare number is in seconds). An exclusion must lie in the range; a
 reservation needs a MAC address and an address inside the network that
-isn't configured statically, and two reservations may not share either. Two scopes of
-the model may not overlap.
+isn't configured statically there, and two reservations may not share
+either.
+
+**Where addresses meet.** A scope serves the segments (broadcast domains)
+where its server has an address of the scope's network, and those where a
+router relays to the server (`dhcp_relay`). Static addresses and other
+scopes' ranges are compared there only, so two sites may use the same
+private range, each with its own server. Two scopes of one server, or of
+one `networks:` entry, may never overlap. When the segment can't be told
+(a server or a static address without a cable, a port that names no VLAN,
+a relay address that several servers have) it is a warning, not an error,
+unless the model draws the two apart: no cable, relation or host leads
+from one to the other. The warning about one address on two interfaces
+follows the same reasoning: none between such separate parts, and none for
+two segments in different VRFs or of link-local addresses.
 
 **DNS zones.** A zone's `name` is a domain. Its A and AAAA records come
 from the model: every DNS name (`dns_names`) inside the zone gives one
@@ -5915,7 +5929,8 @@ next to the object and field they concern.
 * network services: a service on a device that
   [may not run it](#services-the-registry-and-its-catalog); a DHCP server without a scope or a scope missing its network,
   range, gateway or DNS servers; a range outside its network, containing
-  the gateway or a static address, or overlapping another scope; a bad
+  the gateway or a static address on a segment it serves, or overlapping a
+  scope there; a bad
   lease time, exclusion, reservation or domain; a DNS server without a
   zone, a zone without a name or written twice, a bad record, a `listen`
   address that isn't the server's; a `dhcp_relay` on an interface that
