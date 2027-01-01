@@ -30,7 +30,10 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     await tick();
     const whole = [app.offRefs().join(), sw(dom).getAttribute('aria-checked'), sw('device:hq-core1').getAttribute('aria-checked'), doc.activeElement === sw(dom)].join(' ');
     check('a failure domain has one switch at the top of the list: it turns its members off together and keeps the focus', switches()[0].getAttribute('data-onoff') === dom && whole === 'device:hq-core1,device:hq-core2 false false true', whole);
-    check('What breaks names each requirement that is no longer met, with its reason', !!q('#ws-an-right [data-break-req="fw-logs"]') && /No longer met: “.+” ./.test(q('#ws-an-right [data-break-req="fw-logs"]')!.textContent || ''), (q('[data-onoff-served]') || { textContent: 'nothing' }).textContent || '');
+    check('What breaks says that no service is lost for a device that is still up, when that is so', /No service of the model is lost/.test((q('[data-onoff-served]') || { textContent: '' }).textContent || ''), (q('[data-onoff-served]') || { textContent: 'nothing' }).textContent || '');
+    for (let n = 0; n < 400 && q('#ws-an-right [data-weak-counting]'); n++) await tick();
+    const room = q('#ws-an-right [data-weak-row="domain:hq-core-room"]');
+    check('the failure domain is a weak spot of its own, by its name, and its button turns all of it back on', !!room && /^Failure domain /.test(room.textContent || '') && /Turn on/.test((q('#ws-an-right [data-weak="domain:hq-core-room"]') || { textContent: '' }).textContent || ''), room ? room.textContent || '' : 'not listed');
     sw('device:hq-core1').click();
     await tick();
     check('with a part of the domain back on, its switch is on and says how much is off', sw(dom).getAttribute('aria-checked') === 'true' && /1 of 2 off/.test(sw(dom).textContent || ''), sw(dom).textContent || '');
@@ -180,13 +183,13 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     app.openAnalyze();
     await tick();
     for (let n = 0; n < 200 && q('#ws-an-right [data-weak-counting]'); n++) await tick();
-    check('Weak spots: a ring has none, and the section says so with a mark (the empty state, not a blank)', !!q('#ws-an-right [data-onoff-none]') && /No single device or cable takes anything down on its own\./.test(q('#ws-an-right [data-onoff-none]')!.textContent || '') && !q('#ws-an-right [data-weak-row]'));
+    check('Weak spots: a ring has none, and the section says so with a mark (the empty state, not a blank)', !!q('#ws-an-right [data-onoff-none]') && /No single device or line takes anything down on its own\./.test(q('#ws-an-right [data-onoff-none]')!.textContent || '') && !q('#ws-an-right [data-weak-row]'));
     // nothing works even with everything on: no green mark, but why there is nothing to lose
     app.loadText('netatlas: 1\ntitle: Loose\ndevices:\n  - {id: a, type: router}\n  - {id: b, type: router}\n', 'loose.yaml');
     await tick();
     app.openAnalyze();
     await tick();
-    check('Weak spots: with no working path the section says that, not “No single device or cable takes anything down”', !!q('[data-onoff-nothing]') && !q('[data-onoff-none]') && !/No single device/.test(q('#ws-an-right')!.textContent || ''), q('.onoff-weak') ? q('.onoff-weak')!.textContent || '' : '');
+    check('Weak spots: with no working path the section says that, not “No single device or line takes anything down”', !!q('[data-onoff-nothing]') && !q('[data-onoff-none]') && !/No single device/.test(q('#ws-an-right')!.textContent || ''), q('.onoff-weak') ? q('.onoff-weak')!.textContent || '' : '');
     app.loadText('netatlas: 1\ntitle: Two\ndevices:\n  - {id: ber-rtr, label: Berlin router, type: router, interfaces: [{id: a}]}\n  - {id: net, label: Provider, type: cloud}\nlinks:\n  - {id: l1, a: "ber-rtr:a", b: net}\n', 'two.yaml');
     await tick();
     app.openAnalyze();

@@ -58,6 +58,12 @@ export function completed(c: Comparison, weak: WeakSpots): Comparison {
   return { ...c, functional, rows: functionalRows(functional), counts: { ...c.counts, functional: functional.counts.changes } };
 }
 
+/** A comparison whose weak spots could not be counted: it says so instead of going on counting. */
+export function uncounted(c: Comparison): Comparison {
+  const row: FunctionalRow = { part: 'weak', kind: 'not_comparable', in: 'both', subject: 'Weak spots', text: 'could not be counted', details: [] };
+  return { ...c, rows: c.rows.map((r) => (r.part === 'weak' ? row : r)), counts: { ...c.counts, notComparable: c.counts.notComparable + 1 } };
+}
+
 // ------------------------------------------------------------ the words
 
 const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;

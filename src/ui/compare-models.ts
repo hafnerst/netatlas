@@ -8,7 +8,7 @@
  * added object is listed only. The comparison stays as computed: after an edit the window says so and offers to compare
  * again. Model text reaches the page as text nodes only.
  */
-import { DIRECTION, PART_NONE, Comparison, ComparedSide, cableNotes, changeNote, compareModels, completed, comparisonCsv, comparisonHtml, countsText, issueText, objectName, sideName } from '../analysis/comparison';
+import { DIRECTION, PART_NONE, Comparison, ComparedSide, cableNotes, changeNote, compareModels, completed, uncounted, comparisonCsv, comparisonHtml, countsText, issueText, objectName, sideName } from '../analysis/comparison';
 import { FunctionalPart, FunctionalRow, PART_TITLE } from '../analysis/functional-diff-text';
 import { WeakSpotsDiff } from '../analysis/functional-diff';
 import { ObjectDiff, fieldText, notComparable } from '../analysis/model-diff';
@@ -108,13 +108,21 @@ export class CompareModels {
     const tick = (): void => {
       // (the window was closed, or compares again)
       if (this.counting !== job) return;
-      if (!job.step()) {
-        (win as Window).setTimeout(tick, 0);
-        return;
-      }
-      this.shown = completed(this.shown as Comparison, job.result as NonNullable<WeakSpotsDiff['result']>);
       const d = this.host.doc;
       const part = d.querySelector('[data-cmp-part="weak"]');
+      try {
+        if (!job.step()) {
+          (win as Window).setTimeout(tick, 0);
+          return;
+        }
+      } catch (e) {
+        // (Save must not wait for ever: the rest of the comparison stands, and the part says what it lacks)
+        this.shown = uncounted(this.shown as Comparison);
+        if (part) part.replaceWith(this.part(this.shown, 'weak'));
+        this.stopCounting();
+        throw e;
+      }
+      this.shown = completed(this.shown as Comparison, job.result as NonNullable<WeakSpotsDiff['result']>);
       if (part) part.replaceWith(this.part(this.shown, 'weak'));
       const counts = d.getElementById('cmp-counts');
       if (counts) counts.textContent = countsText(this.shown);

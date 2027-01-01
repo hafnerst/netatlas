@@ -110,6 +110,9 @@ test('counted later, the comparison ends the same as at once, and says meanwhile
   let steps = 0;
   while (!job.step(0, () => 0)) steps++;
   assert.ok(steps > 4, `${steps} slices`);
+  const failed = C.uncounted(first);
+  assert.deepEqual(failed.rows.filter((r) => r.part === 'weak').map((r) => [r.kind, r.text]), [['not_comparable', 'could not be counted']]);
+  assert.equal(failed.counts.notComparable, first.counts.notComparable + 1);
   const whole = C.compareModels(a, b, names);
   const done = C.completed(first, job.result);
   assert.deepEqual(done.rows, whole.rows);

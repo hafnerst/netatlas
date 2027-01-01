@@ -651,7 +651,6 @@ function diffFindings(a: FunctionalSide, b: FunctionalSide): FunctionalDiff['fin
 
 // ------------------------------------------------------------------ all of it
 
-/** The functional differences from the model `before` to the model `after`. */
 /**
  * The weak spots of both sides, compared. Each element's loss is a failure to work out, so a page does it in slices:
  * `step` until it is true, then `result` is what the comparison shows.
@@ -669,7 +668,7 @@ export class WeakSpotsDiff {
     if (last && !last.done) last.step(budget, clock);
     else if (n < 2) {
       const model = n ? this.after : this.before;
-      this.jobs.push({ model, job: new WeakSpotsJob(model, lostServices(model)) });
+      this.jobs.push({ model, job: new WeakSpotsJob(model, lostServices(model), false) });
     } else this.result = this.compare();
     return this.result !== null;
   }
@@ -697,7 +696,7 @@ export function withWeakSpots(d: FunctionalDiff, weakSpots: WeakSpots): Function
   return { ...d, weakSpots, counts: { ...d.counts, changes: d.counts.changes - was + weakSpots.added.length + weakSpots.resolved.length } };
 }
 
-/** `weakLater`: the weak spots are left out (null), for a page that counts them in slices (WeakSpotsDiff). */
+/** The functional differences from the model `before` to the model `after`. `weakLater`: the weak spots are left out (null), for a page that counts them in slices (WeakSpotsDiff). */
 export function functionalDiff(before: FunctionalSide, after: FunctionalSide, weakLater = false): FunctionalDiff {
   const safe = (s: FunctionalSide): FunctionalSide => ({ model: s.model, errors: s.errors.map(shownIssue), warnings: s.warnings.map(shownIssue), findings: s.findings.map(shownIssue) });
   const a = safe(before);

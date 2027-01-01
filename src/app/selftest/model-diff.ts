@@ -26,10 +26,10 @@ export async function modelDiff(ctx: SelfTestContext): Promise<void> {
   (q('dialog[open]') as HTMLDialogElement | null)?.close();
 
   check('the comparison opens in a tool window', app.compare.compareText(model(false, 'Lab B', 'cm-2,cm-1'), 'other.yaml') && !!q('#toolwin:not([hidden]) .cmp-win'), '');
+  check('the weak spots are being counted, and the rest is there', /counting those of both models/.test(text('[data-cmp-part="weak"]')), text('[data-cmp-part="weak"]'));
   await tick(20);
   check('its focus starts on Save comparison', doc.activeElement === q('#cmp-save'), (doc.activeElement as HTMLElement | null)?.id);
   check('two columns, the functional one in four parts', count('.cmp-col') === 2 && count('#cmp-functional h4') === 4, `${count('.cmp-col')} ${count('#cmp-functional h4')}`);
-  check('the weak spots are being counted, and the rest is there', /counting those of both models/.test(text('[data-cmp-part="weak"]')), text('[data-cmp-part="weak"]'));
   await app.compare.counted();
   check('then they are compared, in the same place', /weak spot/.test(text('[data-cmp-part="weak"] .cmp-list')) && !/counting/.test(text('#cmp-functional')) && doc.activeElement === q('#cmp-save'), text('[data-cmp-part="weak"]'));
   check('the header counts both halves', /model changes? · \d+ functional changes?/.test(text('#cmp-counts')), text('#cmp-counts'));

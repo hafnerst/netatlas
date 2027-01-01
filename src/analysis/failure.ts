@@ -807,7 +807,8 @@ export function singlePointsOfFailure(model: Model, services: ((res: FailureResu
 /**
  * The same in slices, for a page that stays responsive: `spots` holds the structural ones at once, and each step counts
  * the lost paths and services of more candidates; a candidate that only loses those joins the list then. When `done`, the result is
- * the one `singlePointsOfFailure` returns.
+ * the one `singlePointsOfFailure` returns. `structuralFirst` false: nothing is listed before the end, and the constructor
+ * does not work out every loss at once (seconds on a large model).
  */
 export class WeakSpotsJob {
   spots: Spof[];
@@ -818,9 +819,10 @@ export class WeakSpotsJob {
   private readonly found = new Map<string, Spof>();
   private next = 0;
 
-  constructor(private readonly model: Model, private readonly services: ((res: FailureResult) => LostService[]) | null = null) {
+  constructor(private readonly model: Model, private readonly services: ((res: FailureResult) => LostService[]) | null = null, structuralFirst = true) {
     this.cands = spofCandidates(model);
     this.spots = [];
+    if (!structuralFirst) return;
     for (const c of this.cands) this.put(c, structuralImpact(model, c));
     this.sort();
   }
