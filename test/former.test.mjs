@@ -19,6 +19,7 @@ const NAT = (extra) => `devices:\n  - id: a\n    type: router\n    interfaces: [
 const FILES = {
   'top key scenarios': { text: H + 'scenarios: []\n', key: 'scenarios', now: 'delete this section' },
   'top key risk_groups': { text: H + 'risk_groups: []\n', key: 'risk_groups', now: 'failure_domains' },
+  'top key expectations': { text: H + 'expectations: []\n', key: 'expectations', now: 'Trace path' },
   'device key asn': { text: H + DEV('    asn: 65000\n'), key: 'asn', now: 'protocols: {bgp: {asn' },
   'interface key dhcp': { text: H + 'devices:\n  - id: a\n    type: router\n    interfaces:\n      - id: e0\n        dhcp: true\n', key: 'dhcp', now: 'ipv4: dhcp' },
   'interface key simulation': { text: H + 'devices:\n  - id: a\n    type: router\n    interfaces:\n      - id: e0\n        simulation: {arp_timeout: 60}\n', key: 'simulation', now: "the whole device's" },

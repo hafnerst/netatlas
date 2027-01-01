@@ -23,7 +23,7 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
       `${switches().length} switches / ${m.failureDomains.length + m.devices.length + m.links.length}`,
     );
     check('nothing is off: the empty state says so, there is no banner, the chips count All, Domains, Devices, Cables and Off 0', /Everything is on\. Turn something off to see what breaks\./.test(q('#ws-an-right')!.textContent || '') && !q('#onoff-banner .onoff-banner') && (q('[data-onoff-chip="off"]')!.textContent || '') === 'Off 0' && (q('[data-onoff-chip="all"]')!.textContent || '') === `All ${m.failureDomains.length + m.devices.length + m.links.length}` && (q('[data-onoff-chip="domains"]')!.textContent || '') === `Domains ${m.failureDomains.length}` && (q('[data-onoff-chip="devices"]')!.textContent || '') === `Devices ${m.devices.length}`);
-    // a failure domain: one switch for all its members, partly off when a member is back on, and the lines about services and requirements
+    // a failure domain: one switch for all its members, partly off when a member is back on, and the lines about services
     const dom = 'domain:hq-core-room';
     sw(dom).focus();
     sw(dom).click();

@@ -121,7 +121,7 @@ export function evidenceHint(doc: Document, text: string): HTMLElement {
 }
 
 export interface EditorView {
-  /** "New requirement", "Edit requirement “Guests can’t reach management”", "Failure domains" */
+  /** "Failure domains" */
   title: string;
   /** what saving does */
   note: string;

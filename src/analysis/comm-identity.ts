@@ -13,9 +13,7 @@
  *   * a stale reference (staleProblem): an end that is gone from the model
  *     the simulation runs stops the handoff before anything can be sent;
  *   * the comparison of the static result with what the simulation did
- *     (compareRun), explained from recorded state only;
- *   * a saved expectation (expectationFields), without entering the fields
- *     again.
+ *     (compareRun), explained from recorded state only.
  *
  * How each end is bound is explicit (Binding): an address written as an
  * address is that exact address; a device, an interface, an application
@@ -500,17 +498,5 @@ export function compareRun(model: Model, check: CommCheck, run: SendRun | RunRec
     if (why.some((l) => l.verdict === 'indeterminate' || l.verdict === 'unsupported')) out.lines.push(`Static analysis did not establish it: ${why.map((l) => `${LAYER_LABEL[l.id]} ${verdictText(l.verdict, 'check').toLowerCase()} (${l.text})`).join('; ')}; the simulation exchanged it.`);
   }
   if (!out.lines.length && (final || differsSoFar)) out.unexplained = `The static result (${verdictText(expected, 'reach')}) and the simulation (${runtime}${final ? '' : ', so far'}) differ, and the recorded state at ${at} does not explain it: compare the hop evidence with the event log.`;
-  return out;
-}
-
-/** The fields of a saved expectation for an identity: nothing entered again. */
-export function expectationFields(id: CommIdentity): { from: string; to?: string; service?: string; vrf?: string; family?: 4 | 6; expect: 'available' | 'blocked' } {
-  const r = id.request;
-  const out: { from: string; to?: string; service?: string; vrf?: string; family?: 4 | 6; expect: 'available' | 'blocked' } = { from: r.from, expect: id.expected === 'violated' ? 'blocked' : 'available' };
-  if (r.to) out.to = r.to;
-  if (r.service) out.service = r.service;
-  else if (id.service && id.service.proto !== 'icmp' && id.destination.binding !== 'application') out.service = `${id.service.proto}/${id.service.port}`;
-  if (r.vrf !== undefined) out.vrf = r.vrf;
-  if (r.family) out.family = r.family;
   return out;
 }

@@ -11,7 +11,7 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'as_of', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'as_of', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'hosts', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
@@ -157,8 +157,6 @@ export const SCHEMA = {
   demand: ['id', 'label', 'source', 'destination', 'bandwidth', 'service', 'class', 'description'],
   /** a shared-failure domain: an entry of `failure_domains` */
   failureDomain: ['id', 'label', 'kind', 'members', 'description'],
-  /** a saved architecture expectation: an entry of `expectations` */
-  expectation: ['id', 'name', 'expect', 'from', 'to', 'service', 'vrf', 'family', 'enforce', 'boundary', 'method', 'failure', 'description'],
   /** the presentation-only layout section */
   layout: ['routing', 'physical', 'logical', 'manual'],
 };
@@ -192,6 +190,7 @@ const PORT_VLANS = 'a port\'s VLANs are configured on the port: "vlans" on the d
 export const FORMER: Former[] = [
   { scope: 'top', kind: 'key', old: 'scenarios', since: '0.1.3', now: 'the protocol simulation replaced the scenarios: delete this section' },
   { scope: 'top', kind: 'key', old: 'risk_groups', since: '0.1.3', now: 'risk groups are gone, shared failures are modeled under "failure_domains:": delete this section' },
+  { scope: 'top', kind: 'key', old: 'expectations', since: '0.1.17', now: 'saved requirements are gone, Trace path answers such a question: delete this section' },
   { scope: 'device', kind: 'key', old: 'asn', since: '0.1.3', now: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' },
   { scope: 'interface', kind: 'key', old: 'dhcp', since: '0.1.4', now: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' },
   { scope: 'interface', kind: 'key', old: 'simulation', since: '0.1.13', severity: 'warn', now: 'the simulation attributes are the whole device\'s: write them in its own "simulation:"; stp_cost, stp_port_priority and stp_root_guard are the port\'s device settings l2.stp_cost, l2.stp_port_priority and l2.root_guard; flapping and stp have no replacement' },

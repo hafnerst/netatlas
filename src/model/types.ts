@@ -1194,17 +1194,7 @@ export interface FailureDomain {
   line: number;
 }
 
-/** What a saved expectation requires. */
-export type ExpectKind = 'available' | 'blocked' | 'dependency' | 'timing';
-
-export const EXPECT_KINDS: ReadonlyArray<{ id: ExpectKind; label: string; help: string }> = [
-  { id: 'available', label: 'Must be available', help: 'The communication must be available (and stay so under the failure condition, when one is given).' },
-  { id: 'blocked', label: 'Must be blocked', help: 'The communication must not be possible.' },
-  { id: 'dependency', label: 'Dependency must be viable', help: 'A client application’s configured peer or broker must be usable.' },
-  { id: 'timing', label: 'Timing source path must exist', help: 'A compatible NTP or PTP source must be reachable within the supported analysis (not proven synchronization).' },
-];
-
-/** Which timing method a timing expectation accepts (`method:`): PTP, NTP, or either when either is accepted. */
+/** Which timing method a question about a clock's source accepts: PTP, NTP, or either. */
 export type TimingMethod = 'ptp' | 'ntp' | 'either';
 
 export const TIMING_METHODS: ReadonlyArray<{ id: TimingMethod; label: string }> = [
@@ -1212,46 +1202,6 @@ export const TIMING_METHODS: ReadonlyArray<{ id: TimingMethod; label: string }> 
   { id: 'ntp', label: 'NTP' },
   { id: 'either', label: 'PTP or NTP (either is accepted)' },
 ];
-
-/** How a blocked expectation must be enforced (`enforce:`): any established prevention, an evaluated policy's denial, or the denial of one selected boundary. */
-export type EnforceKind = 'unreachable' | 'policy' | 'boundary';
-
-export const ENFORCE_KINDS: ReadonlyArray<{ id: EnforceKind; label: string; help: string }> = [
-  { id: 'unreachable', label: 'Unreachable', help: 'Any prevention the model establishes is enough; the actual cause is reported.' },
-  { id: 'policy', label: 'Denied by policy', help: 'An evaluated modeled policy must deny it on every path; a missing route or listener does not count.' },
-  { id: 'boundary', label: 'Denied at the selected boundary', help: 'The selected enforcement boundary must deny it on every path.' },
-];
-
-/**
- * A saved architecture expectation (the `expectations:` section): a design
- * requirement the model is checked against, statically (Analyze → Design
- * checks). Analysis data: it never changes the network objects, and
- * evaluating it never runs the simulation.
- */
-export interface Expectation {
-  id: string;
-  name: string;
-  expect: ExpectKind;
-  /** a device, interface, address or application ("device/application") */
-  from: string;
-  /** a device, interface, address, application or service ("device/service"); none: the source application's configured peer, or any timing source */
-  to?: string;
-  /** "tcp/443", "udp/53", "icmp"; none: from the applications */
-  service?: string;
-  vrf?: string;
-  /** the address family (none: the ends' own, or the client application's) */
-  family?: 4 | 6;
-  /** blocked: how it must be enforced (none: unreachable, any established prevention) */
-  enforce?: EnforceKind;
-  /** enforce boundary: the device that must deny it */
-  boundary?: string;
-  /** timing: the method accepted (required for a timing expectation) */
-  method?: TimingMethod;
-  /** what fails first: devices, cables, relations, interfaces (device:interface), failure domains */
-  failure: string[];
-  description?: string;
-  line: number;
-}
 
 /** Node centers per view, keyed by entity id (see layout-auto.ts). */
 export interface ModelLayout {
@@ -1299,8 +1249,6 @@ export interface Model {
   roles: CustomRole[];
   /** the host list (`hosts:`, model/host-list.ts): named addresses the rules of every device share */
   hosts: RuleHost[];
-  /** saved architecture expectations (analysis data: checked, never change the network objects) */
-  expectations: Expectation[];
   /** saved experiments (`experiments:`, model/experiments.ts) */
   experiments: Experiment[];
   /** saved views (`views:`, model/views.ts): display state only */

@@ -50,7 +50,7 @@ export interface TraceRun {
   check: CommCheck;
   trace: Trace;
   back: Trace | null;
-  /** the communication's identity (what the handoff, the comparison and a saved expectation carry on) */
+  /** the communication's identity (what the handoff and the comparison carry on) */
   identity?: CommIdentity | null;
   /** the simulation handoff made from it */
   handoff?: Handoff | null;

@@ -102,8 +102,8 @@ export type DiagnosisState =
   | 'unsupported';
 
 export interface NextAction {
-  /** the existing action it is: refresh, handoff, compare, mtu-test, save-exp, experiment, goto */
-  id: 'refresh' | 'handoff' | 'compare' | 'mtu-test' | 'save-exp' | 'experiment' | 'goto';
+  /** the existing action it is: refresh, handoff, compare, mtu-test, experiment, goto */
+  id: 'refresh' | 'handoff' | 'compare' | 'mtu-test' | 'experiment' | 'goto';
   label: string;
   /** why it is offered, from the evidence */
   why: string;
@@ -997,7 +997,6 @@ export function diagnose(input: DiagnosisInput): Diagnosis {
   if (input.canPrepare && !rt && !mq) d.next.push({ id: 'handoff', label: 'Prepare modeled test', why: 'A static result does not establish the exchange: the same send, prefilled in the simulation, not sent' });
   if (input.canPrepare) d.next.push({ id: 'compare', label: 'Compare matching observation', why: 'The newest recorded run of exactly this communication (its identity matched), compared with this result' });
   if (input.mtu && input.mtu.mtu !== null && input.canPrepare) d.next.push({ id: 'mtu-test', label: 'Prepare MTU test', why: `The static path MTU is ${input.mtu.mtu} bytes: a send one byte over it, with Don’t fragment, prefilled` });
-  d.next.push({ id: 'save-exp', label: 'Save as requirement…', why: 'Keep the question and its expected answer with the model' });
   if (!blockedStatic && c.verdict !== 'satisfied' && !rt && !mq) d.limits.push('The recorded evidence does not establish why: a simulation can exchange it (Prepare modeled test)');
   return d;
 }

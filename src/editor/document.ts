@@ -128,25 +128,6 @@ title: New network
 const MAX_UNDO = 100;
 
 /** An edit was refused: the model is locked (a simulation is on). */
-/** The fields of a saved expectation as the editor writes them (an empty value removes the key; KEY_ORDER puts them in order). */
-export interface ExpectationFields {
-  name?: string;
-  expect?: string;
-  from?: string;
-  to?: string;
-  service?: string;
-  vrf?: string;
-  /** "4" or "6" */
-  family?: string;
-  /** blocked: unreachable, policy or boundary */
-  enforce?: string;
-  boundary?: string;
-  /** timing: ptp, ntp or either */
-  method?: string;
-  failure?: string[];
-  description?: string;
-}
-
 export class EditLocked extends Error {
   constructor(reason: string) {
     super(reason);
@@ -888,7 +869,6 @@ export class ModelDoc {
     if (path.length === 3 && path[0] === 'experiments' && path[2] === 'scope') return 'expScope';
     if (path.length === 2 && typeof path[1] === 'number' && path[0] === 'views') return 'savedView';
     if (path.length === 3 && path[0] === 'views' && path[2] === 'focus') return 'viewFocus';
-    if (path.length === 2 && typeof path[1] === 'number' && path[0] === 'expectations') return 'expectation';
     if (path.length === 2 && typeof path[1] === 'number' && path[0] === 'failure_domains') return 'failureDomain';
     if (path.length === 2 && typeof path[1] === 'number') return kindOfSection(String(path[0])) || undefined;
     const ik = ifaceSchemaKind(path);
@@ -2112,14 +2092,12 @@ export class ModelDoc {
         if (this.text(lp.concat(j, 'peer')) === `${device}/${app}`) out.push(lp.concat(j, 'peer'));
       });
     });
-    // a saved expectation's end that names it
-    for (const e of this.analysisEntries('expectations')) for (const k of ['from', 'to']) if (this.text(['expectations', e.index, k]) === `${device}/${app}`) out.push(['expectations', e.index, k]);
     return out;
   }
 
   /** The references to an application as lines for a confirmation ("hmi/poll (peer)"). */
   applicationRefTexts(device: string, app: string): string[] {
-    return this.applicationRefs(device, app).map((p) => (p[0] === 'expectations' ? `expectation ${this.text(['expectations', p[1], 'id']) || '?'} (its ${p[2] === 'from' ? 'source' : 'destination'}; it can’t be evaluated until you change it)` : `${this.text(['devices', p[1], 'id']) || '?'}/${this.text(p.slice(0, 5).concat('id')) || '?'} (its peer)`));
+    return this.applicationRefs(device, app).map((p) => `${this.text(['devices', p[1], 'id']) || '?'}/${this.text(p.slice(0, 5).concat('id')) || '?'} (its peer)`);
   }
 
   /**
@@ -2171,8 +2149,7 @@ export class ModelDoc {
     const dev = this.text(['devices', devIndex, 'id']) || '';
     const id = this.text(lp.concat(k, 'id'));
     this.change('Remove application', () => {
-      // (the peers lose their value; a saved expectation keeps its text, and can't be evaluated until it is changed)
-      const refs = id ? this.applicationRefs(dev, id).filter((p) => p[0] === 'devices') : [];
+      const refs = id ? this.applicationRefs(dev, id) : [];
       // (from the end: removing a key never shifts another reference's path)
       for (const p of refs.reverse()) this.removeAt(p);
       this.removeAt(lp.concat(k));
@@ -2183,24 +2160,24 @@ export class ModelDoc {
     });
   }
 
-  // ------------------------------------------------- failure domains and expectations
+  // ------------------------------------------------- failure domains, experiments and views
 
-  /** The entries of an analysis section (`failure_domains`, `expectations`): index and id, in file order. */
-  analysisEntries(section: 'failure_domains' | 'expectations' | 'experiments' | 'views'): Array<{ index: number; id: string }> {
+  /** The entries of an analysis section (`failure_domains`, `experiments`, `views`): index and id, in file order. */
+  analysisEntries(section: 'failure_domains' | 'experiments' | 'views'): Array<{ index: number; id: string }> {
     const s = this.get([section]);
     if (!s || s.kind !== 'seq') return [];
     return s.items.map((_n, i) => ({ index: i, id: this.text([section, i, 'id']) || '' }));
   }
 
   /** An id for a new entry of an analysis section, unique there (failure domains: also among the model's other ids). */
-  private analysisId(section: 'failure_domains' | 'expectations' | 'experiments' | 'views', base: string): string {
+  private analysisId(section: 'failure_domains' | 'experiments' | 'views', base: string): string {
     const taken = new Set(this.analysisEntries(section).map((e) => e.id));
     if (section === 'failure_domains') this.allIds().forEach((x) => taken.add(x));
     return this.uniqueId(base, taken);
   }
 
   /** Write the fields of an analysis entry (empty values remove the key; lists as flow lists). */
-  private writeAnalysisFields(path: Path, kind: 'failureDomain' | 'expectation', fields: { [k: string]: string | string[] | undefined }): void {
+  private writeAnalysisFields(path: Path, kind: 'failureDomain', fields: { [k: string]: string | string[] | undefined }): void {
     const m = this.ensureMap(path, KEY_ORDER[kind]);
     for (const k of Object.keys(fields)) {
       const v = fields[k];
@@ -2229,43 +2206,12 @@ export class ModelDoc {
     this.change('Edit failure domain', () => this.writeAnalysisFields(['failure_domains', index], 'failureDomain', fields), { layout: false });
   }
 
-  /** The expectations whose failure condition names a failure domain (their ids). */
-  failureDomainUsers(id: string): string[] {
-    const out: string[] = [];
-    for (const e of this.analysisEntries('expectations')) {
-      const f = this.get(['expectations', e.index, 'failure']);
-      const items = f && f.kind === 'seq' ? f.items.map((x) => scalarText(x)) : f ? [scalarText(f)] : [];
-      if (items.indexOf(id) >= 0) out.push(e.id);
-    }
-    return out;
+  /** Rename a failure domain. One undo step. */
+  renameFailureDomain(index: number, newId: string): void {
+    this.change('Rename failure domain', () => setKey(this.ensureMap(['failure_domains', index], KEY_ORDER.failureDomain), 'id', strNode(newId), KEY_ORDER.failureDomain), { layout: false });
   }
 
-  /** Rename a failure domain and every failure condition that names it. One undo step; returns the references updated. */
-  renameFailureDomain(index: number, newId: string): number {
-    const old = this.text(['failure_domains', index, 'id']);
-    return this.change('Rename failure domain', () => {
-      setKey(this.ensureMap(['failure_domains', index], KEY_ORDER.failureDomain), 'id', strNode(newId), KEY_ORDER.failureDomain);
-      let n = 0;
-      if (!old) return n;
-      for (const e of this.analysisEntries('expectations')) {
-        const f = this.get(['expectations', e.index, 'failure']);
-        if (f && f.kind === 'seq')
-          f.items.forEach((x, k) => {
-            if (scalarText(x) === old) {
-              this.setAt(['expectations', e.index, 'failure', k], strNode(newId));
-              n++;
-            }
-          });
-        else if (f && scalarText(f) === old) {
-          this.setAt(['expectations', e.index, 'failure'], strNode(newId));
-          n++;
-        }
-      }
-      return n;
-    }, { layout: false });
-  }
-
-  /** Remove a failure domain; the conditions that name it keep the name (they can't be evaluated until it is changed: the confirmation says so). One undo step. */
+  /** Remove a failure domain. One undo step. */
   removeFailureDomain(index: number): void {
     this.change('Delete failure domain', () => {
       this.removeAt(['failure_domains', index]);
@@ -2274,39 +2220,13 @@ export class ModelDoc {
     }, { layout: false });
   }
 
-  /** Add an expectation; returns its index. One undo step. */
-  addExpectation(fields: ExpectationFields & { name: string; expect: string; from: string }): number {
-    return this.change('Add expectation', () => {
-      const list = this.ensureSeq(['expectations']);
-      const id = this.analysisId('expectations', (fields.name || 'expectation').toLowerCase());
-      list.items.push(mapNode([['id', strNode(id)]]));
-      const i = list.items.length - 1;
-      this.writeAnalysisFields(['expectations', i], 'expectation', { ...fields });
-      return i;
-    }, { layout: false });
-  }
-
-  /** Change an expectation's fields (an empty value removes the key). One undo step. */
-  updateExpectation(index: number, fields: ExpectationFields): void {
-    this.change('Edit expectation', () => this.writeAnalysisFields(['expectations', index], 'expectation', { ...fields }), { layout: false });
-  }
-
-  /** Remove an expectation. One undo step. */
-  removeExpectation(index: number): void {
-    this.change('Delete expectation', () => {
-      this.removeAt(['expectations', index]);
-      const s = this.get(['expectations']);
-      if (s && s.kind === 'seq' && !s.items.length) this.removeAt(['expectations']);
-    }, { layout: false });
-  }
-
-  /** The analysis entries that name an object (for a delete confirmation): "expectation guest-no-mgmt", "failure domain rack-a". */
+  /** The analysis entries that name an object (for a delete confirmation): "failure domain rack-a". */
   analysisUsers(paths: Path[]): string[] {
     const out: string[] = [];
     for (const p of paths) {
-      if (p[0] !== 'expectations' && p[0] !== 'failure_domains') continue;
+      if (p[0] !== 'failure_domains') continue;
       const id = this.text([p[0], p[1] as number, 'id']) || '?';
-      const t = `${p[0] === 'expectations' ? 'expectation' : 'failure domain'} ${id}`;
+      const t = `failure domain ${id}`;
       if (out.indexOf(t) < 0) out.push(t);
     }
     return out;

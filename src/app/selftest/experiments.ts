@@ -107,11 +107,6 @@ export async function experiments(ctx: SelfTestContext): Promise<void> {
     await tick();
     const back = app.session!.model.experiments[1];
     check('saved and loaded again: the steps as configured (the workspace stays, bound to the loaded model)', app.workspace() === 'experiments' && !!back && back.name === name && back.actions[0].do === 'power_off' && back.actions[0].target === 'b' && back.observations[0].expect === 'off' && app.experimentRuns('cut').length === 0);
-    // the saved expectations as an observation: what the model has, never invented
-    app.selectExperimentStep({ exp: back.id, list: null, index: -1 });
-    sel('ex-add-observation', 'expectations');
-    await tick();
-    check('an observation of the saved expectations offers what the model has: with none, it says so and the experiment can’t run (no requirement is invented)', /no saved expectations/.test(q('#ws-exp-right')!.textContent || '') && (q('#ex-run') as HTMLButtonElement).disabled);
     // Exit: the editing panels again
     const undoNow = app.mdoc!.canUndo();
     const yNow = app.exportText();

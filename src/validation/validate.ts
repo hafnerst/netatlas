@@ -17,7 +17,7 @@ import { FORMAT_VERSION, SCHEMA, formerNow } from '../yaml/schema';
 import { readParts, readSplit } from './cable-parts';
 import type { PartsBudget } from './cable-parts';
 import { readDemands } from './demands';
-import { readExpectations, readFailureDomains } from './expectations';
+import { readFailureDomains } from './failure-domains';
 import { checkRelationSecrets, readDeviceSettings, readSettingsTop, withVendorKeys } from './settings';
 import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
@@ -1398,7 +1398,6 @@ function build(root: YNode | null, c: Ctx): Model | null {
     customSettings: [],
     roles: [],
     hosts: [],
-    expectations: [],
     experiments: [],
     views: [],
     index,
@@ -1409,7 +1408,6 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkRelationSecrets(r, c, top, model);
   model.demands = readDemands(r, c, top, model);
   model.failureDomains = readFailureDomains(r, c, top, model);
-  model.expectations = readExpectations(r, c, top, model, model.failureDomains);
   model.experiments = readExperiments(r, c, top, model, model.failureDomains);
   model.views = readViews(r, c, top, model);
   // the objects' simulation attributes: does each apply to its object (with the whole model known)?

@@ -7395,7 +7395,7 @@ export class Editor {
     const refs = id ? doc.references(kind, id) : [];
     // a host: the guests that run on it are named
     const guests = kind === 'device' && id ? doc.guestsOfHost(id) : [];
-    // the saved expectations and failure domains that name it are listed before anything is deleted
+    // the failure domains that name it are listed before anything is deleted
     const users = doc.analysisUsers(refs);
     // a device goes with its cables, a group's members to its parent, unless the object alone is asked for
     const cables = kind === 'device' && id ? doc.cablesAt(id) : { links: [], interconnects: [] };
@@ -7416,7 +7416,7 @@ export class Editor {
             ? `${invalid}; deleting leaves ${left(false)} to fix or remove.`
             : 'Nothing refers to it.',
         ...(users.length
-          ? [' The analysis entries that name it (an expectation can’t be evaluated, a failure domain member is an error, until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
+          ? [' The failure domains that name it (the member is an error until you change them):', this.e('ul', { class: 'removal-list', 'data-analysis-users': '' }, users.map((x) => this.e('li', {}, [x])))]
           : []),
         ...(guests.length
           ? [` ${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it (${guests.length === 1 ? 'its host reference breaks' : 'their host references break'}):`, this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`])))]

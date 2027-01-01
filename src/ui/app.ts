@@ -3892,9 +3892,8 @@ export class App {
    * to the old one goes — its analysis results, snapshots and selections,
    * its pending work (cancelled; a callback that still comes does nothing),
    * its experiment runs — and the workspaces bind to the new one. An open
-   * workspace stays open and shows the new model's (Design checks: its
-   * saved expectations, not evaluated yet; nothing runs on its own). An edit
-   * of the same model is not this: its results stay, marked outdated.
+   * workspace stays open and shows the new model's (nothing runs on its own).
+   * An edit of the same model is not this: its results stay, marked outdated.
    */
   private resetModelResults(): void {
     // the duration controls' units and unwritten drafts were the old model's

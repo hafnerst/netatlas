@@ -205,7 +205,6 @@ const SECTIONS: readonly ListDef[] = [
   { key: 'protocols', kind: 'protocol', by: 'id' },
   { key: 'demands', kind: 'demand', by: 'id' },
   { key: 'failure_domains', kind: 'failure domain', by: 'id' },
-  { key: 'expectations', kind: 'expectation', by: 'id' },
   { key: 'experiments', kind: 'experiment', by: 'id' },
 ];
 const VIEWS: ListDef = { key: 'views', kind: 'saved view', by: 'id' };

@@ -2176,7 +2176,6 @@ dialog#modal.sim-start-dialog .modal-body { max-height: none; overscroll-behavio
 .dur-msg[hidden] { display: none; }
 .ex-grid .tf-pair.ex-when > .dur-wrap { flex: 1 1 10em; }
 .ex-facts { display: block; }
-.ex-exps { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
 .ex-shortcuts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ex-problems summary { color: var(--warn); font-weight: 600; }
 .ex-runbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -80,9 +80,8 @@ const SCALE_TICKS: ReadonlyArray<[number, string]> = [
 const HEARD: { [proto: string]: string } = { OSPF: 'hello', OSPFv3: 'hello', 'IS-IS': 'hello', EIGRP: 'hello', RIP: 'update', BGP: 'keepalive', BFD: 'control packet', LACP: 'LACPDU', VRRP: 'advertisement', HSRP: 'hello', GLBP: 'hello', CARP: 'advertisement' };
 /** at most this many affected paths are listed by name */
 const PATHS_SHOWN = 30;
-/** the devices named per lost service, and the requirements listed (the rest is counted) */
+/** the devices named per lost service (the rest is counted) */
 const NAMES_SHOWN = 4;
-const REQS_SHOWN = 6;
 
 const nameOf = (ref: string): string => ref.slice(ref.indexOf(':') + 1);
 const labelOf = (ref: string): string => (ref.indexOf('link:') === 0 ? 'cable ' : ref.indexOf('relation:') === 0 ? 'relation ' : '') + nameOf(ref);
@@ -506,15 +505,15 @@ export class OneViewTask implements AnalyzeTaskModule {
     return sec;
   }
 
-  /** The services and requirements the current set breaks (worked out once per set; null while nothing is off). */
+  /** The services the current set breaks (worked out once per set; null while nothing is off). */
   private services(): Breaks | null {
     const imp = this.current();
     if (!imp.result) return null;
-    if (!this.broken || this.broken.of !== imp) this.broken = { of: imp, value: serviceBreaks((this.host.session() as Session).model, imp.off, imp.result) };
+    if (!this.broken || this.broken.of !== imp) this.broken = { of: imp, value: serviceBreaks((this.host.session() as Session).model, imp.result) };
     return this.broken.value;
   }
 
-  /** Under the sentence: one line per kind of service that is lost, and per requirement no longer met (null: the model states none). */
+  /** Under the sentence: one line per kind of service that is lost (null: the model states none). */
   private served(): HTMLElement | null {
     const b = this.services();
     if (!b || !b.stated) return null;
@@ -529,12 +528,9 @@ export class OneViewTask implements AnalyzeTaskModule {
       const who = `${s.devices.slice(0, NAMES_SHOWN).map(name).join(', ')}${s.devices.length > NAMES_SHOWN ? ', …' : ''}`;
       lines.push(el(doc, 'li', { class: `is-${s.state}`, 'data-break': s.kind }, [el(doc, 'strong', {}, [serviceBreakText(s)]), ` (${who})`]));
     }
-    for (const r of b.requirements.slice(0, REQS_SHOWN)) lines.push(el(doc, 'li', { class: 'is-lost', 'data-break-req': r.id }, [el(doc, 'strong', {}, [`${r.isolation ? 'No longer kept apart' : 'No longer met'}: “${r.name || r.id}”`]), r.reason ? ` ${r.reason}` : '']));
-    if (b.requirements.length > REQS_SHOWN) lines.push(el(doc, 'li', { class: 'muted' }, [`… and ${plural(b.requirements.length - REQS_SHOWN, 'more requirement')}`]));
     if (b.undecided.length) lines.push(el(doc, 'li', { class: 'muted' }, [`Can't be determined: ${b.undecided.slice(0, NAMES_SHOWN).map((x) => `“${x}”`).join(', ')}${b.undecided.length > NAMES_SHOWN ? ` and ${b.undecided.length - NAMES_SHOWN} more` : ''}`]));
-    if (b.notEvaluated) lines.push(el(doc, 'li', { class: 'muted', 'data-break-left': '' }, [`${plural(b.notEvaluated, 'requirement')} not evaluated here: only the first ones are, so that the view stays quick`]));
-    if (!lines.length) return el(doc, 'p', { class: 'small onoff-served-none', 'data-onoff-served': 'none' }, ['No service or requirement of the model is lost for a device that is still up.']);
-    return el(doc, 'ul', { class: 'onoff-served', 'data-onoff-served': '', 'aria-label': 'Services and requirements' }, lines);
+    if (!lines.length) return el(doc, 'p', { class: 'small onoff-served-none', 'data-onoff-served': 'none' }, ['No service of the model is lost for a device that is still up.']);
+    return el(doc, 'ul', { class: 'onoff-served', 'data-onoff-served': '', 'aria-label': 'Services' }, lines);
   }
 
   /** The same for a screen reader, short ('' none). */
@@ -542,8 +538,6 @@ export class OneViewTask implements AnalyzeTaskModule {
     const b = this.services();
     if (!b) return '';
     const bits = b.services.map(serviceBreakText);
-    if (b.requirements.length) bits.push(`${plural(b.requirements.length, 'requirement')} no longer met`);
-    if (b.notEvaluated) bits.push(`${plural(b.notEvaluated, 'requirement')} not evaluated`);
     return bits.length ? ` ${bits.join('; ')}.` : '';
   }
 

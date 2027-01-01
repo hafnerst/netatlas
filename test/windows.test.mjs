@@ -17,7 +17,7 @@ const C = load('ui/commands.js');
 
 const wan = validate.loadModel(example('enterprise-wan.yaml')).model;
 
-test('Single-component failures: one row per point, with element, type, what it cuts off and the relations that go down, each its own measure; the requirements first', () => {
+test('Single-component failures: one row per point, with element, type, what it cuts off and the relations that go down, each its own measure', () => {
   const rows = W.spofRows(wan, F.singlePointsOfFailure(wan));
   assert.ok(rows.length > 5);
   const fw = rows.find((r) => r.ref === 'device:hq-fw');
@@ -26,15 +26,15 @@ test('Single-component failures: one row per point, with element, type, what it 
   assert.equal(fw.impact, fw.devicesCut + fw.relationsDown);
   const lag = rows.find((r) => r.type === 'LAG');
   assert.match(lag.element, /\(2 cables\)$/);
-  // the default view: the most requirements no longer satisfied first; nothing checked yet, the report's order (ties keep it)
-  assert.deepEqual(W.newSpofViewState(), { sort: 'reqs', desc: true, filter: '' });
+  // the default view: the most services lost first; nothing checked yet, the report's order (ties keep it)
+  assert.deepEqual(W.newSpofViewState(), { sort: 'service', desc: true, filter: '' });
   const shown = W.shownSpofRows(rows, W.newSpofViewState());
   assert.deepEqual(shown.map((r) => r.ref), rows.map((r) => r.ref));
-  assert.ok(rows.every((r) => r.reqs === null && r.service === null), 'not checked: null (Not evaluated), never 0');
-  assert.equal(W.measureText(null, null, true, ['requirement', 'requirements']), 'Checking');
-  assert.equal(W.measureText(null, null, false, ['requirement', 'requirements']), 'Not evaluated');
-  assert.equal(W.measureText(0, 0, false, ['requirement', 'requirements']), 'None affected');
-  assert.equal(W.measureText(2, 1, false, ['requirement', 'requirements']), '2 requirements; 1 indeterminate');
+  assert.ok(rows.every((r) => r.service === null), 'not checked: null (Not evaluated), never 0');
+  assert.equal(W.measureText(null, null, true, ['dependency', 'dependencies']), 'Checking');
+  assert.equal(W.measureText(null, null, false, ['dependency', 'dependencies']), 'Not evaluated');
+  assert.equal(W.measureText(0, 0, false, ['dependency', 'dependencies']), 'None affected');
+  assert.equal(W.measureText(2, 1, false, ['dependency', 'dependencies']), '2 dependencies; 1 indeterminate');
 });
 
 test('sorting by any column, both ways; filtering by words (all must occur)', () => {
@@ -56,12 +56,12 @@ test('the table as CSV (quoted where needed) and as text', () => {
   const rows = W.spofRows(wan, F.singlePointsOfFailure(wan));
   const csv = W.spofCsv(rows);
   const lines = csv.trim().split('\n');
-  assert.equal(lines[0], 'element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,paths_lost,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context');
+  assert.equal(lines[0], 'element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,paths_lost,structural_impact,services_unavailable,service_impact,context');
   assert.equal(lines.length, rows.length + 1);
   assert.match(csv, /^hq-fw,Device,"hq-acc1, hq-core1, hq-core2, hq-log/m);
   const text = W.spofText(wan, rows);
   assert.match(text, /^Resilience: single-component failures — Enterprise WAN — HQ and two branches over VPN\n\d+ single-component failures with an effect\./);
-  assert.match(text, /Device hq-fw\n  requirements no longer satisfied: Not evaluated\n  configured dependencies unavailable: Not evaluated\n  devices disconnected: \d+ \(hq-acc1, hq-core1, hq-core2, hq-log/);
+  assert.match(text, /Device hq-fw\n  configured dependencies unavailable: Not evaluated\n  devices disconnected: \d+ \(hq-acc1, hq-core1, hq-core2, hq-log/);
   assert.ok(!/structural impact/.test(text), 'no summed measure');
   // a model without any
   const ring = validate.loadModel(example('metro-ring.yaml')).model;

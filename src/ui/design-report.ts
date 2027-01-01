@@ -3,12 +3,12 @@
  * document for a design review (model/html-doc.ts): the diagrams with their
  * legends, then the facts an architect reviews, section by section: locations,
  * devices, addressing, Layer 2, routing, services, security, multicast and
- * non-IP interconnects, traffic demands, resilience, requirements and
+ * non-IP interconnects, traffic demands, resilience and
  * findings, what the analysis assumes and leaves unknown, and every
  * documentation link.
  *
  * Every fact comes from the model or from the analysis that already computes
- * it (addressing overview, single points of failure, capacity, requirements,
+ * it (addressing overview, single points of failure, capacity,
  * consistency checks), never from a second definition here. Static results
  * are labelled as results on the configured model, never as runtime facts.
  * An empty value is "—"; a section the model has nothing for says so in one
@@ -35,11 +35,9 @@ import { DEMAND_NOT_CHECKED } from '../analysis/demand-service';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
 import { impliedConnections } from '../analysis/implied';
-import { evaluateExpectations } from '../analysis/expectations';
 import { singlePointsOfFailure } from '../analysis/failure';
 import { positionConsumers, positionState, receiverState, referenceState, referencesOf } from '../analysis/reference';
 import { CLASS_TEXT, presentFinding } from '../analysis/findings';
-import { verdictText } from '../analysis/result';
 import { configuredParams } from '../analysis/settings-params';
 import { durationText, formatValue, ifaceRef, paramDef } from '../analysis/sim/params';
 import { appSummary } from '../model/applications';
@@ -61,7 +59,6 @@ import { bpsText } from '../model/speed';
 import { Device, FAILURE_DOMAIN_KINDS, Interface, Model, VPN_OPERATIONS, VPN_TECHNOLOGIES, WIFI_SECURITY, groupKindText, CLOUD_GROUP_KINDS, SEPARATION_IMPLEMENTATIONS, HV_PLATFORMS, CONTAINER_ENGINES } from '../model/types';
 import { SavedView, viewSummary } from '../model/views';
 import type { Issue } from '../validation/reader';
-import { expectLine } from './design-checks';
 import { spofRows } from './spof';
 import { utilText } from './addressing';
 
@@ -243,7 +240,6 @@ export function designReportSpec(input: ReportInput): ReportSpec {
   const findings = input.issues.findings.slice().sort(issueSort);
   const problems = input.issues.errors.concat(input.issues.warnings).sort(issueSort);
   const spofs = model.devices.length ? singlePointsOfFailure(model) : [];
-  const run = model.expectations.length ? evaluateExpectations(model) : null;
 
   const sections: H.DocSection[] = [];
   sections.push(diagramsSection(input, lost, pictures, pdfLost));
@@ -257,7 +253,7 @@ export function designReportSpec(input: ReportInput): ReportSpec {
   sections.push(multicastSection(model));
   sections.push(demandsSection(model));
   sections.push(resilienceSection(model, spofs));
-  sections.push(requirementsSection(model, run, findings, problems));
+  sections.push(findingsSection(findings, problems));
   sections.push(assumptionsSection(model));
   sections.push(appendixSection(model));
 
@@ -266,8 +262,6 @@ export function designReportSpec(input: ReportInput): ReportSpec {
   for (const d of model.devices) types.set(d.type, (types.get(d.type) || 0) + 1);
   const typeText = byKey(Array.from(types), (t) => deviceTypeLabel(t[0])).map(([t, n]) => `${n} × ${deviceTypeLabel(t)}`);
   const sev = (list: Issue[], s: string): number => list.filter((x) => x.severity === s).length;
-  const verdicts = new Map<string, number>();
-  if (run) for (const r of run.results) verdicts.set(r.verdict, (verdicts.get(r.verdict) || 0) + 1);
   const sites = model.groups.filter((g) => g.kind === 'site').length;
   const summary: Array<readonly [H.Inline, H.Inline]> = [
     ['Devices', model.devices.length ? [String(model.devices.length), ' (', typeText.join(', '), ')'] : '0'],
@@ -280,7 +274,6 @@ export function designReportSpec(input: ReportInput): ReportSpec {
     ['Model problems', `${plural(sev(problems, 'error'), 'error')}, ${plural(sev(problems, 'warning'), 'warning')}`],
     ['Consistency findings', `${plural(sev(findings, 'error'), 'error')}, ${plural(sev(findings, 'warning'), 'warning')}, ${sev(findings, 'info')} information`],
     ['Single points of failure', `${spofs.length} (structural)`],
-    ['Requirements', run ? `${run.results.length}: ${verdicts.get('satisfied') || 0} satisfied, ${verdicts.get('violated') || 0} violated, ${(verdicts.get('indeterminate') || 0) + (verdicts.get('unsupported') || 0)} indeterminate or unsupported` : 'none saved'],
   ];
   const meta: Array<readonly [H.Inline, H.Inline]> = [
     ['Model', model.title || input.fileName],
@@ -980,7 +973,7 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services and requirements each one breaks are not evaluated.'),
+      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services each one breaks are not evaluated.'),
       H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
@@ -992,27 +985,18 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
   };
 }
 
-// ------------------------------------------------------------------ 12 requirements and findings
+// ------------------------------------------------------------------ 12 findings
 
-function requirementsSection(model: Model, run: ReturnType<typeof evaluateExpectations> | null, findings: Issue[], problems: Issue[]): H.DocSection {
-  const vText = (v: string): H.Html => H.span(v === 'satisfied' ? 'ok' : v === 'violated' ? 'bad' : 'warn', verdictText(v as 'satisfied', 'check'));
-  const reqs = run
-    ? byKey(run.results, (r) => r.id).map((r) => {
-        const e = model.expectations.find((x) => x.id === r.id);
-        return [r.name && r.name !== r.id ? [r.name, ' ', H.span('muted', `(${r.id})`)] : r.id, e ? expectLine(e) : '', vText(r.verdict), [r.reason, r.detail.length ? [H.br(), H.join(r.detail, H.br())] : '']];
-      })
-    : [];
+function findingsSection(findings: Issue[], problems: Issue[]): H.DocSection {
   const fRows = findings.map((is) => {
     const p = presentFinding(issueFinding(is));
     return [sevSpan(is.severity), CLASS_TEXT[p.cls], p.check, [p.problem, p.consequence ? [H.br(), H.span('muted', p.consequence)] : ''], (is.refs || []).map((r) => r.replace(/^[a-z]+:/, '')).join(', '), p.action];
   });
   return {
-    id: 'requirements',
-    title: 'Requirements and findings',
+    id: 'findings',
+    title: 'Findings',
     landscape: true,
     body: [
-      H.heading('Design requirements'),
-      H.table({ columns: ['Requirement', 'What it requires', { label: 'Verdict', nowrap: true }, 'Reason'], rows: reqs, empty: 'The model has no saved design requirements.' }),
       H.heading('Consistency findings'),
       H.para('What the consistency checks find in the configuration, most severe first, as the Problems tab shows them.'),
       H.table({ columns: [{ label: 'Severity', nowrap: true }, 'Class', 'Check', 'Finding', 'Concerns', 'Next step'], rows: fRows, empty: 'The consistency checks find nothing.', className: 'compact' }),
@@ -1046,7 +1030,7 @@ function assumptionsSection(model: Model): H.DocSection {
       H.table({ caption: 'What the model leaves unknown', columns: ['What', { label: 'Count', numeric: true }], rows: counts.map(([k, n]) => [k, String(n)]) }),
       H.para('The model format has no keys for a cable’s length or connector, transceivers, rack units, hardware models or serial numbers. Where they are written as free-form attributes (attrs), this report shows them as written, under Attributes.'),
       H.para('What NetAtlas analyses and what it leaves out is listed in its documentation, docs/LIMITATIONS.md, in the NetAtlas repository.'),
-      H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (NetAtlas does not evaluate them).'),
+      H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services each single point of failure breaks (NetAtlas does not evaluate them).'),
     ],
   };
 }

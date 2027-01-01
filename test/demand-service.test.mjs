@@ -103,7 +103,7 @@ test('a multicast demand with a service is decided at a router and at a firewall
   }
 });
 
-test('the service of a demand is read as an expectation’s; one that can’t be read, or no UDP to a group, is an error at the key', () => {
+test('the service of a demand is read as a trace’s; one that can’t be read, or no UDP to a group, is an error at the key', () => {
   const read = (demand, to = 'b') => loadModel(NET(demand).replace('destination: b', `destination: ${to}`));
   assert.equal(read(', service: tcp/443').model.demands[0].service, 'tcp/443');
   assert.equal('service' in read('').model.demands[0], false);

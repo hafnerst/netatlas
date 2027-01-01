@@ -876,7 +876,7 @@ export type ReachScope = { kind: 'devices'; devices: string[] } | { kind: 'group
 /**
  * The device pairs of a scope (the devices with an address), with how many
  * pairs the scope has. The whole architecture beyond the limit: the devices
- * that saved expectations and configured dependencies name come first, the
+ * that configured dependencies name come first, the
  * others by id, and the coverage says how many were left out.
  */
 export function scopePairs(model: Model, scope: ReachScope, relevant: string[] = [], limit = REACH_MAX_PAIRS): { pairs: Array<[string, string]>; eligible: number; devices: string[]; omitted: string[] } {

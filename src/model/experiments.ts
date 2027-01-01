@@ -46,9 +46,7 @@ export type TargetKind =
   /** a GNSS receiver or antenna */
   | 'gnss'
   /** an earlier step of this experiment (a send's or an application's id) */
-  | 'step'
-  /** saved expectations: their ids, or * for all */
-  | 'expectations';
+  | 'step';
 
 /** The other fields a step may have. */
 export type StepField = 'to' | 'service' | 'group' | 'count' | 'interval' | 'port' | 'size' | 'for' | 'family' | 'protocol' | 'topic' | 'min';
@@ -137,7 +135,7 @@ export interface ExpAction {
 }
 
 /** What an observation reads, and what it may expect. */
-export type ExpObserveKind = 'reference' | 'position' | 'send' | 'app' | 'reach' | 'receive' | 'mqtt' | 'device' | 'interface' | 'link' | 'address' | 'neighbor' | 'route' | 'session' | 'member' | 'timing' | 'expectations';
+export type ExpObserveKind = 'reference' | 'position' | 'send' | 'app' | 'reach' | 'receive' | 'mqtt' | 'device' | 'interface' | 'link' | 'address' | 'neighbor' | 'route' | 'session' | 'member' | 'timing';
 
 export interface ObserveDef {
   id: ExpObserveKind;
@@ -172,7 +170,6 @@ export const EXP_OBSERVE: ReadonlyArray<ObserveDef> = [
   { id: 'timing', label: 'A timing state is reached', target: 'device', expect: ['synchronized', 'unsynchronized'], required: [], optional: ['protocol'], window: 'state', evidence: 'the PTP clock’s state, or the NTP client’s', help: 'The device’s PTP clock is synchronized (or the grandmaster), or its NTP client is synchronized (Protocol: ptp or ntp; else either). A state, not an accuracy: no offset is promised.' },
   { id: 'reference', label: 'A clock’s reference', target: 'device', expect: ['locked', 'holdover', 'lost'], required: [], optional: ['protocol'], window: 'state', evidence: 'the state of the clock’s stated reference', help: 'The clock has its reference, holds its time, or has lost it (Protocol: ptp or ntp; else the first). A device without a stated reference has no such state.' },
   { id: 'position', label: 'A position is available', target: 'device', expect: ['available', 'unavailable'], required: [], optional: [], window: 'state', evidence: 'the source, receiver, antenna and data path of the position', help: 'The device receives navigation data from a receiver that has satellites.' },
-  { id: 'expectations', label: 'Saved expectations hold', target: 'expectations', expect: ['satisfied', 'violated'], required: [], optional: [], window: 'state', evidence: 'the saved expectations evaluated on the simulation’s state', help: 'The model’s saved expectations (these ids, or * for all), evaluated on the simulation’s state at that time; the coverage says what could not be evaluated. No requirement is invented.' },
 ];
 
 export interface ExpObservation {
@@ -366,11 +363,9 @@ export function observationText(o: ExpObservation, end?: number): string {
                     ? `${t} ${o.protocol ? o.protocol.toUpperCase() + ' ' : ''}timing`
                     : o.of === 'member'
           ? `${t} has member ${o.group || '…'}`
-          : o.of === 'expectations'
-            ? `expectations ${t === '*' ? '(all)' : t}`
-            : o.of === 'send' || o.of === 'app'
-              ? `delivery of “${t}”`
-              : `${d ? d.label.replace(/^An? /, '').replace(/’s state$/, '') : o.of} ${t}`;
+          : o.of === 'send' || o.of === 'app'
+            ? `delivery of “${t}”`
+            : `${d ? d.label.replace(/^An? /, '').replace(/’s state$/, '') : o.of} ${t}`;
   return `${whenText(o, end)}${o.within ? `, within ${durText(o.within)}` : ''}: ${what} — expect ${o.expect || '…'}`;
 }
 
