@@ -197,6 +197,8 @@ export interface Test {
   dst: IpAddr;
   kind: TestKind;
   port: number;
+  /** the source port given for it (left out: the sender chose one) */
+  sport?: number;
   /** through a forward proxy: the address and port the client asks it for (`dst` and `port` are the proxy's own) */
   ask?: { proxy: string; addr: IpAddr; port: number };
   /** the proxy's error instead of the server's answer: the test fails with it */
@@ -917,7 +919,7 @@ export class Transport {
   }
 
   /** Run one test now (Send test…, test traffic, a health check, a probe); its result comes later. */
-  run(o: { from: string; via?: string; target: string; dst: IpAddr; name?: string; kind: TestKind; port?: number; size?: number; df?: boolean; keep?: boolean; source: Test['source']; series?: string; onDone?: (t: Test) => void; front?: Conn; timeout?: Resolved | { value: number }; run?: number; msg?: number; oneWay?: boolean; qtype?: 'A' | 'AAAA'; retry?: number; app?: string }): Test | string {
+  run(o: { from: string; via?: string; target: string; dst: IpAddr; name?: string; kind: TestKind; port?: number; sport?: number; size?: number; df?: boolean; keep?: boolean; source: Test['source']; series?: string; onDone?: (t: Test) => void; front?: Conn; timeout?: Resolved | { value: number }; run?: number; msg?: number; oneWay?: boolean; qtype?: 'A' | 'AAAA'; retry?: number; app?: string }): Test | string {
     const dev = o.from;
     const sd = this.P.sd(dev);
     if (!sd) return `${dev} is not a device of the simulation`;
@@ -930,7 +932,8 @@ export class Transport {
     if (pick && 'why' in pick && !pick.transient) return pick.why;
     const kind = o.kind;
     const port = kind === 'icmp' ? 0 : o.port || (kind === 'tcp' ? DEFAULT_TCP_PORT : DEFAULT_UDP_PORT);
-    const series = o.series || `${o.via !== undefined ? dev + ':' + o.via : dev} → ${o.target} ${kind === 'icmp' ? 'ICMP echo' : kind + '/' + port}`;
+    const sport = kind === 'icmp' ? undefined : o.sport;
+    const series = o.series || `${o.via !== undefined ? dev + ':' + o.via : dev} → ${o.target} ${kind === 'icmp' ? 'ICMP echo' : kind + '/' + port}${sport === undefined ? '' : ' from source port ' + sport}`;
     const t: Test = {
       id: ++this.seq,
       series,
@@ -942,6 +945,7 @@ export class Transport {
       dst: o.dst,
       kind,
       port,
+      ...(sport === undefined ? {} : { sport }),
       size: o.size !== undefined ? o.size : kind === 'icmp' ? PING_BYTES : kind === 'tcp' ? REQUEST_BYTES : UDP_REQUEST,
       df: o.df !== undefined ? o.df : kind === 'tcp',
       keep: !!o.keep,
@@ -1302,7 +1306,7 @@ export class Transport {
   // ------------------------------------------------------------ UDP
 
   private udpRequest(t: Test, src: IpAddr, vrf: string): void {
-    const sport = this.ephemeral(t.from);
+    const sport = t.sport !== undefined ? t.sport : this.ephemeral(t.from);
     const to = `${formatAddr(t.dst)}:${t.port}`;
     const m = this.msg('udp', 'UDP request', `UDP → ${to}`, `UDP ${formatAddr(src)}:${sport} → ${to}, ${t.size} bytes (test ${t.series})`, { test: t.id });
     const p = this.sendPkt(t.from, src, t.dst, vrf, m, { proto: 'udp', num: 17, sport, dport: t.port }, 8 + t.size, t.df, this.e.ownerOf(t.dst) || '', this.newConv('udp'));
@@ -1479,7 +1483,15 @@ export class Transport {
 
   /** Open a connection for a test: SYN, retransmitted with backoff until answered or the SYN retries are spent. */
   private connect(t: Test, src: IpAddr, vrf: string): void {
-    const c = this.newConn({ dev: t.from, vrf, local: src, lport: this.ephemeral(t.from), remote: t.dst, rport: t.port, state: 'SYN_SENT', role: 'client', what: t.source === 'upstream' ? `upstream for ${t.series}` : t.source === 'health' ? 'health check' : `test ${t.series}`, test: t, keep: t.keep });
+    // a source port given: a connection of that port to the same end may still be there. In TIME_WAIT it is
+    // taken again (RFC 9293 §3.6.1); open, the port is in use
+    const old = t.sport !== undefined ? this.conn(t.from, vrf, src, t.sport, t.dst, t.port) : undefined;
+    if (old && old.state !== 'TIME_WAIT') {
+      this.finish(t, false, `not sent: source port ${t.sport} is in use by a connection of ${t.from} to ${formatAddr(t.dst)}:${t.port} that is still open`, { kind: 'not-sent', unsent: true });
+      return;
+    }
+    if (old) this.closeConn(old, `source port ${t.sport} is taken again`);
+    const c = this.newConn({ dev: t.from, vrf, local: src, lport: t.sport !== undefined ? t.sport : this.ephemeral(t.from), remote: t.dst, rport: t.port, state: 'SYN_SENT', role: 'client', what: t.source === 'upstream' ? `upstream for ${t.series}` : t.source === 'health' ? 'health check' : `test ${t.series}`, test: t, keep: t.keep });
     t.conn = c;
     this.addConn(c);
     this.sendSyn(c);
