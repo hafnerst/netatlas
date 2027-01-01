@@ -157,21 +157,14 @@ relations:
     endpoints: [eng-ws, plc]
     direction: unidirectional
 
-# Design checks (`expectations`, evaluated in the design report): the HMI's polling and the
-# PLC's telemetry must be viable (their configured peer and broker), and the
-# IT side should not reach Modbus. The last one is violated: pgw is a Layer 3
-# forwarder without a policy, so nothing stops it (a design finding, not a
-# simulation result). Analyze → Weak spots lists the cell switch, which cuts
+# The IT side reaches the PLC's Modbus port, which a plant would not want: pgw
+# is a Layer 3 forwarder without a policy, so nothing stops it (Trace path
+# from eng-ws to plc/registers shows it). Analyze → Weak spots lists the cell switch, which cuts
 # the cell off. The broker cuts nothing off, but every MQTT client depends on
 # it. The cell cabinet (the TAP, the cell switch and the broker) can fail as
 # one.
 failure_domains:
   - {id: cell-cabinet, label: Cell cabinet, kind: rack, members: [tap, cell-sw, edge]}
-
-expectations:
-  - {id: hmi-poll, name: The HMI polls the PLC, expect: dependency, from: hmi/poll}
-  - {id: plc-telemetry, name: The PLC publishes its telemetry, expect: dependency, from: plc/telemetry}
-  - {id: it-no-modbus, name: The IT side can't reach Modbus, expect: blocked, from: eng-ws, to: plc/registers}
 
 # Two repeatable experiments (Simulate ▾ → Experiments…, Run); each plays
 # in the diagram with only its own traffic shown.

@@ -27,7 +27,7 @@
 # Without the gateway, nobody at home reaches anything inside; the office
 # works on, and the laptops still have their internet.
 #
-# The laptops' home addresses are written so that Trace path and the checks can
+# The laptops' home addresses are written so that Trace path can
 # decide them without a simulation. Simulate → Experiments… runs the gateway's
 # outage: it shows the homes cut off, the office working on and Anna's internet
 # still there.
@@ -412,36 +412,6 @@ relations:
   - {id: vpn-anna, protocol: wireguard, label: Anna's tunnel, endpoints: ["laptop-anna:vpn0", "ragw:tun-anna"]}
   - {id: vpn-ben, protocol: wireguard, label: Ben's tunnel, endpoints: ["laptop-ben:vpn0", "ragw:tun-ben"]}
   - {id: vpn-chris, protocol: wireguard, label: Chris's tunnel, endpoints: ["laptop-chris:vpn0", "ragw:tun-chris"]}
-
-# What the rules mean, as checks (`expectations`).
-expectations:
-  - {id: anna-intranet, name: Anna reaches the intranet, expect: available, from: laptop-anna, to: intranet, service: tcp/443}
-  - {id: ben-files, name: Ben reaches the file server, expect: available, from: laptop-ben, to: files, service: tcp/445}
-  - {id: chris-intranet, name: Chris reaches the intranet, expect: available, from: laptop-chris, to: intranet, service: tcp/443}
-  - id: home-no-database
-    name: A home worker can't reach the database
-    expect: blocked
-    from: laptop-anna
-    to: database
-    service: tcp/5432
-  - {id: home-no-office, name: A home worker can't reach an office PC, expect: blocked, from: laptop-ben, to: pc1, service: tcp/445}
-  - {id: home-no-manage, name: A home worker can't manage the firewall, expect: blocked, from: laptop-anna, to: fw, service: tcp/443}
-  - {id: home-internet, name: Anna's internet works beside the tunnel, expect: available, from: laptop-anna, to: web, service: tcp/443}
-  - {id: office-database, name: The office reaches the database, expect: available, from: pc1, to: database, service: tcp/5432}
-  - id: gateway-lost-home
-    name: Without the gateway a home worker is cut off
-    expect: blocked
-    from: laptop-anna
-    to: intranet
-    service: tcp/443
-    failure: [ragw]
-  - id: gateway-lost-office
-    name: Without the gateway the office works on
-    expect: available
-    from: pc1
-    to: intranet
-    service: tcp/443
-    failure: [ragw]
 
 experiments:
   - id: gateway-outage
