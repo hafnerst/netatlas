@@ -186,11 +186,30 @@ export function relayResolver(model: Model): (relay: string, address: string) =>
       }
     }
   }
+  // (indexed once per address: asking each server's segment again for each relay freezes the page on a large model)
+  interface Index { near: Map<string, Set<string>>; far: Map<number | null, string[]> }
+  const indexes = new Map<string, Index>();
+  const parts = architectureParts(model);
   return (relay, address) => {
-    const all = servers.get(address) || [];
-    const near = all.filter((s) => Array.from(segmentOf(model, s.dev, s.iface) || []).some((m) => m.startsWith(relay + ':')));
-    const left = near.length ? near : all.filter((s) => !separateParts(model, relay, s.dev));
-    return Array.from(new Set(left.map((s) => s.dev)));
+    const all = servers.get(address);
+    if (!all) return [];
+    let ix = indexes.get(address);
+    if (!ix) {
+      indexes.set(address, (ix = { near: new Map(), far: new Map() }));
+      for (const s of all) {
+        for (const m of segmentOf(model, s.dev, s.iface) || []) {
+          const dev = m.slice(0, m.indexOf(':'));
+          (ix.near.get(dev) || ix.near.set(dev, new Set()).get(dev)!).add(s.dev);
+        }
+      }
+    }
+    const near = ix.near.get(relay);
+    if (near) return Array.from(near);
+    // the same answer for every relay of one part (null: the relay is joined to nothing)
+    const part = joined(model, relay) ? parts.get(relay)! : null;
+    let far = ix.far.get(part);
+    if (!far) ix.far.set(part, (far = Array.from(new Set(all.filter((s) => !separateParts(model, relay, s.dev)).map((s) => s.dev)))));
+    return far;
   };
 }
 

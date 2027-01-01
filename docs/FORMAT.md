@@ -2599,7 +2599,9 @@ scope of that subnet, and passes the answers back to the clients. Only on
 an interface of a device that routes (a router, a Layer 3 switch, a
 firewall …) and that has an address; elsewhere it is an error, and so is a
 value that isn't an IPv4 address. The consistency check `dhcp-relay-no-server`
-reports a helper address that is no DHCP server of the model.
+reports a helper address that is no DHCP server of the model, or only one in a
+separate part of it (another site with the same addresses that no cable,
+relation or host connects).
 
 ### IPv6 host configuration (`ipv6`, `ipv6_ra`)
 
@@ -6184,7 +6186,7 @@ VLANs is routed, not "access in VLAN 1").
 | `cable-no-port` | info | a cable's end that names only the device, at a device that has ports (not a cloud or an external network): a router or a host can't send over it, a switch bridges it without a port to set VLANs on. Not at a device without a type | links: `a`, `b`; devices: `type` |
 | `address-no-prefix` | info | an interface's address without a prefix length (`10.0.0.1`): it is alone on its subnet. Not a loopback's, nor a container's on its container network | interfaces, logical interfaces: `ip` |
 | `dhcp-no-server` | warning | a DHCP client that no DHCP server of the model reaches: none with a scope of its subnet in its broadcast domain, and no DHCP relay there to one. Nothing is reported in a model without a DHCP server, or for an interface cabled to a cloud | interfaces: `ipv4`, `dhcp_relay`; `services.dhcp`: `scopes`; links and VLANs |
-| `dhcp-relay-no-server` | warning | a `dhcp_relay` address that is no DHCP server of the model | interfaces: `dhcp_relay`; `services.dhcp` |
+| `dhcp-relay-no-server` | warning | a `dhcp_relay` address that is no DHCP server of the model, or only one in a separate part of it | interfaces: `dhcp_relay`; `services.dhcp` |
 | `pppoe-no-server` | warning | a PPPoE client that no PPPoE server of the model reaches: none has an access interface in its broadcast domain, for the service it asks for. Nothing is reported when the model has no PPPoE server, or when the client's cable goes to a Cloud | interfaces: `ipv4`, `pppoe`; `services.pppoe`; the links |
 | `changing-address` | warning | a NAT rule, a tunnel destination, a VPN peer or a DNS record that names an address of a PPPoE pool, when the server gives another address for each session | `services.pppoe`; `nat_rules`; tunnel `destination`; `services.vpn`; `services.dns` |
 | `multicast-no-querier` | warning | an interface that joins a group in a subnet where no multicast router (PIM, its querier not off) has an interface, and no switch on its Layer 2 way is a snooping querier | interfaces: `multicast.join`, `ip`; devices: `protocols.pim`, simulation `igmp_querier`, `snooping_querier`; links |

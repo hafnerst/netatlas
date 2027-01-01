@@ -96,15 +96,19 @@ export const NETSERVICE_CHECKS: SvcCheck[] = [
   {
     id: 'dhcp-relay-no-server',
     severity: 'warning',
-    title: 'A DHCP relay to an address that is no DHCP server of the model',
+    title: 'A DHCP relay to an address that is no DHCP server it can reach',
     reads: 'interfaces: dhcp_relay; servers: services dhcp',
     run(model, emit) {
-      const servers = dhcpServers(model);
+      const anywhere = new Set<string>();
+      for (const x of dhcpServers(model)) for (const a of v4Addrs(x.d)) anywhere.add(formatAddr(a));
+      const relayedTo = relayResolver(model);
       for (const d of model.devices) {
         for (const i of deviceInterfaces(d)) {
           for (const ra of i.dhcpRelay || []) {
-            if (servers.some((x) => v4Addrs(x.d).some((a) => formatAddr(a) === ra))) continue;
-            emit({ message: `${d.id}:${i.id} relays DHCP to ${ra}, which is no DHCP server of the model`, refs: ['device:' + d.id, `iface:${d.id}:${i.id}`], at: { ref: `iface:${d.id}:${i.id}`, field: 'dhcp_relay' } });
+            if (relayedTo(d.id, ra).length) continue;
+            // (another site may use the same address plan: its server does not serve this relay)
+            const why = anywhere.has(ra) ? 'which is a DHCP server only in a separate part of the model: nothing connects the two' : 'which is no DHCP server of the model';
+            emit({ message: `${d.id}:${i.id} relays DHCP to ${ra}, ${why}`, refs: ['device:' + d.id, `iface:${d.id}:${i.id}`], at: { ref: `iface:${d.id}:${i.id}`, field: 'dhcp_relay' } });
           }
         }
       }
