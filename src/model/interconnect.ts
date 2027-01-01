@@ -201,6 +201,46 @@ export function hopRule(ic: Interconnect, from: IcAttachment, to: IcAttachment, 
   return null;
 }
 
+/**
+ * The first transfer an interconnect's rules allow, as a start for a new entry of its `traffic`: in the order of the
+ * endpoints, data an attachment may send and start itself, else one a controller reads from a target. Null: nothing can move.
+ */
+export function firstTransfer(ic: Interconnect): { initiator: string; from?: string; to: string } | null {
+  const name = (a: IcAttachment): string => `${a.device}:${a.port}`;
+  const eps = ic.endpoints;
+  // (a controller first where there is one: it starts the transfers)
+  const starters = eps.filter((a) => initiates(ic, a));
+  for (const a of starters) for (const b of eps) if (a !== b && hopRule(ic, a, b, a) === null) return { initiator: name(a), to: name(b) };
+  for (const a of starters) for (const b of eps) if (a !== b && hopRule(ic, b, a, a) === null) return { initiator: name(a), from: name(b), to: name(a) };
+  return null;
+}
+
+/**
+ * The ports of other data interconnects that an interconnect is joined with through transit groups, by id: where its data
+ * can be sent beyond its own endpoints, whatever the roles on the way allow (opaqueRoute says that for one recipient).
+ */
+export function joinedPorts(index: OpaqueIndex, ic: Interconnect): string[] {
+  const seen = new Set<string>([ic.id]);
+  const out: string[] = [];
+  // (the list grows while it is walked; an interconnect is entered once, so a loop of transit devices ends)
+  const todo: Interconnect[] = [ic];
+  for (const at of todo) {
+    for (const e of at.endpoints) {
+      if (at !== ic) out.push(`${e.device}:${e.port}`);
+      const d = index.devices.get(e.device);
+      const g = d ? d.opaqueTransit.find((x) => x.ports.indexOf(e.port) >= 0) : undefined;
+      for (const p of g ? g.ports : []) {
+        const id = index.portInterconnect.get(`${e.device}:${p}`);
+        const next = id ? index.interconnects.get(id) : undefined;
+        if (!next || next.class !== 'data' || seen.has(next.id)) continue;
+        seen.add(next.id);
+        todo.push(next);
+      }
+    }
+  }
+  return out.sort(cmpS);
+}
+
 /** One hop: on an interconnect, from an attachment to another, started by an initiator (after a transit: the forwarding device). */
 export interface OpaqueHop {
   ic: Interconnect;

@@ -2265,6 +2265,26 @@ export class ModelDoc {
     });
   }
 
+  /**
+   * Add a transfer to an interconnect's `traffic` (`ic`: its path), written in flow style as FORMAT.md shows it: with what
+   * is given, or empty to be filled in. One undo step; returns its index.
+   */
+  addTransfer(ic: Path, t: { initiator: string; from?: string; to: string; interval: string } | null): number {
+    return this.change('Add illustrative data', () => {
+      const keys: Array<[string, YNode]> = [];
+      if (t) for (const k of ['initiator', 'from', 'to', 'interval'] as const) if (t[k]) keys.push([k, strNode(t[k] as string)]);
+      const list = this.ensureSeq(ic.concat('traffic'), false, this.orderFor(ic));
+      list.items.push(mapNode(keys, true));
+      return list.items.length - 1;
+    }, { layout: false });
+  }
+
+  /** Remove an entry of a list, and the list with its last one (one undo step). A single value written without a list goes too. */
+  removeEntry(path: Path, label: string): void {
+    const list = this.get(path.slice(0, -1));
+    this.change(label, () => this.removeAt(list && list.kind === 'seq' && list.items.length <= 1 ? path.slice(0, -1) : path), { layout: false });
+  }
+
   /** Append a filter rule with the action chosen (`{action: permit}`, written in flow style) to an ordered rule list; one undo step. */
   addRule(listPath: Path, action: string, what = 'rule'): void {
     this.change('Add ' + what, () => {
