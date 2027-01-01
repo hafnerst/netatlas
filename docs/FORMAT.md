@@ -74,6 +74,13 @@ change, because more of what a file already says is evaluated:
   only.
 * With a NAT between the two ends of an IPsec tunnel, IKE and ESP go on in UDP
   4500 (*NAT traversal*): rows on the way need UDP 500 and 4500 instead of ESP.
+* The [management settings](#management-interfaces) decide who reaches SSH,
+  Telnet, HTTP, HTTPS and SNMP of a device, `allowed_networks` included. A
+  service that nothing is said about is "not stated".
+* A [VRF](#vrfs-vrfs) has the routes of the VRFs of its device whose route
+  target it imports; before, the targets were configuration only.
+* [DHCP](#dhcp) ranges, reservations and static addresses are compared only
+  where they can meet, no longer across separate sites.
 
 ### Changes since 0.1.15
 
