@@ -18,10 +18,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   and what it supplies goes with it; one with a second supply stays on. What
   breaks, the weak spots, the failover time and the simulation use the same
   rule. In the simulation the devices boot again when the power is back.
-* **What breaks names services and requirements.** Below the counted paths, one
-  line for each kind of service that is lost ("Name resolution lost for 3
-  devices") and one for each saved requirement that is no longer met, with its
-  reason.
+* **What breaks names the services lost.** Below the counted paths, one line for
+  each kind of service that is lost ("Name resolution lost for 3 devices").
 * **Failure domains have a switch.** On / off lists the model's failure domains
   (a rack, a room, shared power) at the top; one switch turns all members of a
   domain off or on.
@@ -55,6 +53,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   tunnel whose two ends write settings that can't agree no longer comes up. With a
   NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
   4500, no longer ESP.
+
+### Removed
+
+* **Saved requirements** (`expectations:`). Their screen went in 0.1.11, and they
+  could only be written by hand. The key is an error now that says to delete
+  it, the design report's section is **Findings**, and an experiment no longer
+  observes them. Trace path answers the same questions.
 
 ### Fixed
 
@@ -1269,7 +1274,7 @@ The failover time is the simulation's, measured with the model's timers, not
 a real network's; a path a ping cannot probe (for example through a firewall
 that drops ICMP) is shown as not measured. Analyze, the failover time and
 the weak spots cover the IP side only. See
-[docs/LIMITATIONS.md](docs/LIMITATIONS.md#failure-analysis-dependencies-and-expectations).
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md#failure-analysis-and-dependencies).
 
 ## [0.1.10] - 2026-12-18
 

@@ -632,7 +632,7 @@ it.
   decided by Trace path only when the question gives a **Source port** (the
   client otherwise picks it at run time); the simulation decides it per packet,
   from a port it picks itself (49152 and up), which a send can't be given. A
-  saved expectation, a demand, the communication matrix and a service's
+  demand, the communication matrix and a service's
   dependencies give none, so such a row stays undecided there. Trace path takes a
   source NAT to keep the port, which a real one often doesn't: behind a NAT that
   changes it, an answer decided by such a row doesn't hold; the simulation's gives another only while a
@@ -1113,7 +1113,7 @@ and device actions) from the user.
   convergence time, throughput or accuracy is measured. A state's moment is
   the evidence's own time where it has one (a boot's end, a lease's
   binding, a first datagram), else when it was read (every 0.1 s of
-  scenario time; a communication and the saved expectations every second).
+  scenario time; a communication every second).
   Not observed: membership learned by a snooping switch (a router's
   membership is), and a state held for a period (a window says only whether
   it was reached).
@@ -1159,7 +1159,7 @@ and device actions) from the user.
 **Not supported.** Real timing jitter, vendor-specific behaviour beyond the
 parameters, CPU limits, full TCP-stack fidelity.
 
-## Failure analysis, dependencies and expectations
+## Failure analysis and dependencies
 
 **Implemented.** In Analyze: **What breaks** for the devices and cables you
 turn off together, compared with the same configured architecture without
@@ -1167,10 +1167,8 @@ them (paths lost, rerouted and kept, devices lost besides, static routes
 blackholed); **Weak spots**, the single-component failures (each cable,
 device and LAG alone) with the devices each one cuts off, the relations
 it takes down and the paths it ends between devices that stay up; **How long until it notices**, the failover time measured in
-the protocol simulation. In the design report: the weak spots, the stated
-capacity, and the saved requirements (availability, isolation,
-dependencies, timing) evaluated statically. Experiments observe the saved
-expectations over simulated time. The contextual focus shows an
+the protocol simulation. In the design report: the weak spots and the
+stated capacity. The contextual focus shows an
 application's configured dependencies.
 
 **Simplifications.**
@@ -1186,11 +1184,8 @@ application's configured dependencies.
   weak spots fail each cable, device and LAG alone; combinations are the
   switches you turn off, never enumerated. The measures are counted apart
   and never added up: none is a business criticality. What breaks names the
-  services lost and the requirements no longer met for what you turned off;
-  the weak spots don't count them.
-  At most 300 requirements with 40 different failure conditions are evaluated
-  for it; the view says how many are left out. A device that is off or down itself is not
-  counted as one without a service.
+  services lost for what you turned off; the weak spots don't count them. A
+  device that is off or down itself is not counted as one without a service.
 * **What breaks is a static comparison.** The devices and cables you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
@@ -1249,7 +1244,7 @@ application's configured dependencies.
   a multicast demand sees it as `udp/5001`), and the texts say "not checked
   against rules". A demand's packets go one way and open the flow; whether
   something listens at the destination, or an answer comes back, is not part of
-  it: use an application, a test message or an expectation. A gateway's second
+  it: use an application, a test message or Trace path. A gateway's second
   leg is not part of a demand either: it arrives at the gateway. A row by the
   source port can't be decided for one, as the simulation's source port is made
   up.
@@ -1267,7 +1262,9 @@ application's configured dependencies.
   timing domain's clocks); being shown together proves no path.
 
 **Not supported.** Probabilities, business importance, dependencies nobody
-wrote down, requirements about sessions or timing accuracy.
+wrote down, and design requirements kept with the model and checked against it:
+Trace path answers one question at a time, and an experiment observes what its
+steps name.
 
 ## Non-IP interconnects
 
@@ -1312,7 +1309,7 @@ with the simulation).
   A failure is one of the connection only: no electrical fault (a shorted bus
   taking everything down) is inferred.
 * **Not in Analyze, with the same exceptions.** The path trace, what breaks,
-  the weak spots, the failover time, requirements and experiments cover the
+  the weak spots, the failover time and experiments cover the
   IP side only. What breaks, the weak spots, the failover time and
   experiments also follow power, and satellite time and position, over non-IP
   interconnects; no other interconnect has an effect there.
@@ -1460,7 +1457,7 @@ helpers and the command palette.
   is unique in the model only).
 * **Connecting in the diagram** creates two-endpoint links and relations;
   more endpoints, an underlay or attributes are added in the Edit tab.
-* **Device types are a fixed list** of 27, 12 of them equipment
+* **Device types are a fixed list** of 35, 13 of them equipment
   ([FORMAT.md](FORMAT.md#device-types)); a kind and a role say more.
 * **Alphabetical means natural order** (`eth2` before `eth10`), not
   locale-aware.
@@ -1469,7 +1466,7 @@ helpers and the command palette.
 rulesets as CSV, XLSX or XLSM. Out: YAML, PNG, SVG, draw.io; the design report
 and the cable and port plan as HTML or PDF; a model comparison as HTML or CSV;
 a device's configuration as YAML; its rulesets as XLSX or CSV; and CSV for the
-tables of Addressing, Single points of failure, the design checks and the
+tables of Addressing, Single points of failure and the
 cable and port lists. Neither are page layouts other than the
 documents' own print styles and the PDF's A4 pages (no Letter), or multi-user
 editing. A CSV text cell that
@@ -1520,8 +1517,8 @@ dependencies, to each device's configuration export and to the findings.
 
 * **Static, and only these questions.** Nothing is simulated or traced beyond
   the dependencies the model configures (applications, MQTT, DNS, DHCP, time
-  sources, syslog, AAA). A path no service uses, the failure analysis,
-  capacity and the saved requirements are not compared.
+  sources, syslog, AAA). A path no service uses, the failure analysis
+  and capacity are not compared.
 * **By id.** An object with another id is removed and added; "probably renamed"
   is said only when nothing else changed and no other object fits. Relations
   or devices that were split or merged are not recognized.
@@ -1597,7 +1594,7 @@ dependencies, to each device's configuration export and to the findings.
   back into the model, and the file holds no YAML. It holds what the two
   diagrams draw of the complete model with its stored layout, and a page
   per saved view as opening it draws it (not the window's filters, focus
-  or simulation, not analyses, simulations, demands, expectations or
+  or simulation, not analyses, simulations, demands or
   experiments). A saved view's zoom is not kept: draw.io shows the whole
   page. A view that shows no device gets no page, and one whose focus can't
   be shown is drawn without it; the export's message names both. The
@@ -1627,7 +1624,7 @@ dependencies, to each device's configuration export and to the findings.
   configuration-derived expectation, and a value the model leaves out shows
   as "—". Left out of the report: the protocol simulation and its results,
   simulation parameters, diagram positions, saved experiments' runs, the
-  services and requirements each single point of failure breaks (What breaks
+  services each single point of failure breaks (What breaks
   names them for what you turn off), relation attributes, service secrets and Wi-Fi
   passphrases. A saved view's zoom is not kept; its focus note is its
   caption. Diagrams are embedded as SVG pictures (no links inside them;

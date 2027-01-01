@@ -48,7 +48,6 @@ networks: [...]
 relations: [...]
 demands: [...]         # optional: traffic demands (traced; never change the network)
 failure_domains: [...] # optional: components assumed to fail together (saved outage sets)
-expectations: [...]    # optional: saved design requirements (read by the design report and by Experiments' observations)
 experiments: [...]     # optional: saved, repeatable simulation experiments (Simulate → Experiments)
 views: [...]           # optional: saved views (display state: diagram, focus, filters, zoom)
 config_profiles: [...] # optional: device settings to share between devices
@@ -62,8 +61,9 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 ### Changes since 0.1.16
 
-No key is new or removed: a file valid for 0.1.16 stays valid. Some results
-change, because more of what a file already says is evaluated:
+`expectations` (saved design requirements) is gone: delete the section. Nothing
+else has to change in a file that is valid for 0.1.16. Some results change,
+because more of what a file already says is evaluated:
 
 * A device whose [power lines](#signal-and-power-class) all lose their supply
   goes off in What breaks, the weak spots and the simulation.
@@ -366,6 +366,7 @@ loads one file per row.
 |---|---|---|---|
 | top level | `scenarios` | 0.1.3 | delete it: the protocol simulation replaced the scenarios |
 | top level | `risk_groups` | 0.1.3 | delete it; shared failures are [`failure_domains`](#failure_domains-shared-failure-domains) |
+| top level | `expectations` | 0.1.17 | delete it: saved requirements are gone; Trace path answers such a question |
 | a device | `asn` | 0.1.3 | the AS number is BGP's parameter: `protocols: {bgp: {asn: …}}` |
 | a device's `type` | `separation_gateway` | 0.1.3 | `security_gateway` |
 | an interface | `dhcp` | 0.1.4 | `ipv4: dhcp` (`dhcp: false` is deleted) |
@@ -408,7 +409,6 @@ without them means what it meant:
   `redistribute`, `import` and `export` ([Routing policy](#routing-policy))
   and a device's ACL / firewall policy and rulesets ([Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules));
 * the top-level sections [`failure_domains`](#failure_domains-shared-failure-domains),
-  [`expectations`](#expectations-saved-design-requirements),
   [`experiments`](#experiments-saved-repeatable-experiments),
   [`views`](#views-saved-views) and
   [`interconnects`](#interconnects-non-ip-physical-connections), with
@@ -4770,8 +4770,7 @@ Optional. Components that fail together: a rack, a room or site, shared
 power, a shared conduit, a shared provider. Membership is explicit: a
 group of the diagram is never a failure domain by itself (it may stay
 purely organizational), only one written here is. A failure domain is
-analysis data: a saved expectation can name it as its failure condition,
-an experiment can take it as its scope, the design report lists it, and
+analysis data: an experiment can take it as its scope, the design report lists it, and
 Analyze has a switch for it that turns all its members off at once. It is a what-if
 condition, never a probability, and a file means the same network with or
 without it.
@@ -4793,77 +4792,6 @@ cables, a cable its ports, a relation what runs over it.
 Validation: unknown keys, a missing or unknown `kind`, no `members`, a
 member that names nothing of the model, a duplicate id and an id that is
 already another object's are **errors**. At most 500 failure domains.
-
-## `expectations` (saved design requirements)
-
-Optional. Requirements kept with the model and checked statically by
-the design report and Experiments: a communication that must be available or
-blocked (also under a failure condition), a configured dependency that must
-be viable, a timing-source path that must exist. An expectation is analysis
-data: evaluating it never sends anything and never starts the simulation,
-and a file means the same network with or without it.
-
-```yaml
-expectations:
-  - id: guest-no-mgmt                   # required, unique among the expectations
-    name: Guests can't manage the access points   # required: what it is called
-    expect: blocked                     # required: available, blocked, dependency, timing
-    from: guest-phone                   # required: a device, device:interface, an address or device/application
-    to: "ap-b:mgmt"                     # available, blocked: a device, interface, address, device/application or device/service
-    service: tcp/22                     # optional: tcp/<port>, udp/<port> or icmp (else from the applications)
-    vrf: guest                          # optional: the source's table (else the source interface's)
-    family: 4                           # optional: 4 or 6, the address family (else the ends' own, or the client application's)
-    enforce: boundary                   # blocked, optional: unreachable (the default), policy, boundary
-    boundary: ap-b                      # with enforce: boundary: the device that must deny it
-    method: ptp                         # timing, required: ptp, ntp, or either (when either is accepted)
-    failure: [basement-power]           # optional: what fails first: devices, cables, relations, device:interface, failure domains
-    description: …                      # optional
-```
-
-| `expect` | Satisfied when | Note |
-|---|---|---|
-| `available` | the communication check is satisfied: addresses, path, policy and listener (under the failure condition, when given) | only some evaluated equal-cost paths reaching is a violation; a path that leaves the model is indeterminate |
-| `blocked` | no evaluated path delivers it | the reason says whether a policy decision blocks it or something else (no route, a missing adjacency), which may not be the intended control |
-| `dependency` | the client application in `from` can use its configured peer or broker | `to` may be left out |
-| `timing` | by its `method`: a compatible PTP source path (`ptp`), a structurally valid NTP source chain to a modeled reference (`ntp`), or either (`either`: both are evaluated and reported, one is enough) | never proof that the clock synchronizes, or of its accuracy; `to` may name the source the chain must reach. On a simulation snapshot the observed synchronization is added |
-
-A blocked expectation may say how it must be enforced (`enforce`), path by
-path over every evaluated equal-cost path:
-
-| `enforce` | Satisfied when |
-|---|---|
-| `unreachable` (the default) | no evaluated path delivers it, whatever stops it (the actual cause is reported) |
-| `policy` | an evaluated modeled policy denies it on every path; the denial names the device and its rule. A missing route or listener is no denial: a path that stops before any policy decides leaves it indeterminate (not exercised), one that a policy permitted before it stopped violates it |
-| `boundary` | the device in `boundary` denies it on every path; a denial elsewhere, or a path that crosses the boundary without a denial, violates it |
-
-Partial equal-cost outcomes and truncated evaluation never count as
-complete isolation. An end the failure condition takes down leaves the
-control not exercised (indeterminate), never proven.
-
-`from` and `to` take what Trace path takes, plus applications
-(`device/application`) and a device's services (`device/dns`,
-`device/ntp`, `device/mqtt_broker` …; an application of that id first).
-A client application in `from` names its own peer or broker, so an
-`available` or `blocked` expectation from one may leave `to` out.
-
-The verdicts: **Satisfied**, **Violated**, **Indeterminate** (information
-is missing: an address only DHCP or SLAAC assigns at runtime, a failure
-condition that names nothing of the model) and **Unsupported** (a failure
-condition evaluated on a simulation snapshot, which would blend two
-states; a dependency expectation without a client application).
-
-Validation: unknown keys, a missing `name`, `expect` or `from`, an
-unknown `expect`, an unreadable `service`, a `family` other than 4 or 6, an
-`enforce` on anything but a blocked expectation, an unknown `enforce`,
-`enforce: boundary` without `boundary` (or a `boundary` without it), a timing
-expectation without `method` (or a `method` on any other), no `to` where it
-is needed and a duplicate id are **errors**; a `boundary` that is no
-device of the model is a **warning**; an end or a failure entry that names nothing of
-the model is a **warning** (the expectation evaluates as indeterminate). At
-most 1000 expectations and 64 entries per failure condition. Renaming a
-device, an interface, an application or a failure domain updates the
-expectations and failure domains that name it; deleting one lists them in
-the confirmation.
 
 ## `experiments` (saved, repeatable experiments)
 
@@ -4955,13 +4883,12 @@ a send, a power-on) has none.
 | `timing` | a device | — / `protocol` (`ptp`, `ntp`) | `synchronized`, `unsynchronized` | state | its PTP clock state, or its NTP client's |
 | `reference` | a device | — / `protocol` (`ptp`, `ntp`) | `locked`, `holdover`, `lost` | state | the state of the clock's stated `reference` |
 | `position` | a device | | `available`, `unavailable` | state | the source, receiver, antenna and data path of its position |
-| `expectations` | `*` (all) or saved expectation ids | | `satisfied`, `violated` | state | the saved expectations evaluated on the run's state |
 
 **Evaluation.** `within` is an evaluation window: a *state* is satisfied as
 soon as it holds within it — *already* so when the window opened, or
 *reached* at a moment the result names (the evidence's own time where it
 has one: a boot's end, a lease's binding, a first datagram; else when it was
-read, every 0.1 s of scenario time, a communication or the expectations
+read, every 0.1 s of scenario time, a communication
 every second) — and violated when it does not by its end. *Traffic* is
 counted until the window ends: what was sent is not what arrived, a route
 is no delivery, and a timing state is a protocol state, never an accuracy.
@@ -4969,9 +4896,7 @@ Without a window, an observation is read at once. Verdicts: **satisfied**,
 **violated**, **indeterminate** (not decidable: nothing sent yet, still on
 its way, outside the scope, stopped before it was reached) and
 **unsupported** (the target has no such state: a device observation of an
-external network). `expectations` evaluates the model's own saved
-expectations on the run's state and reports what it could not decide: it
-invents no requirement. A target is always named: nothing defaults to the
+external network). A target is always named: nothing defaults to the
 whole architecture. Finishing the sequence proves nothing; only
 observations do.
 
