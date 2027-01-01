@@ -444,7 +444,7 @@ devices:
       applications:
         - {id: sip, name: SIP registration, profile: udp_client, peer: sip/sip, interval: 30s, start: simulation_start}
     interfaces:
-      - {id: eth0, ipv4: dhcp}
+      - {id: eth0, ipv4: dhcp, poe_powered: true}
   - id: phone2
     tier: 2
     type: endpoint
@@ -454,7 +454,7 @@ devices:
       applications:
         - {id: sip, name: SIP registration, profile: udp_client, peer: sip/sip, interval: 30s, start: simulation_start}
     interfaces:
-      - {id: eth0, ipv4: dhcp}
+      - {id: eth0, ipv4: dhcp, poe_powered: true}
   - id: visitor
     tier: 3
     label: visitor (guest)

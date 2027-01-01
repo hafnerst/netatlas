@@ -331,7 +331,7 @@ devices:
       applications:
         - {id: video, name: Video (RTSP), profile: tcp_server, port: 554}
     interfaces:
-      - {id: eth0, ip: 10.60.40.21/24}
+      - {id: eth0, ip: 10.60.40.21/24, poe_powered: true}
   - id: pc-g
     type: endpoint
     kind: pc

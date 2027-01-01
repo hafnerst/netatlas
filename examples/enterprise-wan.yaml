@@ -272,7 +272,7 @@ devices:
         networks:
           - {id: staff, ssid: MUC-Staff, untagged: true, radio: wlan0, security: wpa2_enterprise}
     interfaces:
-      - {id: eth0, ip: 10.20.0.10/24}
+      - {id: eth0, ip: 10.20.0.10/24, poe_powered: true}
       - {id: wlan0}
 
   - id: ham-rtr
