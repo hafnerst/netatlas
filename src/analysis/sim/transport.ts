@@ -56,7 +56,7 @@ import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, u
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
-import { lookup } from '../routing';
+import { lookup, lookups, ownWays } from '../routing';
 import { IcmpKind, fmtSec, hashIndex } from './engine';
 import { isMulticastIp } from '../mac';
 import { L3Iface } from '../net';
@@ -73,6 +73,7 @@ import { ConnRow, DropCause, L4, Msg, Pkt, SessionRow, SessionStatus, SimEvent, 
 import type { DnsAttempt } from './netsvc';
 import { capabilities } from '../../model/capabilities';
 import { profileAt } from '../separation';
+import { ManagementAnswer, managementAnswer, movedSsh } from '../management-access';
 import { Listening, appListeners, boundInterfaces, deviceListening, netServiceListeners, relationServerPorts, serviceListening } from '../listeners';
 import { demonstrates } from '../../model/sim-profiles';
 import type { AppInstance } from '../../model/applications';
@@ -158,6 +159,8 @@ export interface TestOutcome {
   /** the decision the answer reports, as recorded where it was made (a policy's rejection) */
   cause?: DropCause;
   event?: number;
+  /** a closed port: what the device's settings say about it */
+  settings?: string;
   mtu?: number;
   /** not-sent: the interface that was down ("pc:eth0"); no-address: the interface without its lease */
   down?: string;
@@ -197,6 +200,8 @@ export interface Test {
   dst: IpAddr;
   kind: TestKind;
   port: number;
+  /** the source port given for it (left out: the sender chose one) */
+  sport?: number;
   /** through a forward proxy: the address and port the client asks it for (`dst` and `port` are the proxy's own) */
   ask?: { proxy: string; addr: IpAddr; port: number };
   /** the proxy's error instead of the server's answer: the test fails with it */
@@ -566,8 +571,9 @@ export class Transport {
       return down ? { why: `${dev}:${down.id} is down: no interface that is up has a ${fam} address to send from`, transient: true, down: `${dev}:${down.id}` } : { why: `${dev} has no ${fam} address to send from${vrf !== undefined ? ' in ' + (vrf ? 'VRF ' + vrf : 'its default table') : ''}` };
     }
     const vrfs = Array.from(new Set(ifs.map((l) => l.vrf))).sort(cmp);
+    const decision = lookups(this.P.m, dev, dst, this.e.ctx(dev));
     const routed = (v: string): { l3: L3Iface | null; local: boolean } | null => {
-      const d = lookup(this.P.m, dev, v, dst, this.e.ctx(dev));
+      const d = decision(v);
       if (d.kind === 'local') return { l3: ifs.find((l) => l.vrf === v && l.addrs.some((x) => compareAddr(x.addr, dst) === 0)) || null, local: true };
       if (d.kind !== 'forward' || !d.hops.length) return null;
       return { l3: sd.l3.get(d.hops[0].iface) || null, local: false };
@@ -577,7 +583,7 @@ export class Transport {
     if (ctx === undefined) {
       if (vrfs.indexOf('') >= 0 && routed('')) ctx = '';
       else {
-        const others = vrfs.filter((v) => v !== '' && !!routed(v));
+        const others = ownWays(vrfs.filter((v) => v !== '' && !!routed(v)), decision);
         if (others.length > 1) return { why: `${dev} reaches ${formatAddr(dst)} in VRFs ${others.join(', ')} and not in its default table: ambiguous — choose a source interface (its VRF)` };
         if (others.length === 1) {
           ctx = others[0];
@@ -598,7 +604,8 @@ export class Transport {
       return { why: `${dev} has no ${fam} address to send from` };
     }
     const r = routed(ctx);
-    const out = r ? r.l3 : null;
+    // (by an imported route the traffic leaves through another VRF's interface: its address is none of this one's)
+    const out = r && r.l3 && r.l3.vrf === ctx ? r.l3 : null;
     if (out) {
       const a = out.addrs.find((x) => usable(out, x)) || (ll && out.ll ? out.ll : undefined);
       if (a) return { src: a.addr, vrf: ctx, l3: out, how };
@@ -652,26 +659,58 @@ export class Transport {
    * application bound to an interface takes only what is addressed to that interface, unless something
    * else listens on the port on all addresses (a service, a relation's server, an unbound application).
    */
-  private open(dev: string, proto: 'tcp' | 'udp', port: number, dst?: IpAddr): boolean {
+  private open(dev: string, proto: 'tcp' | 'udp', port: number, dst: IpAddr, l3: L3Iface, src: IpAddr): boolean {
+    const m = this.managed(dev, proto, port, dst, l3, src);
+    if (m) return m.verdict === 'open';
     // an application's own listener (an MQTT broker, a BGP speaker) listens while it runs
     const app = proto === 'tcp' ? this.appListening.get(dev + '|' + port) : undefined;
     if (app) {
       const own = this.listening(dev);
       if (app.h.byPorts && own.written) return portsMatch(own.rules, proto, port);
       // (a protocol break's leg 1: its transfer profile listens at one interface, whatever its relations name)
-      const only = app.h.byPorts && dst ? this.boundOnly(dev, proto, port) : null;
-      return !only || only.some((b) => this.addrOn(dev, b, dst as IpAddr));
+      const only = app.h.byPorts ? this.boundOnly(dev, proto, port) : null;
+      return !only || only.some((b) => this.addrOn(dev, b, dst));
     }
     // a routing session's port (BGP 179, LDP 646) is open only while its speaker runs there (its relations alone open nothing)
     if (proto === 'tcp' && this.sessionPorts(dev).has(port)) return false;
     const ls = this.listening(dev);
     if (!portsMatch(ls.rules, proto, port)) return false;
-    if (!dst || ls.written) return true;
+    if (ls.written) return true;
     // (a DNS server that listens on one address: the others are closed, unless something else listens there)
     const at = this.dnsAddressOnly(dev, proto, port);
     if (at !== null && at !== formatAddr(dst)) return false;
     const bound = this.boundOnly(dev, proto, port);
     return !bound || bound.some((b) => this.addrOn(dev, b, dst));
+  }
+
+  /**
+   * What a managed device answers on a management port (SSH, Telnet, HTTP(S), SNMP), by its settings (management-access.ts, as
+   * Trace path decides it); null: no such port. The interface is the one that has the address, in the VRF it arrived in first.
+   */
+  private managed(dev: string, proto: 'tcp' | 'udp', port: number, dst: IpAddr, l3: L3Iface, src: IpAddr): ManagementAnswer | null {
+    const ls = this.listening(dev);
+    return managementAnswer(this.P.m, dev, { proto, port, iface: this.holder(dev, dst, l3).id, src, ...(ls.written ? { written: ls.rules } : {}) });
+  }
+
+  /** The interface of a device that has an address, in the VRF it was asked in first (none: where it arrived). */
+  private holder(dev: string, dst: IpAddr, l3: L3Iface): L3Iface {
+    const has = (l: L3Iface): boolean => l.addrs.some((x) => compareAddr(x.addr, dst) === 0);
+    const all = Array.from(this.P.sd(dev).l3.values());
+    return has(l3) ? l3 : all.find((l) => l.vrf === l3.vrf && has(l)) || all.find(has) || l3;
+  }
+
+  /** What arrives at a port that is not open: refused, with the reason. An SNMP query from a source it does not serve gets no answer at all. */
+  private refuseClosed(dev: string, l3: L3Iface, pkt: Pkt): void {
+    const l4 = pkt.l4 as L4;
+    const proto = l4.proto as 'tcp' | 'udp';
+    const m = this.managed(dev, proto, l4.dport as number, pkt.dst, l3, pkt.src);
+    if (m && m.source && proto === 'udp') {
+      this.e.note('drop', proto, dev, '', pkt.msg.type, '', `${dev} does not answer ${pkt.msg.label}: ${m.why}`, this.e.now, undefined, { cause: this.e.causeOf({ kind: 'no-answer' }, pkt) });
+      return;
+    }
+    const moved = m || this.listening(dev).written ? null : movedSsh(this.P.m, dev, { proto, port: l4.dport as number, iface: this.holder(dev, pkt.dst, l3).id });
+    const set = m ? `${m.why}${m.verdict === 'undecided' ? '; the simulation takes it as closed' : ''}` : moved ? moved.why : undefined;
+    this.refuse(dev, l3, pkt, set || this.listenText(dev, proto, l4.dport as number, pkt.dst), set);
   }
 
   private sessionPortCache = new Map<string, Set<number>>();
@@ -742,12 +781,17 @@ export class Transport {
     this.e.withTest(t.source === 'manual' || t.source === 'experiment' ? t.id : null, fn);
   }
 
-  /** A relation's message to a port the device does not listen on (its `listening` attribute leaves it out): refused like any other. */
+  /** A relation's message to a port the device does not listen on (its `listening` attribute leaves it out, its settings refuse it): refused like any other. */
   private portOpen(dev: string, pkt: Pkt, l3: L3Iface): boolean {
     const l4 = pkt.l4;
     if (!l4 || (l4.proto !== 'tcp' && l4.proto !== 'udp') || l4.dport === undefined || l4.dport >= 49152) return true;
+    const m = this.managed(dev, l4.proto, l4.dport, pkt.dst, l3, pkt.src);
+    if (m && m.verdict !== 'open') {
+      this.refuseClosed(dev, l3, pkt);
+      return false;
+    }
     const ls = this.listening(dev);
-    if (!ls.written || portsMatch(ls.rules, l4.proto, l4.dport)) return true;
+    if (m || !ls.written || portsMatch(ls.rules, l4.proto, l4.dport)) return true;
     this.refuse(dev, l3, pkt, ls.text);
     return false;
   }
@@ -767,8 +811,8 @@ export class Transport {
     this.refuse(dev, l3, pkt, why);
   }
 
-  /** A closed port: TCP RST (not to a RST), UDP ICMP port unreachable (not about a broadcast or multicast); nothing when the device does not reply to closed ports. */
-  private refuse(dev: string, l3: L3Iface, pkt: Pkt, why: string): void {
+  /** A closed port: TCP RST (not to a RST), UDP ICMP port unreachable (not about a broadcast or multicast); nothing when the device does not reply to closed ports. `settings`: what the device's settings say about it, for the result of a test message. */
+  private refuse(dev: string, l3: L3Iface, pkt: Pkt, why: string, settings?: string): void {
     const l4 = pkt.l4 as L4;
     const cp = this.e.params.get('closed-port', dev);
     const what = `${l4.proto.toUpperCase()} port ${l4.dport} is closed on ${dev} (${why})`;
@@ -779,7 +823,7 @@ export class Transport {
     if (l4.proto === 'tcp') {
       if ((l4.flags || []).indexOf('RST') >= 0) return;
       this.e.note('drop', 'tcp', dev, '', pkt.msg.type, '', `${what}: it answers with a RST (${pkt.msg.label})`, this.e.now, undefined, { cause: this.e.causeOf({ kind: 'closed-port' }, pkt) });
-      this.rstFor(dev, pkt, `refused: port ${l4.dport} is closed`, undefined, { reason: 'closed' });
+      this.rstFor(dev, pkt, `refused: port ${l4.dport} is closed`, undefined, { reason: 'closed', settings });
       return;
     }
     const closed = this.e.causeOf({ kind: 'closed-port' }, pkt);
@@ -917,7 +961,7 @@ export class Transport {
   }
 
   /** Run one test now (Send test…, test traffic, a health check, a probe); its result comes later. */
-  run(o: { from: string; via?: string; target: string; dst: IpAddr; name?: string; kind: TestKind; port?: number; size?: number; df?: boolean; keep?: boolean; source: Test['source']; series?: string; onDone?: (t: Test) => void; front?: Conn; timeout?: Resolved | { value: number }; run?: number; msg?: number; oneWay?: boolean; qtype?: 'A' | 'AAAA'; retry?: number; app?: string }): Test | string {
+  run(o: { from: string; via?: string; target: string; dst: IpAddr; name?: string; kind: TestKind; port?: number; sport?: number; size?: number; df?: boolean; keep?: boolean; source: Test['source']; series?: string; onDone?: (t: Test) => void; front?: Conn; timeout?: Resolved | { value: number }; run?: number; msg?: number; oneWay?: boolean; qtype?: 'A' | 'AAAA'; retry?: number; app?: string }): Test | string {
     const dev = o.from;
     const sd = this.P.sd(dev);
     if (!sd) return `${dev} is not a device of the simulation`;
@@ -930,7 +974,8 @@ export class Transport {
     if (pick && 'why' in pick && !pick.transient) return pick.why;
     const kind = o.kind;
     const port = kind === 'icmp' ? 0 : o.port || (kind === 'tcp' ? DEFAULT_TCP_PORT : DEFAULT_UDP_PORT);
-    const series = o.series || `${o.via !== undefined ? dev + ':' + o.via : dev} → ${o.target} ${kind === 'icmp' ? 'ICMP echo' : kind + '/' + port}`;
+    const sport = kind === 'icmp' ? undefined : o.sport;
+    const series = o.series || `${o.via !== undefined ? dev + ':' + o.via : dev} → ${o.target} ${kind === 'icmp' ? 'ICMP echo' : kind + '/' + port}${sport === undefined ? '' : ' from source port ' + sport}`;
     const t: Test = {
       id: ++this.seq,
       series,
@@ -942,6 +987,7 @@ export class Transport {
       dst: o.dst,
       kind,
       port,
+      ...(sport === undefined ? {} : { sport }),
       size: o.size !== undefined ? o.size : kind === 'icmp' ? PING_BYTES : kind === 'tcp' ? REQUEST_BYTES : UDP_REQUEST,
       df: o.df !== undefined ? o.df : kind === 'tcp',
       keep: !!o.keep,
@@ -1302,7 +1348,7 @@ export class Transport {
   // ------------------------------------------------------------ UDP
 
   private udpRequest(t: Test, src: IpAddr, vrf: string): void {
-    const sport = this.ephemeral(t.from);
+    const sport = t.sport !== undefined ? t.sport : this.ephemeral(t.from);
     const to = `${formatAddr(t.dst)}:${t.port}`;
     const m = this.msg('udp', 'UDP request', `UDP → ${to}`, `UDP ${formatAddr(src)}:${sport} → ${to}, ${t.size} bytes (test ${t.series})`, { test: t.id });
     const p = this.sendPkt(t.from, src, t.dst, vrf, m, { proto: 'udp', num: 17, sport, dport: t.port }, 8 + t.size, t.df, this.e.ownerOf(t.dst) || '', this.newConv('udp'));
@@ -1328,8 +1374,8 @@ export class Transport {
       if (!this.e.isBroadcastAddr(t.dst) && !isMulticastIp(t.dst)) this.finish(t, true, `UDP answer from ${formatAddr(pkt.src)}:${l4.sport}`, this.answeredBy(pkt));
       return;
     }
-    if (!this.open(dev, 'udp', l4.dport as number, pkt.dst)) {
-      this.refuse(dev, l3, pkt, this.listenText(dev, 'udp', l4.dport as number, pkt.dst));
+    if (!this.open(dev, 'udp', l4.dport as number, pkt.dst, l3, pkt.src)) {
+      this.refuseClosed(dev, l3, pkt);
       return;
     }
     const app = this.appAt(dev, 'udp', l4.dport as number, pkt.dst);
@@ -1479,7 +1525,15 @@ export class Transport {
 
   /** Open a connection for a test: SYN, retransmitted with backoff until answered or the SYN retries are spent. */
   private connect(t: Test, src: IpAddr, vrf: string): void {
-    const c = this.newConn({ dev: t.from, vrf, local: src, lport: this.ephemeral(t.from), remote: t.dst, rport: t.port, state: 'SYN_SENT', role: 'client', what: t.source === 'upstream' ? `upstream for ${t.series}` : t.source === 'health' ? 'health check' : `test ${t.series}`, test: t, keep: t.keep });
+    // a source port given: a connection of that port to the same end may still be there. In TIME_WAIT it is
+    // taken again (RFC 9293 §3.6.1); open, the port is in use
+    const old = t.sport !== undefined ? this.conn(t.from, vrf, src, t.sport, t.dst, t.port) : undefined;
+    if (old && old.state !== 'TIME_WAIT') {
+      this.finish(t, false, `not sent: source port ${t.sport} is in use by a connection of ${t.from} to ${formatAddr(t.dst)}:${t.port} that is still open`, { kind: 'not-sent', unsent: true });
+      return;
+    }
+    if (old) this.closeConn(old, `source port ${t.sport} is taken again`);
+    const c = this.newConn({ dev: t.from, vrf, local: src, lport: t.sport !== undefined ? t.sport : this.ephemeral(t.from), remote: t.dst, rport: t.port, state: 'SYN_SENT', role: 'client', what: t.source === 'upstream' ? `upstream for ${t.series}` : t.source === 'health' ? 'health check' : `test ${t.series}`, test: t, keep: t.keep });
     t.conn = c;
     this.addConn(c);
     this.sendSyn(c);
@@ -1750,7 +1804,7 @@ export class Transport {
    * `src`: the address it is sent from (a firewall answers for the
    * destination).
    */
-  private rstFor(dev: string, pkt: Pkt, what: string, src?: IpAddr, why: { reason: RejectReason; cause?: DropCause } = { reason: 'invalid' }): void {
+  private rstFor(dev: string, pkt: Pkt, what: string, src?: IpAddr, why: { reason: RejectReason; cause?: DropCause; settings?: string } = { reason: 'invalid' }): void {
     const l4 = pkt.l4 as L4;
     const flags = l4.flags || [];
     if (flags.indexOf('RST') >= 0) return;
@@ -1759,7 +1813,7 @@ export class Transport {
     const out: L4 = hasAck ? { proto: 'tcp', num: 6, sport: l4.dport, dport: l4.sport, flags: ['RST'], seq: l4.ack || 0 } : { proto: 'tcp', num: 6, sport: l4.dport, dport: l4.sport, flags: ['RST', 'ACK'], seq: 0, ack: (l4.seq || 0) + space };
     const from = src || pkt.dst;
     // (why it is sent, and the log line of that decision: what the connection's end reads instead of guessing from the address)
-    const m = this.msg('tcp', 'TCP RST', segmentLabel({ flags: out.flags as string[] }), `${this.segText({ local: from, lport: l4.dport as number, remote: pkt.src, rport: l4.sport as number }, out, 0)}: ${what}`, { rst: { reason: why.reason, cause: why.cause, event: this.e.lastSeq } });
+    const m = this.msg('tcp', 'TCP RST', segmentLabel({ flags: out.flags as string[] }), `${this.segText({ local: from, lport: l4.dport as number, remote: pkt.src, rport: l4.sport as number }, out, 0)}: ${what}`, { rst: { reason: why.reason, cause: why.cause, event: this.e.lastSeq, settings: why.settings } });
     // (the conversation of the segment it refuses)
     this.sendPkt(dev, from, pkt.src, pkt.vrf, m, out, tcpHeaderLen(out), true, this.e.ownerOf(pkt.src) || '', pkt.msg.conv || this.newConv('tcp'));
   }
@@ -1792,8 +1846,8 @@ export class Transport {
     if (!c) {
       if (has('RST')) return;
       if (has('SYN') && !has('ACK')) {
-        if (!this.open(dev, 'tcp', l4.dport as number, pkt.dst)) {
-          this.refuse(dev, l3, pkt, this.listenText(dev, 'tcp', l4.dport as number, pkt.dst));
+        if (!this.open(dev, 'tcp', l4.dport as number, pkt.dst, l3, pkt.src)) {
+          this.refuseClosed(dev, l3, pkt);
           return;
         }
         const sc = this.newConn({ dev, vrf, local: pkt.dst, lport: l4.dport as number, remote: pkt.src, rport: l4.sport as number, state: 'SYN_RCVD', role: 'server', what: `serves ${formatAddr(pkt.src)}`, conv: pkt.msg.conv });
@@ -1824,11 +1878,11 @@ export class Transport {
       if (c.sock) this.sockClosed(c.sock, was === 'SYN_SENT' ? `connection refused: RST from ${formatAddr(pkt.src)}` : `connection reset by ${formatAddr(pkt.src)}`);
       this.closeConn(c, was === 'SYN_SENT' ? `connection refused (RST from ${formatAddr(pkt.src)})` : `reset by ${formatAddr(pkt.src)}`);
       if (c.test) {
-        const rst = ((pkt.msg.data || {}) as { rst?: { reason: RejectReason; cause?: DropCause; event?: number } }).rst;
+        const rst = ((pkt.msg.data || {}) as { rst?: { reason: RejectReason; cause?: DropCause; event?: number; settings?: string } }).rst;
         const by = pkt.msg.sender || this.e.ownerOf(pkt.src) || undefined;
         const owner = this.e.ownerOf(pkt.src);
         const from = `${formatAddr(pkt.src)}${by ? ` (${by === owner || !owner ? by : `sent by ${by}, with the address of ${owner}`})` : ''}`;
-        this.finish(c.test, false, was === 'SYN_SENT' ? `connection refused: RST from ${from}` : 'connection reset', { kind: was === 'SYN_SENT' ? 'refused' : 'lost', by, byAddr: formatAddr(pkt.src), reason: rst ? rst.reason : undefined, cause: rst ? rst.cause : undefined, event: rst ? rst.event : undefined });
+        this.finish(c.test, false, was === 'SYN_SENT' ? `connection refused: RST from ${from}${rst && rst.settings ? `: ${rst.settings}` : ''}` : 'connection reset', { kind: was === 'SYN_SENT' ? 'refused' : 'lost', by, byAddr: formatAddr(pkt.src), reason: rst ? rst.reason : undefined, cause: rst ? rst.cause : undefined, event: rst ? rst.event : undefined, ...(rst && rst.settings ? { settings: rst.settings } : {}) });
       }
       if (c.front) this.upstreamFailed(c, 'the server reset the connection');
       return;

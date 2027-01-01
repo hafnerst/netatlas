@@ -58,6 +58,7 @@ import { followsPeer, relationProfile } from './relation-profile';
 import { ikeOpener } from './tunnel-opener';
 import { tunnelRefusal } from './tunnel-settings';
 import type { Verdict } from './result';
+import { vpnUndecided } from './vpn-routes';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
 import {
@@ -71,6 +72,7 @@ import {
   connectedOf,
   ifaceVrf,
   lookup,
+  ownInOtherVrf,
   ribOf,
   routeRef,
   routeText,
@@ -114,7 +116,7 @@ export function traceEndText(e: TraceEnd): string {
 
 // ------------------------------------------------------------ results
 
-export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'not-translated' | 'tunnel-nat';
+export type StopReason = 'no-route' | 'unresolved' | 'no-adjacency' | 'blackhole' | 'loop' | 'not-forwarding' | 'down' | 'too-long' | 'denied' | 'other-device' | 'runtime-route' | 'vpn-route' | 'not-translated' | 'tunnel-nat';
 
 /** How a path ends. */
 export type PathEnd =
@@ -582,6 +584,12 @@ function translationsOn(p: Path): AnswerTo['nat'] {
   return out;
 }
 
+/** The source address a path's traffic arrives with at its end: the last translation's, else its own (undefined: not known). */
+export function arrivingSource(t: Trace, p: Path): string | undefined {
+  const nat = translationsOn(p);
+  return nat.length ? nat[0].address : t.source ? t.source.address : undefined;
+}
+
 /** The tunnels the paths that arrive took (nested ones too), and what their outer packets passed. */
 function tunnelsOn(paths: Path[]): AnswerTo['tunnels'] {
   const out: AnswerTo['tunnels'] = [];
@@ -792,6 +800,10 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     const what = d.type === 'generic' ? 'device without a type' : isLayer2Switch(d) ? 'Layer 2 switch' : deviceTypeLine(d);
     return stop('not-forwarding', `${at.device} is ${withArticle(what)} and does not forward traffic for others`);
   }
+  // (an own address in the VRF an imported route leads to; a better route that only route targets between devices would bring)
+  const group = decision.entries.length && decision.entries[0].leak ? vipHere(w, { ...at, vrf: decision.entries[0].leak.vrf }) : undefined;
+  const open = decision.undecided || (group && ownInOtherVrf(at.device, w.destText, at.vrf, ifaceVrf(model, at.device, group.iface))) || vpnUndecided(model, at.device, at.vrf, w.dest, decision, w.ctx);
+  if (open) return stop('vpn-route', open);
   if (decision.kind === 'blackhole') {
     const e = decision.entries[0];
     hop.via = viaOf(model, e);
@@ -1136,6 +1148,10 @@ function cableWithParts(model: Model, id: string): string {
 
 /** What a table entry is, in words. */
 function viaOf(model: Model, e: RibEntry): HopVia {
+  if (e.leak) {
+    const v = viaOf(model, e.leak.entry);
+    return { ...v, text: `route of ${vrfName(e.leak.vrf)}, imported by target ${e.leak.target}: ${v.text}` };
+  }
   if (e.kind === 'connected') return { kind: 'connected', text: `connected network ${prefixText(e.net)}` };
   if (e.kind === 'dynamic') {
     const p = protoLabel(model, e.protocol || '');
@@ -1171,7 +1187,7 @@ function explainDecision(model: Model, at: At, dest: IpAddr, destText: string, d
     else if (v.relation) c.ref = 'relation:' + v.relation;
     return c;
   };
-  const same = (a: RibEntry, b: RibEntry): boolean => a.kind === b.kind && compareEntries(a, b) === 0;
+  const same = (a: RibEntry, b: RibEntry): boolean => a.kind === b.kind && !a.leak === !b.leak && compareEntries(a, b) === 0;
   why.selected = d.entries.map(choice);
   const best = d.entries[0];
   if (best) {
@@ -1191,6 +1207,7 @@ function explainDecision(model: Model, at: At, dest: IpAddr, destText: string, d
     else if (!best) continue;
     else if (e.net.prefix < best.net.prefix) why.alternatives.push({ ...c, lost: 'longer-prefix', detail: `${prefixText(best.net)} is a longer match` });
     else if (e.distance > best.distance) why.alternatives.push({ ...c, lost: 'distance', detail: `distance ${e.distance} is higher than ${best.distance}` });
+    else if (e.leak) why.alternatives.push({ ...c, lost: 'metric', detail: best.leak ? `${vrfName(best.leak.vrf)} has the better route` : 'the VRF’s own route is preferred' });
     else why.alternatives.push({ ...c, lost: 'metric', detail: `metric ${e.metric} is higher than ${best.metric}` });
   }
   return why;
@@ -2578,7 +2595,18 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
     const no = r && tunnelRefusal(model, r, device, farDevice);
     if (r && no) return { stop: { reason: 'down', detail: `the tunnel ${r.id} does not come up: ${no.text}` } };
   }
-  if (!anyFilter(model) && !anyNat(model)) return {};
+  // (the innermost layer with a session of its own: its first packet, in what carries it, is the first the policies see)
+  const own = rels.find((r) => !!r && relationProfile(model, r).behaviour === 'session');
+  // what a layer inside needs, whatever its outermost packets met: the way of this direction, and of both where it has a session
+  const stray = (natt: boolean): string | null => {
+    if (layers.length < 2) return null;
+    const back = own && own !== rels[rels.length - 1] ? tunnelAt(model, rels[0] as Relation, farDevice) : undefined;
+    return strayLayer(w, device, t, farDevice, layers, natt) || (own && back ? strayLayer(w, farDevice, back, device, layers, natt, own.id) : null);
+  };
+  if (!anyFilter(model) && !anyNat(model)) {
+    const no = stray(false);
+    return no ? { stop: { reason: 'down', detail: no } } : {};
+  }
   const key = [device, t.id, farDevice].concat(w.inside, layers.map((l) => l.relation || '')).join('\n');
   const known = w.openings && w.openings.get(key);
   if (known) return known;
@@ -2652,8 +2680,6 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
     }
     res.by = undefined;
   }
-  // (the innermost layer with a session of its own: its first packet, in what carries it, is the first the policies see)
-  const own = rels.find((r) => !!r && relationProfile(model, r).behaviour === 'session');
   if (own && !res.stop) {
     const natt = res.natt;
     const opened = exchange(own, (from, ti) => (natt ? NATT_FLOW : outerFlow(model, from, from === device ? farDevice : device, ti, layers, w.dest.version)), true, natt);
@@ -2663,9 +2689,35 @@ function openingOf(w: Walk, device: string, t: Interface, farDevice: string, lay
       if (hello) res.every = hello.seconds * 1000;
     }
   }
+  const no = res.stop ? null : stray(!!res.natt);
+  if (no) res.stop = { reason: 'down', detail: no };
   if (!w.openings) w.openings = new Map();
   w.openings.set(key, res);
   return res;
+}
+
+/**
+ * A layer inside a tunnel that `from` sends to an address `to` does not have: a NAT translates the outermost packets only, and
+ * what WireGuard, OpenVPN, L2TP or an ESP carry arrives with the addresses it was sent with. (A GRE between the ends of the
+ * IPsec that carries it follows that one's addresses, as ESP in transport mode does.) Null: every layer arrives at an address
+ * of `to`, or an address of `to` is known only at runtime.
+ */
+function strayLayer(w: Walk, from: string, ti: Interface, to: string, layers: EncapLayer[], natt: boolean, only?: string): string | null {
+  const { model } = w;
+  const top = outerEnds(model, from, ti, layers);
+  const far = model.index.devices.get(to);
+  if (!top || !far) return null;
+  const leased = deviceInterfaces(far).some((i) => runtimeIpv4(i) || autoIpv6(i.ipv6));
+  for (let k = 0; k < layers.length - 1; k++) {
+    const id = layers[k].relation;
+    const e = outerEnds(model, from, ti, layers.slice(0, k + 1));
+    if (!e || id === undefined || (only !== undefined && id !== only)) continue;
+    if (natt && compareAddr(e.dest, top.dest) === 0 && (!e.src || !top.src || compareAddr(e.src, top.src) === 0)) continue;
+    const held = endHolders(model, e.dest, {});
+    if (held.some((h) => h.device === to) || (!held.length && leased)) continue;
+    return `the tunnel ${id} does not come up: ${from} sends its packets inside ${layers[layers.length - 1].relation} to ${formatAddr(e.dest)}, which is no address of ${to}${anyNat(model) ? ' (a NAT translates only the outermost packets)' : ''}`;
+  }
+  return null;
 }
 
 /**
@@ -2792,7 +2844,11 @@ export const STOP_LABEL: { [r in StopReason]: string } = {
   denied: 'denied by policy',
   'other-device': 'reaches another device with the address',
   'runtime-route': 'the route is known only at runtime',
+  'vpn-route': 'route targets leave it open',
 };
+
+/** Is a stop no answer: the model doesn't know the route, so nothing says that the traffic ends there? */
+const openStop = (r: StopReason): boolean => r === 'runtime-route' || r === 'vpn-route';
 
 /** One kind of end of the evaluated paths, with how many paths end so. */
 export interface OutcomeGroup {
@@ -2833,7 +2889,7 @@ export function traceOutcome(t: Trace): TraceOutcome {
     const e = p.end;
     const unsure = e.kind === 'reached' ? e.unsure : undefined;
     // a route that only the running network knows: nothing is established, so it is no failure either
-    const runtime = e.kind === 'stopped' && e.reason === 'runtime-route';
+    const runtime = e.kind === 'stopped' && openStop(e.reason);
     const kind: OutcomeGroup['kind'] = unsure || runtime ? 'unsure' : e.kind;
     const detail = unsure ? unsure.text : e.kind === 'stopped' ? e.detail : undefined;
     const key = (g: OutcomeGroup): boolean => g.kind === kind && g.device === e.device && g.detail === detail && (e.kind !== 'stopped' || g.reason === e.reason);

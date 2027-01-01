@@ -80,7 +80,7 @@ export class CommTask implements AnalyzeTaskModule {
     const trace: Trace = check.trace || { request: treq, paths: [], truncated: false, error: check.error || check.headline };
     let back: Trace | null = null;
     if (req.back) back = check.reverse ? check.reverse.trace : { request: { from: treq.to, to: treq.from }, paths: [], truncated: false, error: check.error ? 'Not traced' : 'The destination is not a device of the model: there is no way back to trace' };
-    // the communication's identity: the handoff, the comparison and a saved expectation carry it on (nothing chosen again)
+    // the communication's identity: the handoff and the comparison carry it on (nothing chosen again)
     const identity = commIdentity(model, check);
     const mtu = pathMtu(model, check);
     // the diagnosis of the static answer (a recorded send joins it on Compare with simulation)

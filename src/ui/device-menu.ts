@@ -21,6 +21,10 @@ export interface DeviceMenuHost {
   toggleEdge(device: string, edge: Side): string;
   /** the own port's side in the Logical view (null = automatic) */
   setOwn(device: string, side: LogicalSide | null): void;
+  /** what the device's switch does now in Analyze → On / off ('' = there is none here) */
+  switchText(device: string): string;
+  /** flip that switch */
+  flip(device: string): void;
   /** start a connection at this device (what the right-click did before the menu) */
   connect(device: string): void;
   /** the path trace from this device, the destination still to give */
@@ -103,6 +107,12 @@ export class DeviceMenu {
       const d = this.device;
       this.close(false);
       this.host.connect(d);
+    });
+    const flip = this.host.switchText(this.device);
+    if (flip) item(flip, 'menuitem', () => {
+      const d = this.device;
+      this.close();
+      this.host.flip(d);
     });
     item('Trace path to…', 'menuitem', () => {
       const d = this.device;

@@ -13,9 +13,7 @@
  *   * a stale reference (staleProblem): an end that is gone from the model
  *     the simulation runs stops the handoff before anything can be sent;
  *   * the comparison of the static result with what the simulation did
- *     (compareRun), explained from recorded state only;
- *   * a saved expectation (expectationFields), without entering the fields
- *     again.
+ *     (compareRun), explained from recorded state only.
  *
  * How each end is bound is explicit (Binding): an address written as an
  * address is that exact address; a device, an interface, an application
@@ -163,6 +161,8 @@ export interface SendPrefill {
   via?: string;
   kind: 'icmp' | 'tcp' | 'udp';
   port?: number;
+  /** the source port the question gives */
+  sport?: number;
   /** a device's interface (its effective address when sent: 'dhcp' a lease) */
   to?: string;
   toIface?: string;
@@ -219,7 +219,10 @@ export function handoffOf(model: Model, id: CommIdentity): Handoff | null {
     const same = i ? i.addresses.map((x) => x.split('/')[0]).filter((x) => famOf(x) === fam) : [];
     if (same.length > 1) not.push(`Source address: a send names ${s.device}:${s.iface}, which has ${same.length} IPv${fam} addresses (${same.join(', ')}), not the address ${s.address}: it sends from the one it chooses — only a run actually sent from ${s.address} is compared with this check`);
   }
-  if (svc && svc.proto !== 'icmp') pre.port = svc.port;
+  if (svc && svc.proto !== 'icmp') {
+    pre.port = svc.port;
+    if (id.request.sport !== undefined) pre.sport = id.request.sport;
+  }
   carried.push(`Source: ${s.device}${s.iface ? ':' + s.iface : ''}${s.address ? ` (${s.binding === 'address' ? s.address : s.note ? 'its lease when sent' : s.address})` : ''}`);
   if (t.binding === 'name' && t.name) {
     pre.target = t.name;
@@ -242,7 +245,7 @@ export function handoffOf(model: Model, id: CommIdentity): Handoff | null {
   // the routing context: the simulation sends in the source interface's VRF
   const si = s.iface ? model.index.interfaces.get(s.device + ':' + s.iface) : undefined;
   if (id.request.vrf !== undefined && si && (si.vrf || '') !== id.request.vrf) not.push(`VRF: the simulation sends in the VRF of ${s.device}:${s.iface} (${si.vrf || 'the default table'}); the VRF chosen here (${id.request.vrf || 'the default table'}) can't be set for a send`);
-  if (id.request.sport !== undefined) not.push(`Source port: the simulation picks its own, so port ${id.request.sport} can't be set for a send; a rule by source port may decide the send differently`);
+  if (pre.sport !== undefined) carried.push(`Source port: ${pre.sport}`);
   not.push('Expected outcome: a send has none of its own; compare the result after it ran (Compare matching observation)');
   return { kind: 'send', device: s.device, prefill: pre, text: `Send ${svcText} from ${s.device} to ${pre.target || `${pre.to}:${pre.toIface}`} in the simulation (Network events → Send network packets)`, carried, notTransferred: not };
 }
@@ -281,6 +284,8 @@ export function planMatches(id: CommIdentity, p: TestPlan, model?: Model): boole
   const svc = id.service;
   if ((svc ? svc.proto : 'icmp') !== p.kind) return false;
   if (svc && svc.proto !== 'icmp' && p.port !== svc.port) return false;
+  // (a rule by source port decides by it: a send of another port, or of one the sender chose, answers another question)
+  if (p.sport !== id.request.sport) return false;
   // (a device with one interface of the IP stack: a send that names none goes from it all the same — the form leaves it out)
   if ((p.via || undefined) !== (id.source.iface || undefined) && !(p.via === undefined && model && onlyIface(model, id.source.device) === id.source.iface)) return false;
   const t = id.destination;
@@ -349,6 +354,7 @@ export function appRunProblem(model: Model, id: CommIdentity, run: { tests: read
     if ((t.device && o.device && t.device !== o.device) || (t.address && o.address && t.address !== o.address && !t.note)) return `destination: ${app} sends to ${theirs}, the question asks about ${asked}`;
   }
   if (id.service && own.service && (id.service.proto !== own.service.proto || (id.service.proto !== 'icmp' && id.service.port !== own.service.port))) return `service: ${app} uses ${svcWords(own.service)}, the question asks about ${svcWords(id.service)}`;
+  if (id.request.sport !== undefined) return `source port: ${app} chooses its own, the question asks about port ${id.request.sport}`;
   if (id.family && own.family && id.family !== own.family) return `family: ${app} uses IPv${own.family}, the question asks about IPv${id.family}`;
   if (id.vrf !== undefined && own.vrf !== undefined && id.vrf !== own.vrf) return `routing context: ${app} sends in ${own.vrf || 'the default table'}, the question asks about ${id.vrf || 'the default table'}`;
   // as sent (a name resolved when sent, a lease when sent: only what its messages show)
@@ -500,17 +506,5 @@ export function compareRun(model: Model, check: CommCheck, run: SendRun | RunRec
     if (why.some((l) => l.verdict === 'indeterminate' || l.verdict === 'unsupported')) out.lines.push(`Static analysis did not establish it: ${why.map((l) => `${LAYER_LABEL[l.id]} ${verdictText(l.verdict, 'check').toLowerCase()} (${l.text})`).join('; ')}; the simulation exchanged it.`);
   }
   if (!out.lines.length && (final || differsSoFar)) out.unexplained = `The static result (${verdictText(expected, 'reach')}) and the simulation (${runtime}${final ? '' : ', so far'}) differ, and the recorded state at ${at} does not explain it: compare the hop evidence with the event log.`;
-  return out;
-}
-
-/** The fields of a saved expectation for an identity: nothing entered again. */
-export function expectationFields(id: CommIdentity): { from: string; to?: string; service?: string; vrf?: string; family?: 4 | 6; expect: 'available' | 'blocked' } {
-  const r = id.request;
-  const out: { from: string; to?: string; service?: string; vrf?: string; family?: 4 | 6; expect: 'available' | 'blocked' } = { from: r.from, expect: id.expected === 'violated' ? 'blocked' : 'available' };
-  if (r.to) out.to = r.to;
-  if (r.service) out.service = r.service;
-  else if (id.service && id.service.proto !== 'icmp' && id.destination.binding !== 'application') out.service = `${id.service.proto}/${id.service.port}`;
-  if (r.vrf !== undefined) out.vrf = r.vrf;
-  if (r.family) out.family = r.family;
   return out;
 }

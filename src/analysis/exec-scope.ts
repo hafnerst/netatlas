@@ -427,5 +427,5 @@ export function scopedModel(model: Model, scope: ExecScope): Model {
   const index: ModelIndex = { groups: model.index.groups, devices: new Map(devices.map((d) => [d.id, d])), interfaces, links: new Map(links.map((l) => [l.id, l])), networks: model.index.networks, relations: new Map(relations.map((r) => [r.id, r])), ifaceLink, radioLinks, routes, ...opaqueIndex(devices, interconnects) };
   const boundary = new Map<string, string>();
   for (const b of scope.boundary) if (b.iface !== undefined) boundary.set(ifaceKey(b.device, b.iface), b.outside);
-  return { ...model, devices, links, relations, interconnects, index, demands: model.demands.filter((x) => keep.has(x.source.split(':')[0]) && keep.has(x.destination.split(':')[0])), expectations: [], experiments: [], failureDomains: [], execScope: { label: scope.label, boundary } };
+  return { ...model, devices, links, relations, interconnects, index, demands: model.demands.filter((x) => keep.has(x.source.split(':')[0]) && keep.has(x.destination.split(':')[0])), experiments: [], failureDomains: [], execScope: { label: scope.label, boundary } };
 }

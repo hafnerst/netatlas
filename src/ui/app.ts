@@ -106,6 +106,7 @@ import { AnalysisContext, simTimeText, verdictText } from '../analysis/result';
 import { modelFingerprint } from '../model/fingerprint';
 import { ContextBarState } from './analysis-ui';
 import { FailureResult, failureRefs } from '../analysis/failure';
+import { switchable } from '../analysis/onoff';
 import { focusWindowBody } from './focus-window';
 import { COMPARE_WINDOW, CompareModels } from './compare-models';
 import { ToolWindowOpts, ToolWindows } from './toolwindow';
@@ -3892,9 +3893,8 @@ export class App {
    * to the old one goes — its analysis results, snapshots and selections,
    * its pending work (cancelled; a callback that still comes does nothing),
    * its experiment runs — and the workspaces bind to the new one. An open
-   * workspace stays open and shows the new model's (Design checks: its
-   * saved expectations, not evaluated yet; nothing runs on its own). An edit
-   * of the same model is not this: its results stay, marked outdated.
+   * workspace stays open and shows the new model's (nothing runs on its own).
+   * An edit of the same model is not this: its results stay, marked outdated.
    */
   private resetModelResults(): void {
     // the duration controls' units and unwritten drafts were the old model's
@@ -5499,24 +5499,24 @@ export class App {
     return Array.from(this.onoff.off).sort();
   }
 
-  /** Turn a device or cable off or on in the one view (a what-if: the model is unchanged). */
+  /** Turn a device, cable or interconnect off or on in the one view (a what-if: the model is unchanged). */
   turnOff(ref: string, off = true): boolean {
     this.showAnalyze('analyze');
     return this.onoff.set(ref, off);
   }
 
-  /** Is the selection a device or a cable (what Space can turn off)? */
+  /** Is the selection a device, a cable or an interconnect (what Space can turn off)? */
   selectionSwitchable(): boolean {
     const sel = this.session ? this.session.state.selected : null;
-    return !!sel && (sel.indexOf('device:') === 0 || sel.indexOf('link:') === 0);
+    return !!sel && !!this.session && switchable(this.session.model, sel);
   }
 
-  /** Turn the selection off or on (Space): a device or a cable; false when the selection is neither. */
+  /** Turn the selection off or on (Space): a device, a cable or an interconnect; false when the selection is neither. */
   toggleSelectionOff(): boolean {
     const sel = this.session ? this.session.state.selected : null;
     if (!sel || this.ws !== 'analyze' || this.an.task !== 'analyze') return false;
     if (!this.onoff.toggle(sel)) {
-      this.toast('Select a device or a cable to turn it off.');
+      this.toast('Select a device, a cable or an interconnect to turn it off.');
       return false;
     }
     return true;
@@ -6667,11 +6667,11 @@ export class App {
     this.svg.addEventListener('contextmenu', (e) => {
       if (!this.session) return;
       const t = (e.target as Element).closest('[data-endpoint]');
-      // a cable (not a port or a device): its menu, Insert media converter…
-      const cab = t ? null : (e.target as Element).closest('g.cable[data-ref^="link:"]');
+      // a cable (not a port or a device): its menu, Insert media converter…; in On / off also an interconnect: Turn off
+      const cab = t ? null : (e.target as Element).closest(this.ws === 'analyze' ? 'g.cable[data-ref^="link:"], g.ic[data-ref^="interconnect:"]' : 'g.cable[data-ref^="link:"]');
       if (!t && !(cab && this.cableMenu && !this.conn)) return;
-      // (Analyze and Experiments don't edit: a device's menu offers what they can do; a cable and a port have nothing there)
-      if (this.ws !== 'edit' && (!t || (t.getAttribute('data-ref') as string).indexOf('device:') !== 0)) return;
+      // (Analyze and Experiments don't edit: a device's menu offers what they can do, a cable's only its switch in On / off; a port has nothing there)
+      if (this.ws !== 'edit' && !(cab && this.switchText(cab.getAttribute('data-ref') as string)) && (!t || (t.getAttribute('data-ref') as string).indexOf('device:') !== 0)) return;
       e.preventDefault();
       if (this.editLock()) {
         this.toast(this.editLock());
@@ -6680,7 +6680,7 @@ export class App {
       if (!t && cab && this.cableMenu) {
         this.$('tooltip').hidden = true;
         this.select(cab.getAttribute('data-ref'), false);
-        this.cableMenu.open((cab.getAttribute('data-ref') as string).slice(5), (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+        this.cableMenu.open(cab.getAttribute('data-ref') as string, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
         return;
       }
       if (!t) return;
@@ -6695,19 +6695,19 @@ export class App {
       if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
       const ring = e.target === this.svg && this.keys ? this.keys.ref : null;
       const sel = ring || this.session.state.selected;
-      const cable = !!sel && sel.indexOf('link:') === 0 && !!this.cableMenu && this.ws === 'edit' && this.session.state.view === 'physical';
+      const cable = !!sel && !!this.cableMenu && this.session.state.view === 'physical' && (this.ws === 'edit' ? sel.indexOf('link:') === 0 : sel.indexOf('device:') !== 0 && !!this.switchText(sel));
       if (!sel || !(cable || sel.indexOf('device:') === 0)) return;
       e.preventDefault();
       if (this.editLock()) {
         this.toast(this.editLock());
         return;
       }
-      const g = this.svg.querySelector(cable ? `g.cable[data-ref="${CSS.escape(sel)}"]` : `[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
+      const g = this.svg.querySelector(cable ? `g.cable[data-ref="${CSS.escape(sel)}"], g.ic[data-ref="${CSS.escape(sel)}"]` : `[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
       const r = g ? g.getBoundingClientRect() : this.svg.getBoundingClientRect();
       const at = ring && this.keys ? this.keys.point() : cable ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: r.left + Math.min(r.width, 24), y: r.top + Math.min(r.height, 24) };
       if (cable && this.cableMenu) {
         if (ring) this.select(sel);
-        this.cableMenu.open(sel.slice(5), at.x, at.y);
+        this.cableMenu.open(sel, at.x, at.y);
       } else this.deviceMenu.open(sel.slice(7), at.x, at.y);
     });
   }
@@ -6716,9 +6716,17 @@ export class App {
   private deviceMenu: DeviceMenu | null = null;
   private cableMenu: CableMenu | null = null;
 
+  /** What the switch of a device, a cable or an interconnect does now ('' outside Analyze → On / off). */
+  private switchText(ref: string): string {
+    if (this.ws !== 'analyze' || this.an.task !== 'analyze' || !this.session || !switchable(this.session.model, ref)) return '';
+    return this.onoff.isOff(ref) ? 'Turn on' : 'Turn off';
+  }
+
   /** The right-click menu of a cable: Insert media converter… (a small dialog, then one undo step) and Edit parts…. */
   private makeCableMenu(): CableMenu {
     return new CableMenu(this.doc, {
+      switchText: (ref) => this.switchText(ref),
+      flip: (ref) => void this.onoff.toggle(ref),
       insertConverter: (id) => void this.insertConverterDialog(id),
       editParts: (id) => {
         this.select('link:' + id);
@@ -6791,6 +6799,8 @@ export class App {
       setOwn: (id, side) => {
         if (this.mdoc && this.mdoc.setLogicalSide(id, null, side)) this.afterEdit(side ? `${id} (its own port): ${side} side in the Logical view.` : `${id} (its own port): side in the Logical view is automatic.`);
       },
+      switchText: (id) => this.switchText('device:' + id),
+      flip: (id) => void this.onoff.toggle('device:' + id),
       connect: (id) => this.startConnection('device:' + id),
       tracePath: (id) => {
         this.select('device:' + id);
@@ -7291,8 +7301,8 @@ export class App {
    */
   private clickObject(ref: string | null, whole: string | null, x: number, y: number, detail: SelDetail | null = null): void {
     this.select(ref && ref.indexOf('hub:') === 0 ? 'relation:' + ref.slice(4) : ref, false, detail);
-    // in Analyze, a device or a cable clicked in the diagram is turned off or on (a what-if; Space does the same to the selection)
-    if (ref && this.ws === 'analyze' && this.an.task === 'analyze' && (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0)) this.onoff.toggle(ref);
+    // in Analyze, a device, a cable or an interconnect clicked in the diagram is turned off or on (a what-if; Space does the same to the selection)
+    if (ref && this.ws === 'analyze' && this.an.task === 'analyze') this.onoff.toggle(ref);
     // during the protocol simulation: Fail this link / Restore link, Show ARP table … at that spot
     if (this.simCtl) this.simCtl.diagramClick(whole, x, y);
   }

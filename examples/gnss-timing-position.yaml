@@ -336,24 +336,6 @@ interconnects:
 relations:
   - {id: nmea-cam, protocol: nmea, label: Position data, endpoints: ["cam:eth0", "rx-nav:eth0"]}
 
-# Design checks: the vehicle and the command server keep a time source when
-# the civil antenna fails, and when one supply does.
-expectations:
-  - {id: mc-time, name: The mission computer has a PTP source path, expect: timing, from: mc, method: ptp}
-  - id: mc-time-antenna
-    name: The mission computer keeps it without the civil antenna
-    expect: timing
-    from: mc
-    method: ptp
-    failure: [ant-civ]
-  - id: radio-time-supply
-    name: The radio keeps a PTP source path without supply B
-    expect: timing
-    from: radio
-    method: ptp
-    failure: [ups-b]
-  - {id: c2-time-server, name: The command server keeps an NTP source without gm-a, expect: timing, from: c2, method: ntp, failure: [gm-a]}
-
 # Saved experiments (Simulate → Experiments…): one scenario each, on scenario
 # time. The holdovers (4 h and 24 h) are longer than a run, so the degraded
 # class after them is not reached here.

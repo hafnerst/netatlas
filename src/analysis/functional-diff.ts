@@ -13,6 +13,9 @@
  *   findings        the warnings and errors of validation and of the consistency checks, new and resolved, matched by the
  *                   check and the objects it names.
  *
+ *   weak spots      what the failure analysis finds with one loss at a time (singlePointsOfFailure, with the services),
+ *                   matched by the element: the ones only one side has.
+ *
  * A secret is never in the result, not even its reference: a changed one is a line with `secret: true`. Every text is
  * plain text of the models: a caller writes it as text only. Pure and deterministic: sorted by names, so the order of
  * the files does not count, and the two loaded models are only read.
@@ -21,10 +24,13 @@ import { compareNames } from '../model/order';
 import { isSecretName, isSecretRef } from '../model/secret-ref';
 import { SERVICES } from '../model/service-registry';
 import type { Device, Model } from '../model/types';
+import { lostServices } from './breaks';
 import { DepKind, DepState, ServiceDependency, evaluateDependency, serviceDependencies } from './dependencies';
 import { DcFinding, DcObj, DcValue, DeviceConfigResult, exportDevice } from './device-config';
 import { SECRET_SHOWN, holdsSecret, movedKeys } from './diff-parts';
+import { WeakSpotsJob, spofCandidates } from './failure';
 import type { Verdict } from './result';
+import { weakElement, weakLosses } from './weak-text';
 
 /** A validation issue or check finding, as the loader returns it (validation/reader.ts Issue). */
 export interface DiffIssue {
@@ -131,6 +137,25 @@ export interface FindingDiff {
   path: string;
 }
 
+/** A weak spot that only one side has: an element whose loss alone takes something down. */
+export interface WeakSpotDiff {
+  /** "device:gw", "link:l1", "iface:sw1:po1", "domain:rack-a" */
+  ref: string;
+  /** "device gw", "cable l1 (r1:eth0 ↔ inet)" */
+  label: string;
+  /** what its loss takes down, on the side that has it */
+  takes: string[];
+  /** the other side has no such element: it came or went with it */
+  alone: boolean;
+}
+
+export interface WeakSpots {
+  added: WeakSpotDiff[];
+  resolved: WeakSpotDiff[];
+  /** how many both sides have (what each takes down may differ) */
+  unchanged: number;
+}
+
 export interface FunctionalDiff {
   dependencies: {
     changes: DependencyDiff[];
@@ -138,6 +163,8 @@ export interface FunctionalDiff {
     /** the unchanged ones, by outcome; undecided: neither side could be concluded (partial, outside the model, not determinable) */
     unchanged: { available: number; unavailable: number; undecided: number };
   };
+  /** null: still being counted (WeakSpotsDiff) */
+  weakSpots: WeakSpots | null;
   /** every device of either model */
   configurations: ConfigDiff[];
   findings: {
@@ -624,8 +651,53 @@ function diffFindings(a: FunctionalSide, b: FunctionalSide): FunctionalDiff['fin
 
 // ------------------------------------------------------------------ all of it
 
-/** The functional differences from the model `before` to the model `after`. */
-export function functionalDiff(before: FunctionalSide, after: FunctionalSide): FunctionalDiff {
+/**
+ * The weak spots of both sides, compared. Each element's loss is a failure to work out, so a page does it in slices:
+ * `step` until it is true, then `result` is what the comparison shows.
+ */
+export class WeakSpotsDiff {
+  result: WeakSpots | null = null;
+  private jobs: Array<{ model: Model; job: WeakSpotsJob }> = [];
+
+  constructor(private readonly before: Model, private readonly after: Model) {}
+
+  step(budget?: number, clock?: () => number): boolean {
+    if (this.result) return true;
+    const n = this.jobs.length;
+    const last = n ? this.jobs[n - 1].job : null;
+    if (last && !last.done) last.step(budget, clock);
+    else if (n < 2) {
+      const model = n ? this.after : this.before;
+      this.jobs.push({ model, job: new WeakSpotsJob(model, lostServices(model), false) });
+    } else this.result = this.compare();
+    return this.result !== null;
+  }
+
+  private compare(): WeakSpots {
+    const key = (x: { kind: string; ref: string }): string => `${x.kind} ${x.ref}`;
+    const only = (at: number): WeakSpotDiff[] => {
+      const { model, job } = this.jobs[at];
+      const other = this.jobs[1 - at];
+      const has = new Set(other.job.spots.map(key));
+      const there = new Set(spofCandidates(other.model).map(key));
+      return job.spots
+        .filter((s) => !has.has(key(s)))
+        .map((s) => ({ ref: s.ref, label: weakElement(model, s), takes: weakLosses(s), alone: !there.has(key(s)) }))
+        .sort((x, y) => byName(x.label, y.label));
+    };
+    const added = only(1);
+    return { added, resolved: only(0), unchanged: this.jobs[1].job.spots.length - added.length };
+  }
+}
+
+/** The comparison with its weak spots, when they were counted after the rest. */
+export function withWeakSpots(d: FunctionalDiff, weakSpots: WeakSpots): FunctionalDiff {
+  const was = d.weakSpots ? d.weakSpots.added.length + d.weakSpots.resolved.length : 0;
+  return { ...d, weakSpots, counts: { ...d.counts, changes: d.counts.changes - was + weakSpots.added.length + weakSpots.resolved.length } };
+}
+
+/** The functional differences from the model `before` to the model `after`. `weakLater`: the weak spots are left out (null), for a page that counts them in slices (WeakSpotsDiff). */
+export function functionalDiff(before: FunctionalSide, after: FunctionalSide, weakLater = false): FunctionalDiff {
   const safe = (s: FunctionalSide): FunctionalSide => ({ model: s.model, errors: s.errors.map(shownIssue), warnings: s.warnings.map(shownIssue), findings: s.findings.map(shownIssue) });
   const a = safe(before);
   const b = safe(after);
@@ -633,8 +705,9 @@ export function functionalDiff(before: FunctionalSide, after: FunctionalSide): F
   const configurations = diffConfigurations(a, b);
   const findings = diffFindings(a, b);
   const quiet = new Set(['unchanged', 'no_config', 'not_comparable']);
-  return {
+  const out: FunctionalDiff = {
     dependencies,
+    weakSpots: null,
     configurations,
     findings,
     counts: {
@@ -642,4 +715,8 @@ export function functionalDiff(before: FunctionalSide, after: FunctionalSide): F
       notComparable: configurations.filter((c) => c.status === 'not_comparable').length + (findings.checksNotRun.length ? 1 : 0),
     },
   };
+  if (weakLater) return out;
+  const weak = new WeakSpotsDiff(a.model, b.model);
+  while (!weak.step(Infinity, () => 0));
+  return withWeakSpots(out, weak.result as WeakSpots);
 }

@@ -872,8 +872,10 @@ links: [{id: l1, a: "c:e", b: "hr:lan"}, {id: l2, a: "hr:w", b: "s:e"}]
 });
 
 test('a protocol break listens only at the interface of its transfer profile', () => {
-  const text = readFileSync(new URL('../examples/cross-domain.yaml', import.meta.url), 'utf8');
+  // (its settings say that no login answers at its management interface; not stated, that is undecided: management-access.test.mjs)
+  const text = readFileSync(new URL('../examples/cross-domain.yaml', import.meta.url), 'utf8').replace(/^  - id: cdg\n/m, '$&    settings: {management: {ssh: false, https: false}}\n');
   const m = model(text);
+  assert.ok(m.index.devices.get('cdg').settings, 'the settings are in the model');
   for (const [name, from, to, port, works] of [
     ['the profile’s own address', 'red-ws', '10.10.0.1', 443, true],
     ['the gateway’s other side', 'red-ws', '10.20.0.1', 443, false],

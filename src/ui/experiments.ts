@@ -99,7 +99,6 @@ export function targetRefs(model: Model, kind: TargetKind, t: string, e?: Experi
     const a = e ? e.actions.find((x) => x.id === t) : undefined;
     return a ? targetRefs(model, (actionDef(a.do) as { target: TargetKind }).target, a.target, e) : sl > 0 ? ['device:' + t.slice(0, sl)] : [];
   }
-  if (kind === 'expectations') return [];
   if (model.index.devices.has(t)) return ['device:' + t];
   if (c > 0 && model.index.devices.has(t.slice(0, c))) return ['iface:' + t];
   if (sl > 0 && model.index.devices.has(t.slice(0, sl))) return ['device:' + t.slice(0, sl)];
@@ -484,7 +483,7 @@ function offerEnds(input: HTMLInputElement, model: Model): void {
   comboBox(input, { what: 'devices, interfaces and applications', choices: (typed) => comboMatches(all || (all = ends()), typed) });
 }
 
-/** The target control a kind needs: a device, then an interface or an application; a cable; what can fail; a step; expectations; a source. */
+/** The target control a kind needs: a device, then an interface or an application; a cable; what can fail; a step; a source. */
 function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experiment, list: 'actions' | 'observe', n: number, step: ExpAction | ExpObservation, kind: TargetKind, base: Array<string | number>, row: (id: string, text: string, control: HTMLElement, msg?: string) => void, missing: boolean): void {
   const m = v.model;
   const path = P(...base, 'target');
@@ -554,29 +553,6 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
     row('ex-target', want === 'send' ? 'Send action' : 'Started application', s, msg || (!opts.length ? `no ${want === 'send' ? 'Send' : 'Start application'} action with an id yet: give one an id (its action's More), then choose it` : undefined));
     return;
   }
-  if (kind === 'expectations') {
-    // all, or the ones ticked: shown with their ids — none invented
-    const fs = el(doc, 'fieldset', { class: 'ex-exps', id: 'ex-target' }, [el(doc, 'legend', {}, ['Saved expectations'])]);
-    if (!m.expectations.length) fs.appendChild(el(doc, 'p', { class: 'muted small' }, ['The model has no saved expectations (write them under expectations: in the file).']));
-    const chosen = new Set(t === '*' ? m.expectations.map((x) => x.id) : t.split(/[\s,]+/).filter((x) => x));
-    const all = el(doc, 'input', { type: 'checkbox', id: 'ex-exp-all' }) as HTMLInputElement;
-    all.checked = t === '*';
-    all.disabled = !!v.locked || !m.expectations.length;
-    all.addEventListener('change', () => act.set(path, 'text', all.checked ? '*' : ''));
-    fs.appendChild(el(doc, 'div', { class: 'tf-check' }, [all, el(doc, 'label', { for: 'ex-exp-all' }, [`All, as the model has them when the run starts (${m.expectations.length})`])]));
-    m.expectations.forEach((x, j) => {
-      const c = el(doc, 'input', { type: 'checkbox', id: 'ex-exp-' + j, 'data-exp-id': x.id }) as HTMLInputElement;
-      c.checked = chosen.has(x.id);
-      c.disabled = !!v.locked || t === '*';
-      c.addEventListener('change', () => {
-        const now = m.expectations.filter((y) => (y.id === x.id ? c.checked : chosen.has(y.id))).map((y) => y.id);
-        act.set(path, 'text', now.join(', '));
-      });
-      fs.appendChild(el(doc, 'div', { class: 'tf-check' }, [c, el(doc, 'label', { for: 'ex-exp-' + j }, [`${x.id}: ${x.name}`])]));
-    });
-    g(fs, msg);
-    return;
-  }
   // a source: a device, interface, application or address
   const i = el(doc, 'input', { type: 'text', id: 'ex-target', autocomplete: 'off', spellcheck: 'false', placeholder: 'device, interface, application or address' }) as HTMLInputElement;
   i.value = t;
@@ -584,9 +560,6 @@ function targetControl(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experi
   i.addEventListener('change', () => act.set(path, 'text', i.value.trim()));
   row('ex-target', 'From', i, msg);
   offerEnds(i, m);
-  function g(control: HTMLElement, m2?: string): void {
-    row('ex-target', 'Target', control, m2);
-  }
 }
 
 // ------------------------------------------------------------------ the bottom panel

@@ -114,7 +114,7 @@ export function relevanceSpec(model: Model, e: Experiment, domainOf?: (dev: stri
   });
   e.observations.forEach((o, k) => {
     const def = observeDef(o.of);
-    if (!def || !o.target || def.target === 'expectations' || def.target === 'step') return;
+    if (!def || !o.target || def.target === 'step') return;
     const because = `observed by observation ${k + 1}`;
     if (o.of === 'session') {
       add(o.target, PROVIDER.concat(o.protocol ? [o.protocol] : []), because);

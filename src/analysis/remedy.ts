@@ -101,6 +101,9 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       const wait = /the tunnel (\S+) does not come up: (\S+) and (\S+) both wait for the other/.exec(e.detail);
       const rel = wait ? model.index.relations.get(wait[1]) : undefined;
       if (wait && rel) return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + wait[2], respondField(model, rel, wait[2], wait[3]) || undefined);
+      const stray = /the tunnel (\S+) does not come up: (\S+) sends its packets inside (\S+) to (\S+), which is no address of ([^\s(]+)/.exec(e.detail);
+      const end = stray ? (model.index.relations.get(stray[1]) || { endpoints: [] }).endpoints.find((x) => x.device === stray[2]) : undefined;
+      if (stray && end) return r(`Write an address of ${stray[5]} itself as the tunnel’s destination at ${stray[2]}: ${stray[3]} carries the packets there unchanged`, end.iface !== undefined ? `iface:${end.device}:${end.iface}` : 'device:' + end.device, 'destination');
       const off = /the tunnel (\S+) does not come up: /.exec(e.detail);
       const tun = off ? model.index.relations.get(off[1]) : undefined;
       for (const far of tun ? relationDevices(tun) : []) {
@@ -113,6 +116,8 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
     case 'runtime-route':
       return r(`Trace in a simulation snapshot: it knows the address and the routes ${dev.id} gets at runtime`, 'device:' + dev.id);
+    case 'vpn-route':
+      return r(`To separate the two, take the route target out of the VRF’s import. To show the way in the model, give ${dev.id} a static route to ${dest}`, 'device:' + dev.id, 'vrfs');
     case 'not-translated':
       return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
     case 'tunnel-nat': {

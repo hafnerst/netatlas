@@ -49,11 +49,12 @@ import { autoIpv6 } from '../model/ipv6';
 import { dnsNameProblem } from '../model/dns';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
 import { NamedService, appListeners, boundInterfaces, deviceListening, namedServices, serviceListeners, writtenListening } from './listeners';
+import { ManagementAnswer, managementAnswer, movedSsh } from './management-access';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
-import { RoutingCtx, connectedIn, isUp, lookup } from './routing';
+import { RoutingCtx, connectedIn, isUp, lookups, ownWays } from './routing';
 import { AnalysisSnapshot, ADDR_METHOD_TEXT, methodOf } from './snapshot';
-import { Trace, TraceEnd, TraceOutcome, TraceService, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
+import { Trace, TraceEnd, TraceOutcome, TraceService, arrivingSource, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
 import { portsMatch } from './ports';
 import { inspectionList } from './inspection';
 import { compareAddr, formatAddr, linkLocal } from './ipmath';
@@ -220,11 +221,12 @@ export function egressSource(model: Model, dev: string, dest: string, ctx: Routi
   if (!a) return null;
   const conn = connectedIn(model, dev, ctx).filter((c) => c.addr.version === a.version && (linkLocal(a) || !linkLocal(c.addr) || model.index.interfaces.get(ifaceKey(dev, c.iface))?.type === 'loopback') && isUp(model, ctx, dev, c.iface));
   const vrfs = Array.from(new Set(connectedIn(model, dev, ctx).map((c) => c.vrf))).sort();
+  const decision = lookups(model, dev, a, ctx);
   const routed = (v: string): string | null => {
-    const d = lookup(model, dev, v, a, ctx);
+    const d = decision(v);
     return d.kind === 'forward' && d.hops.length ? d.hops[0].iface : null;
   };
-  const withRoute = vrfs.filter((v) => routed(v) !== null);
+  const withRoute = ownWays(vrfs.filter((v) => routed(v) !== null), decision);
   const vrf = withRoute.indexOf('') >= 0 ? '' : withRoute.length === 1 ? withRoute[0] : null;
   if (vrf === null) return null;
   const out = routed(vrf) as string;
@@ -540,11 +542,12 @@ function directCheck(model: Model, req: CommRequest, snap: AnalysisSnapshot | nu
       layers.push(pathLayer(trace, o));
       layers.push(policyLayer(model, trace, o, svc));
       // ---- the listener where it arrives
-      if (svc && svc.proto !== 'icmp') layers.push(listenerLayer(model, trace, o, svc));
+      const listens = svc && svc.proto !== 'icmp' ? listenerLayer(model, trace, o, svc) : null;
+      if (listens) layers.push(listens.layer);
       out.reverse = reverseOf(model, trace, ctx);
       const ret = returnLayer(model, trace, o, out.reverse, !req.oneWay && needsAnswer(svc));
       if (ret) layers.push(ret);
-      out.remedies = remediesOf(model, trace, 'there', ctx).concat(ret && ret.verdict !== 'satisfied' && out.reverse ? remediesOf(model, out.reverse.trace, 'back', ctx) : []);
+      out.remedies = remediesOf(model, trace, 'there', ctx).concat(listens && listens.fix ? [listens.fix] : [], ret && ret.verdict !== 'satisfied' && out.reverse ? remediesOf(model, out.reverse.trace, 'back', ctx) : []);
     }
   }
   if (!addr.text) addr.text = addr.verdict === 'satisfied' ? 'The ends have addresses' : (addr.detail[0] || 'An end has no address').replace(/\. Analyze a simulation snapshot.*$/, '');
@@ -665,7 +668,7 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
 }
 
 /** The listener layer: does the reached device take the port on the address the traffic arrives at? */
-function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceService): CommLayer {
+function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceService): { layer: CommLayer; fix?: Remedy } {
   // (behind a port forward: the inside address and port)
   const svc = (t.inside && t.inside.service) || asked;
   const at = t.inside ? t.inside.address : t.dest ? t.dest.address : '';
@@ -674,7 +677,7 @@ function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceServ
   const reached = t.paths.map((p) => p.end).filter((e) => e.kind === 'reached');
   if (!reached.length) {
     const v: Verdict = o.verdict === 'beyond' ? 'beyond' : 'indeterminate';
-    return { id: 'listener', verdict: v, text: v === 'beyond' ? 'The destination is outside the model: its listener is not known' : 'Not evaluated: no path reaches the destination', detail: [], refs: [] };
+    return { layer: { id: 'listener', verdict: v, text: v === 'beyond' ? 'The destination is outside the model: its listener is not known' : 'Not evaluated: no path reaches the destination', detail: [], refs: [] } };
   }
   const e = reached[0] as { kind: 'reached'; device: string; iface?: string };
   const d = model.index.devices.get(e.device);
@@ -682,19 +685,48 @@ function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceServ
   // the DNS and DHCP servers take their ports as services
   const ns = namedServices(d).find((s) => (s.id === 'dns' || s.id === 'dhcp') && s.proto === proto && s.port === port);
   if (ns) {
-    if (ns.address && at && ns.address !== at) return { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${at}`, detail: [], refs: ['device:' + e.device] };
-    return { id: 'listener', verdict: 'satisfied', text: `The ${ns.label} of ${e.device} takes ${proto.toUpperCase()} ${port}`, detail: ['A configured listener establishes that the configuration is consistent, not that the service answers.'], refs: ['device:' + e.device] };
+    if (ns.address && at && ns.address !== at) return { layer: { id: 'listener', verdict: 'violated', text: `The ${ns.label} of ${e.device} listens on ${ns.address} only; the traffic arrives at ${at}`, detail: [], refs: ['device:' + e.device] } };
+    return { layer: { id: 'listener', verdict: 'satisfied', text: `The ${ns.label} of ${e.device} takes ${proto.toUpperCase()} ${port}`, detail: ['A configured listener establishes that the configuration is consistent, not that the service answers.'], refs: ['device:' + e.device] } };
   }
+  const managed = managementLayer(model, t, e.device, proto, port);
+  if (managed) return managed;
   const L = deviceListening(model, e.device, writtenListening(d));
-  if (!portsMatch(L.rules, proto, port)) return { id: 'listener', verdict: 'violated', text: `Nothing listens on ${proto.toUpperCase()} ${port} at ${e.device} (${L.text})`, detail: ['The address is reachable; the port is closed: a TCP RST or an ICMP port unreachable in the simulation.'], refs: ['device:' + e.device] };
+  const shut = !portsMatch(L.rules, proto, port);
+  const moved = shut && !L.written ? movedSsh(model, e.device, { proto, port, iface: (t.inside && t.inside.iface) || e.iface }) : null;
+  if (shut) return { ...(moved ? { fix: { way: 'there' as const, text: moved.fix.text, at: { ref: 'device:' + e.device, field: moved.fix.field } } } : {}), layer: { id: 'listener', verdict: 'violated', text: `Nothing listens on ${proto.toUpperCase()} ${port} at ${e.device}${moved ? `: ${moved.why}` : ` (${L.text})`}`, detail: ['The address is reachable; the port is closed: a TCP RST or an ICMP port unreachable in the simulation.'], refs: ['device:' + e.device] } };
   const bound = L.written ? null : boundInterfaces(model, e.device, proto, port);
   if (bound && (e.iface === undefined || bound.indexOf(e.iface) < 0)) {
-    return { id: 'listener', verdict: 'violated', text: `${proto.toUpperCase()} ${port} at ${e.device} listens on ${bound.join(', ')} only; the traffic arrives at ${arrives}`, detail: ['A listener bound to an interface takes only what is addressed to that interface’s addresses.'], refs: bound.map((b) => `iface:${e.device}:${b}`) };
+    return { layer: { id: 'listener', verdict: 'violated', text: `${proto.toUpperCase()} ${port} at ${e.device} listens on ${bound.join(', ')} only; the traffic arrives at ${arrives}`, detail: ['A listener bound to an interface takes only what is addressed to that interface’s addresses.'], refs: bound.map((b) => `iface:${e.device}:${b}`) } };
   }
   const app = appListeners(d).find((x) => x.proto === proto && x.port === port && (x.bind === undefined || x.bind === e.iface));
   const svcL = serviceListeners(d).find((x) => x.proto === proto && x.port === port);
   const who = app ? `the application ${e.device}/${app.app}` : svcL ? `its ${svcL.owner}` : L.written ? 'its listening attribute' : 'a relation it serves';
-  return { id: 'listener', verdict: 'satisfied', text: `${proto.toUpperCase()} ${port} at ${arrives}: ${who} listens${app && app.bind ? ' on ' + app.bind : ''}`, detail: ['A configured listener establishes that the configuration is consistent, not that the application accepts or answers.'], refs: ['device:' + e.device] };
+  return { layer: { id: 'listener', verdict: 'satisfied', text: `${proto.toUpperCase()} ${port} at ${arrives}: ${who} listens${app && app.bind ? ' on ' + app.bind : ''}`, detail: ['A configured listener establishes that the configuration is consistent, not that the application accepts or answers.'], refs: ['device:' + e.device] } };
+}
+
+/** The listener layer at a managed device's SSH, Telnet, HTTP, HTTPS or SNMP port (management-access.ts): per path, for its source differs behind a NAT. */
+function managementLayer(model: Model, t: Trace, dev: string, proto: 'tcp' | 'udp', port: number): { layer: CommLayer; fix?: Remedy } | null {
+  const d = model.index.devices.get(dev);
+  const own = writtenListening(d);
+  const written = own !== undefined ? deviceListening(model, dev, own).rules : undefined;
+  const found: ManagementAnswer[] = [];
+  for (const p of t.paths) {
+    if (p.end.kind !== 'reached' || p.end.device !== dev) continue;
+    const src = arrivingSource(t, p);
+    const a = managementAnswer(model, dev, { proto, port, iface: (t.inside && t.inside.iface) || p.end.iface, src: src !== undefined ? parseAddress(src) || undefined : undefined, ...(written ? { written } : {}) });
+    if (!a) return null;
+    found.push(a);
+  }
+  if (!found.length) return null;
+  const open = found.filter((a) => a.verdict === 'open').length;
+  const bad = found.find((a) => a.verdict === 'closed') || found.find((a) => a.verdict === 'undecided');
+  const name = `${proto.toUpperCase()} ${port} at ${dev}`;
+  const refs = ['device:' + dev];
+  if (!bad) return { layer: { id: 'listener', verdict: 'satisfied', text: `${name}: ${found[0].why} listens`, detail: ['A configured listener establishes that the configuration is consistent, not that the login or the query succeeds.'], refs } };
+  const fix: Remedy | undefined = bad.fix ? { way: 'there', text: bad.fix.text, at: { ref: refs[0], field: bad.fix.field } } : undefined;
+  const text = bad.verdict === 'undecided' ? `${name}: ${bad.why}` : bad.source ? `${name} does not take this source: ${bad.why}` : `Nothing listens on ${name}: ${bad.why}`;
+  const verdict: Verdict = open && bad.verdict === 'closed' ? 'partial' : bad.verdict === 'closed' && found.every((a) => a.verdict === 'closed') ? 'violated' : 'indeterminate';
+  return { layer: { id: 'listener', verdict, text: verdict === 'partial' ? `On some paths: ${text}` : text, detail: bad.verdict === 'undecided' ? ['The simulation takes what is not stated as closed.'] : [], refs }, ...(fix ? { fix } : {}) };
 }
 
 /** The name layer: the source's resolvers, the path to the first that answers, and its answer. */

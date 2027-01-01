@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { example, load, validate } from './helpers.mjs';
 
 const R = load('analysis/reference.js');
-const X = load('analysis/expectations.js');
 const EX = load('analysis/sim/experiment.js');
 const Y = load('yaml/parse.js');
 const W = load('yaml/write.js');
@@ -38,11 +37,6 @@ test('position: both consumers lose it with the vehicle’s antenna, and with no
   assert.deepEqual(fixes(off('ant-nav')), [false, false]);
   assert.deepEqual(fixes(off('ant-civ', 'ant-mil', 'rx-mil', 'ups-a', 'ups-b')), [true, true]);
   assert.deepEqual(clocks(off('ant-nav')).map(([p]) => p.mode), ['locked', 'locked']);
-});
-
-test('its expectations are satisfied', () => {
-  assert.equal(model.expectations.length, 4);
-  assert.deepEqual(X.evaluateExpectations(model).results.map((e) => [e.id, e.verdict]), model.expectations.map((e) => [e.id, 'satisfied']));
 });
 
 test('in the simulation gm-a is the grandmaster for shelter and vehicle, gm-b takes over, and the camera gets its data', () => {

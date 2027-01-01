@@ -115,5 +115,7 @@ test('the port is part of the question: form, Diagnosis, text and the simulation
   assert.match(C.commText(c)[0], /from source port 40000/);
   assert.match(D.diagnose({ check: c, context: c.info.context, mtu: null, canPrepare: true }).question.service, /from source port 40000/);
   const h = I.handoffOf(m, I.commIdentity(m, c));
-  assert.ok(h.notTransferred.some((x) => /Source port: .*40000/.test(x)), h.notTransferred.join('\n'));
+  // a send carries it too (Send network packets has the field)
+  assert.equal(h.prefill.sport, 40000);
+  assert.ok(h.carried.includes('Source port: 40000'), h.carried.join('\n'));
 });

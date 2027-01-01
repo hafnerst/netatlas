@@ -53,6 +53,7 @@ export class TestForm {
   private subnet: HTMLInputElement;
   private kind: HTMLSelectElement;
   private port: HTMLInputElement;
+  private sport: HTMLInputElement;
   private count: HTMLInputElement;
   private interval: HTMLInputElement;
   private size: HTMLInputElement;
@@ -96,6 +97,8 @@ export class TestForm {
     this.subnet = txt('sim-t-subnet', 'e.g. 10.1.2.0/24');
     this.kind = sel('sim-t-kind');
     this.port = num('sim-t-port', { min: '1', max: '65535', inputmode: 'numeric', placeholder: '1–65535' });
+    // (text, as Trace path's: a number field would turn what is no number into an empty one, and it would go unnoticed)
+    this.sport = el(d, 'input', { type: 'text', id: 'sim-t-sport', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', placeholder: 'any', 'aria-describedby': 'sim-t-sport-help' }) as HTMLInputElement;
     this.count = num('sim-t-count', { min: '1', max: String(MAX_MESSAGES), inputmode: 'numeric', value: '1' });
     this.interval = num('sim-t-interval', { min: String(MIN_INTERVAL), max: String(MAX_INTERVAL), step: 'any', inputmode: 'decimal', value: '1' });
     this.size = num('sim-t-size', { min: '0', max: '65000', inputmode: 'numeric', placeholder: 'default' });
@@ -129,6 +132,7 @@ export class TestForm {
     row('subnet', lab('sim-t-subnet', ['Subnet']), this.subnet);
     row('kind', lab('sim-t-kind', ['Protocol']), this.kind);
     row('port', lab('sim-t-port', ['Port']), this.port);
+    row('sport', lab('sim-t-sport', ['Source port']), cell([this.sport, el(d, 'p', { class: 'small muted sim-t-note', id: 'sim-t-sport-help' }, ['TCP and UDP only; optional. Left empty, the sender chooses one.'])]));
     this.countLabel = lab('sim-t-count', ['Messages']);
     row('count', this.countLabel, this.count);
     row('interval', lab('sim-t-interval', ['Interval']), el(d, 'span', { class: 'pinput' }, [this.interval, el(d, 'span', { class: 'punit', 'aria-hidden': 'true' }, ['s'])]));
@@ -166,8 +170,8 @@ export class TestForm {
       this.sync();
     });
     for (const e of [this.via, this.toif, this.scope]) e.addEventListener('change', () => this.sync());
-    for (const e of [this.addr, this.group, this.subnet, this.port, this.count, this.interval, this.size]) e.addEventListener('input', () => this.sync());
-    for (const e of [this.addr, this.group, this.subnet, this.port, this.count, this.interval])
+    for (const e of [this.addr, this.group, this.subnet, this.port, this.sport, this.count, this.interval, this.size]) e.addEventListener('input', () => this.sync());
+    for (const e of [this.addr, this.group, this.subnet, this.port, this.sport, this.count, this.interval])
       e.addEventListener('keydown', (ev) => {
         if ((ev as KeyboardEvent).key !== 'Enter') return;
         ev.preventDefault();
@@ -183,7 +187,7 @@ export class TestForm {
   /** The protocol changed: a port only where it has one, keep open only for TCP. */
   private kindChanged(): void {
     const k = this.kind.value as TestKind | '';
-    if (!k || !usesPorts(k)) this.port.value = '';
+    if (!k || !usesPorts(k)) this.port.value = this.sport.value = '';
     if (k !== 'tcp') this.keep.checked = false;
   }
 
@@ -265,6 +269,7 @@ export class TestForm {
     this.kind.value = p.kind;
     this.sync();
     if (p.port !== undefined) this.port.value = String(p.port);
+    this.sport.value = p.sport === undefined ? '' : String(p.sport);
     this.sync();
     // a path MTU test: its size and Don't fragment, under More options (opened, so they are seen)
     if (p.size !== undefined || p.df !== undefined) {
@@ -344,6 +349,7 @@ export class TestForm {
     const k = this.kind.value as TestKind | '';
     this.show('kind', on);
     this.show('port', on && !!k && usesPorts(k));
+    this.show('sport', on && !!k && usesPorts(k));
     this.show('count', on);
     this.show('interval', on);
     // what one message is for the protocol: an ICMP echo request, a UDP datagram, a TCP connection (handshake, request and answer, close)
@@ -433,6 +439,8 @@ export class TestForm {
     else if (t === 'broadcast') p.scope = (this.scope.value || undefined) as TestPlan['scope'];
     else if (t === 'directed') p.subnet = this.subnet.value.trim();
     if (k && usesPorts(k)) p.port = this.port.value.trim() === '' ? undefined : Number(this.port.value);
+    const from = this.sport.value.trim();
+    if (k && usesPorts(k) && from) p.sport = /^[0-9]{1,5}$/.test(from) ? Number(from) : 0;
     p.count = numOf(this.count);
     if (p.count > 1) p.interval = numOf(this.interval);
     if (this.size.value.trim() !== '') p.size = Number(this.size.value);

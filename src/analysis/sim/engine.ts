@@ -90,7 +90,7 @@ import { deviceTypeInText } from '../../model/device-types';
 import { isGuest, vethNetwork, isContainer, isVm } from '../../model/virtual';
 import { compareAddr, formatAddr, inPrefix, networkOf, prefixText } from '../ipmath';
 import { walkToOwner } from '../address-owner';
-import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup } from '../routing';
+import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup, ownInOtherVrf, vrfName } from '../routing';
 import { virtualGateways } from '../identity';
 import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
 import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } from '../trace';
@@ -342,6 +342,10 @@ export class Engine {
   readonly flaps = new Map<string, Flap>();
   /** shut physical ports ("dev|port") and shut layer-3 interfaces ("dev:iface"), with when */
   readonly shutPorts = new Map<string, number>();
+  /** the shut ports as "device:port" */
+  shutNow(): string[] {
+    return Array.from(this.shutPorts.keys(), portRefOf);
+  }
   readonly shutL3 = new Map<string, number>();
   /** devices powered off (or still booting), with when; booting: when they are up */
   readonly off = new Map<string, number>();
@@ -911,7 +915,8 @@ export class Engine {
   // ------------------------------------------------------------ the log
 
   /** A route that matched but could not be used: its interface (written, else the one its next hop is configured on) and that interface's tunnel relation, or its adjacency. */
-  private unusableRoute(dev: string, e: RibEntry, detail: string): NonNullable<DropCause['unusable']>[number] {
+  private unusableRoute(dev: string, entry: RibEntry, detail: string): NonNullable<DropCause['unusable']>[number] {
+    const e = entry.leak ? entry.leak.entry : entry;
     const via = e.via;
     const iface = e.iface || (via ? (connectedIn(this.model, dev).find((c) => c.vrf === e.vrf && inPrefix(c.net, via)) || { iface: undefined }).iface : undefined);
     const tun = iface ? tunnelRelation(this.model, dev, iface) : undefined;
@@ -3491,7 +3496,10 @@ export class Engine {
       if (this.protocols) this.protocols.ip(dev, own, pkt);
       return;
     }
-    const d = lookup(this.model, dev, pkt.vrf, pkt.dst, this.ctx(dev));
+    let d = lookup(this.model, dev, pkt.vrf, pkt.dst, this.ctx(dev));
+    // (an imported route to a virtual address the device holds in the other VRF: its own there, as an address of an interface)
+    const leak = d.entries.length ? d.entries[0].leak : undefined;
+    if (leak && this.ownsAddress(dev, pkt.dst, leak.vrf)) d = { kind: 'none', entries: [], hops: [], unusable: [], undecided: ownInOtherVrf(dev, formatAddr(pkt.dst), pkt.vrf, leak.vrf) };
     // a tunnel's outer packet that is not routed in the model (or whose route leads back into the tunnel): its declared underlay
     const intoOwn = d.kind === 'forward' && d.hops.length > 0 && d.hops.every((h) => {
       const l = sd.l3.get(h.iface);
@@ -3500,7 +3508,7 @@ export class Engine {
     if ((d.kind !== 'forward' || !d.hops.length || intoOwn) && !came && this.viaUnderlay(dev, pkt)) return;
     if (d.kind !== 'forward' || !d.hops.length) {
       // a blackhole route drops silently (no ICMP error: that is what it is for)
-      const text = `dropped at ${dev}: ${d.kind === 'blackhole' ? 'a blackhole route (silently, no ICMP error)' : 'no route to ' + formatAddr(pkt.dst)}${pkt.vrf ? ' in VRF ' + pkt.vrf : ''} (${pkt.msg.label})`;
+      const text = `dropped at ${dev}: ${d.kind === 'blackhole' ? 'a blackhole route (silently, no ICMP error)' : 'no route to ' + formatAddr(pkt.dst)}${pkt.vrf ? ' in VRF ' + pkt.vrf : ''}${d.undecided ? ': ' + d.undecided : ''} (${pkt.msg.label})`;
       const cause: DropCause = { kind: d.kind === 'blackhole' ? 'blackhole' : 'no-route', vrf: pkt.vrf };
       // (the routes that matched but could not be used now, as this decision found them: what the route needed, recorded)
       if (d.kind === 'none' && d.unusable.length) cause.unusable = d.unusable.map((u) => this.unusableRoute(dev, u.entry, u.detail));
@@ -3564,7 +3572,7 @@ export class Engine {
       return;
     }
     if (out.kind === 'tunnel') {
-      if (came) this.routeNote(dev, pkt, came, out, '', hop.gateway);
+      if (came) this.routeNote(dev, pkt, came, out, '', hop.gateway, leak);
       this.intoTunnel(dev, out, pkt, came ? came.l3 : null);
       return;
     }
@@ -3610,7 +3618,7 @@ export class Engine {
         nh,
         p,
         (mac) => {
-          if (came && p === pkts[0]) this.routeNote(dev, pkt, came, out, mac, nh);
+          if (came && p === pkts[0]) this.routeNote(dev, pkt, came, out, mac, nh, leak);
           this.emit(dev, out, { src: out.mac, dst: mac, msg: p.msg, ip: p });
         },
         !!came,
@@ -3701,7 +3709,7 @@ export class Engine {
   }
 
   /** The event log's line for a routed hop: in and out, the MACs before and after, the TTL. */
-  private routeNote(dev: string, pkt: Pkt, came: { l3: L3Iface; frame: Frame | null }, out: L3Iface, dstMac: string, nh: IpAddr | undefined): void {
+  private routeNote(dev: string, pkt: Pkt, came: { l3: L3Iface; frame: Frame | null }, out: L3Iface, dstMac: string, nh: IpAddr | undefined, leak?: RibEntry['leak']): void {
     const inMacs = came.frame ? `src ${came.frame.src} dst ${came.frame.dst}` : 'decapsulated';
     const outMacs = out.kind === 'tunnel' ? `into tunnel ${out.id}` : `src ${out.mac}${out.macSimulated ? ' (simulated)' : ''} dst ${dstMac}`;
     this.note(
@@ -3711,7 +3719,7 @@ export class Engine {
       '',
       'routed',
       '',
-      `${dev} routes ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}: in ${came.l3.id} (${inMacs}), out ${out.id} (${outMacs})${nh ? ', next hop ' + formatAddr(nh) : ''}, TTL ${pkt.ttl + 1} → ${pkt.ttl} (${pkt.msg.label})`,
+      `${dev} routes ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}: in ${came.l3.id} (${inMacs}), out ${out.id} (${outMacs})${nh ? ', next hop ' + formatAddr(nh) : ''}${leak ? `, by a route of ${vrfName(leak.vrf)} (imported by target ${leak.target})` : ''}, TTL ${pkt.ttl + 1} → ${pkt.ttl} (${pkt.msg.label})`,
     );
   }
 
@@ -4563,6 +4571,7 @@ export class Engine {
       this.failedLinks.set(id, this.now);
       this.note('link', 'link', '', '', 'Cable failed', 'down', `Cable ${id} fails at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'link:' + id, up: false, reason: 'failed (a network event)' } });
       this.updateCable(id);
+      if (this.onPower) this.onPower();
     } else if (ref.indexOf('relation:') === 0) {
       if (!this.model.index.relations.has(id) || this.failedRels.has(id)) return false;
       this.failedRels.set(id, this.now);
@@ -4582,6 +4591,7 @@ export class Engine {
       if (!this.failedLinks.delete(id)) return false;
       this.note('link', 'link', '', '', 'Cable restored', 'up', `Cable ${id} is restored at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'link:' + id, up: true, reason: 'restored' } });
       this.updateCable(id);
+      if (this.onPower) this.onPower();
     } else if (ref.indexOf('relation:') === 0) {
       if (!this.failedRels.delete(id)) return false;
       this.note('link', 'link', '', '', 'Relation restored', 'up', `Relation ${id} is restored at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'relation:' + id, up: true, reason: 'restored' } });
@@ -4751,6 +4761,7 @@ export class Engine {
       this.routingChanged();
     }
     this.stateVersion++;
+    if (this.onPower) this.onPower();
     return true;
   }
 
@@ -4772,6 +4783,7 @@ export class Engine {
       this.routingChanged();
     } else return false;
     this.stateVersion++;
+    if (this.onPower) this.onPower();
     return true;
   }
 

@@ -257,7 +257,7 @@ export function managementOnly(d: Device): boolean {
 }
 
 /** Is an interface one of the device's management interfaces, or a subinterface of one? */
-function isManagement(model: Model, d: Device, iface: string): boolean {
+export function isManagement(model: Model, d: Device, iface: string): boolean {
   if (d.management.indexOf(iface) >= 0) return true;
   const i = model.index.interfaces.get(`${d.id}:${iface}`);
   const parent = i ? subinterfaceParent(model, i) : undefined;

@@ -24,7 +24,10 @@
  *
  * Pure and deterministic; cached per model.
  */
-import { Model, relationDevices } from '../model/types';
+import { Model, deviceInterfaces, relationDevices } from '../model/types';
+import { parsePrefix } from '../model/ip';
+import { formatAddr } from './ipmath';
+import { normalizeProtocol, protocolBase } from '../model/protocols';
 import { hostOf, isGuest } from '../model/virtual';
 import { L2State, l2Domain, netOf, portKey } from './net';
 import type { RoutingCtx } from './routing';
@@ -122,22 +125,125 @@ export function architectureParts(model: Model): Map<string, number> {
     if (h) join(d.id, h.id);
   }
   const roots = Array.from(new Set(model.devices.map((d) => find(d.id)))).sort(cmp);
+  const index = new Map(roots.map((r, k) => [r, k] as [string, number]));
   const out = new Map<string, number>();
-  for (const d of model.devices) out.set(d.id, roots.indexOf(find(d.id)));
+  for (const d of model.devices) out.set(d.id, index.get(find(d.id)) as number);
   partCache.set(model, out);
   return out;
 }
 
+const joinedCache = new WeakMap<Model, Set<string>>();
+
 /** Is a device joined to anything at all (a cable, a relation, a host or guest)? */
 export function joined(model: Model, device: string): boolean {
-  if (model.links.some((l) => l.a.device === device || l.b.device === device)) return true;
-  if (model.relations.some((r) => relationDevices(r).indexOf(device) >= 0)) return true;
-  const d = model.index.devices.get(device);
-  if (d && isGuest(d) && hostOf(model, d)) return true;
-  return model.devices.some((g) => g.host === device);
+  let all = joinedCache.get(model);
+  if (!all) {
+    const set = new Set<string>();
+    for (const l of model.links) set.add(l.a.device).add(l.b.device);
+    for (const r of model.relations) for (const d of relationDevices(r)) set.add(d);
+    for (const d of model.devices) {
+      if (isGuest(d) && hostOf(model, d)) set.add(d.id);
+      if (d.host !== undefined) set.add(d.host);
+    }
+    joinedCache.set(model, (all = set));
+  }
+  return all.has(device);
 }
 
 /** Is an address link-local (IPv6 fe80::/10, IPv4 169.254.0.0/16)? */
 export function isLinkLocal(bytes: number[], version: 4 | 6): boolean {
   return version === 6 ? bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80 : bytes[0] === 169 && bytes[1] === 254;
+}
+
+/**
+ * Whether the model draws two devices as separate architectures: each is
+ * joined to something, and no cable, relation or host leads from one to the
+ * other. The same address in both is reuse.
+ */
+export function separateParts(model: Model, a: string, b: string): boolean {
+  if (!joined(model, a) || !joined(model, b)) return false;
+  const parts = architectureParts(model);
+  return parts.get(a) !== parts.get(b);
+}
+
+/**
+ * The DHCP servers a relay's server address stands for, as device ids (empty:
+ * none). Two sites may give their servers the same address: the one on a
+ * segment with the relaying device wins, else every one the model does not
+ * draw apart from it. Validation (which addresses meet) and the consistency
+ * checks (is a client served) share this.
+ */
+export function relayResolver(model: Model): (relay: string, address: string) => string[] {
+  const servers = new Map<string, Array<{ dev: string; iface: string }>>();
+  for (const d of model.devices) {
+    if (!d.netServices || !d.netServices.dhcp) continue;
+    for (const i of deviceInterfaces(d)) {
+      for (const t of i.addresses) {
+        const p = parsePrefix(t, false);
+        if (!p || p.version !== 4) continue;
+        const k = formatAddr({ version: 4, bytes: p.bytes });
+        (servers.get(k) || servers.set(k, []).get(k)!).push({ dev: d.id, iface: i.id });
+      }
+    }
+  }
+  return (relay, address) => {
+    const all = servers.get(address) || [];
+    const near = all.filter((s) => Array.from(segmentOf(model, s.dev, s.iface) || []).some((m) => m.startsWith(relay + ':')));
+    const left = near.length ? near : all.filter((s) => !separateParts(model, relay, s.dev));
+    return Array.from(new Set(left.map((s) => s.dev)));
+  };
+}
+
+/** The relations that can carry a Layer 2 segment from one device to another (`gretap` is GRE that bridges). */
+const L2_OVERLAYS = ['vxlan', 'evpn', 'vpls', 'geneve', 'otv', 'l2tp', 'pseudowire'];
+
+const overlayCache = new WeakMap<Model, Map<string, string>>();
+
+/**
+ * The overlays a segment reaches into, named by their group of ends (empty:
+ * none). A segment follows cables and bridges only, so one that reaches an
+ * end of such an overlay may go on at the group's other ends: whether it
+ * does is not known.
+ */
+export function overlaysOf(model: Model, members: Iterable<string>): Set<string> {
+  let ends = overlayCache.get(model);
+  if (!ends) {
+    const parent = new Map<string, string>();
+    const find = (x: string): string => {
+      let r = x;
+      while (parent.has(r) && parent.get(r) !== r) r = parent.get(r) as string;
+      if (r !== x) parent.set(x, r);
+      return r;
+    };
+    const join = (a: string, b: string): void => {
+      const ra = find(a);
+      const rb = find(b);
+      parent.set(ra, ra);
+      parent.set(rb, ra);
+    };
+    const inRelation = new Set<string>();
+    for (const r of model.relations) {
+      if (L2_OVERLAYS.indexOf(protocolBase(model.protocols, r.protocol)) < 0 && normalizeProtocol(r.protocol) !== 'gretap') continue;
+      const ds = relationDevices(r);
+      for (const d of ds) {
+        inRelation.add(d);
+        join(ds[0], d);
+      }
+    }
+    // (a VXLAN interface that no relation names: its other ends are not drawn, so all of them may belong together)
+    const loose: string[] = [];
+    for (const d of model.devices) if (!inRelation.has(d.id) && d.logical.some((i) => i.tunnelMode === 'vxlan')) loose.push(d.id);
+    for (const d of loose) join(loose[0], d);
+    const map = (ends = new Map<string, string>());
+    for (const d of Array.from(inRelation).concat(loose)) map.set(d, find(d));
+    overlayCache.set(model, ends);
+  }
+  const out = new Set<string>();
+  if (ends.size) {
+    for (const m of members) {
+      const g = ends.get(m.slice(0, m.indexOf(':')));
+      if (g !== undefined) out.add(g);
+    }
+  }
+  return out;
 }

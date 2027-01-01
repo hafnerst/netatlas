@@ -53,7 +53,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `type` | The device type; `mode` only when written. |
 | `router_id` | As written (a loopback id or an IPv4 address). |
 | `vrfs` | The VRF names the device's interfaces and routes use; what else the model says about them is in `vrf_settings`. |
-| `vrf_settings` | `[{name, vni, rd, import, export}]`, only on a device that writes `vrfs`. Without a written `rd` it is `<router id>:<n>`, `n` the VRF's place in `vrfs` from 1. A route target is never made up from the place, because two devices whose lists differ would join two tenants: a missing one is in the row's `not_stated`. With a `vni`, the distinguisher is `<router id>:<vni>` and the target `<asn>:<vni>` (see `vnis`). A value that another VRF of the device writes is never worked out. |
+| `vrf_settings` | `[{name, vni, rd, import, export}]`, only on a device that writes `vrfs`. Without a written `rd` it is `<router id>:<n>`, `n` the VRF's place in `vrfs` from 1. A route target is never made up from the place, because two devices whose lists differ would join two tenants: a missing one is in the row's `not_stated`. With a `vni`, the distinguisher is `<router id>:<vni>` and the target `<asn>:<vni>` (see `vnis`). A value that another VRF of the device writes is never worked out. The analysis and the simulation join VRFs of one device by these same targets. |
 | `vlans` | The VLAN ids its interfaces carry, ascending, runs as `30-39`, and the VLAN unused ports are parked in (`unused_ports_vlan`). |
 | `vlan_names` | `[{id, name}]`: a VLAN's name is the label of the network with that VLAN (its id when it has no label). When several networks have the VLAN, those the device has an address in decide; labels that still differ are reported and no name is written. |
 | `interfaces` | One list: `type: physical`, then `loopback`, `virtual`, `tunnel`. See below. |
@@ -83,7 +83,8 @@ method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`
 switching, with an address of its own), `tcp_mss` (a number, or `pmtu`), `vlan` (a VLAN interface), `members`, `min_links` and `lacp`
 (an aggregate), `source`, `destination` and `tunnel_mode` (a tunnel; not written, a tunnel that an
 IPsec peer names is `ipsec` and the WireGuard interface `wireguard`), and `protocols` (the settings
-of a VRRP group and the like on that interface).
+of a VRRP group and the like on that interface). `poe_powered` isn't exported: it says
+where a device's power comes from and is no setting of the device.
 
 **LACP.** `lacp: {mode, rate}` says the aggregate uses LACP: `mode` (`active` or
 `passive`) and `rate` (`slow` or `fast`) come from the device's `simulation` block

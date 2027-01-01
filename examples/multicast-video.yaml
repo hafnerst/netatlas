@@ -281,19 +281,6 @@ relations:
   - {id: pim-hall-foyer, protocol: pim, endpoints: ["r-hall:foyer", "r-foyer:hall"], over: l-hall-foyer}
   - {id: pim-spare, protocol: pim, endpoints: ["r-control:foyer", "r-foyer:control"], over: l-spare}
 
-# What expectations can check is the way there and back, which the cameras'
-# remote control uses. Who receives a stream is observed in the experiments.
-expectations:
-  - {id: steer-wide, name: The desk steers the wide camera, expect: available, from: desk/steer}
-  - {id: steer-close, name: The desk steers the close camera, expect: available, from: desk/steer-close}
-  - id: foyer-spare
-    name: The foyer reaches the stage without its main cable
-    expect: available
-    from: screen-foyer
-    to: cam-wide
-    service: icmp
-    failure: [l-hall-foyer]
-
 experiments:
   - id: bar-joins
     name: The screen at the bar joins and leaves

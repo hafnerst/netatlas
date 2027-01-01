@@ -1,8 +1,7 @@
 // Saved experiments: the configuration a step keeps while it is incomplete,
 // its timing (after the start, after an earlier action was submitted), its
 // evaluation window, the starting state and the execution scope, the
-// multicast actions and observation, the saved expectations as an
-// observation with its coverage, and the runner's lifecycle — on the shared
+// multicast actions and observation, and the runner's lifecycle — on the shared
 // simulation engine (analysis/sim/experiment.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -193,66 +192,6 @@ experiments:
   s.runTo(5000);
   for (const id of ['ctr1', 'k8s1']) assert.deepEqual(s.memberKnown(id, '239.1.1.50'), { table: 'host', present: false }, id);
   for (const id of ['core1', 'tor1', 'vr1']) assert.equal(s.memberKnown(id, '239.1.1.50'), null, id);
-});
-
-test('the saved expectations as an observation: those the model has (all, or by id), on the run’s state, with what could not be decided — none invented', () => {
-  const guard = `netatlas: 1
-title: Guarded
-devices:
-  - {id: pc, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
-  - id: r1
-    type: router
-    interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: a, ip: 10.0.1.1/30}, {id: b, ip: 10.0.2.1/30}]
-    routes:
-      - {prefix: 10.9.0.0/24, via: 10.0.1.2}
-      - {prefix: 10.9.0.0/24, via: 10.0.2.2, distance: 200}
-  - id: fw
-    type: firewall
-    interfaces: [{id: a, ip: 10.0.1.2/30}, {id: b, ip: 10.9.0.2/24}]
-    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]
-    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
-    communication_matrix:
-      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: srv, d-ip: 10.9.0.10/32, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: HTTPS, filter-group: all, source: test}
-  - id: r2
-    type: router
-    interfaces: [{id: a, ip: 10.0.2.2/30}, {id: b, ip: 10.9.0.3/24}]
-    routes: [{prefix: 10.1.0.0/24, via: 10.0.2.1}]
-  - {id: s2, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
-  - id: srv
-    type: server
-    simulation: {listening: "tcp/22, tcp/443"}
-    interfaces: [{id: eth0, ip: 10.9.0.10/24}]
-    routes: [{prefix: 10.1.0.0/24, via: 10.9.0.2}]
-links:
-  - {id: l-pc, a: pc:eth0, b: r1:lan}
-  - {id: l-fw, a: r1:a, b: fw:a}
-  - {id: l-r2, a: r1:b, b: r2:a}
-  - {id: l-fw-s, a: fw:b, b: s2:p1}
-  - {id: l-r2-s, a: r2:b, b: s2:p2}
-  - {id: l-srv, a: srv:eth0, b: s2:p3}
-expectations:
-  - {id: no-ssh, name: No SSH, expect: blocked, from: pc, to: srv, service: tcp/22}
-  - {id: https, name: HTTPS, expect: available, from: pc, to: srv, service: tcp/443}
-experiments:
-  - id: x
-    name: The firewall fails
-    duration: 60s
-    actions:
-      - {at: 30s, do: fail, target: fw}
-    observe:
-      - {id: before, at: 20s, of: expectations, target: "*", expect: satisfied}
-      - {id: after, at: 40s, of: expectations, target: "no-ssh", expect: satisfied}
-`;
-  const m = model(guard);
-  const r = run(m, 'x');
-  const by = new Map(r.observations.map((o) => [o.obs.id, o]));
-  assert.equal(by.get('before').outcome, 'satisfied', by.get('before').actual);
-  assert.match(by.get('before').actual, /^satisfied: all 2 \(no-ssh, https\) — already so when the window opened \(t = 20\.0 s\)$/);
-  assert.equal(by.get('after').outcome, 'violated', 'without the firewall the floating route takes SSH around it');
-  assert.match(by.get('after').actual, /^violated: no-ssh — 1 of 1 evaluated$/);
-  // a model without saved expectations: the observation says so, the experiment can't run
-  const none = validate.loadModel(guard.replace(/expectations:\n[\s\S]*?\nexperiments:/, 'experiments:')).model.experiments[0];
-  assert.ok(none.problems.some((p) => /the model has no saved expectations/.test(p)));
 });
 
 test('the editor’s steps: a kind chosen is kept while the step is incomplete; another kind keeps what it can take and says what it clears; one undo step each; a round trip', () => {

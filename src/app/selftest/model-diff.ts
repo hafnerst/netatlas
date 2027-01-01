@@ -26,9 +26,12 @@ export async function modelDiff(ctx: SelfTestContext): Promise<void> {
   (q('dialog[open]') as HTMLDialogElement | null)?.close();
 
   check('the comparison opens in a tool window', app.compare.compareText(model(false, 'Lab B', 'cm-2,cm-1'), 'other.yaml') && !!q('#toolwin:not([hidden]) .cmp-win'), '');
+  check('the weak spots are being counted, and the rest is there', /counting those of both models/.test(text('[data-cmp-part="weak"]')), text('[data-cmp-part="weak"]'));
   await tick(20);
   check('its focus starts on Save comparison', doc.activeElement === q('#cmp-save'), (doc.activeElement as HTMLElement | null)?.id);
-  check('two columns, the functional one in three parts', count('.cmp-col') === 2 && count('#cmp-functional h4') === 3, `${count('.cmp-col')} ${count('#cmp-functional h4')}`);
+  check('two columns, the functional one in four parts', count('.cmp-col') === 2 && count('#cmp-functional h4') === 4, `${count('.cmp-col')} ${count('#cmp-functional h4')}`);
+  await app.compare.counted();
+  check('then they are compared, in the same place', /weak spot/.test(text('[data-cmp-part="weak"] .cmp-list')) && !/counting/.test(text('#cmp-functional')) && doc.activeElement === q('#cmp-save'), text('[data-cmp-part="weak"]'));
   check('the header counts both halves', /model changes? · \d+ functional changes?/.test(text('#cmp-counts')), text('#cmp-counts'));
   check('the removed interface and cable, and the moved rows, are listed', /interface mgmt0/.test(text('#cmp-model')) && /cable lm/.test(text('#cmp-model')) && /rule cm-2/.test(text('#cmp-model')) && count('#cmp-model .cmp-moved') === 2, text('#cmp-model').slice(0, 200));
   check('each change is said in a word, not by colour alone', Array.from(doc.querySelectorAll('.cmp-chip')).every((c) => /added|removed|changed|moved/.test(c.textContent || '')), '');

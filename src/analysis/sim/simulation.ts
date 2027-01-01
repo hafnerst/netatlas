@@ -1301,13 +1301,13 @@ export class Simulation {
    * to a device ("web1", "web1:eth0"), an address, a subnet broadcast,
    * 255.255.255.255 or a multicast group; a text when it cannot be sent.
    */
-  sendTest(o: { from: string; via?: string; to: string; kind: TestKind; port?: number; size?: number; df?: boolean; keep?: boolean }): Test | string {
+  sendTest(o: { from: string; via?: string; to: string; kind: TestKind; port?: number; sport?: number; size?: number; df?: boolean; keep?: boolean }): Test | string {
     const src = this.testSources().find((x) => x.id === o.from);
     if (src && !src.ok) return `${o.from} can't send a test: ${src.reason}`;
     const via = o.via || undefined;
     const r = this.transport.resolveTarget(o.from, { to: o.to.trim() }, o.kind);
     if (typeof r === 'string') return r;
-    const t = this.transport.run({ from: o.from, via, target: o.to.trim(), dst: r.dst, name: r.name, kind: o.kind, port: o.kind === 'icmp' ? 0 : o.port, size: o.size, df: o.df, keep: o.keep, source: 'manual' });
+    const t = this.transport.run({ from: o.from, via, target: o.to.trim(), dst: r.dst, name: r.name, kind: o.kind, port: o.kind === 'icmp' ? 0 : o.port, sport: o.sport, size: o.size, df: o.df, keep: o.keep, source: 'manual' });
     if (typeof t !== 'string') {
       const run: TestRun = { id: ++this.runSeq, series: t.series, plan: { delivery: 'unicast', from: o.from, via, kind: o.kind, target: o.to.trim() }, count: 1, interval: 0, t0: t.started, sent: 1, tests: [t], skipped: [], stopped: false };
       this.keepRun(run);
@@ -1345,7 +1345,7 @@ export class Simulation {
     const one = (n: number): Test | string => {
       const d = n === 1 ? first : this.planTarget(p, via);
       if (typeof d === 'string') return `not sent: ${d}`;
-      return this.transport.run({ from: p.from, via, target: d.target, dst: d.dst, name: d.name, qtype: d.name && p.family === 6 ? 'AAAA' : undefined, kind: p.kind, port: usesPorts(p.kind) ? p.port : 0, size: p.size, df: p.df, keep: p.kind === 'tcp' && !!p.keep, source: 'manual', run: run.id, msg: n });
+      return this.transport.run({ from: p.from, via, target: d.target, dst: d.dst, name: d.name, qtype: d.name && p.family === 6 ? 'AAAA' : undefined, kind: p.kind, port: usesPorts(p.kind) ? p.port : 0, sport: p.sport, size: p.size, df: p.df, keep: p.kind === 'tcp' && !!p.keep, source: 'manual', run: run.id, msg: n });
     };
     const t = one(1);
     if (typeof t === 'string') return t;

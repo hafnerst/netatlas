@@ -27,11 +27,10 @@
 # Trace path from visitor to srv over tcp/22 names the rule. The Staff VLAN's
 # relay has two DHCP servers, srv and srv2 (each with its own part of the
 # range): when srv fails, the staff have an alternative and the guests
-# none. The expectations are decided on a
-# simulation snapshot (the clients take their addresses by DHCP); with the
-# Trace path of visitor → srv on screen, Start simulation offers that
-# communication as the execution scope. The saved view "Guest VLAN" focuses
-# on VLAN 20.
+# none. The clients take their addresses by DHCP, so Trace path decides their
+# paths once the simulation has given them out; with the Trace path of
+# visitor → srv on screen, Start simulation offers that communication as the
+# execution scope. The saved view "Guest VLAN" focuses on VLAN 20.
 #
 # Documentation links: core1 has three (a runbook, a rack plan and a
 # datasheet, relative to doc_base), so its link icon is drawn as two stacked
@@ -329,18 +328,6 @@ links:
   - {id: w-laptop1, a: "ap1:radio0", b: "laptop1:wlan0", medium: wireless, wireless_network: staff}
   - {id: w-visitor, a: "ap1:radio0", b: "visitor:wlan0", medium: wireless, wireless_network: guest}
   - {id: w-laptop2, a: "ap2:radio0", b: "laptop2:wlan0", medium: wireless, wireless_network: staff}
-
-expectations:
-  - id: guest-no-ssh
-    name: Guests can't open SSH on the servers
-    expect: blocked
-    from: visitor
-    to: srv
-    service: tcp/22
-    enforce: policy
-  - {id: guest-dns, name: Guests resolve names, expect: available, from: visitor, to: srv, service: udp/53}
-  - {id: staff-web, name: Staff reach web sites through the proxy, expect: available, from: laptop1, to: www, service: tcp/443}
-  - {id: staff-dns, name: Staff resolve names, expect: available, from: laptop1, to: srv, service: udp/53}
 
 views:
   - {id: guest-vlan, name: Guest VLAN, view: physical, focus: {target: core1, context: vlan, vlan: 20}}

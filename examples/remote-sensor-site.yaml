@@ -1181,27 +1181,6 @@ demands:
 failure_domains:
   - {id: station-uplink, label: The station's uplink, kind: provider, members: [l-ps-wan]}
 
-expectations:
-  - {id: readings, name: The readings reach the collector, expect: available, from: ps-flow/readings}
-  - {id: signalling, name: The station's phone reaches the call server, expect: available, from: ps-phone/sip}
-  - {id: readings-no-uplink, name: No readings without the uplink, expect: blocked, from: ps-flow/readings, failure: [station-uplink]}
-  - {id: signalling-no-uplink, name: No calls without the uplink, expect: blocked, from: ps-phone/sip, failure: [station-uplink]}
-  - id: sensor-no-phone
-    name: The sensor can't reach the station's phone
-    expect: blocked
-    from: ps-flow
-    to: ps-phone/rtp
-    enforce: boundary
-    boundary: ps-rtr
-  - id: sensor-no-internet
-    name: The sensor can't reach the internet
-    expect: blocked
-    from: ps-flow
-    to: ext-time1
-    service: udp/123
-  - {id: time-station, name: The station's gateway has the external time, expect: timing, method: ntp, from: ps-vpn, to: ext-time1}
-  - {id: time-centre, name: The centre's gateway has the external time, expect: timing, method: ntp, from: cc-vpn, to: ext-time1}
-
 experiments:
   - id: uplink-outage
     name: The station's internet line fails and comes back

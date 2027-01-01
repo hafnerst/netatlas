@@ -20,6 +20,10 @@
 # clocks with the role "receiver only": they synchronize to the boundary
 # clock, never to each other, and could never become the grandmaster.
 #
+# The PLC keeps a compatible PTP source also without gm-a (then through gm-b).
+# The router's NTP source is apart from PTP (rt ← gm-a, a stratum 1 reference):
+# without gm-a it has none left, though PTP still has gm-b.
+#
 # Simulate ▾ → Start simulation…: each clock's mark in the diagram says its
 # state (★ grandmaster, ✓ synchronized, acquiring, holdover, TC); right-click
 # a clock → Show PTP clock lists its ports, data sets and estimates. Network
@@ -163,16 +167,3 @@ links:
   - {id: l-rt-swb, a: "rt:b", b: "sw-b:p1", speed: 1G}
   - {id: l-plc, a: "sw-b:p2", b: "plc-b:eth0", speed: 100M}
   - {id: l-drv, a: "sw-b:p3", b: "drv-b:eth0", speed: 100M}
-
-# Design checks (`expectations`, evaluated in the design report): the PLC must have a
-# compatible PTP source path, also without grandmaster A (then through
-# gm-b). The method is explicit: the router's NTP source chain is checked
-# apart from PTP (rt ← gm-a, a stratum 1 reference); without gm-a its NTP
-# chain has no reference left, though PTP still has gm-b. A timing expectation is configuration and structure: it never
-# claims that the clocks synchronize, or how accurately (the simulation
-# models that).
-expectations:
-  - {id: plc-time, name: The PLC has a PTP source path, expect: timing, from: plc-b, method: ptp}
-  - {id: plc-time-gm-a, name: The PLC keeps a source path without grandmaster A, expect: timing, from: plc-b, method: ptp, failure: [gm-a]}
-  - {id: rt-ntp, name: The router has an NTP source chain, expect: timing, from: rt, method: ntp}
-  - {id: rt-ntp-gm-a, name: The router's NTP chain without grandmaster A, expect: timing, from: rt, method: ntp, failure: [gm-a]}

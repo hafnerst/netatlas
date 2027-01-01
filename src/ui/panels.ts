@@ -1,5 +1,6 @@
 /** Side-panel content (details, legend, relation list) as HTML VNodes. */
 import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
+import { poeFeeds } from '../model/poe';
 import { FarEnd, MAX_ENDS, PortFeed, poweredBy, signalsOf, suppliesOf } from '../model/power-signal';
 import { deviceKindLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { sortedByName } from '../model/order';
@@ -266,12 +267,13 @@ function feedLi(model: Model, f: PortFeed, none: string, extra: VNode[] = []): V
 /**
  * A device's power and signals (model/power-signal.ts: through PDUs and
  * connection boxes, derived once): what powers it, what it supplies, its
- * signal inputs and outputs. Null for a device on no power or signal line.
+ * signal inputs and outputs; power over Ethernet beside the power lines (model/poe.ts). Null for a device on no such line.
  */
 export function powerSignalSections(model: Model, device: string): VNode | null {
   const idx = model.index;
-  const by = poweredBy(idx, device);
-  const sup = suppliesOf(idx, device);
+  const poe = poeFeeds(model, device);
+  const by = poweredBy(idx, device).concat(poe.by);
+  const sup = suppliesOf(idx, device).concat(poe.supplies);
   const sig = signalsOf(idx, device);
   const sections: VNode[] = [];
   const sec = (title: string, key: string, items: VNode[]): void => {

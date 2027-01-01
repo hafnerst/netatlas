@@ -8,7 +8,7 @@
  */
 import { csvText } from '../model/csv';
 import { DocSection, Html, Inline, htmlDocument, list, markInvisible, para, span, strong, table } from '../model/html-doc';
-import { FunctionalDiff, functionalDiff, shownIssue } from './functional-diff';
+import { FunctionalDiff, WeakSpots, functionalDiff, shownIssue, withWeakSpots } from './functional-diff';
 import { FunctionalPart, FunctionalRow, PART_TITLE, functionalRows } from './functional-diff-text';
 import { LoadedIssue, LoadedModel, ModelDiff, ObjectDiff, countDifferences, fieldText, modelDiff } from './model-diff';
 
@@ -33,12 +33,15 @@ export interface Comparison {
   counts: { model: number; display: number; functional: number; notComparable: number };
 }
 
-/** Both halves of the comparison. Ask `notComparable` (model-diff.ts) first: this throws when the two can't be compared. */
-export function compareModels(before: LoadedModel, after: LoadedModel, names: { before: string; after: string }): Comparison {
+/**
+ * Both halves of the comparison. Ask `notComparable` (model-diff.ts) first: this throws when the two can't be compared.
+ * `weakLater`: without the weak spots, which `completed` puts in when they are counted.
+ */
+export function compareModels(before: LoadedModel, after: LoadedModel, names: { before: string; after: string }, weakLater = false): Comparison {
   const model = modelDiff(before, after);
   const side = (x: LoadedModel, file: string): ComparedSide => ({ file, title: x.model ? x.model.title : '', errors: x.errors.map(shownIssue) });
   const full = (x: LoadedModel) => ({ model: x.model as NonNullable<LoadedModel['model']>, errors: x.errors, warnings: x.warnings, findings: x.findings });
-  const functional = functionalDiff(full(before), full(after));
+  const functional = functionalDiff(full(before), full(after), weakLater);
   return {
     before: side(before, names.before),
     after: side(after, names.after),
@@ -47,6 +50,18 @@ export function compareModels(before: LoadedModel, after: LoadedModel, names: { 
     rows: functionalRows(functional),
     counts: { model: countDifferences(model.objects), display: countDifferences(model.display), functional: functional.counts.changes, notComparable: functional.counts.notComparable },
   };
+}
+
+/** A comparison computed with `weakLater`, now with its weak spots. */
+export function completed(c: Comparison, weak: WeakSpots): Comparison {
+  const functional = withWeakSpots(c.functional, weak);
+  return { ...c, functional, rows: functionalRows(functional), counts: { ...c.counts, functional: functional.counts.changes } };
+}
+
+/** A comparison whose weak spots could not be counted: it says so instead of going on counting. */
+export function uncounted(c: Comparison): Comparison {
+  const row: FunctionalRow = { part: 'weak', kind: 'not_comparable', in: 'both', subject: 'Weak spots', text: 'could not be counted', details: [] };
+  return { ...c, rows: c.rows.map((r) => (r.part === 'weak' ? row : r)), counts: { ...c.counts, notComparable: c.counts.notComparable + 1 } };
 }
 
 // ------------------------------------------------------------ the words
@@ -127,9 +142,9 @@ function objectTable(objects: readonly ObjectDiff[], rows: readonly FunctionalRo
 }
 
 /** What stands for a part without rows. */
-export const PART_NONE: { readonly [k in FunctionalPart]: string } = { services: 'No service dependencies in either model.', configuration: 'No devices in either model.', findings: 'No findings in either model.' };
+export const PART_NONE: { readonly [k in FunctionalPart]: string } = { services: 'No service dependencies in either model.', weak: 'No weak spots in either model.', configuration: 'No devices in either model.', findings: 'No findings in either model.' };
 
-const PARTS: readonly FunctionalPart[] = ['services', 'configuration', 'findings'];
+const PARTS: readonly FunctionalPart[] = ['services', 'weak', 'configuration', 'findings'];
 
 /** The comparison as one HTML file: everything the window lists, with nothing folded or cut. */
 export function comparisonHtml(c: Comparison, meta: { version: string }): string {

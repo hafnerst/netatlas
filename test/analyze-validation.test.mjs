@@ -3,7 +3,7 @@
 // layered communication check (addresses, name resolution, path, policy,
 // listener, runtime), snapshots with acquired addresses, allocation-aware
 // addressing with scoped duplicates, service dependencies and the what-if
-// comparison, failure domains, saved expectations, contextual focus, the
+// comparison, failure domains, contextual focus, the
 // findings' presentation, freshness and the exports. Model-level: the
 // behaviour, not the pixels. Deterministic: the order of the file never
 // matters.
@@ -17,7 +17,6 @@ const C = load('analysis/communication.js');
 const A = load('analysis/addressing.js');
 const D = load('analysis/dependencies.js');
 const W = load('analysis/whatif.js');
-const E = load('analysis/expectations.js');
 const F = load('analysis/failure.js');
 const FO = load('analysis/focus.js');
 const FI = load('analysis/findings.js');
@@ -27,7 +26,6 @@ const FP = load('model/fingerprint.js');
 const UT = load('ui/trace.js');
 const UA = load('ui/addressing.js');
 const US = load('ui/spof.js');
-const UD = load('ui/design-checks.js');
 const I = load('analysis/ipmath.js');
 
 const model = (text) => {
@@ -93,13 +91,6 @@ networks:
   - {id: dc, cidr: 10.2.0.0/24}
 failure_domains:
   - {id: rack-1, label: Rack 1, kind: rack, members: [fw, sw]}
-expectations:
-  - {id: api-ok, name: PC uses the API, expect: available, from: pc/api}
-  - {id: no-ssh, name: No SSH to the server, expect: blocked, from: pc, to: srv, service: tcp/22}
-  - {id: no-r3, name: Nothing reaches 10.3, expect: blocked, from: pc, to: 10.3.0.10}
-  - {id: https-open, name: HTTPS must be blocked, expect: blocked, from: pc, to: srv:eth0, service: tcp/443}
-  - {id: api-rack, name: The API survives Rack 1, expect: available, from: pc/api, failure: [rack-1]}
-  - {id: ghost, name: An unknown condition, expect: available, from: pc, to: srv, failure: [nothing-here]}
 `;
 
 // two equal-cost next hops: one reaches the server, one stops at r3
@@ -530,101 +521,31 @@ test('single points of failure: structural candidates and the service impact of 
   assert.equal(r.impact, 0);
   assert.equal(r.service, 2);
   assert.match(r.serviceText, /Name resolution: pc/);
-  assert.match(US.spofCsv(rows, 'ctx'), /^element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,paths_lost,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context\n/);
+  assert.match(US.spofCsv(rows, 'ctx'), /^element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,paths_lost,structural_impact,services_unavailable,service_impact,context\n/);
 });
 
-// ------------------------------------------------------------ saved expectations
+// ------------------------------------------------------------ renames
 
-test('expectations: satisfied, violated, indeterminate — and blocked by policy versus not reachable for another reason', () => {
-  const m = model(corp);
-  const run = E.evaluateExpectations(m);
-  const v = Object.fromEntries(run.results.map((r) => [r.id, r]));
-  assert.equal(v['api-ok'].verdict, 'satisfied');
-  assert.equal(v['no-ssh'].verdict, 'satisfied');
-  assert.match(v['no-ssh'].reason, /^Blocked by policy at fw: fw denies tcp\/22/);
-  assert.equal(v['no-r3'].verdict, 'satisfied');
-  assert.match(v['no-r3'].reason, /No policy decision blocks it: the block may not be the intended control/);
-  assert.equal(v['https-open'].verdict, 'violated');
-  assert.match(v['https-open'].reason, /^Reachable: 1 of 1 evaluated path reach/);
-  assert.equal(v['api-rack'].verdict, 'violated', 'the API does not survive its rack');
-  assert.ok(v['api-rack'].failure.refs.indexOf('device:fw') >= 0);
-  assert.equal(v.ghost.verdict, 'indeterminate');
-  assert.match(v.ghost.reason, /names nothing-here, which is not in the model/);
-  assert.equal(run.info.context.scope, 'Saved expectations');
-  // an unknown failure entry is a warning, never an error
-  const w = validate.loadModel(corp).warnings.map((x) => x.message);
-  assert.ok(w.some((x) => /"nothing-here" is no device, cable, relation, interface or failure domain/.test(x)));
-});
-
-test('expectations: a failure condition on a snapshot is unsupported; timing is a source path, not synchronization; a dependency needs a client', () => {
-  const m = model(corp);
-  const sim = new S.Simulation(m, {});
-  sim.runTo(5000);
-  const r = E.evaluateExpectation(m, m.expectations.find((e) => e.id === 'api-rack'), sim.snapshot());
-  assert.equal(r.verdict, 'unsupported');
-  assert.match(r.reason, /would blend two states/);
-  sim.close();
-  const t = model(example('timing-ptp.yaml'));
-  const tr = E.evaluateExpectation(t, { id: 't', name: 'PLC time', expect: 'timing', from: 'plc-b', failure: [], line: 0 });
-  assert.equal(tr.verdict, 'satisfied');
-  assert.match(tr.reason, /not established/);
-  const dep = E.evaluateExpectation(m, { id: 'd', name: 'x', expect: 'dependency', from: 'pc', failure: [], line: 0 });
-  assert.equal(dep.verdict, 'unsupported');
-  const ok = E.evaluateExpectation(m, { id: 'd2', name: 'x', expect: 'dependency', from: 'pc/api', failure: [], line: 0 });
-  assert.equal(ok.verdict, 'satisfied');
-});
-
-test('expectations: shared stop points group failures with one cause, keeping each result', () => {
-  const m = model(corp + '  - {id: ssh2, name: SSH from the PC, expect: available, from: pc, to: srv, service: tcp/22}\n  - {id: ssh3, name: SSH to the DNS server, expect: available, from: pc, to: dns, service: tcp/22}\n');
-  const run = E.evaluateExpectations(m);
-  const shared = E.sharedStops(run.results);
-  assert.equal(shared.length, 1);
-  assert.equal(shared[0].device, 'fw');
-  assert.deepEqual(shared[0].ids, ['ssh2', 'ssh3']);
-  assert.equal(run.results.filter((r) => r.verdict === 'violated').length >= 2, true);
-});
-
-test('expectations: references follow renames; the delete confirmation names them; undo and redo', () => {
+test('references follow renames; the delete confirmation names the failure domains', () => {
   const ED = load('editor/document.js');
   const d = ED.ModelDoc.fromText(corp, 'x.yaml', 'file').doc;
   const devIndex = d.findEntity('device', 'srv').index;
   d.renameEntity('device', devIndex, 'srv1');
   const m = d.result.model;
-  assert.equal(m.expectations.find((e) => e.id === 'no-ssh').to, 'srv1');
-  assert.equal(m.expectations.find((e) => e.id === 'https-open').to, 'srv1:eth0');
   assert.equal(m.devices.find((x) => x.id === 'pc').applications.find((a) => a.id === 'api').peer, 'srv1/api');
   // a failure domain's member follows a rename
   d.renameEntity('device', d.findEntity('device', 'fw').index, 'fw1');
   assert.deepEqual(d.result.model.failureDomains[0].members, ['fw1', 'sw']);
-  // an interface rename reaches "device:interface"
-  d.renameInterface(['devices', d.findEntity('device', 'srv1').index, 'interfaces', 0], 'ens0');
-  assert.equal(d.result.model.expectations.find((e) => e.id === 'https-open').to, 'srv1:ens0');
   // the analysis entries that name an object are listed before it is deleted
   const users = d.analysisUsers(d.references('device', 'fw1'));
   assert.deepEqual(users, ['failure domain rack-1']);
-  // a failure domain rename reaches the conditions
-  assert.equal(d.renameFailureDomain(0, 'rack-a'), 1);
-  assert.deepEqual(d.result.model.expectations.find((e) => e.id === 'api-rack').failure, ['rack-a']);
-  // add, undo, redo
-  const n = d.result.model.expectations.length;
-  d.addExpectation({ name: 'DNS works', expect: 'available', from: 'pc', to: 'dns/dns' });
-  assert.equal(d.result.model.expectations.length, n + 1);
-  assert.equal(d.result.model.expectations[n].id, 'dns-works');
+  // a failure domain is renamed and removed, each one undo step
+  d.renameFailureDomain(0, 'rack-a');
+  assert.equal(d.result.model.failureDomains[0].id, 'rack-a');
+  d.removeFailureDomain(0);
+  assert.deepEqual(d.result.model.failureDomains, []);
   d.undo();
-  assert.equal(d.result.model.expectations.length, n);
-  d.redo();
-  assert.equal(d.result.model.expectations[n].to, 'dns/dns');
-  d.removeExpectation(n);
-  assert.equal(d.result.model.expectations.length, n);
-});
-
-test('expectations: deterministic whatever the order of the file', () => {
-  const a = E.evaluateExpectations(model(corp)).results.map((r) => [r.id, r.verdict, r.reason]);
-  const pcBlock = corp.match(/  - id: pc\n[\s\S]*?(?=  - id: r1\n)/)[0];
-  const reordered = corp.replace(pcBlock, '').replace('links:\n', pcBlock + 'links:\n');
-  assert.notEqual(reordered.indexOf('  - id: pc'), corp.indexOf('  - id: pc'));
-  const b = E.evaluateExpectations(model(reordered)).results.map((r) => [r.id, r.verdict, r.reason]);
-  assert.deepEqual(b, a);
+  assert.equal(d.result.model.failureDomains[0].id, 'rack-a');
 });
 
 // ------------------------------------------------------------ focus and findings
@@ -670,7 +591,7 @@ test('findings: a problem line, a class, the consequence and the next step; find
 
 // ------------------------------------------------------------ freshness and exports
 
-test('a sentence that starts with an id keeps it as written: findings and saved expectations', () => {
+test('a sentence that starts with an id keeps it as written: findings and a check’s headline', () => {
   const { asSentence } = load('model/sentence.js');
   assert.deepEqual(['visitor:wlan0 has none', 'visitor has none', 'visitors have none', 'no route', ''].map((t) => asSentence(t, ['device:visitor', 'iface:visitor:wlan0'])), ['visitor:wlan0 has none', 'visitor has none', 'Visitors have none', 'No route', '']);
   const m = validate.loadModel(example('consistency-checks.yaml')).model;
@@ -683,9 +604,8 @@ test('a sentence that starts with an id keeps it as written: findings and saved 
   }
   assert.ok(starts > 50, String(starts));
   const campus = validate.loadModel(example('enterprise-campus.yaml')).model;
-  const reasons = E.evaluateExpectations(campus).results.map((r) => r.reason);
-  assert.equal(reasons.length, 4);
-  for (const r of reasons) assert.match(r, /^(visitor|laptop1):wlan0 takes its IPv4 address by DHCP/);
+  const c = C.checkCommunication(campus, { from: 'visitor', to: 'srv', service: 'tcp/22' });
+  assert.match(c.headline, /\bvisitor:wlan0 takes its IPv4 address by DHCP/);
 });
 
 test('freshness: moving a node or a comment keeps the fingerprint; an address change does not', () => {
@@ -698,7 +618,7 @@ test('freshness: moving a node or a comment keeps the fingerprint; an address ch
   assert.notEqual(FP.modelFingerprint(changed), FP.modelFingerprint(a));
 });
 
-test('exports: the trace text carries the context, the verdict and its layers, the version and the assumptions; the design checks CSV its context', () => {
+test('exports: the trace text carries the context, the verdict and its layers, the version and the assumptions', () => {
   const m = model(corp);
   const check = C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/22' });
   const text = UT.traceExportText({ title: m.title, version: '9.9.9', outdated: true }, { req: check.trace.request, check, trace: check.trace, back: null });
@@ -707,9 +627,4 @@ test('exports: the trace text carries the context, the verdict and its layers, t
   assert.match(text, /Policy: violated — Denied at fw/);
   assert.match(text, /Assumptions:\n  - Evaluates the configuration/);
   assert.match(text, /A model-based result: it does not prove the behaviour of a production network\.\n$/);
-  const run = E.evaluateExpectations(m);
-  const csv = UD.designCsv(m, run, false);
-  assert.match(csv.split('\r\n')[0], /^id,name,expect,from,to,service,failure,verdict,reason,context$/);
-  assert.match(csv, /,Configured model · Saved expectations\r\n/);
-  assert.match(UD.designText({ title: m.title, outdated: false }, m, run), /\[Satisfied\] PC uses the API \(api-ok\)/);
 });

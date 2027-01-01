@@ -42,6 +42,7 @@ import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
 import { ClientService, SERVER_SETTING, aaaProtocol, collectorAt, namedServers, offersNts, runsService, syslogRowFix, syslogText, targetFits } from './service-clients';
 import { virtualGateways } from './identity';
+import { managementServices } from './management-access';
 import { authRefusal, routingProtocol } from './routing';
 import { relationDevices } from '../model/types';
 import { relationProfile } from './relation-profile';
@@ -54,25 +55,14 @@ export function configured(d: Device): boolean {
 }
 
 const sd = (d: Device): SettingsDevice => ({ ...(d as unknown as SettingsDevice), interfaces: deviceInterfaces(d) as unknown as SettingsDevice['interfaces'] });
-/** The services the allowed networks limit: logins by management.allowed_networks, SNMP by snmp.allowed_networks. */
-const LOGIN_PORTS = [22, 23, 80, 443, 830];
-const SNMP_PORT = 161;
+/** NETCONF over SSH: a login like the others, with no setting of its own. */
+const NETCONF_PORT = 830;
 
 /** The spanning-tree settings of a port: on a member of an aggregate the aggregate holds them (the simulation reads its bridge port). */
 const STP_PORT_SETTINGS = ['l2.portfast', 'l2.bpdu_guard', 'l2.root_guard', 'l2.loop_guard', 'l2.stp_cost', 'l2.stp_port_priority'];
 
-/** The login services and SNMP a device states on, with the port each answers on (an SSH port it states moves SSH). */
-function servicesOn(eff: Map<string, { value: unknown }>): Array<{ label: string; ptype: 'TCP' | 'UDP'; port: number }> {
-  const on = (id: string) => { const v = eff.get(id); return !!v && v.value === true; };
-  const sshPort = eff.get('management.ssh_port');
-  const out: Array<{ label: string; ptype: 'TCP' | 'UDP'; port: number }> = [];
-  if (on('management.ssh')) out.push({ label: 'SSH', ptype: 'TCP', port: sshPort && typeof sshPort.value === 'number' ? sshPort.value : 22 });
-  if (on('management.telnet')) out.push({ label: 'Telnet', ptype: 'TCP', port: 23 });
-  if (on('management.http')) out.push({ label: 'HTTP', ptype: 'TCP', port: 80 });
-  if (on('management.https')) out.push({ label: 'HTTPS', ptype: 'TCP', port: 443 });
-  if (on('snmp.enabled')) out.push({ label: 'SNMP', ptype: 'UDP', port: SNMP_PORT });
-  return out;
-}
+/** The login services and SNMP a device states on, with the port each answers on. */
+const servicesOn = (model: Model, d: Device): Array<{ label: string; ptype: 'TCP' | 'UDP'; port: number }> => managementServices(model, d).filter((s) => s.state === 'on').map((s) => ({ label: s.label, ptype: s.proto === 'udp' ? 'UDP' : 'TCP', port: s.port }));
 
 const sm = (m: Model): SettingsModel => m as unknown as SettingsModel;
 
@@ -174,8 +164,8 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         };
         // logins are limited by management.allowed_networks, SNMP queries by snmp.allowed_networks (DEVICE-CONFIG.md)
         const limits = [
-          { ptype: 'TCP', ports: LOGIN_PORTS, by: limit('management.allowed_networks') },
-          { ptype: 'UDP', ports: [SNMP_PORT], by: limit('snmp.allowed_networks') },
+          { ptype: 'TCP', ports: managementServices(model, d).filter((s) => s.proto === 'tcp').map((s) => s.port).concat(NETCONF_PORT), by: limit('management.allowed_networks') },
+          { ptype: 'UDP', ports: managementServices(model, d).filter((s) => s.proto === 'udp').map((s) => s.port), by: limit('snmp.allowed_networks') },
         ];
         if (limits.every((l) => !l.by)) continue;
         const local = new Map(pol.filterGroups.filter((g) => g.kind === 'input' || g.kind === 'control-plane').map((g) => [g.name, g.kind as string]));
@@ -208,7 +198,7 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         const everywhere = (g: (typeof pol.filterGroups)[number]) => !g.bind.length || g.bind.some((b) => b.at === 'ANY' && b.dir !== 'out');
         const groups = pol.filterGroups.filter((g) => (g.kind === 'input' || g.kind === 'control-plane') && g.defaultAction === 'deny' && everywhere(g));
         if (!groups.length) continue;
-        const services = servicesOn(effectiveSettings(model as unknown as SettingsModel, sd(d)));
+        const services = servicesOn(model, d);
         for (const g of groups) {
           // a row that can't be decided as written may admit it: only a group whose every row is known to miss is reported
           const accepts = pol.rules.filter((r) => r.group === g.name && (r.action === 'ACCEPT' || r.action === 'ACCEPT_LOG'));

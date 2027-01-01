@@ -472,7 +472,7 @@ devices:
         - {id: news6, name: News over IPv6, profile: tcp_client, peer: news.example.net, port: 443, interval: 20s, ip_version: 6}
     interfaces:
       - {id: eth0, ipv4: dhcp, ipv6: slaac}
-  # fixed addresses, so that the expectations below can name it
+  # fixed addresses, so that Trace path can decide its paths
   - id: pc2
     type: endpoint
     kind: pc
@@ -547,62 +547,6 @@ links:
 # addresses are known at runtime only.
 relations:
   - {id: r-news, protocol: https, label: News, endpoints: [pc1, ext-news], direction: unidirectional}
-
-# One for each family: that one is satisfied says nothing about the other.
-# The addresses of pc1 and the screens are known at runtime only, so the
-# experiment checks those.
-expectations:
-  - {id: own-4, name: Staff reach the own website over IPv4, expect: available, from: pc2/intranet4}
-  - {id: own-6, name: Staff reach the own website over IPv6, expect: available, from: pc2/intranet6}
-  - {id: news-4, name: Staff reach the news over IPv4, expect: available, from: pc2, to: ext-news/web, family: 4}
-  - {id: news-6, name: Staff reach the news over IPv6, expect: available, from: pc2, to: ext-news/web, family: 6}
-  - {id: site-4, name: The website is reachable over IPv4, expect: available, from: visitor, to: 203.0.113.2, service: tcp/443}
-  - {id: site-6, name: The website is reachable over IPv6, expect: available, from: visitor, to: web/site, family: 6}
-  - {id: old-4, name: The old website works over IPv4, expect: available, from: pc2, to: ext-old/web, family: 4}
-  - id: ssh-4
-    name: No SSH from outside over IPv4
-    expect: blocked
-    from: visitor
-    to: 203.0.113.2
-    service: tcp/22
-    enforce: boundary
-    boundary: fw
-  - id: ssh-6
-    name: No SSH from outside over IPv6
-    expect: blocked
-    from: visitor
-    to: web
-    service: tcp/22
-    family: 6
-    enforce: boundary
-    boundary: fw
-  - id: pc-6
-    name: "Nobody outside opens a PC, though its IPv6 address is public"
-    expect: blocked
-    from: visitor
-    to: pc2
-    service: tcp/443
-    family: 6
-    enforce: boundary
-    boundary: fw
-  - id: server-pc-4
-    name: The server can't open a PC over IPv4
-    expect: blocked
-    from: web
-    to: pc2
-    service: tcp/443
-    family: 4
-    enforce: boundary
-    boundary: fw
-  - id: server-pc-6
-    name: The server can't open a PC over IPv6
-    expect: blocked
-    from: web
-    to: pc2
-    service: tcp/443
-    family: 6
-    enforce: boundary
-    boundary: fw
 
 # Who gets which address, and what works with it.
 experiments:

@@ -136,9 +136,12 @@ nested network, unallocated), and suggests only unallocated addresses.
   BGP session, MLAG's domain and an anycast gateway go into the device
   configuration. The simulation carries a VLAN over cables, not over VNIs, and
   each device of an anycast gateway answers with its own MAC address.
-* **Route targets join nothing.** A VRF's `rd`, `import` and `export` go into
-  the device configuration only: a VRF that imports another one's target
-  stays apart from it here, and is joined to it on the real device.
+* **Route targets join VRFs within a device only.** A VRF has the routes of the
+  VRFs of its device whose export target it imports. Between devices no VPN
+  routes are carried: where one would be a better route, the result is
+  undecided. Also undecided: whether a device answers on its own address in the
+  other VRF, and whether a router passes imported routes on to its routing
+  neighbours. Whether a platform needs redistribution for this isn't asked.
 * **One prefix per network.** A segment with an IPv4 and an IPv6 prefix is
   two networks (they may share a VLAN). A device without addresses (an
   unmanaged switch, an access point in bridge mode) is a member of no
@@ -512,8 +515,7 @@ what the advertisements it received told it (below).
   agreement of both ends, not by the packets' TTL.
 * **The source of a service** (`management.sources`, an AAA server's `interface`
   or `vrf`) is simulated for NTP, syslog and AAA requests. For SSH, HTTPS and SNMP
-  it is configuration only, and so is a `management.interface` that no such row
-  names.
+  it says where the device answers, not what it sends from.
 * **Static routes.** Routes resolve directly or recursively, never through a
   default route. A device of type access point, IDS/IPS or cloud, or
   without a type, can't have routes; a gateway is a static default route.
@@ -597,13 +599,17 @@ it.
   one tunnel destination of a WireGuard, OpenVPN or L2TP hub, or of an IPsec
   hub whose peers are behind one NAT. Trace path says that they share it; the
   simulation answers the one that sent last.
-* **GRE over WireGuard between the same ends, through a NAT:** Trace path calls
-  it reachable, but in the simulation it gets no answer.
 * **At most six tunnels of other devices are drawn around a tunnel.** A deeper
   one, and one whose `over` doesn't say which end is on which side, is drawn
   between its own devices.
-* **Two DHCP scopes may not overlap**, also not in separate networks behind NAT:
-  each needs its own private range.
+* **Addresses across sites.** DHCP ranges and static addresses are compared per
+  segment; a clash across a Layer 2 overlay (VXLAN, L2TP …) is a warning only. The Addressing view, the design report and the duplicate-address
+  warning still call one address used twice in one connected part of the model a
+  conflict, also behind different NATs. Two `networks:` entries with the same
+  prefix list the same members (membership is by address, not by site): a
+  warning and a "same prefix" overlap remain, and with different VLANs no VLAN
+  is derived. A PPPoE server's pool is still compared with every static address
+  of the model.
 * **A `remote_access` `pool` starts no client sessions:** model each client with
   its own tunnel interface.
 * **A router's or Layer 3 switch's policy filters what it routes**, not
@@ -632,7 +638,7 @@ it.
   decided by Trace path only when the question gives a **Source port** (the
   client otherwise picks it at run time); the simulation decides it per packet,
   from a port it picks itself (49152 and up), which a send can't be given. A
-  saved expectation, a demand, the communication matrix and a service's
+  demand, the communication matrix and a service's
   dependencies give none, so such a row stays undecided there. Trace path takes a
   source NAT to keep the port, which a real one often doesn't: behind a NAT that
   changes it, an answer decided by such a row doesn't hold; the simulation's gives another only while a
@@ -1079,7 +1085,7 @@ and device actions) from the user.
   change of a switch's VLANs or snooping needs the simulation started again
   (the model is locked meanwhile).
 * **Send test.** A series plays at the animation's pace; the source port is
-  always an ephemeral one; a directed broadcast must name a subnet of the
+  an ephemeral one unless you give one; a directed broadcast must name a subnet of the
   model; Stop ends a series but not the messages on their way. At most 50
   finished events are kept.
 
@@ -1113,7 +1119,7 @@ and device actions) from the user.
   convergence time, throughput or accuracy is measured. A state's moment is
   the evidence's own time where it has one (a boot's end, a lease's
   binding, a first datagram), else when it was read (every 0.1 s of
-  scenario time; a communication and the saved expectations every second).
+  scenario time; a communication every second).
   Not observed: membership learned by a snooping switch (a router's
   membership is), and a state held for a period (a window says only whether
   it was reached).
@@ -1159,18 +1165,17 @@ and device actions) from the user.
 **Not supported.** Real timing jitter, vendor-specific behaviour beyond the
 parameters, CPU limits, full TCP-stack fidelity.
 
-## Failure analysis, dependencies and expectations
+## Failure analysis and dependencies
 
-**Implemented.** In Analyze: **What breaks** for the devices and cables you
+**Implemented.** In Analyze: **What breaks** for the devices, cables and interconnects you
 turn off together, compared with the same configured architecture without
 them (paths lost, rerouted and kept, devices lost besides, static routes
-blackholed); **Weak spots**, the single-component failures (each cable,
-device and LAG alone) with the devices each one cuts off, the relations
-it takes down and the paths it ends between devices that stay up; **How long until it notices**, the failover time measured in
-the protocol simulation. In the design report: the weak spots, the stated
-capacity, and the saved requirements (availability, isolation,
-dependencies, timing) evaluated statically. Experiments observe the saved
-expectations over simulated time. The contextual focus shows an
+blackholed); **Weak spots**, the single failures (each cable, device, LAG
+and interconnect alone, and each failure domain as one loss) with the
+devices each one cuts off, the relations it takes down, the paths it ends
+between devices that stay up and the services those lose; **How long until it notices**, the failover time measured in
+the protocol simulation. In the design report: the weak spots and the
+stated capacity. The contextual focus shows an
 application's configured dependencies.
 
 **Simplifications.**
@@ -1183,15 +1188,16 @@ application's configured dependencies.
   does. A static route fails over to a floating route only when its own
   interface goes down; behind a switch a failed next hop *blackholes* it
   (still in use, its traffic lost), and What breaks lists such routes. The
-  weak spots fail each cable, device and LAG alone; combinations are the
-  switches you turn off, never enumerated. The measures are counted apart
-  and never added up: none is a business criticality. What breaks names the
-  services lost and the requirements no longer met for what you turned off;
-  the weak spots don't count them.
-  At most 300 requirements with 40 different failure conditions are evaluated
-  for it; the view says how many are left out. A device that is off or down itself is not
-  counted as one without a service.
-* **What breaks is a static comparison.** The devices and cables you turn
+  weak spots fail each cable, device, LAG and interconnect alone, and the
+  failure domains the model writes; other combinations are the switches you
+  turn off, never enumerated. The measures are counted apart
+  and never added up: none is a business criticality. What breaks and the
+  weak spots name the services lost by the same rule. A device that is off or
+  down itself is not counted as one without a service, and a weak spot doesn't
+  list the services of the devices it cuts off. A service is what a device's
+  settings, services and applications depend on: a relation that is only drawn
+  counts as a relation that is down.
+* **What breaks is a static comparison.** The devices, cables and interconnects you turn
   off are assumed unavailable together, on the configured model, and
   compared with the same architecture without them. It counts paths, the
   ordered pairs of addressed devices, each traced there and back: a path
@@ -1208,7 +1214,7 @@ application's configured dependencies.
   an assumption you make, not shared fate the model knows: objects drawn
   near each other, or in one group, are never assumed to share power, a
   duct or a rack: only a power line or a failure domain in the model says so.
-  A network, route, VLAN, interface, relation, interconnect or application is
+  A network, route, VLAN, interface, relation or application is
   not switched off on its own (turn off its device or cable; a relation goes
   off with a failure domain that lists it). What is off is never applied to a
   simulation snapshot (it would blend two states).
@@ -1249,7 +1255,7 @@ application's configured dependencies.
   a multicast demand sees it as `udp/5001`), and the texts say "not checked
   against rules". A demand's packets go one way and open the flow; whether
   something listens at the destination, or an answer comes back, is not part of
-  it: use an application, a test message or an expectation. A gateway's second
+  it: use an application, a test message or Trace path. A gateway's second
   leg is not part of a demand either: it arrives at the gateway. A row by the
   source port can't be decided for one, as the simulation's source port is made
   up.
@@ -1259,15 +1265,14 @@ application's configured dependencies.
   Security gateway or an IDS/IPS asks the servers its settings name by a
   management interface only). A DHCP server's loss stops new assignments; leases
   already given are taken to last.
-* **Failure domains are switches, not weak spots.** On / off turns a whole
-  domain of `failure_domains` off at once. The weak spots don't try
-  domains: they fail one component at a time.
 * **Contextual focus shows configured structure** (VLAN members, configured
   dependencies, a multicast group's configured senders and receivers, a
   timing domain's clocks); being shown together proves no path.
 
 **Not supported.** Probabilities, business importance, dependencies nobody
-wrote down, requirements about sessions or timing accuracy.
+wrote down, and design requirements kept with the model and checked against it:
+Trace path answers one question at a time, and an experiment observes what its
+steps name.
 
 ## Non-IP interconnects
 
@@ -1292,7 +1297,7 @@ with the simulation).
   series keeps its last 50 transfers in detail and counts all of them.
 * **Editing.** Interconnects, their endpoints and a System's transit
   groups have their controls in the Edit tab; an interconnect's `traffic:`
-  is written in YAML, and its references (initiator, source, recipients)
+  has its form there too, and its references (initiator, source, recipients)
   follow a renamed device or port and are reported when one is deleted.
 * **Text, not semantics.** Technology, version, protocol and connector are
   free text: nothing checks that a USB version matches on both ends, that
@@ -1311,11 +1316,13 @@ with the simulation).
   receiver ([Time and position by satellite](#time-and-position-by-satellite)).
   A failure is one of the connection only: no electrical fault (a shorted bus
   taking everything down) is inferred.
-* **Not in Analyze, with the same exceptions.** The path trace, what breaks,
-  the weak spots, the failover time, requirements and experiments cover the
-  IP side only. What breaks, the weak spots, the failover time and
-  experiments also follow power, and satellite time and position, over non-IP
-  interconnects; no other interconnect has an effect there.
+* **In Analyze, only what is lost.** On / off, What breaks and the weak spots say
+  which devices lose data, a signal or power over an interconnect. They do not
+  look for another way: data takes the one way the simulation takes, and is lost
+  when a part of it is off. At most 2000 connections are looked at; What breaks
+  says when some are left out, the weak spots don't. The path trace covers the IP
+  side only. The failover time and experiments follow power, and satellite time
+  and position, over interconnects, nothing else.
 
 ## Cable parts
 
@@ -1377,11 +1384,12 @@ report and the cable plan.
   goes off when none of its power lines leads to a supply that is on; one with
   a second supply stays on. A device without a power line in the model stays
   on whatever fails, and so does one that had no power to begin with. Power
-  over Ethernet is not followed (an access point keeps running when its switch
-  is off). No battery run time, load, capacity or fuse: a UPS is a supply that
+  over Ethernet is followed where the powered port says `poe_powered: true`;
+  without it an access point keeps running when its switch is off. No watts, PoE
+  classes or power budget, and a cable that flaps in the simulation doesn't
+  interrupt the power. No battery run time, load, capacity or fuse: a UPS is a supply that
   is on or off, and one with a power line of its own goes off with it. A power
-  line itself has no switch in Analyze, and is among the weak spots only where a
-  clock's reference or a position hangs on it; the simulation can fail it. *Powered by* shows the model, not a failure.
+  line has a switch in Analyze, and the simulation can fail it. *Powered by* shows the model, not a failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
   supplies, loads, inputs or outputs, and a way names at most 16
   pass-through devices; in a loop of PDUs the devices named are one way
@@ -1425,19 +1433,21 @@ helpers and the command palette.
   its peers. A VRF mismatch is reported only where both interfaces name a
   VRF.
 * **Device settings are mostly configuration only.** Of the 134 settings
-  the simulation uses the value of 17 (FORMAT.md's *Device settings* table
+  the simulation uses the value of 28 (FORMAT.md's *Device settings* table
   says which):
   directed broadcasts, proxy ARP, ICMP redirects and unreachables,
   gratuitous ARP sent and accepted, the spanning-tree mode, bridge priority
   (also per VLAN), PortFast, BPDU guard, root guard, a port's STP path
-  cost and priority, the number of ECMP paths, a port's admin state and MTU.
+  cost and priority, the number of ECMP paths, a port's admin state and MTU,
+  and who gets in to the management: SSH and its port, Telnet, HTTP, HTTPS, SNMP,
+  their VRF, interface, sources and allowed networks.
   The AAA, syslog and NTP servers they name (with a server's port, transport,
   NTS and source) also make the device their client in the simulation: it
   sends them requests and messages at a fixed interval, not for real events.
-  The others (management access, users and roles, SNMP, discovery, crypto, port
-  security, 802.1X, storm control …) are validated, compared and exported,
+  The others (users and roles, session limits and timeouts, NETCONF, SNMP
+  communities and traps, discovery, crypto, port security, 802.1X, storm control …) are validated, compared and exported,
   never simulated: no login is checked, no role's permissions are enforced, no
-  password rule, lockout or `allowed_networks` refuses anybody, and no SNMP
+  password rule or lockout refuses anybody, and no SNMP
   trap is sent. A secret reference is never resolved, and nobody checks that it
   exists. Custom settings and `x-<vendor>` passthrough are exported as
   written; passthrough is not validated.
@@ -1460,7 +1470,7 @@ helpers and the command palette.
   is unique in the model only).
 * **Connecting in the diagram** creates two-endpoint links and relations;
   more endpoints, an underlay or attributes are added in the Edit tab.
-* **Device types are a fixed list** of 27, 12 of them equipment
+* **Device types are a fixed list** of 35, 13 of them equipment
   ([FORMAT.md](FORMAT.md#device-types)); a kind and a role say more.
 * **Alphabetical means natural order** (`eth2` before `eth10`), not
   locale-aware.
@@ -1469,7 +1479,7 @@ helpers and the command palette.
 rulesets as CSV, XLSX or XLSM. Out: YAML, PNG, SVG, draw.io; the design report
 and the cable and port plan as HTML or PDF; a model comparison as HTML or CSV;
 a device's configuration as YAML; its rulesets as XLSX or CSV; and CSV for the
-tables of Addressing, Single points of failure, the design checks and the
+tables of Addressing, Single points of failure and the
 cable and port lists. Neither are page layouts other than the
 documents' own print styles and the PDF's A4 pages (no Letter), or multi-user
 editing. A CSV text cell that
@@ -1514,14 +1524,16 @@ file leaves out (`not_represented`).
 
 **Implemented.** *Compare with model…* and `npm run diff` compare the open
 model with a NetAtlas file: what was edited, and what that does to service
-dependencies, to each device's configuration export and to the findings.
+dependencies, to the weak spots, to each device's configuration export and to
+the findings.
 
 **Simplifications.**
 
 * **Static, and only these questions.** Nothing is simulated or traced beyond
   the dependencies the model configures (applications, MQTT, DNS, DHCP, time
-  sources, syslog, AAA). A path no service uses, the failure analysis,
-  capacity and the saved requirements are not compared.
+  sources, syslog, AAA). Of the failure analysis the weak spots are
+  compared: which appear and which disappear, not what an unchanged one takes
+  down. A path no service uses and capacity are not compared.
 * **By id.** An object with another id is removed and added; "probably renamed"
   is said only when nothing else changed and no other object fits. Relations
   or devices that were split or merged are not recognized.
@@ -1597,7 +1609,7 @@ dependencies, to each device's configuration export and to the findings.
   back into the model, and the file holds no YAML. It holds what the two
   diagrams draw of the complete model with its stored layout, and a page
   per saved view as opening it draws it (not the window's filters, focus
-  or simulation, not analyses, simulations, demands, expectations or
+  or simulation, not analyses, simulations, demands or
   experiments). A saved view's zoom is not kept: draw.io shows the whole
   page. A view that shows no device gets no page, and one whose focus can't
   be shown is drawn without it; the export's message names both. The
@@ -1627,7 +1639,7 @@ dependencies, to each device's configuration export and to the findings.
   configuration-derived expectation, and a value the model leaves out shows
   as "—". Left out of the report: the protocol simulation and its results,
   simulation parameters, diagram positions, saved experiments' runs, the
-  services and requirements each single point of failure breaks (What breaks
+  services each single point of failure breaks (What breaks
   names them for what you turn off), relation attributes, service secrets and Wi-Fi
   passphrases. A saved view's zoom is not kept; its focus note is its
   caption. Diagrams are embedded as SVG pictures (no links inside them;

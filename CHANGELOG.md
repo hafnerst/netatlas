@@ -18,16 +18,45 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   and what it supplies goes with it; one with a second supply stays on. What
   breaks, the weak spots, the failover time and the simulation use the same
   rule. In the simulation the devices boot again when the power is back.
-* **What breaks names services and requirements.** Below the counted paths, one
-  line for each kind of service that is lost ("Name resolution lost for 3
-  devices") and one for each saved requirement that is no longer met, with its
-  reason.
+* **What breaks names the services lost.** Below the counted paths, one line for
+  each kind of service that is lost ("Name resolution lost for 3 devices").
 * **Failure domains have a switch.** On / off lists the model's failure domains
   (a rack, a room, shared power) at the top; one switch turns all members of a
   domain off or on.
+* **Weak spots name the services they take away** ("Name resolution lost for 3
+  devices"), in Analyze and in the design report. A device whose loss only takes
+  the last provider of a service away is listed now. Each failure domain is
+  tried as one loss: two name servers in one rack are a weak spot when the rack
+  is a domain.
+* **Compare with model** and `npm run diff` list the weak spots that appear or
+  disappear, with what the loss of each takes down. The window counts them
+  while the rest can be read.
 * Trace path takes an optional source port (TCP and UDP): a rule by source port
   is then decided, on the way there and back, also through a source NAT and a
   port forward.
+* **Power over Ethernet.** `poe_powered: true` on a port says that the device takes
+  its power from the cable. It goes off with the switch, the cable or the
+  supplying port, in What breaks, the weak spots, the failover time and the
+  simulation; with a second supply it stays on. The check `poe-no-supply` names a
+  port whose cable leads to no supply. Three examples use it.
+* **Route targets join VRFs.** A VRF has the routes of the VRFs of its device whose
+  export target it imports, in Trace path, the checks and the simulation. Where
+  only another device exports the target, the answer is "not decided".
+* **Interconnects have a switch in Analyze.** On / off turns a data, signal or power
+  line off like a cable: in the list (chip **Non-IP**), by a click, `Space` or the
+  right-click menu, which now also offers **Turn off** for devices and cables. What
+  breaks names the devices that no longer get their data or signal. Every
+  interconnect is tried among the weak spots, so a model with interconnects lists
+  more of them.
+* The Edit form of an interconnect has its illustrative data (`traffic`): every key,
+  with problems at the field.
+* **Management access is checked.** Trace path and the simulation answer SSH,
+  Telnet, HTTP, HTTPS and SNMP as the device's settings say: on or off, on the
+  stated SSH port, VRF and interface, and only from `allowed_networks`. A service
+  that nothing is said about is "not stated", no longer "nothing listens", unless
+  a relation or a monitoring server uses it.
+* **Send network packets** has an optional source port (TCP and UDP), and Trace
+  path hands its source port over.
 * Rule import: **Use the row order of the file** takes the file's order with
   the ticked rows; the review shows which rules move and which pairs may then
   decide the same traffic differently.
@@ -56,11 +85,34 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
   4500, no longer ESP.
 
+* **Results change for questions about management ports** and for models that
+  state these settings, see *Management access is checked*.
+* **Two sites may use the same private DHCP range.** DHCP ranges, reservations and
+  static addresses are compared only where they can meet: in a segment the scope
+  serves, relays included. When the segment can't be told, or a VXLAN or another
+  Layer 2 overlay stretches it, it is a warning instead of an error. The duplicate-address warning no longer fires between
+  parts of the model that nothing connects.
+
+### Removed
+
+* **Saved requirements** (`expectations:`). Their screen went in 0.1.11, and they
+  could only be written by hand. The key is an error now that says to delete
+  it, the design report's section is **Findings**, and an experiment no longer
+  observes them. Trace path answers the same questions.
+
 ### Fixed
 
+* A site without a DHCP server counted as served when a server at another, separate
+  site had the address its relay names.
 * The simulation sent the IKE messages of a tunnel interface without an address
   of its own to the peer's inside address. They go to the tunnel's
   `destination` now.
+* Trace path called GRE or IP-in-IP inside WireGuard, OpenVPN or L2TP reachable
+  when it was sent to the public address of a NAT. Only the outermost packets are
+  translated: the tunnel does not come up, and the remedy names the address to
+  write.
+* The check of rules that admit logins from outside the allowed networks looked
+  at port 22 also where `management.ssh_port` names another.
 * Zoomed out below 60 %, the titles of groups (locations, racks, sites) are
   enlarged like the names of the boxes. They kept their size before and were
   too small to read, 3 to 7 pixels in the built-in examples at Fit.
@@ -1269,7 +1321,7 @@ The failover time is the simulation's, measured with the model's timers, not
 a real network's; a path a ping cannot probe (for example through a firewall
 that drops ICMP) is shown as not measured. Analyze, the failover time and
 the weak spots cover the IP side only. See
-[docs/LIMITATIONS.md](docs/LIMITATIONS.md#failure-analysis-dependencies-and-expectations).
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md#failure-analysis-and-dependencies).
 
 ## [0.1.10] - 2026-12-18
 

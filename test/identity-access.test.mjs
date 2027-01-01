@@ -94,7 +94,10 @@ test('users: a full name that looks like it holds a secret is not exported, and 
 test('the new settings are exported and nobody has to state them: no coverage, no not_stated, no finding', () => {
   const optional = K.SETTINGS.filter((s) => ['users.password_history', 'users.password_max_age', 'users.password_min_changed', 'users.lockout_window', 'management.enable_secret_form', 'management.ssh_password_login', 'management.ssh_port', 'management.sources', 'aaa.authorization', 'aaa.fail_through', 'aaa.console_order', 'aaa.dynamic_authorization', 'snmp.views', 'l2.port_auth_clients', 'l2.port_auth_reauth', 'l2.port_auth_fail_vlan', 'l2.port_auth_critical_vlan'].includes(s.id));
   assert.equal(optional.length, 17);
-  assert.ok(optional.every((s) => s.optional && s.simulated === 'no'));
+  assert.ok(optional.every((s) => s.optional));
+  // (where a device answers SSH is simulated, by management-access.ts; nothing else of them is)
+  assert.deepEqual(optional.filter((s) => s.simulated !== 'no').map((s) => s.id).sort(), ['management.sources', 'management.ssh_port'].filter((id) => optional.some((s) => s.id === id)));
+  assert.ok(optional.some((s) => s.id === 'management.ssh_port'));
   const m = model(DEV({ settings: 'management: {ssh: true}, aaa: {enabled: true}' }));
   const open = JSON.stringify(exported(m).not_stated);
   for (const s of optional) assert.ok(!open.includes(`"${s.id.split('.')[1]}"`), s.id);

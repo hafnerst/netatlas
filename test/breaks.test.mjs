@@ -1,4 +1,4 @@
-// Under What breaks: the services and requirements a failure breaks (analysis/breaks.ts), and failure domains as one switch
+// Under What breaks: the services a failure breaks (analysis/breaks.ts), and failure domains as one switch
 // (analysis/onoff.ts `domainSwitches`). Both use the rules of the what-if, which this compares with.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ const files = readdirSync(new URL('../examples/', import.meta.url)).filter((f) =
 const example = (f) => validate.loadModel(readFileSync(new URL('../examples/' + f, import.meta.url), 'utf8')).model;
 const breaks = (m, refs) => {
   const i = O.onOffImpact(m, refs);
-  return B.serviceBreaks(m, i.off, i.result);
+  return B.serviceBreaks(m, i.result);
 };
 
 const NET = `netatlas: 1
@@ -44,26 +44,18 @@ links:
   - {id: l4, a: "sw:p4", b: "ns2:e"}
 failure_domains:
   - {id: rack, label: Rack A, kind: rack, members: [ns, l3]}
-expectations:
-  - {id: a-ns, name: a reaches the name server, expect: available, from: a, to: ns}
-  - {id: a-b, name: a reaches b, expect: available, from: a, to: b}
 `;
 
-test('a name server off: who has no other loses the service, a requirement about it is no longer met', () => {
+test('a name server off: who has no other loses the service', () => {
   const m = model(NET);
   const r = breaks(m, ['device:ns']);
   assert.deepEqual(r.services.map((s) => [B.serviceBreakText(s), s.devices]), [['Name resolution lost for 1 device', ['a']]]);
-  assert.deepEqual(r.requirements.map((x) => [x.id, x.isolation]), [['a-ns', false]]);
-  // the requirement whose own source is off comes last
-  assert.deepEqual(breaks(m, ['device:a', 'device:ns']).requirements.map((x) => x.sourceDown), [true, true]);
-  const swapped = model(NET.replace('{id: a-b,', '{id: b-ns, name: b reaches the name server, expect: available, from: b, to: ns}\n  - {id: a-b,'));
-  assert.deepEqual(breaks(swapped, ['device:a', 'device:ns']).requirements.map((x) => [x.id, x.sourceDown]), [['b-ns', false], ['a-b', true], ['a-ns', true]]);
   // a device that is off itself is not "without a service"
   assert.deepEqual(breaks(m, ['device:ns', 'device:a']).services, []);
-  assert.deepEqual(breaks(m, ['device:ns2']), { services: [], requirements: [], undecided: [], notEvaluated: 0, stated: r.stated });
+  assert.deepEqual(breaks(m, ['device:ns2']), { services: [], undecided: [], stated: r.stated });
 });
 
-test('the lines say what the what-if finds, for every device of every example with services or requirements', () => {
+test('the lines say what the what-if finds, for every device of every example with services', () => {
   let compared = 0;
   let lost = 0;
   for (const f of files) {
@@ -76,7 +68,6 @@ test('the lines say what the what-if finds, for every device of every example wi
       const want = new Set(w.deps.filter((x) => x.change === 'unavailable').map((x) => `${x.dep.kind} ${x.dep.consumer}`));
       const got = r.services.filter((s) => s.state === 'lost').flatMap((s) => s.devices.map((c) => `${s.kind} ${c}`));
       assert.deepEqual(got.sort(), Array.from(want).sort(), `${f}: ${d}`);
-      assert.deepEqual(r.requirements.map((x) => x.id).sort(), w.expectations.filter((x) => x.change === 'availability-lost' || x.change === 'isolation-violated').map((x) => x.after.id).sort(), `${f}: ${d}`);
       compared++;
       lost += got.length;
     }
@@ -106,15 +97,4 @@ test('a relation of a domain goes off with it, in the impact and in the measurem
   const i = O.onOffImpact(m, d.refs);
   assert.equal(i.result.relations.get('up'), 'down');
   assert.deepEqual(FT.failoverTimeline(m, i.off, { settleMs: 5000, horizonMs: 5000, maxPairs: 1 }).off, d.refs);
-});
-
-test('many requirements with a failure condition each: a bounded number is evaluated, the rest is counted', () => {
-  const ids = [...Array(200).keys()];
-  const extra = ids.map((i) => `  - {id: n${i}, type: server, interfaces: [{id: e, ip: 10.0.1.${i + 1}/24}]}`).join('\n');
-  const exp = ids.map((i) => `  - {id: r${i}, name: requirement ${i}, expect: available, from: a, to: b, failure: [n${i}]}`).join('\n');
-  const m = model(NET.replace('links:', `${extra}\nlinks:`) + exp + '\n');
-  const r = breaks(m, ['device:b']);
-  assert.equal(r.notEvaluated, 202 - 41, 'the two without a condition share one of the 40');
-  assert.equal(r.requirements.length, 41 - 1, 'a-b and 39 of the others');
-  assert.equal(r.stated, 202 + breaks(model(NET), ['device:b']).stated - 2);
 });

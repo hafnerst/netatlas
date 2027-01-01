@@ -48,7 +48,6 @@ networks: [...]
 relations: [...]
 demands: [...]         # optional: traffic demands (traced; never change the network)
 failure_domains: [...] # optional: components assumed to fail together (saved outage sets)
-expectations: [...]    # optional: saved design requirements (read by the design report and by Experiments' observations)
 experiments: [...]     # optional: saved, repeatable simulation experiments (Simulate → Experiments)
 views: [...]           # optional: saved views (display state: diagram, focus, filters, zoom)
 config_profiles: [...] # optional: device settings to share between devices
@@ -62,7 +61,10 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 ### Changes since 0.1.16
 
-No key is new or removed: a file valid for 0.1.16 stays valid. Some results
+`expectations` (saved design requirements) is gone: delete the section. New and
+optional: `poe_powered` on an [interface](#interfaces), which 0.1.16 reports as
+unknown, and the [consistency check](#consistency-checks) `poe-no-supply`.
+Nothing else has to change in a file that is valid for 0.1.16. Some results
 change, because more of what a file already says is evaluated:
 
 * A device whose [power lines](#signal-and-power-class) all lose their supply
@@ -366,6 +368,7 @@ loads one file per row.
 |---|---|---|---|
 | top level | `scenarios` | 0.1.3 | delete it: the protocol simulation replaced the scenarios |
 | top level | `risk_groups` | 0.1.3 | delete it; shared failures are [`failure_domains`](#failure_domains-shared-failure-domains) |
+| top level | `expectations` | 0.1.17 | delete it: saved requirements are gone; Trace path answers such a question |
 | a device | `asn` | 0.1.3 | the AS number is BGP's parameter: `protocols: {bgp: {asn: …}}` |
 | a device's `type` | `separation_gateway` | 0.1.3 | `security_gateway` |
 | an interface | `dhcp` | 0.1.4 | `ipv4: dhcp` (`dhcp: false` is deleted) |
@@ -408,7 +411,6 @@ without them means what it meant:
   `redistribute`, `import` and `export` ([Routing policy](#routing-policy))
   and a device's ACL / firewall policy and rulesets ([Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules));
 * the top-level sections [`failure_domains`](#failure_domains-shared-failure-domains),
-  [`expectations`](#expectations-saved-design-requirements),
   [`experiments`](#experiments-saved-repeatable-experiments),
   [`views`](#views-saved-views) and
   [`interconnects`](#interconnects-non-ip-physical-connections), with
@@ -2092,6 +2094,7 @@ devices:
 | `mtu` | the interface's MTU in bytes, a whole number from 68 to 65535: the largest IP packet it sends, and receives from its cable. Omitted: not modelled (no MTU is assumed, so nothing is compared; the simulation sends with its default MTU). On a tunnel interface: the largest inner packet it takes (omitted: what its underlay leaves room for). Read by the [consistency checks](#consistency-checks) `link-mtu-mismatch` and `tunnel-mtu`, the path MTU and the simulation. |
 | `multicast` | the groups the device joins on the interface and the streams it sends from it, for the protocol simulation. See [Multicast](#multicast). |
 | `voice_vlan` | a switch's physical port: the VLAN its phone tags, another one than the port's access VLAN. Configuration only: the simulation carries it only when it is one of the port's `vlans` too. |
+| `poe_powered` | on a physical port: `true`, the device takes its power from this cable. See [Power over Ethernet](#power-over-ethernet-poe_powered). |
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
 | `side` | Physical view: the edge of its device's box its port sits on, `top`, `bottom`, `left` or `right`. It wins over the device's `port_sides`. On an aggregate: the edge of its member ports (a member's own `side` wins). Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `logical_side` | Logical view: the side of its device's box (`left` or `right`) of the port beside its row. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
@@ -2361,10 +2364,38 @@ vrfs:
 | `rd` | the route distinguisher, `<asn>:<number>` or `<IPv4 address>:<number>`; two VRFs of a device with the same one are an error |
 | `import`, `export` | the route targets, lists in the same form (at most 32); `[]` says: none |
 
-All of it is configuration only. A missing `rd` is worked out by the
+The `rd` is configuration only. A missing one is worked out by the
 [export](DEVICE-CONFIG.md); a missing target is listed as not stated, because
-a made-up one could join two tenants. With a `vni` both follow from it. Importing another VRF's target joins
-them on the real device: the analysis and the simulation keep them apart.
+a made-up one could join two tenants. With a `vni` both follow from it.
+
+**Route targets join VRFs of one device.** A VRF that imports a target another
+VRF of the device exports (written, or following from the `vni`) has that VRF's
+routes, in Trace path, in what breaks and in the simulation:
+
+* **What is exported**: the VRF's own routes — connected networks, static routes
+  (a default and a blackhole route too) and routes learned by a routing protocol or
+  with an address — IPv4 and IPv6, without link-local networks. An
+  imported route is never exported again: with *green → blue → red*, red doesn't
+  have green's. Whether a platform needs a `redistribute` for that is not asked.
+* **One way is one way.** If only red imports blue's target, traffic from red
+  reaches blue and no answer comes back, unless blue has another route there.
+* **Which route is used**: the longest prefix, as always. For one prefix an
+  imported route has distance 20: the VRF's own connected and static routes
+  win, an OSPF route loses; at equal distance its own route wins. Of two
+  VRFs that export one prefix, the better route (distance, then metric) is used, then the
+  first VRF's by name.
+* **The next hop** is found in the VRF the route comes from; the traffic leaves
+  by that VRF's interface. Rules between the two interfaces and NAT decide it as
+  any other traffic. When the route is withdrawn there, it is gone here.
+* **The device's own addresses** in the other VRF: platforms answer
+  differently, so Trace path leaves it undecided, and the simulation drops the
+  packet and says so.
+
+**Between devices** no VPN route is carried. Where a target says the real network
+has a better route (another device exports it, or a router that imported one could pass
+it on to a neighbour of its routing protocol), Trace path and the checks
+of a communication say *not decided* with that reason, and the simulation uses
+the routes it has.
 
 ### VXLAN fabric (`vtep_source`, `vni`, `anycast`)
 
@@ -3243,12 +3274,28 @@ unless written; the Edit tab's *Services* have a switch for each.
 **DHCP scopes.** Each scope needs its `network`, `range`, `gateway` and
 `dns`; a missing one is an error, as is a DHCP server without a scope.
 The range lies inside the network and is written `start-end`; it may not
-contain the gateway or an address configured statically in the model. The
+contain the gateway or an address configured statically on a segment the
+scope serves (below). The
 gateway must be in the network; the lease time is a duration (`8h`,
 `1d`, a bare number is in seconds). An exclusion must lie in the range; a
 reservation needs a MAC address and an address inside the network that
-isn't configured statically, and two reservations may not share either. Two scopes of
-the model may not overlap.
+isn't configured statically there, and two reservations may not share
+either.
+
+**Where addresses meet.** A scope serves the segments (broadcast domains)
+where its server has an address of the scope's network, and those where a
+router relays to the server (`dhcp_relay`). Static addresses and other
+scopes' ranges are compared there only, so two sites may use the same
+private range, each with its own server. Two scopes of one server, or of
+one `networks:` entry, may never overlap. When the segment can't be told
+(a server or a static address without a cable, a port that names no VLAN,
+a relay address that several servers have, segments that both reach an end
+of a VXLAN, EVPN, VPLS, Geneve, OTV, L2TP, pseudowire or `gretap`
+relation, which may carry them to each other) it is a warning, not an error,
+unless the model draws the two apart: no cable, relation or host leads
+from one to the other. The warning about one address on two interfaces
+follows the same reasoning: none between such separate parts, and none for
+two segments in different VRFs or of link-local addresses.
 
 **DNS zones.** A zone's `name` is a domain. Its A and AAAA records come
 from the model: every DNS name (`dns_names`) inside the zone gives one
@@ -3723,6 +3770,22 @@ devices:
   analysis and in the simulation. `management.interface` alone does not: the
   routes decide (but see the management interfaces of an IDS/IPS and a Security
   gateway).
+* **Management access** is decided the same way in Trace path and in the
+  simulation, for SSH (on its `ssh_port`), Telnet, HTTP, HTTPS and SNMP:
+
+  | The settings say | A request to the port |
+  |---|---|
+  | the service is on | is answered |
+  | the service is off | is refused, also when a relation uses the port |
+  | nothing about the service | undecided: the device's own default decides. A relation the device serves on that port, or a monitoring server that lists the device, says that it is used, and it is answered. The simulation takes what stays undecided as closed and says why |
+  | `allowed_networks` | is refused when its source, as it arrives after NAT, is in none of them. They limit both families: a list of IPv4 networks refuses every IPv6 source. In the simulation a login gets a reset, an SNMP query no answer |
+  | a VRF for the service | is refused at an address in another VRF |
+  | an interface for the service | is undecided at another interface's address, unless a relation uses the port |
+
+  An IDS/IPS and a Security gateway answer at their management interfaces only.
+  The device's `input` or `control-plane` rules come first and are a condition of
+  their own. Where another service of the device listens on the port, that
+  service answers. No login, user or community is checked.
 * **Trap receivers** are hosts, or rows `{host, version, user}`; a list of plain
   hosts stays one. The `user` is one of `snmp.v3_users`, a v3 user's `view` one
   of `snmp.views`: a name that is not there is an error.
@@ -3758,18 +3821,18 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `system.location` | device | every class | text (line) | Where the device is (also SNMP sysLocation) | `Building A, rack 3` | configuration only |
 | `management.banner_pre_login` | device | every class | banner | The text shown before a user logs in (a legal notice) | `"Authorized access only."` | configuration only |
 | `management.banner_post_login` | device | every class | banner | The text shown after a user has logged in (message of the day) | `"Changes need a ticket."` | configuration only |
-| `management.ssh` | device | every class | bool | Whether the device accepts SSH logins | `true` | configuration only |
+| `management.ssh` | device | every class | bool | Whether the device accepts SSH logins | `true` | yes |
 | `management.ssh_version` | device | every class | 2 / 1-2 | The SSH protocol versions it accepts (2 only, or 1 and 2) | `"2"` | configuration only |
 | `management.ssh_timeout` | device | every class | 1–3600 s | How long an SSH login may take before the device drops it (seconds) | `60` | configuration only |
 | `management.ssh_password_login` | device | every class | bool | Whether SSH accepts passwords (off: SSH keys only) | `false` | configuration only |
-| `management.ssh_port` | device | every class | 1–65535 | The TCP port SSH answers on (not stated: 22) | `22` | configuration only |
-| `management.telnet` | device | every class | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | configuration only |
-| `management.http` | device | every class | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | configuration only |
-| `management.https` | device | every class | bool | Whether its web interface answers on HTTPS | `true` | configuration only |
-| `management.vrf` | device | every class | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | configuration only |
-| `management.interface` | device | every class | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | configuration only |
-| `management.sources` | device | every class | rows: service, interface, vrf | The services that use another interface or VRF than the management interface and VRF | `[{service: syslog, interface: Loopback0}]` | configuration only |
-| `management.allowed_networks` | device | every class | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | configuration only |
+| `management.ssh_port` | device | every class | 1–65535 | The TCP port SSH answers on (not stated: 22) | `22` | yes |
+| `management.telnet` | device | every class | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | yes |
+| `management.http` | device | every class | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | yes |
+| `management.https` | device | every class | bool | Whether its web interface answers on HTTPS | `true` | yes |
+| `management.vrf` | device | every class | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | yes |
+| `management.interface` | device | every class | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | yes |
+| `management.sources` | device | every class | rows: service, interface, vrf | The services that use another interface or VRF than the management interface and VRF | `[{service: syslog, interface: Loopback0}]` | yes |
+| `management.allowed_networks` | device | every class | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | yes |
 | `management.console_timeout` | device | every class | 0–1440 min | Idle minutes before a console session is closed (0: never) | `10` | configuration only |
 | `management.vty_timeout` | device | every class | 0–1440 min | Idle minutes before an SSH or Telnet session is closed (0: never) | `10` | configuration only |
 | `management.session_limit` | device | every class | 1–64 | The most management sessions at the same time | `4` | configuration only |
@@ -3817,12 +3880,12 @@ set (`10.0.99.5/24`) is a warning; it counts and exports as its network, each ne
 | `logging.sflow_sample_rate` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 256–16777216 | One packet in this many is sampled | `16384` | configuration only |
 | `logging.sflow_interval` | device | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 1–3600 s | How often it sends the counters of its ports (seconds) | `20` | configuration only |
 | `logging.sflow_port` | interface | Layer 2 switch, Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether the port’s traffic is sampled (not stated: as the device) | `false` | configuration only |
-| `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | configuration only |
+| `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | yes |
 | `snmp.version` | device | every class | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
 | `snmp.communities` | device | every class | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
 | `snmp.v3_users` | device | every class | rows: name, auth, auth_key (secret), priv, priv_key (secret), access, view | The v3 users, their authentication and privacy, with their keys as references | `[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]` | configuration only |
 | `snmp.views` | device | every class | rows: name, oid, mode | The parts of the SNMP tree a v3 user can be limited to; a view may have several rows | `[{name: interfaces, oid: 1.3.6.1.2.1.2, mode: include}]` | configuration only |
-| `snmp.allowed_networks` | device | every class | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | configuration only |
+| `snmp.allowed_networks` | device | every class | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | yes |
 | `snmp.trap_receivers` | device | every class | hosts, or rows: host, version, user | Where it sends its SNMP traps, each a host or a row | `[10.0.99.30, {host: 10.0.99.31, version: v3, user: monitor}]` | configuration only |
 | `discovery.lldp` | interface | every class | bool | Whether the port sends and receives LLDP (written on the device: every port’s) | `true` | configuration only |
 | `discovery.cdp` | interface | every class | bool | Whether the port sends and receives CDP (written on the device: every port’s) | `false` | configuration only |
@@ -4282,7 +4345,15 @@ An interconnect carries data unless its `class` says otherwise:
 * **A device goes off with its power.** In What breaks, the weak spots and
   the simulation, a device whose power lines all lost their supply is off,
   and what it supplies goes with it. A device with another supply left, or
-  with no power line in the model, stays on.
+  with no power line in the model, stays on. A port powered over Ethernet
+  is one more power line ([below](#power-over-ethernet-poe_powered)).
+* **Every interconnect has a switch** in Analyze → On / off, and is a
+  candidate of the weak spots. A power line that is off takes its supply
+  from the devices it feeds. A data or signal line that is off, or a device
+  that passes them on, takes its data and signals along: What breaks names
+  the devices that no longer get them. Data counts as lost where
+  [illustrative data](#illustrative-data-on-interconnects) would no longer
+  arrive; a signal stays while another output still drives it.
 * Signals and power never carry illustrative data, and the data rules (no
   data can move, controller and target) apply to data only. Nothing
   electrical is checked: voltages, currents, impedance, polarity.
@@ -4291,6 +4362,38 @@ An interconnect carries data unless its `class` says otherwise:
   connection boxes that pass power on with `opaque_transit`) and what it
   supplies, and a device's signal inputs and outputs. A loop of transit
   devices ends where it starts.
+
+### Power over Ethernet (`poe_powered`)
+
+An access point, a phone or a camera that gets its power from its switch says
+so on its own port:
+
+```yaml
+devices:
+  - id: ap-1
+    type: ap
+    interfaces:
+      - {id: eth0, ip: 10.20.0.10/24, poe_powered: true}
+links:
+  - {id: l-ap, a: "sw:p8", b: "ap-1:eth0"}
+```
+
+* **The supply** is what the cable leads to, through patch panels and passive
+  TAPs: a device that passes traffic on (a switch, a router, a firewall, an
+  access point), or a powered device in the line (a repeater or a media
+  converter: an injector). It isn't written. A switch may be powered so and
+  supply others in turn.
+* **It counts as a power line.** In What breaks, the weak spots and the
+  simulation the device goes off with the switch, with a cable on the way, and
+  with the supplying port when that is shut down. With another supply, a power
+  line or a second powered port, it stays on.
+* **No supply** is there when the cable is fibre, wireless or has a media
+  converter among its `parts`, or when the other end is a host, is powered by
+  the cable itself or has `admin_state: down`. The check `poe-no-supply` names
+  the reason, and the device counts as one whose power the model doesn't know:
+  it stays on.
+* It is an error on a patch panel, a passive TAP, a cloud, a VM and a container. Watts,
+  PoE classes and a switch's power budget aren't modelled.
 
 ### Transit through a device (`opaque_transit`)
 
@@ -4370,8 +4473,12 @@ transfers or until the simulation ends):
 | `count` | | Transfers in all; empty: until the simulation ends. |
 | `size` | | Illustrative size in bytes, shown only (0–65536; empty: 64). |
 
+In the editor: the interconnect's **Illustrative data**, with a field for
+every key.
+
 The same rules apply as to Send illustrative data, checked when each
-transfer is sent (a transfer the rules refuse says why in the log). Its
+transfer is sent (a transfer the rules refuse says why in the log, and the
+editor says it under the recipient). Its
 dots are the background's and are drawn every time (the setup's list
 shows or hides them as **Non-IP data**), never summarized as the steady
 state and never waited for: they cause nothing on the IP side.
@@ -4577,6 +4684,13 @@ own family, and the simulation sends each header between its ends. A
 relation whose endpoints name no interface (or a tunnel interface) rides the
 tunnel's own ends.
 
+Each tunnel in a stack sends its own packets to its own `destination`. A NAT on the
+way translates only the outermost ones: GRE or IP-in-IP inside WireGuard, OpenVPN or
+L2TP arrives with the addresses it was sent with. So the far end writes an address
+the end behind the NAT itself has as the inner tunnel's destination, not the NAT's
+public one; else the tunnel does not come up, and Trace path says so. GRE between
+the ends of the IPsec that carries it follows the IPsec's addresses.
+
 #### A tunnel that other devices end
 
 GRE between two routers can go through the IPsec tunnel of the VPN gateways in
@@ -4770,9 +4884,9 @@ Optional. Components that fail together: a rack, a room or site, shared
 power, a shared conduit, a shared provider. Membership is explicit: a
 group of the diagram is never a failure domain by itself (it may stay
 purely organizational), only one written here is. A failure domain is
-analysis data: a saved expectation can name it as its failure condition,
-an experiment can take it as its scope, the design report lists it, and
-Analyze has a switch for it that turns all its members off at once. It is a what-if
+analysis data: an experiment can take it as its scope, the design report lists it, and
+Analyze has a switch for it that turns all its members off at once and tries it
+as one loss among the weak spots. It is a what-if
 condition, never a probability, and a file means the same network with or
 without it.
 
@@ -4793,77 +4907,6 @@ cables, a cable its ports, a relation what runs over it.
 Validation: unknown keys, a missing or unknown `kind`, no `members`, a
 member that names nothing of the model, a duplicate id and an id that is
 already another object's are **errors**. At most 500 failure domains.
-
-## `expectations` (saved design requirements)
-
-Optional. Requirements kept with the model and checked statically by
-the design report and Experiments: a communication that must be available or
-blocked (also under a failure condition), a configured dependency that must
-be viable, a timing-source path that must exist. An expectation is analysis
-data: evaluating it never sends anything and never starts the simulation,
-and a file means the same network with or without it.
-
-```yaml
-expectations:
-  - id: guest-no-mgmt                   # required, unique among the expectations
-    name: Guests can't manage the access points   # required: what it is called
-    expect: blocked                     # required: available, blocked, dependency, timing
-    from: guest-phone                   # required: a device, device:interface, an address or device/application
-    to: "ap-b:mgmt"                     # available, blocked: a device, interface, address, device/application or device/service
-    service: tcp/22                     # optional: tcp/<port>, udp/<port> or icmp (else from the applications)
-    vrf: guest                          # optional: the source's table (else the source interface's)
-    family: 4                           # optional: 4 or 6, the address family (else the ends' own, or the client application's)
-    enforce: boundary                   # blocked, optional: unreachable (the default), policy, boundary
-    boundary: ap-b                      # with enforce: boundary: the device that must deny it
-    method: ptp                         # timing, required: ptp, ntp, or either (when either is accepted)
-    failure: [basement-power]           # optional: what fails first: devices, cables, relations, device:interface, failure domains
-    description: …                      # optional
-```
-
-| `expect` | Satisfied when | Note |
-|---|---|---|
-| `available` | the communication check is satisfied: addresses, path, policy and listener (under the failure condition, when given) | only some evaluated equal-cost paths reaching is a violation; a path that leaves the model is indeterminate |
-| `blocked` | no evaluated path delivers it | the reason says whether a policy decision blocks it or something else (no route, a missing adjacency), which may not be the intended control |
-| `dependency` | the client application in `from` can use its configured peer or broker | `to` may be left out |
-| `timing` | by its `method`: a compatible PTP source path (`ptp`), a structurally valid NTP source chain to a modeled reference (`ntp`), or either (`either`: both are evaluated and reported, one is enough) | never proof that the clock synchronizes, or of its accuracy; `to` may name the source the chain must reach. On a simulation snapshot the observed synchronization is added |
-
-A blocked expectation may say how it must be enforced (`enforce`), path by
-path over every evaluated equal-cost path:
-
-| `enforce` | Satisfied when |
-|---|---|
-| `unreachable` (the default) | no evaluated path delivers it, whatever stops it (the actual cause is reported) |
-| `policy` | an evaluated modeled policy denies it on every path; the denial names the device and its rule. A missing route or listener is no denial: a path that stops before any policy decides leaves it indeterminate (not exercised), one that a policy permitted before it stopped violates it |
-| `boundary` | the device in `boundary` denies it on every path; a denial elsewhere, or a path that crosses the boundary without a denial, violates it |
-
-Partial equal-cost outcomes and truncated evaluation never count as
-complete isolation. An end the failure condition takes down leaves the
-control not exercised (indeterminate), never proven.
-
-`from` and `to` take what Trace path takes, plus applications
-(`device/application`) and a device's services (`device/dns`,
-`device/ntp`, `device/mqtt_broker` …; an application of that id first).
-A client application in `from` names its own peer or broker, so an
-`available` or `blocked` expectation from one may leave `to` out.
-
-The verdicts: **Satisfied**, **Violated**, **Indeterminate** (information
-is missing: an address only DHCP or SLAAC assigns at runtime, a failure
-condition that names nothing of the model) and **Unsupported** (a failure
-condition evaluated on a simulation snapshot, which would blend two
-states; a dependency expectation without a client application).
-
-Validation: unknown keys, a missing `name`, `expect` or `from`, an
-unknown `expect`, an unreadable `service`, a `family` other than 4 or 6, an
-`enforce` on anything but a blocked expectation, an unknown `enforce`,
-`enforce: boundary` without `boundary` (or a `boundary` without it), a timing
-expectation without `method` (or a `method` on any other), no `to` where it
-is needed and a duplicate id are **errors**; a `boundary` that is no
-device of the model is a **warning**; an end or a failure entry that names nothing of
-the model is a **warning** (the expectation evaluates as indeterminate). At
-most 1000 expectations and 64 entries per failure condition. Renaming a
-device, an interface, an application or a failure domain updates the
-expectations and failure domains that name it; deleting one lists them in
-the confirmation.
 
 ## `experiments` (saved, repeatable experiments)
 
@@ -4955,13 +4998,12 @@ a send, a power-on) has none.
 | `timing` | a device | — / `protocol` (`ptp`, `ntp`) | `synchronized`, `unsynchronized` | state | its PTP clock state, or its NTP client's |
 | `reference` | a device | — / `protocol` (`ptp`, `ntp`) | `locked`, `holdover`, `lost` | state | the state of the clock's stated `reference` |
 | `position` | a device | | `available`, `unavailable` | state | the source, receiver, antenna and data path of its position |
-| `expectations` | `*` (all) or saved expectation ids | | `satisfied`, `violated` | state | the saved expectations evaluated on the run's state |
 
 **Evaluation.** `within` is an evaluation window: a *state* is satisfied as
 soon as it holds within it — *already* so when the window opened, or
 *reached* at a moment the result names (the evidence's own time where it
 has one: a boot's end, a lease's binding, a first datagram; else when it was
-read, every 0.1 s of scenario time, a communication or the expectations
+read, every 0.1 s of scenario time, a communication
 every second) — and violated when it does not by its end. *Traffic* is
 counted until the window ends: what was sent is not what arrived, a route
 is no delivery, and a timing state is a protocol state, never an accuracy.
@@ -4969,9 +5011,7 @@ Without a window, an observation is read at once. Verdicts: **satisfied**,
 **violated**, **indeterminate** (not decidable: nothing sent yet, still on
 its way, outside the scope, stopped before it was reached) and
 **unsupported** (the target has no such state: a device observation of an
-external network). `expectations` evaluates the model's own saved
-expectations on the run's state and reports what it could not decide: it
-invents no requirement. A target is always named: nothing defaults to the
+external network). A target is always named: nothing defaults to the
 whole architecture. Finishing the sequence proves nothing; only
 observations do.
 
@@ -5649,6 +5689,8 @@ README's limitations):
   also on the ports it passes requests on to; a protocol break on its
   transfer profiles' ports). A request of a
   relation to a port its `listening` leaves out is refused like any other.
+  A managed network device answers SSH, Telnet, HTTP(S) and SNMP as its
+  settings say (*Management access* in [Device settings](#device-settings-config_profiles-port_profiles-custom_settings-roles)).
 - **Firewalls** (routing ones) and devices with a policy: an enabled
   `policy:` decides each packet by its communication matrix (see
   *Rulesets*), keeping sessions when it is stateful: a reply passes when it
@@ -5978,7 +6020,8 @@ next to the object and field they concern.
 * network services: a service on a device that
   [may not run it](#services-the-registry-and-its-catalog); a DHCP server without a scope or a scope missing its network,
   range, gateway or DNS servers; a range outside its network, containing
-  the gateway or a static address, or overlapping another scope; a bad
+  the gateway or a static address on a segment it serves, or overlapping a
+  scope there; a bad
   lease time, exclusion, reservation or domain; a DNS server without a
   zone, a zone without a name or written twice, a bad record, a `listen`
   address that isn't the server's; a `dhcp_relay` on an interface that
@@ -6068,6 +6111,7 @@ VLANs is routed, not "access in VLAN 1").
 | `grandmasters-one-antenna` | warning | two or more grandmasters of a PTP domain that all lose their reference when one antenna fails | `services.ptp` (`domain`, `reference`); the way of each reference to its antenna |
 | `antenna-split-unamplified` | warning | an interconnect that splits an antenna's signal with no amplifier (an `adapter`, or the split itself, whose text or label names one: `amplifier`, `LNA`, `preamp`) on the way to a receiver. No signal level is computed | interconnects: `parts` |
 | `antenna-unpowered` | warning | an antenna with `lna: true`, no `powered_by: rf`, and no power line that leads to a supply | sensors: `antenna`; interconnects of class `power` |
+| `poe-no-supply` | warning | a port with `poe_powered: true` whose cable leads to nothing that supplies it: no cable, fibre or wireless, a host at the other end, a supplying port that is shut down | interfaces: `poe_powered`, `admin_state`; links: `medium`, `parts`; `port_pairs` |
 | `gnss-mode-mismatch` | warning | a receiver in mode `position` that is a clock's reference, or one in mode `timing` that gives a position | `services.gnss` (`mode`); the clocks and position consumers behind it |
 | `gnss-key-missing` | warning | a receiver with a `secure` block that names no `key` | `services.gnss` (`secure`) |
 | `gnss-key-expired` | warning | a `key_expires` before the model's date `as_of`. Without `as_of` nothing is said: the machine's clock is never read | `services.gnss` (`secure`); `as_of` |
@@ -6097,7 +6141,7 @@ VLANs is routed, not "access in VLAN 1").
 | `anycast-mac-differs` | warning | anycast gateways of one address whose devices state different `l3.anycast_mac`, or only some state one | interfaces: `anycast`; `settings.l3` |
 | `evpn-session-no-auth` | warning | an `evpn` relation whose BGP session has no `auth`, on a device that authenticates another BGP session | relations: `auth` |
 | `vni-shared` | warning | one VNI for two networks of different VLANs, or for two VRFs of different names on different devices. A network and a VRF with one VNI is a format error | `networks`: `vni`; `vrfs` |
-| `vrf-targets-shared` | info | a VRF whose `import` holds a target that a VRF of another name exports, written or derived from its `vni`. It is a legal way to join them; the static analysis and the simulation keep them apart | `vrfs` |
+| `vrf-targets-shared` | info | a VRF whose `import` holds a target that a VRF of another name exports, written or derived from its `vni`. It is a legal way to join them. Within one device they are joined here too, and the message says when only one of them has the other's routes; between devices no VPN routes are carried (see [VRFs](#vrfs-vrfs)) | `vrfs` |
 | `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
 | `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
 | `unmanaged-behind-port-security` | info | two or more devices on an unmanaged switch behind a port with `l2.port_security_max_macs: 1` | `settings` of the port |

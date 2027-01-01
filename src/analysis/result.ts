@@ -2,13 +2,12 @@
  * The result semantics every Analyze tool shares: what a conclusion says
  * (its verdict), what it was computed on (the configured model or a
  * simulation snapshot), how much of the architecture it covers, and what it
- * assumes or leaves out. One vocabulary, so that a "reachable" of Trace path,
- * a "satisfied" of a saved expectation and a dependency of the failure
- * analysis mean the same thing:
+ * assumes or leaves out. One vocabulary, so that a "reachable" of Trace path
+ * and a dependency of the failure analysis mean the same thing:
  *
  *   satisfied      the evaluated model establishes the requested condition
- *                  (reachable within scope, the expectation holds);
- *   violated       a modeled condition contradicts the requirement or
+ *                  (reachable within scope);
+ *   violated       a modeled condition contradicts it or
  *                  prevents the communication (blocked, unavailable);
  *   partial        evaluated alternatives give different outcomes (equal-cost
  *                  paths of which some reach and some stop);
