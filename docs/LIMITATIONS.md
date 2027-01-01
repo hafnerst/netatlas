@@ -1211,7 +1211,7 @@ application's configured dependencies.
   an assumption you make, not shared fate the model knows: objects drawn
   near each other, or in one group, are never assumed to share power, a
   duct or a rack: only a power line or a failure domain in the model says so.
-  A network, route, VLAN, interface, relation, interconnect or application is
+  A network, route, VLAN, interface, relation or application is
   not switched off on its own (turn off its device or cable; a relation goes
   off with a failure domain that lists it). What is off is never applied to a
   simulation snapshot (it would blend two states).
