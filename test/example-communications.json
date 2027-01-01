@@ -1,0 +1,161 @@
+{
+  "dual-stack.yaml": [
+    {"name": "Staff reach the own website over IPv4", "from": "pc2/intranet4", "outcome": "reaches"},
+    {"name": "Staff reach the own website over IPv6", "from": "pc2/intranet6", "outcome": "reaches"},
+    {"name": "Staff reach the news over IPv4", "from": "pc2", "to": "ext-news/web", "family": 4, "outcome": "reaches"},
+    {"name": "Staff reach the news over IPv6", "from": "pc2", "to": "ext-news/web", "family": 6, "outcome": "reaches"},
+    {"name": "The website is reachable over IPv4", "from": "visitor", "to": "203.0.113.2", "service": "tcp/443", "outcome": "reaches"},
+    {"name": "The website is reachable over IPv6", "from": "visitor", "to": "web/site", "family": 6, "outcome": "reaches"},
+    {"name": "The old website works over IPv4", "from": "pc2", "to": "ext-old/web", "family": 4, "outcome": "reaches"},
+    {"name": "No SSH from outside over IPv4", "from": "visitor", "to": "203.0.113.2", "service": "tcp/22", "outcome": "denied at fw"},
+    {"name": "No SSH from outside over IPv6", "from": "visitor", "to": "web", "service": "tcp/22", "family": 6, "outcome": "denied at fw"},
+    {"name": "Nobody outside opens a PC, though its IPv6 address is public", "from": "visitor", "to": "pc2", "service": "tcp/443", "family": 6, "outcome": "denied at fw"},
+    {"name": "The server can't open a PC over IPv4", "from": "web", "to": "pc2", "service": "tcp/443", "family": 4, "outcome": "denied at fw"},
+    {"name": "The server can't open a PC over IPv6", "from": "web", "to": "pc2", "service": "tcp/443", "family": 6, "outcome": "denied at fw"}
+  ],
+  "enterprise-campus.yaml": [
+    {"name": "Guests can't open SSH on the servers", "from": "visitor", "to": "srv", "service": "tcp/22", "outcome": "undecided"},
+    {"name": "Guests resolve names", "from": "visitor", "to": "srv", "service": "udp/53", "outcome": "undecided"},
+    {"name": "Staff reach web sites through the proxy", "from": "laptop1", "to": "www", "service": "tcp/443", "outcome": "undecided"},
+    {"name": "Staff resolve names", "from": "laptop1", "to": "srv", "service": "udp/53", "outcome": "undecided"}
+  ],
+  "enterprise-wan.yaml": [
+    {"name": "The firewall logs to the log server", "from": "hq-fw", "to": "hq-log", "service": "udp/514", "outcome": "reaches"},
+    {"name": "The firewall logs without rack A", "from": "hq-fw", "to": "hq-log", "service": "udp/514", "failure": ["hq-rack-a"], "outcome": "reaches"},
+    {"name": "Munich can't open SSH to the log server", "from": "muc-rtr:lan0", "to": "hq-log", "service": "tcp/22", "outcome": "denied at hq-fw"}
+  ],
+  "gnss-timing-position.yaml": [
+    {"name": "The mission computer has a PTP source path", "from": "mc", "clock": "ptp", "outcome": "has a source"},
+    {"name": "The mission computer keeps it without the civil antenna", "from": "mc", "failure": ["ant-civ"], "clock": "ptp", "outcome": "has a source"},
+    {"name": "The radio keeps a PTP source path without supply B", "from": "radio", "failure": ["ups-b"], "clock": "ptp", "outcome": "has a source"},
+    {"name": "The command server keeps an NTP source without gm-a", "from": "c2", "failure": ["gm-a"], "clock": "ntp", "outcome": "has a source"}
+  ],
+  "multicast-video.yaml": [
+    {"name": "The desk steers the wide camera", "from": "desk/steer", "outcome": "reaches"},
+    {"name": "The desk steers the close camera", "from": "desk/steer-close", "outcome": "reaches"},
+    {"name": "The foyer reaches the stage without its main cable", "from": "screen-foyer", "to": "cam-wide", "service": "icmp", "failure": ["l-hall-foyer"], "outcome": "reaches"}
+  ],
+  "operations-center.yaml": [
+    {"name": "Reports leave Restricted", "from": "res-srv/report", "outcome": "reaches"},
+    {"name": "Weather data reaches Restricted", "from": "int-srv/weather-on", "outcome": "reaches"},
+    {"name": "Public reports reach the web server", "from": "int-srv/public-report", "outcome": "reaches"},
+    {"name": "Weather data reaches Internal", "from": "pub-weather/weather", "outcome": "reaches"},
+    {"name": "Internal reaches the maps in the cloud", "from": "int-ws1/maps", "outcome": "reaches"},
+    {"name": "Internal plans in the cloud", "from": "int-ws1/plan", "outcome": "reaches"},
+    {"name": "The Internal server fills the archive", "from": "int-srv/archive", "outcome": "reaches"},
+    {"name": "A Restricted workstation can't send reports", "from": "res-ws1", "to": "sg-res:res0", "service": "tcp/443", "outcome": "denied at sg-res"},
+    {"name": "Internal can't open Restricted directly", "from": "int-ws1", "to": "res-srv/situation", "outcome": "denied at sg-res"},
+    {"name": "Public information can't open Internal", "from": "pub-ws", "to": "int-srv/files", "outcome": "denied at sg-pub"},
+    {"name": "Public information can't reach Restricted", "from": "pub-ws", "to": "res-srv/situation", "outcome": "denied at sg-pub"},
+    {"name": "The cloud can't open Internal", "from": "cl-maps", "to": "int-srv/files", "outcome": "denied at cl-vpn"},
+    {"name": "A workstation can't reach the archive", "from": "int-ws1", "to": "cl-archive/intake", "outcome": "denied at int-vpn"},
+    {"name": "Without the line there are no maps", "from": "int-ws1/maps", "failure": ["l-line"], "outcome": "blocked"},
+    {"name": "Internal works on without the cloud", "from": "int-ws1/work", "failure": ["l-line"], "outcome": "reaches"},
+    {"name": "Reports go on without the cloud", "from": "res-srv/report", "failure": ["l-line"], "outcome": "reaches"}
+  ],
+  "ot-network.yaml": [
+    {"name": "The HMI polls the PLC", "from": "hmi/poll", "outcome": "reaches"},
+    {"name": "The PLC publishes its telemetry", "from": "plc/telemetry", "outcome": "reaches"},
+    {"name": "The IT side can't reach Modbus", "from": "eng-ws", "to": "plc/registers", "outcome": "reaches"}
+  ],
+  "private-house.yaml": [
+    {"name": "Guests can't manage the access points", "from": "guest-phone", "to": "ap-b:mgmt", "service": "tcp/22", "outcome": "undecided"},
+    {"name": "The laptop resolves names", "from": "laptop", "to": "dsl-router/dns", "outcome": "undecided"},
+    {"name": "The laptop reaches the NAS", "from": "laptop", "to": "nas", "service": "tcp/445", "outcome": "undecided"},
+    {"name": "The TV controls the thermostat", "from": "tv/control", "outcome": "undecided"}
+  ],
+  "remote-access.yaml": [
+    {"name": "Anna reaches the intranet", "from": "laptop-anna", "to": "intranet", "service": "tcp/443", "outcome": "reaches"},
+    {"name": "Ben reaches the file server", "from": "laptop-ben", "to": "files", "service": "tcp/445", "outcome": "reaches"},
+    {"name": "Chris reaches the intranet", "from": "laptop-chris", "to": "intranet", "service": "tcp/443", "outcome": "reaches"},
+    {"name": "A home worker can't reach the database", "from": "laptop-anna", "to": "database", "service": "tcp/5432", "outcome": "denied at fw"},
+    {"name": "A home worker can't reach an office PC", "from": "laptop-ben", "to": "pc1", "service": "tcp/445", "outcome": "denied at fw"},
+    {"name": "A home worker can't manage the firewall", "from": "laptop-anna", "to": "fw", "service": "tcp/443", "outcome": "denied at fw"},
+    {"name": "Anna's internet works beside the tunnel", "from": "laptop-anna", "to": "web", "service": "tcp/443", "outcome": "reaches"},
+    {"name": "The office reaches the database", "from": "pc1", "to": "database", "service": "tcp/5432", "outcome": "reaches"},
+    {"name": "Without the gateway a home worker is cut off", "from": "laptop-anna", "to": "intranet", "service": "tcp/443", "failure": ["ragw"], "outcome": "blocked"},
+    {"name": "Without the gateway the office works on", "from": "pc1", "to": "intranet", "service": "tcp/443", "failure": ["ragw"], "outcome": "reaches"}
+  ],
+  "remote-sensor-site.yaml": [
+    {"name": "The readings reach the collector", "from": "ps-flow/readings", "outcome": "reaches"},
+    {"name": "The station's phone reaches the call server", "from": "ps-phone/sip", "outcome": "reaches"},
+    {"name": "No readings without the uplink", "from": "ps-flow/readings", "failure": ["station-uplink"], "outcome": "blocked"},
+    {"name": "No calls without the uplink", "from": "ps-phone/sip", "failure": ["station-uplink"], "outcome": "blocked"},
+    {"name": "The sensor can't reach the station's phone", "from": "ps-flow", "to": "ps-phone/rtp", "outcome": "denied at ps-rtr"},
+    {"name": "The sensor can't reach the internet", "from": "ps-flow", "to": "ext-time1", "service": "udp/123", "outcome": "blocked"},
+    {"name": "The station's gateway has the external time", "from": "ps-vpn", "to": "ext-time1", "clock": "ntp", "outcome": "has a source"},
+    {"name": "The centre's gateway has the external time", "from": "cc-vpn", "to": "ext-time1", "clock": "ntp", "outcome": "has a source"}
+  ],
+  "segmented-plant.yaml": [
+    {"name": "The office reads the historian's copy", "from": "office-pc/report", "outcome": "reaches"},
+    {"name": "Maintenance reaches the jump host", "from": "maint-ws/remote", "outcome": "reaches"},
+    {"name": "The jump host reaches cell 1's HMI", "from": "jump/to-cell-1", "outcome": "reaches"},
+    {"name": "The jump host reaches cell 2's HMI", "from": "jump/to-cell-2", "outcome": "reaches"},
+    {"name": "The historian collects from cell 1", "from": "historian/collect-1", "outcome": "reaches"},
+    {"name": "The historian collects from cell 2", "from": "historian/collect-2", "outcome": "reaches"},
+    {"name": "The historian fills its copy", "from": "historian/copy", "outcome": "reaches"},
+    {"name": "Maintenance hands in patches at the DMZ", "from": "maint-ws/hand-in", "outcome": "reaches"},
+    {"name": "Engineering fetches patches from the DMZ", "from": "eng-ws/fetch", "outcome": "reaches"},
+    {"name": "Engineering reaches cell 1's PLC", "from": "eng-ws/program", "outcome": "reaches"},
+    {"name": "The office can't reach a PLC", "from": "office-pc", "to": "plc-1/data", "outcome": "denied at fw-office"},
+    {"name": "Maintenance can't pass the jump host", "from": "maint-ws", "to": "hmi-1/desktop", "outcome": "denied at fw-office"},
+    {"name": "The jump host can't reach a PLC", "from": "jump", "to": "plc-1/data", "outcome": "denied at fw-plant"},
+    {"name": "The DMZ can't open the control level", "from": "hist-copy", "to": "historian", "service": "tcp/443", "outcome": "denied at fw-plant"},
+    {"name": "Cell 1 can't reach cell 2", "from": "hmi-1", "to": "plc-2/data", "outcome": "denied at fw-plant"},
+    {"name": "Cell 2 can't reach cell 1", "from": "hmi-2", "to": "plc-1/data", "outcome": "denied at fw-plant"},
+    {"name": "Cell 1 can't open the control level", "from": "hmi-1", "to": "historian", "service": "tcp/443", "outcome": "denied at fw-plant"},
+    {"name": "Cell 2 can't reach the DMZ", "from": "plc-2", "to": "hist-copy/web", "outcome": "denied at fw-plant"},
+    {"name": "Cell 1 runs without the control room", "from": "hmi-1/poll", "failure": ["control-room"], "outcome": "reaches"}
+  ],
+  "small-office.yaml": [
+    {"name": "Staff reach the NAS", "from": "pc1", "to": "nas", "service": "tcp/445", "outcome": "undecided"},
+    {"name": "Staff reach the printer", "from": "pc1", "to": "printer", "service": "tcp/631", "outcome": "undecided"},
+    {"name": "Staff reach the Internet", "from": "pc1", "to": "web", "service": "tcp/443", "outcome": "undecided"},
+    {"name": "A phone reaches its provider", "from": "phone1", "to": "sip", "service": "udp/5060", "outcome": "undecided"},
+    {"name": "A phone reaches nothing else on the Internet", "from": "phone1", "to": "web", "service": "tcp/443", "outcome": "undecided"},
+    {"name": "Guests reach the Internet", "from": "visitor", "to": "web", "service": "tcp/443", "outcome": "undecided"},
+    {"name": "Guests can't reach the NAS", "from": "visitor", "to": "nas", "service": "tcp/445", "outcome": "undecided"},
+    {"name": "Guests can't reach the printer", "from": "visitor", "to": "printer", "service": "tcp/631", "outcome": "undecided"},
+    {"name": "Guests can't manage the firewall", "from": "visitor", "to": "fw", "service": "tcp/443", "outcome": "undecided"}
+  ],
+  "smart-building.yaml": [
+    {"name": "Staff read the room temperatures", "from": "pc-g/temps", "outcome": "reaches"},
+    {"name": "Management reaches the heating server", "from": "mgmt-pc/hvac", "outcome": "reaches"},
+    {"name": "Management reaches the door server", "from": "mgmt-pc/doors", "outcome": "reaches"},
+    {"name": "Management reaches the recorder", "from": "mgmt-pc/video", "outcome": "reaches"},
+    {"name": "A door event marks the recording", "from": "access-srv/mark", "outcome": "reaches"},
+    {"name": "The heating server reads the heating", "from": "bms/heat", "outcome": "reaches"},
+    {"name": "The upper door checks a card", "from": "door-u/cards", "outcome": "reaches"},
+    {"name": "The recorder gets the upper camera", "from": "recorder/cam-u", "outcome": "reaches"},
+    {"name": "The office can't reach the door server", "from": "pc-u", "to": "access-srv/web", "outcome": "denied at fw"},
+    {"name": "The office can't reach the heating controller", "from": "pc-u", "to": "heating/bacnet", "outcome": "denied at fw"},
+    {"name": "The heating server can't reach the door server", "from": "bms", "to": "access-srv/web", "outcome": "denied at fw"},
+    {"name": "The recorder can't reach the office", "from": "recorder", "to": "pc-g", "service": "tcp/443", "outcome": "denied at fw"},
+    {"name": "A camera can't reach the door server (it has no gateway)", "from": "cam-g", "to": "access-srv/cards", "outcome": "blocked"},
+    {"name": "A room sensor can't reach the recorder (it has no gateway)", "from": "temp-u", "to": "recorder/web", "outcome": "blocked"},
+    {"name": "Management goes through the recorder and not to a camera", "from": "mgmt-pc", "to": "cam-u/video", "outcome": "denied at fw"},
+    {"name": "The heating is read without the firewall", "from": "bms/heat", "failure": ["fw"], "outcome": "reaches"},
+    {"name": "Cards are checked without the firewall", "from": "door-g/cards", "failure": ["fw"], "outcome": "reaches"},
+    {"name": "Cameras are recorded without the firewall", "from": "recorder/cam-g", "failure": ["fw"], "outcome": "reaches"},
+    {"name": "The ground floor's door works without the riser to the upper floor", "from": "door-g/cards", "failure": ["riser-upper"], "outcome": "reaches"}
+  ],
+  "timing-ptp.yaml": [
+    {"name": "The PLC has a PTP source path", "from": "plc-b", "clock": "ptp", "outcome": "has a source"},
+    {"name": "The PLC keeps a source path without grandmaster A", "from": "plc-b", "failure": ["gm-a"], "clock": "ptp", "outcome": "has a source"},
+    {"name": "The router has an NTP source chain", "from": "rt", "clock": "ntp", "outcome": "has a source"},
+    {"name": "The router's NTP chain without grandmaster A", "from": "rt", "failure": ["gm-a"], "clock": "ntp", "outcome": "no source"}
+  ],
+  "two-datacenters.yaml": [
+    {"name": "Users reach the service at site A", "from": "users", "to": "10.80.10.10", "service": "tcp/443", "outcome": "reaches"},
+    {"name": "… without site B", "from": "users", "to": "10.80.10.10", "service": "tcp/443", "failure": ["lose-site-b"], "outcome": "reaches"},
+    {"name": "… without the line between the sites", "from": "users", "to": "10.80.10.10", "service": "tcp/443", "failure": ["l-between"], "outcome": "reaches"},
+    {"name": "… without line A, through site B", "from": "users", "to": "10.80.10.10", "service": "tcp/443", "failure": ["l-line-a"], "outcome": "reaches"},
+    {"name": "Users reach the service at site B without site A", "from": "users", "to": "10.80.10.10", "service": "tcp/443", "failure": ["lose-site-a"], "outcome": "reaches"},
+    {"name": "… and b-app its own database", "from": "b-app/sql-after", "failure": ["lose-site-a"], "outcome": "reaches"},
+    {"name": "Site B copies the data, without the office's lines too", "from": "b-db/copy", "failure": ["l-line-a", "l-line-b"], "outcome": "reaches"},
+    {"name": "Nothing is copied without the line between the sites", "from": "b-db/copy", "failure": ["l-between"], "outcome": "blocked"},
+    {"name": "Without the line between the sites a-db gets the vote", "from": "a-db/ask", "failure": ["l-between"], "outcome": "reaches"},
+    {"name": "… and b-db does not", "from": "b-db/ask", "failure": ["l-between"], "outcome": "blocked"},
+    {"name": "Without site A b-db gets the vote", "from": "b-db/ask", "failure": ["lose-site-a"], "outcome": "reaches"}
+  ]
+}
