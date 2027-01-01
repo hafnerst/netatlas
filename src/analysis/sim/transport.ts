@@ -73,6 +73,7 @@ import { ConnRow, DropCause, L4, Msg, Pkt, SessionRow, SessionStatus, SimEvent, 
 import type { DnsAttempt } from './netsvc';
 import { capabilities } from '../../model/capabilities';
 import { profileAt } from '../separation';
+import { ManagementAnswer, managementAnswer } from '../management-access';
 import { Listening, appListeners, boundInterfaces, deviceListening, netServiceListeners, relationServerPorts, serviceListening } from '../listeners';
 import { demonstrates } from '../../model/sim-profiles';
 import type { AppInstance } from '../../model/applications';
@@ -654,26 +655,52 @@ export class Transport {
    * application bound to an interface takes only what is addressed to that interface, unless something
    * else listens on the port on all addresses (a service, a relation's server, an unbound application).
    */
-  private open(dev: string, proto: 'tcp' | 'udp', port: number, dst?: IpAddr): boolean {
+  private open(dev: string, proto: 'tcp' | 'udp', port: number, dst: IpAddr, l3: L3Iface, src: IpAddr): boolean {
+    const m = this.managed(dev, proto, port, dst, l3, src);
+    if (m) return m.verdict === 'open';
     // an application's own listener (an MQTT broker, a BGP speaker) listens while it runs
     const app = proto === 'tcp' ? this.appListening.get(dev + '|' + port) : undefined;
     if (app) {
       const own = this.listening(dev);
       if (app.h.byPorts && own.written) return portsMatch(own.rules, proto, port);
       // (a protocol break's leg 1: its transfer profile listens at one interface, whatever its relations name)
-      const only = app.h.byPorts && dst ? this.boundOnly(dev, proto, port) : null;
-      return !only || only.some((b) => this.addrOn(dev, b, dst as IpAddr));
+      const only = app.h.byPorts ? this.boundOnly(dev, proto, port) : null;
+      return !only || only.some((b) => this.addrOn(dev, b, dst));
     }
     // a routing session's port (BGP 179, LDP 646) is open only while its speaker runs there (its relations alone open nothing)
     if (proto === 'tcp' && this.sessionPorts(dev).has(port)) return false;
     const ls = this.listening(dev);
     if (!portsMatch(ls.rules, proto, port)) return false;
-    if (!dst || ls.written) return true;
+    if (ls.written) return true;
     // (a DNS server that listens on one address: the others are closed, unless something else listens there)
     const at = this.dnsAddressOnly(dev, proto, port);
     if (at !== null && at !== formatAddr(dst)) return false;
     const bound = this.boundOnly(dev, proto, port);
     return !bound || bound.some((b) => this.addrOn(dev, b, dst));
+  }
+
+  /**
+   * What a managed device answers on a management port (SSH, Telnet, HTTP(S), SNMP), by its settings (management-access.ts, as
+   * Trace path decides it); null: no such port. The interface is the one that has the address, in the VRF it arrived in first.
+   */
+  private managed(dev: string, proto: 'tcp' | 'udp', port: number, dst: IpAddr, l3: L3Iface, src: IpAddr): ManagementAnswer | null {
+    const has = (l: L3Iface): boolean => l.addrs.some((x) => compareAddr(x.addr, dst) === 0);
+    const all = Array.from(this.P.sd(dev).l3.values());
+    const at = has(l3) ? l3 : all.find((l) => l.vrf === l3.vrf && has(l)) || all.find(has) || l3;
+    const ls = this.listening(dev);
+    return managementAnswer(this.P.m, dev, { proto, port, iface: at.id, src, ...(ls.written ? { written: ls.rules } : {}) });
+  }
+
+  /** What arrives at a port that is not open: refused, with the reason. An SNMP query from a source it does not serve gets no answer at all. */
+  private refuseClosed(dev: string, l3: L3Iface, pkt: Pkt): void {
+    const l4 = pkt.l4 as L4;
+    const proto = l4.proto as 'tcp' | 'udp';
+    const m = this.managed(dev, proto, l4.dport as number, pkt.dst, l3, pkt.src);
+    if (m && m.source && proto === 'udp') {
+      this.e.note('drop', proto, dev, '', pkt.msg.type, '', `${dev} does not answer ${pkt.msg.label}: ${m.why}`, this.e.now, undefined, { cause: this.e.causeOf({ kind: 'no-answer' }, pkt) });
+      return;
+    }
+    this.refuse(dev, l3, pkt, m ? `${m.why}${m.verdict === 'undecided' ? '; the simulation takes it as closed' : ''}` : this.listenText(dev, proto, l4.dport as number, pkt.dst));
   }
 
   private sessionPortCache = new Map<string, Set<number>>();
@@ -744,12 +771,17 @@ export class Transport {
     this.e.withTest(t.source === 'manual' || t.source === 'experiment' ? t.id : null, fn);
   }
 
-  /** A relation's message to a port the device does not listen on (its `listening` attribute leaves it out): refused like any other. */
+  /** A relation's message to a port the device does not listen on (its `listening` attribute leaves it out, its settings refuse it): refused like any other. */
   private portOpen(dev: string, pkt: Pkt, l3: L3Iface): boolean {
     const l4 = pkt.l4;
     if (!l4 || (l4.proto !== 'tcp' && l4.proto !== 'udp') || l4.dport === undefined || l4.dport >= 49152) return true;
+    const m = this.managed(dev, l4.proto, l4.dport, pkt.dst, l3, pkt.src);
+    if (m && m.verdict !== 'open') {
+      this.refuseClosed(dev, l3, pkt);
+      return false;
+    }
     const ls = this.listening(dev);
-    if (!ls.written || portsMatch(ls.rules, l4.proto, l4.dport)) return true;
+    if (m || !ls.written || portsMatch(ls.rules, l4.proto, l4.dport)) return true;
     this.refuse(dev, l3, pkt, ls.text);
     return false;
   }
@@ -1332,8 +1364,8 @@ export class Transport {
       if (!this.e.isBroadcastAddr(t.dst) && !isMulticastIp(t.dst)) this.finish(t, true, `UDP answer from ${formatAddr(pkt.src)}:${l4.sport}`, this.answeredBy(pkt));
       return;
     }
-    if (!this.open(dev, 'udp', l4.dport as number, pkt.dst)) {
-      this.refuse(dev, l3, pkt, this.listenText(dev, 'udp', l4.dport as number, pkt.dst));
+    if (!this.open(dev, 'udp', l4.dport as number, pkt.dst, l3, pkt.src)) {
+      this.refuseClosed(dev, l3, pkt);
       return;
     }
     const app = this.appAt(dev, 'udp', l4.dport as number, pkt.dst);
@@ -1804,8 +1836,8 @@ export class Transport {
     if (!c) {
       if (has('RST')) return;
       if (has('SYN') && !has('ACK')) {
-        if (!this.open(dev, 'tcp', l4.dport as number, pkt.dst)) {
-          this.refuse(dev, l3, pkt, this.listenText(dev, 'tcp', l4.dport as number, pkt.dst));
+        if (!this.open(dev, 'tcp', l4.dport as number, pkt.dst, l3, pkt.src)) {
+          this.refuseClosed(dev, l3, pkt);
           return;
         }
         const sc = this.newConn({ dev, vrf, local: pkt.dst, lport: l4.dport as number, remote: pkt.src, rport: l4.sport as number, state: 'SYN_RCVD', role: 'server', what: `serves ${formatAddr(pkt.src)}`, conv: pkt.msg.conv });

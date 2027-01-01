@@ -171,7 +171,7 @@ export interface SettingDef {
   example: string;
   /** 'yes': the simulation decides by it */
   simulated: 'yes' | 'no';
-  /** the simulation parameter it feeds (analysis/sim/params.ts) */
+  /** the simulation parameter it feeds (analysis/sim/params.ts), or MANAGEMENT_ACCESS */
   sim?: string;
   /** written elsewhere in the model: the device's or interface's own key */
   home?: string;
@@ -262,6 +262,9 @@ const FACILITIES = ['kern', 'user', 'daemon', 'auth', 'syslog', 'local0', 'local
 /** What a password's reference resolves to: the password itself, a finished hash, or the text the device's own configuration shows. */
 export const SECRET_FORMS = ['plain', 'sha512', 'scrypt', 'pbkdf2', 'encrypted'] as const;
 export type SecretForm = (typeof SECRET_FORMS)[number];
+/** `sim` of the settings that decide what answers on the management ports: read as they are by analysis/management-access.ts. */
+export const MANAGEMENT_ACCESS = 'management access';
+
 /** The services whose source interface or VRF can be stated one by one (`management.sources`, model/service-sources.ts). */
 export const SOURCE_SERVICES = ['ssh', 'https', 'snmp', 'ntp', 'syslog', 'aaa'] as const;
 export type SourceService = (typeof SOURCE_SERVICES)[number];
@@ -293,24 +296,24 @@ export const SETTINGS: readonly SettingDef[] = [
   // Management
   S('management.banner_pre_login', 'management', 'Banner before login', 'device', ALL, { kind: 'banner' }, 'The text shown before a user logs in (a legal notice)', '"Authorized access only."'),
   S('management.banner_post_login', 'management', 'Banner after login', 'device', ALL, { kind: 'banner' }, 'The text shown after a user has logged in (message of the day)', '"Changes need a ticket."'),
-  S('management.ssh', 'management', 'SSH', 'device', ALL, B, 'Whether the device accepts SSH logins', 'true'),
+  S('management.ssh', 'management', 'SSH', 'device', ALL, B, 'Whether the device accepts SSH logins', 'true', { simulated: 'yes', sim: MANAGEMENT_ACCESS }),
   S('management.ssh_version', 'management', 'SSH versions', 'device', ALL, { kind: 'enum', values: ['2', '1-2'] }, 'The SSH protocol versions it accepts (2 only, or 1 and 2)', '"2"', { requires: on('management.ssh') }),
   S('management.ssh_timeout', 'management', 'SSH timeout', 'device', ALL, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How long an SSH login may take before the device drops it (seconds)', '60', { requires: on('management.ssh') }),
   S('management.ssh_password_login', 'management', 'SSH password login', 'device', ALL, B, 'Whether SSH accepts passwords (off: SSH keys only)', 'false', { requires: on('management.ssh'), secureOff: true, optional: true }),
-  S('management.ssh_port', 'management', 'SSH port', 'device', ALL, { kind: 'number', min: 1, max: 65535, integer: true }, 'The TCP port SSH answers on (not stated: 22)', '22', { requires: on('management.ssh'), advanced: true, optional: true }),
-  S('management.telnet', 'management', 'Telnet', 'device', ALL, B, 'Whether the device accepts Telnet logins (unencrypted)', 'false', { secureOff: true }),
-  S('management.http', 'management', 'HTTP', 'device', ALL, B, 'Whether its web interface answers on HTTP (unencrypted)', 'false', { secureOff: true }),
-  S('management.https', 'management', 'HTTPS', 'device', ALL, B, 'Whether its web interface answers on HTTPS', 'true'),
-  S('management.vrf', 'management', 'Management VRF', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The VRF its management traffic uses (one of its interfaces’ VRFs)', 'mgmt'),
-  S('management.interface', 'management', 'Management interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its management traffic leaves by and is answered from (one of its interfaces)', 'mgmt0'),
+  S('management.ssh_port', 'management', 'SSH port', 'device', ALL, { kind: 'number', min: 1, max: 65535, integer: true }, 'The TCP port SSH answers on (not stated: 22)', '22', { requires: on('management.ssh'), advanced: true, optional: true, simulated: 'yes', sim: MANAGEMENT_ACCESS }),
+  S('management.telnet', 'management', 'Telnet', 'device', ALL, B, 'Whether the device accepts Telnet logins (unencrypted)', 'false', { secureOff: true, simulated: 'yes', sim: MANAGEMENT_ACCESS }),
+  S('management.http', 'management', 'HTTP', 'device', ALL, B, 'Whether its web interface answers on HTTP (unencrypted)', 'false', { secureOff: true, simulated: 'yes', sim: MANAGEMENT_ACCESS }),
+  S('management.https', 'management', 'HTTPS', 'device', ALL, B, 'Whether its web interface answers on HTTPS', 'true', { simulated: 'yes', sim: MANAGEMENT_ACCESS }),
+  S('management.vrf', 'management', 'Management VRF', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The VRF its management traffic uses (one of its interfaces’ VRFs)', 'mgmt', { simulated: 'yes', sim: MANAGEMENT_ACCESS }),
+  S('management.interface', 'management', 'Management interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its management traffic leaves by and is answered from (one of its interfaces)', 'mgmt0', { simulated: 'yes', sim: MANAGEMENT_ACCESS }),
   S('management.sources', 'management', 'Different source per service', 'device', ALL, {
     kind: 'table', max: SOURCE_SERVICES.length, unique: 'service', columns: [
       { id: 'service', type: 'enum', values: SOURCE_SERVICES, required: true, help: 'The service that leaves by another way.' },
       { id: 'interface', type: 'text', text: 'name', help: 'The interface it uses (one of the device’s).' },
       { id: 'vrf', type: 'text', text: 'name', help: 'Its VRF (the interface’s if empty).' },
     ],
-  }, 'The services that use another interface or VRF than the management interface and VRF', '[{service: syslog, interface: Loopback0}]', { advanced: true, optional: true }),
-  S('management.allowed_networks', 'management', 'Allowed management networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks management logins may come from; others are refused', '[10.0.99.0/24]', { requires: REMOTE }),
+  }, 'The services that use another interface or VRF than the management interface and VRF', '[{service: syslog, interface: Loopback0}]', { advanced: true, optional: true, simulated: 'yes', sim: MANAGEMENT_ACCESS }),
+  S('management.allowed_networks', 'management', 'Allowed management networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks management logins may come from; others are refused', '[10.0.99.0/24]', { requires: REMOTE, simulated: 'yes', sim: MANAGEMENT_ACCESS }),
   S('management.console_timeout', 'management', 'Console timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before a console session is closed (0: never)', '10'),
   S('management.vty_timeout', 'management', 'Remote session timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before an SSH or Telnet session is closed (0: never)', '10', { requires: REMOTE }),
   S('management.session_limit', 'management', 'Management sessions', 'device', ALL, { kind: 'number', min: 1, max: 64, integer: true }, 'The most management sessions at the same time', '4', { requires: REMOTE }),
@@ -400,7 +403,7 @@ export const SETTINGS: readonly SettingDef[] = [
   S('logging.sflow_interval', 'logging', 'sFlow counters', 'device', SFLOW, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How often it sends the counters of its ports (seconds)', '20', { requires: on('logging.sflow'), advanced: true, optional: true }),
   S('logging.sflow_port', 'logging', 'sFlow on this port', 'interface', SFLOW, B, 'Whether the port’s traffic is sampled (not stated: as the device)', 'false', { requires: on('logging.sflow'), advanced: true, optional: true }),
   // SNMP
-  S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true'),
+  S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true', { simulated: 'yes', sim: MANAGEMENT_ACCESS }),
   S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3', { requires: on('snmp.enabled') }),
   S('snmp.communities', 'snmp', 'SNMPv2c communities', 'device', ALL, { kind: 'table', max: 8, columns: [{ id: 'community', type: 'secret', required: true }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], required: true }] }, 'The v2c communities it answers (a community is a password: a reference only)', '[{community: "vault:net/snmp-ro", access: read-only}]', { requires: is('snmp.version', 'v2c', 'v2c-v3') }),
   S('snmp.v3_users', 'snmp', 'SNMPv3 users', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'name', type: 'text', text: 'name', required: true }, { id: 'auth', type: 'enum', values: ['sha', 'sha-256', 'sha-384', 'sha-512'], required: true }, { id: 'auth_key', type: 'secret', required: true }, { id: 'priv', type: 'enum', values: ['aes-128', 'aes-192', 'aes-256'] }, { id: 'priv_key', type: 'secret' }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], help: 'What the user may do.' }, { id: 'view', type: 'text', text: 'name', advanced: true, help: 'The SNMP view it is limited to (everything if empty).' }] }, 'The v3 users, their authentication and privacy, with their keys as references', '[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]', { requires: is('snmp.version', 'v3', 'v2c-v3') }),
@@ -411,7 +414,7 @@ export const SETTINGS: readonly SettingDef[] = [
       { id: 'mode', type: 'enum', values: ['include', 'exclude'], required: true },
     ],
   }, 'The parts of the SNMP tree a v3 user can be limited to; a view may have several rows', '[{name: interfaces, oid: 1.3.6.1.2.1.2, mode: include}]', { requires: is('snmp.version', 'v3', 'v2c-v3'), advanced: true, optional: true }),
-  S('snmp.allowed_networks', 'snmp', 'SNMP allowed networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks that may query it by SNMP; others are refused', '[10.0.99.0/24]', { requires: on('snmp.enabled') }),
+  S('snmp.allowed_networks', 'snmp', 'SNMP allowed networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks that may query it by SNMP; others are refused', '[10.0.99.0/24]', { requires: on('snmp.enabled'), simulated: 'yes', sim: MANAGEMENT_ACCESS }),
   S('snmp.trap_receivers', 'snmp', 'Trap receivers', 'device', ALL, {
     kind: 'table', max: 8, plain: 'host', unique: 'host', columns: [
       { id: 'host', type: 'text', text: 'host', required: true },
