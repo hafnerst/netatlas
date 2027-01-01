@@ -36,7 +36,7 @@
  *
  * An observation is read in its window: a state (a device, an interface, a
  * cable, an address, a neighbor, a route, a session, a membership, a timing
- * state, a communication, the saved expectations) is satisfied as soon as it
+ * state, a communication) is satisfied as soon as it
  * holds within its window (`within`; none: read at once) — "already held"
  * when it did when the window opened, else "reached" at the moment it was
  * found (the evidence's own time when it has one: a boot's end, a lease's
@@ -62,7 +62,6 @@ import { isGuest } from '../../model/virtual';
 import { commIdentity, handoffOf } from '../comm-identity';
 import { checkCommunication } from '../communication';
 import { ExecScope, dependencyScope, domainScope, entireScope, groupScope, scopedModel, unionScope, vlanScope } from '../exec-scope';
-import { evaluateExpectations } from '../expectations';
 import { failureCondition } from '../failure';
 import { ActionRecord } from './actions';
 import type { Engine } from './engine';
@@ -134,7 +133,7 @@ export interface ExpRunResult {
 
 let generation = 0;
 
-/** How often a state is read within its window (scenario ms): cheap states often, the communication check and the expectations every second. */
+/** How often a state is read within its window (scenario ms): cheap states often, the communication check every second. */
 const POLL = 100;
 const POLL_SLOW = 1000;
 /** How often an action waiting for its device looks again. */
@@ -165,7 +164,7 @@ export function experimentDevices(model: Model, e: Experiment): string[] {
     dev(a.to);
   }
   for (const o of e.observations) {
-    if (o.of !== 'expectations' && o.of !== 'send' && o.of !== 'app') dev(o.target);
+    if (o.of !== 'send' && o.of !== 'app') dev(o.target);
     if (o.of === 'app' || o.of === 'send') {
       const a = e.actions.find((x) => x.id === o.target);
       dev(a ? a.target : o.target);
@@ -316,8 +315,10 @@ export class ExperimentRunner {
         if (p && p.state === 'on' && e.powerOff(d.id, ' (a cold start: every device starts off)')) off.push(d.id);
       }
       for (const d of this.model.devices) if (isGuest(d) && e.off.has(d.id)) guests++;
+      // (one whose supply went off before it is off with it, and starts when it has power again)
+      const waiting = Array.from(e.unpowered.keys()).filter((d) => off.indexOf(d) < 0).length;
       for (const d of off) e.powerOn(d);
-      this.res.cold = { devices: off.length, guests };
+      this.res.cold = { devices: off.length + waiting, guests };
     } else if (this.exp.settle) this.sim.runTo(this.exp.settle);
     this.res.reached = this.now();
     const times = stepTimes(this.exp);
@@ -480,7 +481,7 @@ export class ExperimentRunner {
       } else this.decide(p, { ...r, actual: r.actual + (p.o.within ? ` (throughout ${durText(p.o.within)})` : '') });
       return;
     }
-    const slow = p.o.of === 'reach' || p.o.of === 'expectations';
+    const slow = p.o.of === 'reach';
     this.at(Math.min(p.to, t + (slow ? POLL_SLOW : POLL)), () => this.readState(p));
   }
 
@@ -894,20 +895,6 @@ export class ExperimentRunner {
         const v = evaluated.some((l) => l.verdict === 'violated') ? 'unavailable' : evaluated.every((l) => l.verdict === 'satisfied') ? 'available' : null;
         if (v === null) return out('indeterminate', `not determinable: ${c.headline} (the state at t = ${secs(t)})`);
         return verdict(v, `${v}: ${c.headline} (the state at t = ${secs(t)})`);
-      }
-      case 'expectations': {
-        // the saved expectations named, on the run's state now: what each finds, and what could not be evaluated
-        const ids = o.target === '*' ? null : new Set(o.target.split(/[\s,]+/).filter((x) => x));
-        const run = evaluateExpectations({ ...this.model, expectations: this.model.expectations.filter((x) => !ids || ids.has(x.id)) }, s.snapshot());
-        const res = run.results;
-        if (!res.length) return out('indeterminate', 'no saved expectation to evaluate');
-        const by = (v: string): string[] => res.filter((x) => x.verdict === v).map((x) => x.id);
-        const bad = by('violated');
-        const open = res.filter((x) => x.verdict !== 'satisfied' && x.verdict !== 'violated').map((x) => `${x.id} (${x.verdict})`);
-        const cover = `${res.length - open.length} of ${res.length} evaluated${open.length ? `; not decided: ${open.join(', ')}` : ''}`;
-        if (bad.length) return verdict('violated', `violated: ${bad.join(', ')} — ${cover}`);
-        if (open.length) return out('indeterminate', `none violated, but ${cover}`);
-        return verdict('satisfied', `satisfied: all ${res.length} (${res.map((x) => x.id).join(', ')})`);
       }
     }
     return out('unsupported', `${(observeDef(o.of) || { label: o.of }).label} is not observed`);

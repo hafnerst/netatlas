@@ -36,7 +36,7 @@ test('the File menu entry, the picker, the window with both columns, and a line 
     assert.deepEqual(await ev(`const b = q('#btn-compare-model'); return [b.disabled, b.textContent.trim(), n.mdoc.canUndo()]`), [false, 'Compare with model…', null]);
     await ev(`await pick(${jsLiteral(text('gateway-no-mgmt'))}, 'after.yaml'); return true`);
     assert.match(await ev(`return q('#cmp-counts').textContent`), /^3 model changes · 3 functional changes · 1 not comparable/);
-    assert.deepEqual(await ev(`return [qa('#cmp-model h3, #cmp-functional h3').map((e) => e.textContent), qa('#cmp-functional h4').map((e) => e.textContent)]`), [['Model differences', 'Functional differences'], ['Services', 'Device configuration', 'Findings']]);
+    assert.deepEqual(await ev(`return [qa('#cmp-model h3, #cmp-functional h3').map((e) => e.textContent), qa('#cmp-functional h4').map((e) => e.textContent)]`), [['Model differences', 'Functional differences'], ['Services', 'Weak spots', 'Device configuration', 'Findings']]);
     const body = await ev(`return q('.cmp-win').textContent`);
     for (const t of ['cable lm', 'interface mgmt0', 'gw → msrv AAA', 'not comparable', 'col, h, msrv']) assert.ok(body.includes(t), t);
     // a removed cable is in the open model: its line selects it, in the view that draws it

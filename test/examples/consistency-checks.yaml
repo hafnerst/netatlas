@@ -178,7 +178,7 @@ devices:
       - {id: p6, vlans: [10, 30]}
       - p7
       - p8
-      - {id: p9, vlans: 1}
+      - {id: p9, vlans: 1, poe_powered: true}   # poe-no-supply: its cable t9 is fibre on the way
     logical_interfaces:
       - {id: Po2, type: virtual, members: [p7, p8], vlans: [10]}
   # multicast: no RP for the sparse-mode group (multicast-no-rp); mc-rx's subnet has no querier (multicast-no-querier);
@@ -412,6 +412,26 @@ devices:
         ip: 10.70.2.2/24
         protocols:
           hsrp: {group: 2, virtual_ip: 10.70.2.1}
+    logical_interfaces:
+      - {id: lo72, type: loopback, ip: 192.0.2.72/32}
+      - {id: tun72, type: tunnel, source: lo72, destination: 198.51.100.2}
+    services:
+      vpn:                                                    # vpn-peer-mismatch: DH group 14 here, 19 on vpn-fw (partner-b)
+        operation: site_to_site
+        technology: ipsec
+        tunnels: [tun72]
+        protected: [10.72.0.0/16]
+        ipsec:
+          peers:
+            - name: vpn-fw
+              tunnel: tun72
+              ike_version: 2
+              auth: certificate
+              certificate: "vault:vpn/fhrp1"
+              local_subnets: [10.72.0.0/16]
+              remote_subnets: [10.71.1.0/24]
+              encryption: aes-256-gcm
+              dh_group: 14
   # IPsec peers and the rows around them: vpn-pfs-off, vpn-cert-any-peer, vpn-cert-no-revocation, vpn-psk-identity-open,
   # ipsec-row-wide, ipsec-row-clear-text, nat-exempt-wide, nat-exempt-unfiltered
   - id: vpn-fw
@@ -753,6 +773,8 @@ relations:
   - {id: ospf-13, protocol: ospf, endpoints: ["r1:e1", "r3:e0"], over: l13}
   # tunnel-endpoint-mismatch (see r1:tun0); tunnel-underlay: l13 joins r1 and r3, not r2
   - {id: gre-12, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"], over: l13}
+  # vpn-peer-mismatch: the two ends write different DH groups
+  - {id: ipsec-partner-b, protocol: ipsec, endpoints: [vpn-fw, "fhrp1:tun72"]}
   - {id: mlag-lf, protocol: mlag, endpoints: [lf1, lf2]}
   - {id: bgp-lf, protocol: ibgp, endpoints: ["lf1:lo0", "lf2:lo0"]}
   - {id: evpn-lf, protocol: evpn, endpoints: ["lf1:lo0", "lf2:lo0"], over: bgp-lf}

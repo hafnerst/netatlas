@@ -288,13 +288,15 @@ function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: Fa
   const quietMs = opts.quietMs !== undefined ? opts.quietMs : 45000;
   const maxPairs = opts.maxPairs !== undefined ? opts.maxPairs : 24;
   const maxSteps = opts.maxSteps !== undefined ? opts.maxSteps : 400000;
-  const off = Array.from(new Set(refs.filter((r) => (r.indexOf('device:') === 0 || r.indexOf('link:') === 0 || r.indexOf('interconnect:') === 0) && failableRef(model, r)))).sort(cmp);
+  const off = Array.from(new Set(refs.filter((r) => (r.indexOf('device:') === 0 || r.indexOf('link:') === 0 || r.indexOf('relation:') === 0 || r.indexOf('interconnect:') === 0) && failableRef(model, r)))).sort(cmp);
   const out: FailoverTimeline = { off, rows: [], paths: [], omittedPaths: 0, endMs: 0, cut: 'settled', steps: 0, settleMs, horizonMs, tips: [] };
   if (!off.length) return out;
   const offDevs = new Set(off.filter((r) => r.indexOf('device:') === 0).map((r) => r.slice(7)));
 
   // the paths to wait for: the failure analysis's ways that touch what is off (as the On / off view counts them)
   const res = simulate(model, off);
+  // (what loses its power with them notices nothing either: it is off)
+  res.powerless.forEach((_, d) => offDevs.add(d));
   const hit = new Set<string>();
   failureRefs(res).forEach((st, r) => {
     if (st === 'down' || r.indexOf('device:') !== 0) hit.add(r);

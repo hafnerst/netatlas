@@ -70,6 +70,8 @@ export interface TestPlan {
   kind: TestKind;
   /** the destination port (TCP and UDP only) */
   port?: number;
+  /** the sender's source port (TCP and UDP only, optional); left out: the sender chooses one */
+  sport?: number;
   /** unicast: the destination device, its interface and that interface's address ('dhcp': its lease when the message is sent) */
   to?: string;
   toIface?: string;
@@ -130,6 +132,11 @@ export function planProblem(p: TestPlan): string | null {
     if (p.port === undefined) return 'Enter the destination port.';
     if (!whole(p.port, 1, 65535)) return 'The port is a whole number from 1 to 65535.';
   } else if (p.port !== undefined) return `${KIND_LABEL[p.kind]} has no ports.`;
+  if (p.sport !== undefined) {
+    // (the words of Trace path's field, analysis/communication.ts)
+    if (!whole(p.sport, 1, 65535)) return 'Source port: a whole number from 1 to 65535';
+    if (!usesPorts(p.kind)) return `Source port: only a TCP or UDP service has one — ${p.kind === 'icmp' ? 'ICMP has none' : 'give the service too'}`;
+  }
   if (p.keep && p.kind !== 'tcp') return 'Keep open is for TCP only.';
   const count = p.count === undefined ? 1 : p.count;
   if (!whole(count, 1, MAX_MESSAGES)) return `The number of messages is a whole number from 1 to ${MAX_MESSAGES}.`;

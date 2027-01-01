@@ -55,15 +55,18 @@ interfaces and addresses, cables with their speeds, zones drawn as groups.*
 
 ### Analyze
 
-* Turn devices and cables off, and see which paths are lost, rerouted or kept.
+* Turn devices, cables, non-IP connections or a whole failure domain off. See
+  which paths are lost, rerouted or kept, and which services, data or power go
+  with them.
 * See how long a failover takes. The time is measured in the simulation.
-* Find weak spots: single components that the network depends on.
+* Find weak spots: single components, or failure domains such as a rack, that
+  the network or its services depend on.
 * Check addressing: conflicts, and which addresses are in use.
 * **Trace path** checks whether an application or service can communicate, in
   both directions. It shows each hop. If the path stops, it says what to do.
 * The **Problems** tab lists mistakes and inconsistencies in the model.
-* **Compare with model…** lists the differences from another model file, and
-  what they change.
+* **Compare with model…** lists the differences from another model file, what
+  they change, and which weak spots appear or disappear.
 
 ### Simulate
 
@@ -176,9 +179,9 @@ This does **not** model the technology or its protocol: no enumeration,
 addressing, arbitration, collisions, framing, timing, bandwidth,
 acknowledgements or replies. It also does not model what an adapter converts, or
 any electrical behaviour. The data has no content, and its size is only a label.
-Analyze (what breaks, weak spots, failover time) and the path trace cover the IP
-side only, with one exception: [time and position by
-satellite](#time-and-position-by-satellite). Details are in
+Analyze can turn an interconnect off and names the devices that lose their data,
+signal or power; weak spots count such losses too. It looks for no other way for
+the data. The path trace covers the IP side only. Details are in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md#non-ip-interconnects) and
 [docs/FORMAT.md](docs/FORMAT.md).
 
@@ -198,8 +201,9 @@ drives move an XY stage and a rotation stage. An oscilloscope probes the laser
 trigger. A 24 V supply reaches the drives through a breakout box. Open a drive,
 and its details say that it is *powered by* that supply. The model is
 documentation with structural checks. Signals are not simulated, and nothing
-electrical is checked. A power failure is analyzed only for the time and
-position a GNSS receiver gives
+electrical is checked. A device whose modeled supplies all fail goes off, in
+Analyze and in the simulation. Power can also come over a network cable (Power
+over Ethernet); watts and power budgets are not modeled
 ([limitations](docs/LIMITATIONS.md#equipment-signals-and-power)).
 
 A cable, IP or not, can list its **passive parts**: connectors, cable segments,
@@ -236,9 +240,9 @@ MIL-STD-1553 port.
 
 Having both kinds of port on one device does **not** make it a protocol
 converter, a gateway or an application relay. Nothing passes between its IP side
-and its non-IP side. A non-IP failure does not affect its IP communication; only
-powering the device off stops both. The one exception: such a failure can take
-away a clock's reference or a position. Drawing a connection documents it. Only
+and its non-IP side. The failure of a data or signal connection does not affect
+its IP communication, except that it can take away a clock's reference or a
+position. A device that loses its power goes off and stops both. Drawing a connection documents it. Only
 what the model and the simulation define moves over it.
 
 ## What each device type can do
@@ -318,7 +322,7 @@ electrical is checked.
 | Detector (`detector`) | Photodiode, photomultiplier, camera, spectrometer, particle detector | |
 | Instrument (`instrument`) | Oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in amplifier, power meter, counter | |
 | Source (`source`) | Laser, light, X-ray or RF source | |
-| Power (`power`) | Power supply, UPS, PDU, battery, converter | What it supplies is shown (*Supplies*, *Powered by*); losing a supply is analyzed only for GNSS receivers and antennas |
+| Power (`power`) | Power supply, UPS, PDU, battery, converter | What it supplies is shown (*Supplies*, *Powered by*); a device that loses its last supply goes off with it |
 | I/O module (`io_module`) | Digital or analog I/O, fieldbus coupler, remote I/O, ADC / DAC board | May join data interconnects of different technologies |
 | Adapter (`adapter`) | USB–serial, USB–GPIB or CAN adapter, protocol converter, level shifter | May join data interconnects of different technologies |
 | Connection box (`connection_box`) | Breakout or junction box, terminal block, feedthrough, patch box | |
@@ -346,7 +350,7 @@ hardware would:
 | Level | What it is | What it establishes |
 |---|---|---|
 | **Model and visualize** | What you draw and write: devices, connections, configuration | What the architecture *is meant to be*. Validation and the consistency checks find contradictions. A drawn connection is not proof that anything communicates over it. |
-| **Analyze** | Static evaluation of the configured model or of a frozen simulation snapshot | Whether the configuration *allows* a communication. What is lost when devices and cables are off. Which single components are weak spots. Static feasibility is not proof that an application completes. |
+| **Analyze** | Static evaluation of the configured model or of a frozen simulation snapshot | Whether the configuration *allows* a communication. What is lost when devices, cables or non-IP connections are off. Which components and failure domains are weak spots. Static feasibility is not proof that an application completes. |
 | **Simulate** | Supported exchanges played over simulated time | What *that modeled exchange* observed: its messages, tables and outcome. Not what other exchanges, real implementations or real timing would do. An illustrative non-IP transfer is not proof that the real protocol would complete. |
 
 Behaviour NetAtlas does not support is reported as a limitation. It is not
@@ -360,7 +364,7 @@ of a running simulation. It answers these questions:
   Addresses, name resolution, path, policy and listener are each reported.
 - How are the addresses of each network allocated?
 - Which cable, device or LAG cuts something off, or takes a service away?
-- What changes when you turn devices and cables off?
+- What changes when you turn devices, cables or non-IP connections off?
 - What is the path MTU?
 - Which settings contradict each other?
 
@@ -373,7 +377,7 @@ model and never sends anything.
 ![The one Analyze view in the dark theme: the switches of every device and cable on the left with one cable off, the diagram with what is lost marked, and on the right what breaks and how long until the network notices, with two static routes that never notice](docs/img/readme-analyze.png)
 
 *Analyze on `enterprise-campus.yaml` with the cable between core and
-distribution turned off. Four devices are lost. The ports notice at once. The
+distribution turned off. Seven devices are lost. The ports notice at once. The
 access points' static default routes behind the switch never notice, so their
 traffic is lost until someone fixes it. The weak spots follow below; Addressing
 is folded to one line at the bottom.*
@@ -697,7 +701,7 @@ Important boundaries:
   NetAtlas is not in production yet, so the format can still change within that
   version, without backward compatibility. A file from an earlier release may
   need changes. They are listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md). The application version (0.1.16) and the model
+  [CHANGELOG.md](CHANGELOG.md). The application version (0.1.17) and the model
   format version are independent.
 
 ## Development

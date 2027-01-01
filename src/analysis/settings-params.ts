@@ -6,7 +6,7 @@
  * model's other configuration does. Effective values after the profiles (effectiveSettings), so the simulation and
  * the device export read the same values. Pure.
  */
-import { SETTINGS, SettingValue, SettingsDevice, SettingsModel, effectiveSettings, originText, parseVlanRange, settingsClass } from '../model/settings-catalog';
+import { MANAGEMENT_ACCESS, SETTINGS, SettingValue, SettingsDevice, SettingsModel, effectiveSettings, originText, parseVlanRange, settingsClass } from '../model/settings-catalog';
 import { Model, deviceInterfaces } from '../model/types';
 import { effectiveLinkBps } from '../model/cable-parts';
 import { STP_DEFAULTS, StpConfig, stpCostOfSpeed } from './net';
@@ -38,7 +38,7 @@ export function paramValueOf(v: SettingValue): string | number | undefined {
   return undefined;
 }
 
-const SIM = SETTINGS.filter((s) => s.simulated === 'yes' && s.sim && !s.home);
+const SIM = SETTINGS.filter((s) => s.simulated === 'yes' && s.sim && s.sim !== MANAGEMENT_ACCESS && !s.home);
 
 /** Every configured parameter value of the model, by reference. */
 export function configuredParams(model: Model): Map<string, Map<string, Configured>> {

@@ -1,7 +1,7 @@
 // Analysis correctness and integration: VLAN-scoped segments (one
 // definition with the simulation), DHCP dependencies with relays, policy
-// and listeners, blocked expectations under a failure and their
-// enforcement, communication identity across Analyze and Simulate, saved
+// and listeners, isolation under a failure, communication identity
+// across Analyze and Simulate, saved
 // experiments, path MTU, routing and network policy, capacity, execution
 // scopes and saved views, NTP/PTP source selection. Model-level: the
 // behaviour, not the pixels; deterministic (the order of the file never
@@ -31,7 +31,6 @@ const D = load('analysis/dependencies.js');
 const A = load('analysis/addressing.js');
 const TI = load('analysis/timing.js');
 const N = load('analysis/net.js');
-const E = load('analysis/expectations.js');
 const W = load('analysis/whatif.js');
 const F = load('analysis/failure.js');
 const S = load('analysis/sim/simulation.js');
@@ -295,49 +294,29 @@ links:
   - {id: l-fw-s, a: fw:b, b: s2:p1}
   - {id: l-r2-s, a: r2:b, b: s2:p2}
   - {id: l-srv, a: srv:eth0, b: s2:p3}
-expectations:
-  - {id: no-ssh, name: No SSH from the PC to the server, expect: blocked, from: pc, to: srv, service: tcp/22}
-  - {id: https, name: The PC reaches the server over HTTPS, expect: available, from: pc, to: srv, service: tcp/443}
 `;
 
-test('what if: blocked expectations are compared too; a failure that changes the selected path exposes a forbidden one', () => {
-  const m = model(guard);
-  const w = W.whatIf(m, ['fw']);
-  const by = new Map(w.expectations.map((x) => [x.after.id, x]));
-  assert.equal(by.get('no-ssh').before.verdict, 'satisfied', 'the firewall blocks SSH without the failure');
-  assert.equal(by.get('no-ssh').change, 'isolation-violated', 'the floating route takes the way around the firewall');
-  assert.equal(by.get('https').change, 'availability-lost', 'HTTPS gets there through r2, but the server still answers to the firewall, which is off');
-  assert.match(by.get('https').after.reason, /but .*10\.9\.0\.2/);
-  // the server answers through r2: then the floating route keeps it
-  const both = W.whatIf(model(guard.replace('{prefix: 10.1.0.0/24, via: 10.9.0.2}', '{prefix: 10.1.0.0/24, via: 10.9.0.3}')), ['fw']);
-  assert.deepEqual(both.expectations.map((x) => x.change), ['isolation-violated', 'alternative'], 'what the failure breaks first');
-  // a failure that leaves the control in place preserves the isolation
-  const keep = W.whatIf(m, ['r2']);
-  assert.equal(keep.expectations.find((x) => x.after.id === 'no-ssh').change, 'unchanged');
-  // a failure that breaks the required availability
-  const cut = W.whatIf(m, ['l-pc']);
-  assert.equal(cut.expectations.find((x) => x.after.id === 'https').change, 'availability-lost');
-});
+/** A communication with something failed: its verdict and its check. */
+const under = (m, q, fail = []) => C.checkCommunication(m, q, null, 'test', 0, fail.length ? F.simulate(m, F.failureCondition(m, fail).refs).ctx : undefined);
 
-test('what if: an endpoint the failure takes down leaves the isolation control unexercised, never proven', () => {
+test('under a failure: a changed path exposes a forbidden way, and a required one can be lost', () => {
   const m = model(guard);
-  const w = W.whatIf(m, ['pc']);
-  const ssh = w.expectations.find((x) => x.after.id === 'no-ssh');
-  assert.equal(ssh.after.verdict, 'indeterminate');
-  assert.equal(ssh.change, 'indeterminate');
-  assert.equal(ssh.after.reason, 'Source unavailable under this failure condition (pc is down): no traffic originates, so the isolation control is not exercised');
-  assert.deepEqual(ssh.after.unavailable, { end: 'source', what: 'pc' });
-  const https = w.expectations.find((x) => x.after.id === 'https');
-  assert.equal(https.after.verdict, 'violated');
-  assert.equal(https.after.reason, 'Source unavailable under this failure condition (pc is down)');
-  assert.equal(https.change, 'availability-lost');
-  // the destination too
-  const d = W.whatIf(m, ['srv']).expectations.find((x) => x.after.id === 'no-ssh');
-  assert.ok(d.after.reason.startsWith('Destination unavailable under this failure condition (srv is down)'), d.after.reason);
-  // missing information is not unavailability: an end that names nothing stays indeterminate with its own reason
-  const e = E.evaluateExpectation(m, { id: 'x', name: 'x', expect: 'blocked', from: 'nowhere', to: 'srv', failure: ['fw'], line: 0 });
-  assert.equal(e.verdict, 'indeterminate');
-  assert.ok(!e.unavailable);
+  const ssh = { from: 'pc', to: 'srv', service: 'tcp/22' };
+  const https = { from: 'pc', to: 'srv', service: 'tcp/443' };
+  assert.equal(under(m, ssh).verdict, 'violated');
+  assert.match(under(m, ssh).headline, /fw/, 'the firewall blocks SSH without the failure');
+  // the floating route takes the way around the firewall: the way there is open, the answer still goes to the firewall, which is off
+  const around = under(m, https, ['fw']);
+  assert.equal(around.verdict, 'violated');
+  assert.match(around.headline, /10\.9\.0\.2/);
+  assert.equal(under(m, ssh, ['fw']).trace.paths[0].end.kind, 'reached', 'nothing denies SSH any more');
+  // the server answers through r2: then the floating route carries both
+  const both = model(guard.replace('{prefix: 10.1.0.0/24, via: 10.9.0.2}', '{prefix: 10.1.0.0/24, via: 10.9.0.3}'));
+  assert.deepEqual([under(both, ssh, ['fw']).verdict, under(both, https, ['fw']).verdict], ['satisfied', 'satisfied']);
+  // a failure beside the way leaves the control in place; one on it ends what is allowed
+  assert.equal(under(m, ssh, ['r2']).verdict, 'violated');
+  assert.equal(under(m, https, ['r2']).verdict, 'satisfied');
+  assert.equal(under(m, https, ['l-pc']).verdict, 'violated');
 });
 
 // ------------------------------------------------------------------ support statements
@@ -443,7 +422,7 @@ test('identity: a written address is that exact address, a device or interface f
   assert.deepEqual([ha.kind, ha.device, ha.app], ['app', 'cl', 'poll']);
 });
 
-test('identity: a stale reference stops the handoff; a saved expectation takes the fields without entering them again', () => {
+test('identity: a stale reference stops the handoff', () => {
   const m = model(dual);
   const id = I.commIdentity(m, C.checkCommunication(m, { from: 'h1:eth0', to: 'srv/api' }));
   assert.equal(I.staleProblem(m, id), null);
@@ -452,9 +431,6 @@ test('identity: a stale reference stops the handoff; a saved expectation takes t
   const noIf = model(dual.replace('{id: eth1, ip: 10.0.1.10/24}', '{id: eth9, ip: 10.0.1.10/24}').replace('a: h1:eth1', 'a: h1:eth9'));
   const id1 = I.commIdentity(m, C.checkCommunication(m, { from: 'h1:eth1', to: 'srv' }));
   assert.match(I.staleProblem(noIf, id1), /^h1 has no interface eth1/);
-  assert.deepEqual(I.expectationFields(id), { from: 'h1:eth0', to: 'srv/api', expect: 'available', service: 'tcp/8443' });
-  const v4 = I.commIdentity(m, C.checkCommunication(m, { from: 'h1', to: 'srv', family: 4 }));
-  assert.equal(I.expectationFields(v4).family, 4);
 });
 
 test('identity: the static result beside the simulation’s send, a difference explained from recorded state only', () => {
@@ -502,92 +478,22 @@ test('identity: the static result beside the simulation’s send, a difference e
   assert.deepEqual([k3.runtime, k3.agree, k3.lines], ['delivered', true, []]);
 });
 
-test('identity: an expectation’s address family is saved, validated and evaluated', () => {
-  const m = model(dual + 'expectations:\n  - {id: v6, name: IPv6 to the API, expect: available, from: h1, to: srv/api, family: 6}\n');
-  assert.equal(m.expectations[0].family, 6);
-  const r = E.evaluateExpectation(m, m.expectations[0]);
-  assert.equal(r.verdict, 'satisfied');
-  assert.equal(r.check.from.address, '2001:db8::10');
-  const bad = validate.loadModel(dual + 'expectations:\n  - {id: v5, name: x, expect: available, from: h1, to: srv, family: 5}\n');
-  assert.match(bad.errors.map((e) => e.message).join('|'), /"5" is no address family: use 4 \(IPv4\) or 6 \(IPv6\)/);
-});
+// ------------------------------------------------------------------ isolation
 
-// ------------------------------------------------------------------ isolation enforcement
+const guardOnly = guard;
 
-const withExp = (yaml, lines) => yaml + 'expectations:\n' + lines.map((l) => '  - ' + l).join('\n') + '\n';
-const guardOnly = guard.slice(0, guard.indexOf('expectations:'));
-
-test('enforcement: denied by policy needs an evaluated policy’s denial; a missing route is no denial, and leaves it not exercised', () => {
-  const m = model(withExp(guardOnly, [
-    '{id: ssh-pol, name: SSH denied by policy, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: policy}',
-    '{id: ssh-any, name: SSH unreachable, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: unreachable}',
-    '{id: nowhere-pol, name: No route counts?, expect: blocked, from: pc, to: 10.77.0.1, enforce: policy}',
-    '{id: nowhere-any, name: No route is enough, expect: blocked, from: pc, to: 10.77.0.1}',
-    '{id: ssh-fw, name: SSH denied at the firewall, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: boundary, boundary: fw}',
-    '{id: ssh-r2, name: SSH denied at r2, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: boundary, boundary: r2}',
-  ]));
-  const by = new Map(m.expectations.map((e) => [e.id, E.evaluateExpectation(m, e)]));
-  assert.equal(by.get('ssh-pol').verdict, 'satisfied');
-  assert.match(by.get('ssh-pol').reason, /^Denied by policy on the evaluated path: fw — /, 'the denial names where, and its rule');
-  assert.equal(by.get('ssh-pol').enforcement.paths[0].outcome, 'denied');
-  assert.match(by.get('ssh-any').reason, /^Unreachable \(any prevention is enough\): Blocked by policy at fw/);
-  // a missing route: enough for "unreachable", never for "denied by policy"
-  assert.equal(by.get('nowhere-any').verdict, 'satisfied');
-  assert.equal(by.get('nowhere-pol').verdict, 'indeterminate');
-  assert.match(by.get('nowhere-pol').reason, /^Denied by policy is not established: not exercised: it stops at r1 \(no route.*\) before any policy decides; a missing route is no denial/);
-  // the selected boundary
-  assert.equal(by.get('ssh-fw').verdict, 'satisfied');
-  assert.match(by.get('ssh-fw').reason, /^Denied at fw on the evaluated path/);
-  assert.equal(by.get('ssh-r2').verdict, 'violated');
-  assert.match(by.get('ssh-r2').reason, /denied at fw, not at the selected boundary r2 \(the path does not cross r2\)/);
-});
-
-test('enforcement: a missing listener proves no isolation; a policy that permits and a later stop is no denial; partial ECMP is no isolation', () => {
+test('isolation: a missing listener blocks nothing; of two equal-cost paths one may pass', () => {
   // the firewall permits TCP 8080 to the server, which listens on nothing there
-  const open = model(withExp(guardOnly.replace(ALLOW('tcp/443'), ALLOW('tcp/443, tcp/8080')).replace('      - {prefix: 10.9.0.0/24, via: 10.0.1.2}', '      - {prefix: 10.9.0.0/24, via: 10.0.1.2}\n      - {prefix: 10.50.0.0/16, via: 10.0.1.2}').replace('    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]\n  - id: r2', '    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}, {prefix: 10.50.0.0/16, via: 10.9.0.3}]\n  - id: r2'), [
-    '{id: alt, name: No 8080, expect: blocked, from: pc, to: srv, service: tcp/8080, enforce: policy}',
-    '{id: other, name: No HTTPS beyond the server network, expect: blocked, from: pc, to: 10.50.0.5, service: tcp/443, enforce: policy}',
-  ]));
-  const alt = E.evaluateExpectation(open, open.expectations[0]);
-  assert.equal(alt.verdict, 'violated');
-  assert.match(alt.reason, /nothing listens there .* but no policy blocks the traffic/);
-  const other = E.evaluateExpectation(open, open.expectations[1]);
-  assert.equal(other.verdict, 'violated', other.reason);
-  assert.match(other.reason, /fw permits it; it stops at r2 for another reason \(no route.*\), which is no denial by policy$/);
-  // equal-cost paths, one through the firewall (denied), one through r2 (it passes): never complete isolation
-  const ecmp = model(withExp(guardOnly.replace('      - {prefix: 10.9.0.0/24, via: 10.0.2.2, distance: 200}', '      - {prefix: 10.9.0.0/24, via: 10.0.2.2}'), [
-    '{id: e1, name: SSH by policy, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: policy}',
-    '{id: e2, name: SSH at all, expect: blocked, from: pc, to: srv, service: tcp/22}',
-  ]));
-  for (const e of ecmp.expectations) {
-    const r = E.evaluateExpectation(ecmp, e);
-    assert.equal(r.verdict, 'violated', r.reason);
-    assert.match(r.reason, /1 of 2 evaluated paths/);
-  }
-});
-
-test('enforcement: evaluated in what-if too; validation; the boundary follows a rename', () => {
-  const m = model(withExp(guardOnly, ['{id: p, name: SSH by policy, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: policy}', '{id: b, name: SSH at fw, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: boundary, boundary: fw}']));
-  const w = W.whatIf(m, ['fw']);
-  assert.deepEqual(w.expectations.map((x) => [x.after.id, x.change]), [['b', 'isolation-violated'], ['p', 'isolation-violated']]);
-  const r2 = W.whatIf(m, ['r1']).expectations.find((x) => x.after.id === 'p');
-  assert.equal(r2.after.verdict, 'indeterminate', 'the source can’t reach any policy: not exercised, never proven');
-  const errs = (lines) => validate.loadModel(withExp(guardOnly, lines)).errors.map((e) => e.message).join(' | ');
-  assert.match(errs(['{id: a, name: a, expect: available, from: pc, to: srv, enforce: policy}']), /only a blocked expectation is enforced/);
-  assert.match(errs(['{id: a, name: a, expect: blocked, from: pc, to: srv, enforce: wall}']), /"wall" is no enforcement: use unreachable, policy, boundary/);
-  assert.match(errs(['{id: a, name: a, expect: blocked, from: pc, to: srv, enforce: boundary}']), /enforce: boundary needs the boundary/);
-  assert.match(errs(['{id: a, name: a, expect: blocked, from: pc, to: srv, boundary: fw}']), /a boundary goes with "enforce: boundary"/);
-  const warn = validate.loadModel(withExp(guardOnly, ['{id: a, name: a, expect: blocked, from: pc, to: srv, enforce: boundary, boundary: nofw}'])).warnings.map((x) => x.message).join(' | ');
-  assert.match(warn, /"nofw" is no device of the model/);
-  const ED = load('editor/document.js');
-  const d = ED.ModelDoc.fromText(withExp(guardOnly, ['{id: b, name: SSH at fw, expect: blocked, from: pc, to: srv, service: tcp/22, enforce: boundary, boundary: fw}']), 'x.yaml', 'file').doc;
-  d.renameEntity('device', d.findEntity('device', 'fw').index, 'fw-edge');
-  assert.equal(d.result.model.expectations[0].boundary, 'fw-edge');
-  assert.deepEqual(d.analysisUsers(d.references('device', 'fw-edge')), ['expectation b']);
-  // written through the editor: enforce and boundary in their place, removed again by an empty value
-  d.updateExpectation(0, { enforce: 'policy', boundary: '' });
-  assert.equal(d.result.model.expectations[0].enforce, 'policy');
-  assert.equal(d.result.model.expectations[0].boundary, undefined);
+  const open = model(guard.replace(ALLOW('tcp/443'), ALLOW('tcp/443, tcp/8080')));
+  const alt = C.checkCommunication(open, { from: 'pc', to: 'srv', service: 'tcp/8080' });
+  assert.equal(alt.trace.paths[0].end.kind, 'reached');
+  assert.equal(alt.layers.find((l) => l.id === 'policy').verdict, 'satisfied');
+  assert.equal(alt.layers.find((l) => l.id === 'listener').verdict, 'violated');
+  // one path through the firewall (denied), one through r2 (it passes): partial, never "blocked"
+  const ecmp = model(guard.replace('      - {prefix: 10.9.0.0/24, via: 10.0.2.2, distance: 200}', '      - {prefix: 10.9.0.0/24, via: 10.0.2.2}').replace('{prefix: 10.1.0.0/24, via: 10.9.0.2}', '{prefix: 10.1.0.0/24, via: 10.9.0.3}'));
+  const c = C.checkCommunication(ecmp, { from: 'pc', to: 'srv', service: 'tcp/22' });
+  assert.equal(c.verdict, 'partial');
+  assert.deepEqual(c.trace.paths.map((p) => p.end.kind).sort(), ['reached', 'stopped']);
 });
 
 // ------------------------------------------------------------------ timing: method and NTP source chains
@@ -684,17 +590,7 @@ test('timing: the method is explicit (PTP, NTP, either); each configured method 
   // a method the device is not configured for: unsupported, never the other one instead
   const onlyPtp = m.devices.find((d) => d.id === 'gm');
   assert.ok(onlyPtp);
-  const e = E.evaluateExpectation(m, { id: 't', name: 't', expect: 'timing', from: 'gm', method: 'ntp', failure: [], line: 0 });
-  assert.equal(e.verdict, 'unsupported');
-  assert.match(e.reason, /gm has no NTP service: there is no NTP source chain to check/);
-  // validation: a timing expectation needs its method; only a timing expectation has one
-  const errs = (l) => validate.loadModel(ntpLan + 'expectations:\n  - ' + l + '\n').errors.map((x) => x.message).join(' | ');
-  assert.match(errs('{id: t, name: t, expect: timing, from: c}'), /a timing expectation needs its method: ptp, ntp, or either/);
-  assert.match(errs('{id: t, name: t, expect: blocked, from: c, to: a, method: ntp}'), /only a timing expectation has a method/);
-  assert.match(errs('{id: t, name: t, expect: timing, from: c, method: gps}'), /"gps" is no timing method/);
-  const ok = model(ntpLan + 'expectations:\n  - {id: t, name: t, expect: timing, from: c, method: ntp, to: ref}\n');
-  const r = E.evaluateExpectation(ok, ok.expectations[0]);
-  assert.equal(r.verdict, 'satisfied');
+  assert.equal(TI.timingSource(m, 'gm', {}, 'ntp'), null);
 });
 
 test('timing: a snapshot adds the synchronization the simulation observed; accuracy is never evaluated', () => {
@@ -1070,10 +966,6 @@ test('network policy: a router ACL in order (first match wins, an explicit defau
   // without a service the decision is said to depend on it, never guessed
   const any = C.checkCommunication(m, { from: 'pc', to: 'srv' });
   assert.equal(any.layers.find((l) => l.id === 'policy').verdict, 'indeterminate');
-  // an enforcement requirement is met by the ACL's denial, named with its row
-  const e = E.evaluateExpectation(m, { id: 'x', name: 'x', expect: 'blocked', from: 'pc', to: 'srv', service: 'tcp/22', enforce: 'policy', failure: [], line: 0 });
-  assert.equal(e.verdict, 'satisfied');
-  assert.match(e.reason, /Denied by policy on the evaluated path: r1 — r1 denies tcp\/22: cm-2/);
 });
 
 test('network policy: the simulation applies the same rows (one engine)', () => {
@@ -1485,10 +1377,10 @@ test('experiments: the OT example’s cabinet outage — applications on scenari
 
 test('timing: an NTP upstream on a failed device is unavailable (never "beyond the model"); PTP keeps its alternative', () => {
   const m = model(readFileSync(join(root, 'examples', 'timing-ptp.yaml'), 'utf8'));
-  const r = E.evaluateExpectations(m).results;
-  const by = new Map(r.map((x) => [x.id, x]));
-  assert.equal(by.get('rt-ntp').verdict, 'satisfied');
-  assert.equal(by.get('rt-ntp-gm-a').verdict, 'violated');
-  assert.match(by.get('rt-ntp-gm-a').summary || by.get('rt-ntp-gm-a').reason, /10\.0\.10\.11 \(gm-a:eth0\) is down under this failure condition/);
-  assert.equal(by.get('plc-time-gm-a').verdict, 'satisfied', 'PTP: gm-b takes over');
+  const time = (from, clock, fail = []) => TI.timingSource(m, from, fail.length ? F.simulate(m, F.failureCondition(m, fail).refs).ctx : {}, clock);
+  assert.equal(time('rt', 'ntp').verdict, 'satisfied');
+  const lost = time('rt', 'ntp', ['gm-a']);
+  assert.equal(lost.verdict, 'violated');
+  assert.match(lost.text, /10\.0\.10\.11 \(gm-a:eth0\) is down under this failure condition/);
+  assert.equal(time('plc-b', 'ptp', ['gm-a']).verdict, 'satisfied', 'PTP: gm-b takes over');
 });

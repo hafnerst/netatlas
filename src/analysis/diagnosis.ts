@@ -102,8 +102,8 @@ export type DiagnosisState =
   | 'unsupported';
 
 export interface NextAction {
-  /** the existing action it is: refresh, handoff, compare, mtu-test, save-exp, experiment, goto */
-  id: 'refresh' | 'handoff' | 'compare' | 'mtu-test' | 'save-exp' | 'experiment' | 'goto';
+  /** the existing action it is: refresh, handoff, compare, mtu-test, experiment, goto */
+  id: 'refresh' | 'handoff' | 'compare' | 'mtu-test' | 'experiment' | 'goto';
   label: string;
   /** why it is offered, from the evidence */
   why: string;
@@ -403,7 +403,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
       const p = o.cause.policy;
       return out(`rst:policy:${p.device}:${p.rule || (p.byDefault ? 'default' : 'unstated')}`, 'cause', `${p.device} ${verb}: its policy rejected it (${policyBy(p)}) and answered with a RST${via} (${sec(end)})`, byRefs(o.by).concat([policyRef(p)], decision));
     }
-    if (o.reason === 'closed') return out(`rst:closed:${o.by}:${t.port}`, 'cause', `${o.by || 'the destination'} ${verb} with a RST${via}: TCP port ${t.port} is closed there — it recorded no listener on it (${sec(end)})`, byRefs(o.by).concat(decision));
+    if (o.reason === 'closed') return out(`rst:closed:${o.by}:${t.port}`, 'cause', `${o.by || 'the destination'} ${verb} with a RST${via}: TCP port ${t.port} is closed there — ${o.settings || 'it recorded no listener on it'} (${sec(end)})`, byRefs(o.by).concat(decision));
     if (o.reason === 'no-connection') return out(`rst:noconn:${o.by}`, 'cause', `${o.by || 'a device'} answered with a RST${via}: it had no connection for the segment (${sec(end)})`, byRefs(o.by).concat(decision));
     return out(`rst:${o.by}`, 'cause', `${o.by || 'a device'} ${verb} with a RST${via} (${sec(end)}); why it sent the RST is not recorded`, byRefs(o.by));
   }
@@ -889,7 +889,7 @@ export function diagnose(input: DiagnosisInput): Diagnosis {
       from: c.from ? c.from.text : c.request.from,
       to: c.to ? c.to.text : c.request.to || '',
       family: fam,
-      service: svc + (c.serviceSource ? ` (${c.serviceSource})` : ''),
+      service: svc + (c.serviceSource ? ` (${c.serviceSource})` : '') + (c.request.sport !== undefined ? `, from source port ${c.request.sport}` : ''),
       vrf: c.request.vrf !== undefined ? c.request.vrf || 'the default table' : c.trace && c.trace.source ? c.trace.source.vrf || 'the default table' : 'the source interface’s',
       context: contextText(input.context),
       exact,
@@ -997,7 +997,6 @@ export function diagnose(input: DiagnosisInput): Diagnosis {
   if (input.canPrepare && !rt && !mq) d.next.push({ id: 'handoff', label: 'Prepare modeled test', why: 'A static result does not establish the exchange: the same send, prefilled in the simulation, not sent' });
   if (input.canPrepare) d.next.push({ id: 'compare', label: 'Compare matching observation', why: 'The newest recorded run of exactly this communication (its identity matched), compared with this result' });
   if (input.mtu && input.mtu.mtu !== null && input.canPrepare) d.next.push({ id: 'mtu-test', label: 'Prepare MTU test', why: `The static path MTU is ${input.mtu.mtu} bytes: a send one byte over it, with Don’t fragment, prefilled` });
-  d.next.push({ id: 'save-exp', label: 'Save as requirement…', why: 'Keep the question and its expected answer with the model' });
   if (!blockedStatic && c.verdict !== 'satisfied' && !rt && !mq) d.limits.push('The recorded evidence does not establish why: a simulation can exchange it (Prepare modeled test)');
   return d;
 }

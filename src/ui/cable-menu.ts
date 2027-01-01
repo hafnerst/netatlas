@@ -1,5 +1,6 @@
 /**
- * The menu of a right-click on a cable (a link) in the Physical view: Insert media converter… and Edit parts….
+ * The menu of a right-click on a cable (a link) in the Physical view: Insert media converter… and Edit parts…; in
+ * Analyze → On / off, on a cable or an interconnect, Turn off or Turn on.
  * Real DOM outside the diagram (never in the SVG, so no export carries it), role="menu": arrow keys move, Enter and
  * Space act, Esc and a click outside close it and the focus returns to the diagram. Each choice goes through the same
  * ModelDoc operations as the form. Nothing here re-arms a timer.
@@ -11,6 +12,10 @@ export interface CableMenuHost {
   insertConverter(linkId: string): void;
   /** the link's Edit form, at its Parts section */
   editParts(linkId: string): void;
+  /** what the switch of this object does now in Analyze → On / off ('' = there is none here: the model is edited) */
+  switchText(ref: string): string;
+  /** flip that switch */
+  flip(ref: string): void;
   /** put the focus back on the diagram */
   restoreFocus(): void;
 }
@@ -30,8 +35,10 @@ export class CableMenu {
     return !!this.menu;
   }
 
-  open(linkId: string, x: number, y: number): void {
+  /** Open it for a cable or an interconnect (`link:<id>`, `interconnect:<id>`) at the point (x, y) of the window. */
+  open(ref: string, x: number, y: number): void {
     this.close(false);
+    const linkId = ref.slice(ref.indexOf(':') + 1);
     const m = el(this.doc, 'div', { class: 'doc-menu dev-menu cable-menu', role: 'menu', id: 'cable-menu', 'aria-label': `${linkId}: actions` });
     m.appendChild(el(this.doc, 'div', { class: 'doc-menu-title' }, [linkId]));
     const item = (label: string, act: () => void): void => {
@@ -42,8 +49,16 @@ export class CableMenu {
       });
       m.appendChild(b);
     };
-    item('Insert media converter…', () => this.host.insertConverter(linkId));
-    item('Edit parts…', () => this.host.editParts(linkId));
+    const flip = this.host.switchText(ref);
+    if (flip) {
+      item(flip, () => {
+        this.host.flip(ref);
+        this.host.restoreFocus();
+      });
+    } else {
+      item('Insert media converter…', () => this.host.insertConverter(linkId));
+      item('Edit parts…', () => this.host.editParts(linkId));
+    }
     this.menu = m;
     this.doc.body.appendChild(m);
     const r = m.getBoundingClientRect();

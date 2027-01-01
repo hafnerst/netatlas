@@ -444,7 +444,7 @@ devices:
       applications:
         - {id: sip, name: SIP registration, profile: udp_client, peer: sip/sip, interval: 30s, start: simulation_start}
     interfaces:
-      - {id: eth0, ipv4: dhcp}
+      - {id: eth0, ipv4: dhcp, poe_powered: true}
   - id: phone2
     tier: 2
     type: endpoint
@@ -454,7 +454,7 @@ devices:
       applications:
         - {id: sip, name: SIP registration, profile: udp_client, peer: sip/sip, interval: 30s, start: simulation_start}
     interfaces:
-      - {id: eth0, ipv4: dhcp}
+      - {id: eth0, ipv4: dhcp, poe_powered: true}
   - id: visitor
     tier: 3
     label: visitor (guest)
@@ -483,21 +483,6 @@ links:
 relations:
   - {id: staff-web, protocol: https, label: Internet (staff), endpoints: [pc1, web]}
   - {id: guest-web, protocol: https, label: Internet (guests), endpoints: [visitor, web]}
-
-# The rules above as design checks (`expectations`). Most hosts take their
-# address by DHCP, so in the configured model the checks that start or end at
-# one are indeterminate; evaluate them on a simulation snapshot (Start
-# simulation, then Evaluate).
-expectations:
-  - {id: staff-nas, name: Staff reach the NAS, expect: available, from: pc1, to: nas, service: tcp/445}
-  - {id: staff-printer, name: Staff reach the printer, expect: available, from: pc1, to: printer, service: tcp/631}
-  - {id: staff-web, name: Staff reach the Internet, expect: available, from: pc1, to: web, service: tcp/443}
-  - {id: phone-provider, name: A phone reaches its provider, expect: available, from: phone1, to: sip, service: udp/5060}
-  - {id: phone-no-web, name: A phone reaches nothing else on the Internet, expect: blocked, from: phone1, to: web, service: tcp/443}
-  - {id: guest-web, name: Guests reach the Internet, expect: available, from: visitor, to: web, service: tcp/443}
-  - {id: guest-no-nas, name: Guests can't reach the NAS, expect: blocked, from: visitor, to: nas, service: tcp/445}
-  - {id: guest-no-printer, name: Guests can't reach the printer, expect: blocked, from: visitor, to: printer, service: tcp/631}
-  - {id: guest-no-mgmt, name: Guests can't manage the firewall, expect: blocked, from: visitor, to: fw, service: tcp/443, enforce: policy}
 
 # The guest network on its own, from the guest's phone to the Internet. The
 # devices are listed: a VLAN focus would leave out the guest's phone, which

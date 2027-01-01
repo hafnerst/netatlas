@@ -403,6 +403,14 @@ main { display: grid; grid-template-columns: 250px minmax(0, 1fr) min(var(--side
 /* the diagram takes the keyboard focus back from a tool window (F6) and after closing one: a ring inside the diagram area */
 #canvas:focus { outline: none; }
 #canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* the keyboard's ring in the diagram (ui/diagram-keys.ts): as wide at every zoom, on a band of the canvas colour, so that it stands out from the boxes, the selection and the marks of a workspace; seen while the diagram has the keyboard */
+.cursor-ring { pointer-events: none; }
+.cursor-ring > * { fill: none; vector-effect: non-scaling-stroke; }
+.cursor-ring .ring-back { stroke: var(--canvas); stroke-width: 7; }
+.cursor-ring .ring { stroke: var(--accent); stroke-width: 3; }
+.cursor-ring .ring-line { stroke: var(--accent); stroke-width: 12; stroke-opacity: .35; stroke-linecap: round; }
+#canvas:not(:focus) .cursor-ring { display: none; }
+@media (forced-colors: active) { .cursor-ring .ring, .cursor-ring .ring-line { stroke: Highlight; } }
 .zoombar {
   position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px;
@@ -597,7 +605,8 @@ button.ref:hover { text-decoration: underline; }
 /* seen from far away (ui/far-view.ts): the name and the icon of each box; what could not be read is hidden */
 .far-name { pointer-events: none; }
 .far-text { font-weight: 600; }
-svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .layer-auto-labels, svg.far .group-kind { visibility: hidden; }
+.scene .far-title text { stroke-width: .3em; }
+svg.far .layer-nodes text:not(.far-text), svg.far .layer-nodes .node > .icon, svg.far .layer-nodes :is(.dev-badge, .svc-badge, .if-entry, .dns-chip), svg.far .layer-ports :is(text, .if-entry, .port-chip), svg.far .layer-labels > :not(.group-label), svg.far .layer-auto-labels, svg.far .group-kind, svg.far .group-label:has(> .far-title) > .group-title { visibility: hidden; }
 .dev-sub { font-size: 10.5px; fill: var(--muted) !important; }
 /* a switch's layer: "L2" / "L3" in a framed badge over the icon's corner (text and frame, not colour) */
 .dev-badge rect { fill: var(--panel); stroke: var(--text); stroke-width: 1; }
@@ -1401,6 +1410,7 @@ fieldset.locked-form { margin: 0; padding: 0; border: 0; min-width: 0; }
 .trace-key .tk-stop { border-style: double; border-width: 3px; border-color: var(--error); }
 
 /* ---- the Edit tab: routing services (protocols) of a device, their parameters, suggestions */
+.ic-refused { color: var(--warn); font-size: 12px; margin: 4px 0 0; overflow-wrap: anywhere; }
 .svc-card { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px 2px; margin: 6px 0 8px; }
 .svc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .svc-name { font-weight: 600; }
@@ -1485,7 +1495,7 @@ body.tw-docked { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .cmp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; align-items: start; }
 .cmp-col { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px 10px; }
 .cmp-col > h3 { margin: 10px 0 4px; }
-.cmp-col > h4 { margin: 12px 0 2px; font-size: 12px; color: var(--muted); }
+.cmp-col h4 { margin: 12px 0 2px; font-size: 12px; color: var(--muted); }
 .cmp-list { list-style: none; margin: 0; padding: 0; }
 .cmp-list li { padding: 4px 0; overflow-wrap: anywhere; }
 .cmp-list .cmp-list { margin-left: 14px; }
@@ -2167,7 +2177,6 @@ dialog#modal.sim-start-dialog .modal-body { max-height: none; overscroll-behavio
 .dur-msg[hidden] { display: none; }
 .ex-grid .tf-pair.ex-when > .dur-wrap { flex: 1 1 10em; }
 .ex-facts { display: block; }
-.ex-exps { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
 .ex-shortcuts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ex-problems summary { color: var(--warn); font-weight: 600; }
 .ex-runbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -2314,6 +2323,8 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 /* Analyze, the one view: what is off (dashed red), what is lost besides (solid red outline, heavier), the new way of a rerouted path (the accent, solid); text is never faded */
 .has-an-marks .an-off .dev-box, .has-an-marks .an-off .net-box { stroke: var(--error) !important; stroke-width: 3.5 !important; stroke-dasharray: 2 4 !important; stroke-linecap: round; }
 .has-an-marks .an-off .cable-line, .has-an-marks .an-off .rel-line, .has-an-marks .an-off .tube-outer { stroke: var(--error) !important; stroke-width: 4 !important; stroke-dasharray: 2 6 !important; stroke-linecap: round; }
+.has-an-marks .an-off:is(.ic) :is(.ic-line, .ic-bar) { stroke: var(--error) !important; stroke-width: 4 !important; stroke-dasharray: 2 6 !important; stroke-linecap: round; }
+.has-an-marks text.ic-label.an-off, .has-an-marks text.an-off { text-decoration: line-through; }
 .has-an-marks .an-lost .dev-box { stroke: var(--error) !important; stroke-width: 4 !important; stroke-dasharray: none !important; }
 .has-an-marks .an-new .dev-box, .has-an-marks .an-new .cable-line, .has-an-marks .an-new .rel-line { stroke: var(--accent) !important; stroke-width: 4 !important; stroke-dasharray: none !important; }
 .has-an-marks .an-off :is(text, tspan) { text-decoration: line-through; }
@@ -2346,6 +2357,9 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .onoff-lost { border-color: var(--error); }
 .onoff-rerouted { border-color: var(--accent); }
 .onoff-kept { border-color: var(--ok); }
+.onoff-served { margin: 6px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.onoff-served .is-lost > strong { color: var(--error); }
+.onoff-served .is-degraded > strong { color: var(--warn); }
 .onoff-weak-list { list-style: none; margin: 0; padding: 0; }
 .onoff-weak-list li { padding: 3px 0; border-bottom: 1px solid var(--border); }
 .onoff-weak-name { font-weight: 600; }
@@ -3155,6 +3169,8 @@ dialog#modal.ruleset-dialog h2 { position: absolute; width: 1px; height: 1px; ma
 .rs-problem.rs-problem-warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
 .rs-problem.rs-problem-warn > .icon-svg { color: var(--warn); }
 .rs-problem-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.rs-problem.rs-rv-turned { align-items: flex-start; }
+.rs-rv-turned ul { margin: 2px 0; padding-left: 18px; }
 .rs-problem button { flex: none; }
 .rs-keys { margin: 0; font-size: 12px; color: var(--text); }
 /* the row menu's danger entry */

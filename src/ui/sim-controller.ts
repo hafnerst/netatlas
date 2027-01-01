@@ -1792,7 +1792,7 @@ export class SimController implements SimulationMode {
    * it is sent at the current time and moves when the simulation plays
    * (`play`: Send and play).
    */
-  sendTest(o: { from: string; via?: string; to: string; kind: TestKind; port?: number; size?: number; df?: boolean; keep?: boolean }, play = false): string {
+  sendTest(o: { from: string; via?: string; to: string; kind: TestKind; port?: number; sport?: number; size?: number; df?: boolean; keep?: boolean }, play = false): string {
     const t = this.sim.sendTest(o);
     this.logKey = '';
     // its first hops are on screen now (paused too: there they wait for Play)

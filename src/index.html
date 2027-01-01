@@ -240,7 +240,9 @@
     </div>
   </aside>
   <section id="canvas-wrap">
-    <svg id="canvas" role="img" aria-label="Network diagram" tabindex="-1"><g id="viewport"></g></svg>
+    <svg id="canvas" role="application" aria-roledescription="diagram" aria-label="Network diagram" aria-describedby="diagram-keys-help" tabindex="-1"><g id="viewport"></g></svg>
+    <p id="diagram-keys-help" class="sr-only">Arrow keys: the nearest object in that direction. Page Down and Page Up: the next and the previous object. Enter: as a click. Shift+F10: its menu. Escape: leave the objects.</p>
+    <p id="diagram-live" class="sr-only" role="status"></p>
     <div id="find-bar" class="find-bar" role="search" aria-label="Find in diagram" hidden>
       <input id="search" type="search" placeholder="Find device, network, address…" aria-label="Find in diagram: device, network, relation" autocomplete="off" spellcheck="false">
       <button id="find-close" type="button" class="mini" aria-label="Close Find in diagram" title="Close (Esc)">×</button>
@@ -377,6 +379,7 @@
           <dl>
             <div><dt><kbd>Esc</kbd></dt><dd>clear</dd></div>
             <div><dt><kbd>Arrows</kbd></dt><dd>pan / move selected</dd></div>
+            <div><dt><kbd>Tab</kbd>, <kbd>Arrows</kbd></dt><dd>go to an object</dd></div>
             <div><dt><kbd>/</kbd></dt><dd>find</dd></div>
             <div><dt><kbd>Ctrl+K</kbd></dt><dd>command palette</dd></div>
             <div><dt><kbd>F6</kbd></dt><dd>next panel</dd></div>

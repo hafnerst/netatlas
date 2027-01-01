@@ -27,7 +27,7 @@
  */
 import { Model, Route } from '../model/types';
 import { formatAddr, prefixText } from './ipmath';
-import { RibEntry, RoutingCtx, resolveEntry, ribOf, routeRef, staticEntry, vrfName } from './routing';
+import { RibEntry, RoutingCtx, preferred, resolveEntry, ribOf, routeRef, staticEntry, vrfName } from './routing';
 import { nextHopAnswer } from './trace';
 
 export type StaticRouteKind = 'ok' | 'withdrawn' | 'blackholed';
@@ -79,12 +79,7 @@ function entryVerdict(model: Model, e: RibEntry, ctx: RoutingCtx, base: Omit<Sta
 
 /** The entries a table selects for exactly one prefix (the lowest distance, then metric, among the usable ones). */
 export function selectedFor(model: Model, device: string, vrf: string, prefix: string, ctx: RoutingCtx | undefined): RibEntry[] {
-  const same = ribOf(model, device, vrf, ctx).filter((e) => prefixText(e.net) === prefix && (e.blackhole || resolveEntry(model, e, ctx).ok));
-  if (!same.length) return [];
-  const d = Math.min(...same.map((e) => e.distance));
-  const atD = same.filter((e) => e.distance === d);
-  const m = Math.min(...atD.map((e) => e.metric));
-  return atD.filter((e) => e.metric === m);
+  return preferred(ribOf(model, device, vrf, ctx).filter((e) => prefixText(e.net) === prefix && (e.blackhole || resolveEntry(model, e, ctx).ok)));
 }
 
 /**

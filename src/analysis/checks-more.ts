@@ -16,9 +16,10 @@ import { Interface, LinkEnd, Model, Network, Relation, deviceInterfaces, ifaceKe
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
 import { lacpNeverForms, passivePair } from './lacp';
 import { natOf } from './nat';
+import { IKE_PORT } from './nat-traversal';
 import { areaKey, parseClusterId, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
-import { encapStack, layerEnds, tracePath, tunnelOuter, tunnelRelation } from './trace';
+import { encapStack, layerEnds, natTraversal, tracePath, tunnelOuter, tunnelRelation } from './trace';
 
 type Emit = (f: { message: string; refs: string[]; at: { ref: string; field?: string } }) => void;
 
@@ -129,7 +130,9 @@ export function tunnelBudget(model: Model, t: Interface): { stack: Relation[]; l
   const top = tunnelRelation(model, t.device, t.id);
   const stack: Relation[] = top && top.category === 'tunnel' ? encapStack(model, top).map((l) => model.index.relations.get(l.relation as string) as Relation).filter((r) => !!r && r.category === 'tunnel') : [];
   if (!stack.length) return null;
-  const defs = stack.map((r) => encapDef(baseProtocol(model, r)));
+  // (ESP behind a NAT goes in UDP: 8 bytes more on the outermost layer)
+  const inUdp = natTraversal(model, t.device, t.id);
+  const defs = stack.map((r, k) => encapDef(baseProtocol(model, r), inUdp && k === stack.length - 1));
   if (defs.some((p) => !p)) return null;
   // (each layer's outer family: the tunnel's own for its first layer, IPv4 when the model does not say (said so); a layer
   // carried over a relation between other addresses, that relation's own — layerEnds)
@@ -168,7 +171,7 @@ function push<T>(m: Map<string, T[]>, name: string, v: T): void {
  * May `address` be a NAT's address for one of `sources`, so that a tunnel rightly sends there: the address a source NAT
  * row translates them to, or the published one of a port forward to them. A masquerade out of an interface that takes its
  * address at runtime may give any address the model does not write. Only rows that carry `outer`, the tunnel's header on
- * the wire: UDP to its port, or for a protocol without ports (GRE, ESP …) every protocol; null (not known): any row.
+ * the wire: UDP to its port (IPsec: its IKE's), or for a protocol without ports (GRE …) every protocol; null (not known): any row.
  */
 function natStandsFor(model: Model, address: IpAddr, sources: IpAddr[], outer: ReturnType<typeof tunnelOuter>, way: [string, string]): boolean {
   const written = (t: string): boolean => {
@@ -645,7 +648,9 @@ export const MORE_CHECKS: MoreCheck[] = [
         // the header on the wire is the outermost layer's (GRE over IPsec: ESP)
         const layers = encapStack(model, r);
         const top = model.index.relations.get(layers[layers.length - 1].relation as string);
-        const outer = top ? tunnelOuter(model, top.protocol) : null;
+        // (IPsec through a NAT: what the NAT translates or forwards first is IKE, and ESP goes in UDP then)
+        const plain = top ? tunnelOuter(model, top.protocol) : null;
+        const outer = plain && plain.proto === 'other' && plain.num === 50 ? { proto: 'udp' as const, port: IKE_PORT } : plain;
         for (const [x, y] of [[ta, tb], [tb, ta]]) {
           const dst = x.destination;
           if (!dst || !y.source) continue;

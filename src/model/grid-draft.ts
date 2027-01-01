@@ -255,7 +255,7 @@ export class Draft {
    * one step: cells set, rows with the ids in `deleted` removed, appended rows given new ids. Returns the cells set
    * plus the rows deleted.
    */
-  applyUpdates(updates: ReadonlyArray<{ id: string; col: string; value: string }>, appended: ReadonlyArray<{ [col: string]: string }>, deleted: readonly string[] = []): number {
+  applyUpdates(updates: ReadonlyArray<{ id: string; col: string; value: string }>, appended: ReadonlyArray<{ [col: string]: string }>, deleted: readonly string[] = [], order?: ReadonlyArray<{ id: string } | { added: number }>): number {
     const by = new Map<string, Array<{ col: string; value: string }>>();
     for (const u of updates) (by.get(u.id) || by.set(u.id, []).get(u.id)!).push(u);
     let n = 0;
@@ -294,7 +294,23 @@ export class Draft {
       next.push({ id: ids[k], cells });
       n += Object.keys(cells).length || 1;
     });
-    if (n || appended.length) this.commit(next);
+    // (an imported file's row order, in the same step: a row it does not name keeps its place at the end)
+    let moved = false;
+    if (order) {
+      const byId = new Map(next.map((r) => [r.id, r]));
+      const sorted: GridRow[] = [];
+      for (const o of order) {
+        const r = byId.get('id' in o ? o.id : ids[o.added]);
+        if (r) {
+          sorted.push(r);
+          byId.delete(r.id);
+        }
+      }
+      sorted.push(...byId.values());
+      moved = sorted.some((r, k) => r !== next[k]);
+      next.splice(0, next.length, ...sorted);
+    }
+    if (n || appended.length || moved) this.commit(next);
     return n;
   }
 

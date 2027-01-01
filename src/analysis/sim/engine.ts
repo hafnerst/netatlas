@@ -82,6 +82,7 @@ import { PPPOE_MTU, runtimeIpv4 } from '../../model/pppoe';
 import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
 import { protocolBase } from '../../model/protocols';
+import { isIkePort } from '../nat-traversal';
 import { followsPeer } from '../relation-profile';
 import { ND_DELAY_DEFAULT, demonstrates } from '../../model/sim-profiles';
 import { Link, Model, Relation, ifaceKey, relationDevices } from '../../model/types';
@@ -89,7 +90,7 @@ import { deviceTypeInText } from '../../model/device-types';
 import { isGuest, vethNetwork, isContainer, isVm } from '../../model/virtual';
 import { compareAddr, formatAddr, inPrefix, networkOf, prefixText } from '../ipmath';
 import { walkToOwner } from '../address-owner';
-import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup } from '../routing';
+import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup, ownInOtherVrf, vrfName } from '../routing';
 import { virtualGateways } from '../identity';
 import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
 import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } from '../trace';
@@ -186,8 +187,8 @@ export interface Protocols {
   tunnelUp(dev: string, iface: string): boolean;
   /** is a relation's own state up (a session over it) */
   sessionUp?(relation: string): boolean;
-  /** the outer header of what a tunnel relation carries from a device: its data's transport (ESP; IP 4, 47; UDP 51820, 4789 …) */
-  outerL4?(relation: string, dev: string): L4 | undefined;
+  /** the outer header of what a tunnel relation carries from a device (`to`: to the peer configured at that address): its data's transport (ESP, behind a NAT UDP 4500; IP 4, 47; UDP 51820, 4789 …) */
+  outerL4?(relation: string, dev: string, to?: IpAddr): L4 | undefined;
   /** a device was powered off: its sessions, groups and timers stop */
   deviceDown?(dev: string): void;
   /** a device finished booting: its sessions start afresh */
@@ -341,6 +342,10 @@ export class Engine {
   readonly flaps = new Map<string, Flap>();
   /** shut physical ports ("dev|port") and shut layer-3 interfaces ("dev:iface"), with when */
   readonly shutPorts = new Map<string, number>();
+  /** the shut ports as "device:port" */
+  shutNow(): string[] {
+    return Array.from(this.shutPorts.keys(), portRefOf);
+  }
   readonly shutL3 = new Map<string, number>();
   /** devices powered off (or still booting), with when; booting: when they are up */
   readonly off = new Map<string, number>();
@@ -910,7 +915,8 @@ export class Engine {
   // ------------------------------------------------------------ the log
 
   /** A route that matched but could not be used: its interface (written, else the one its next hop is configured on) and that interface's tunnel relation, or its adjacency. */
-  private unusableRoute(dev: string, e: RibEntry, detail: string): NonNullable<DropCause['unusable']>[number] {
+  private unusableRoute(dev: string, entry: RibEntry, detail: string): NonNullable<DropCause['unusable']>[number] {
+    const e = entry.leak ? entry.leak.entry : entry;
     const via = e.via;
     const iface = e.iface || (via ? (connectedIn(this.model, dev).find((c) => c.vrf === e.vrf && inPrefix(c.net, via)) || { iface: undefined }).iface : undefined);
     const tun = iface ? tunnelRelation(this.model, dev, iface) : undefined;
@@ -1037,7 +1043,7 @@ export class Engine {
     if (b !== undefined) return { state: 'booting', since: this.off.get(dev) as number, until: b };
     if (this.off.has(dev)) {
       const host = this.hostedOff.get(dev);
-      const why = host !== undefined ? (this.enginesOff.has(host) ? `stopped with the container engine of ${host}` : this.off.has(host) ? `down with its host ${host}` : `waits for its host ${host}`) : this.bypass.has(dev) ? 'failed open: frames pass unchecked' : undefined;
+      const why = host !== undefined ? (this.enginesOff.has(host) ? `stopped with the container engine of ${host}` : this.off.has(host) ? `down with its host ${host}` : `waits for its host ${host}`) : this.bypass.has(dev) ? 'failed open: frames pass unchecked' : this.unpowered.get(dev);
       return { state: 'off', since: this.off.get(dev) as number, why };
     }
     const md = this.model.index.devices.get(dev);
@@ -3055,18 +3061,19 @@ export class Engine {
   }
 
   /** Is there a tunnel of the device's own whose outer header `is` accepts: that header's transport, and the ends it goes between? */
-  private someOwnTunnel(dev: string, is: (l4: L4, ends: { src: IpAddr; dst: IpAddr }) => boolean): boolean {
+  private someOwnTunnel(dev: string, is: (l4: L4, ends: { src: IpAddr; dst: IpAddr }, ipsec: boolean) => boolean): boolean {
     const sd = this.net.devices.get(dev) as SimDevice;
     return Array.from(sd.l3.values()).some((t) => {
       if (t.kind !== 'tunnel') return false;
       const rel = tunnelRelation(this.model, dev, t.id);
       const layers = rel ? encapStack(this.model, rel) : [{ label: 'GRE' }];
       const top = layers[layers.length - 1];
-      const o = top.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(top.relation, dev) : undefined;
-      const l4: L4 = o || { proto: 'other', num: /ESP/i.test(top.label) ? 50 : 47 };
+      const ipsec = !!top.relation && this.relProtocol(top.relation) === 'ipsec';
       return this.tunnelEnds(dev, t.id).some((e) => {
         const ends = this.layerEndsAt(dev, layers, e, this.tunnelVrf(dev, t.id));
-        return is(l4, ends[ends.length - 1]);
+        const end = ends[ends.length - 1];
+        const o = top.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(top.relation, dev, end.dst) : undefined;
+        return is(o || { proto: 'other', num: /ESP/i.test(top.label) ? 50 : 47 }, end, ipsec);
       });
     });
   }
@@ -3074,14 +3081,14 @@ export class Engine {
   /** Is this outer packet for a tunnel of the device's own: between that tunnel's ends, with its outer header's protocol (and UDP port)? */
   private ownTunnelPacket(dev: string, pkt: Pkt): boolean {
     const l4 = pkt.l4;
-    // (an IPsec tunnel's IKE, port 500, is for it too)
-    const its = (o: L4): boolean => !!l4 && (l4.proto === o.proto && (o.proto === 'udp' ? l4.dport === o.dport : l4.num === o.num) || o.num === 50 && l4.proto === 'udp' && l4.dport === 500);
-    return !!l4 && this.someOwnTunnel(dev, (o, x) => its(o) && compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0);
+    // (an IPsec tunnel's IKE, ports 500 and 4500, is for it too)
+    const its = (o: L4, ipsec: boolean): boolean => !!l4 && (l4.proto === o.proto && (o.proto === 'udp' ? l4.dport === o.dport : l4.num === o.num) || ipsec && l4.proto === 'udp' && isIkePort(l4.dport));
+    return !!l4 && this.someOwnTunnel(dev, (o, x, ipsec) => its(o, ipsec) && compareAddr(x.src, pkt.dst) === 0 && compareAddr(x.dst, pkt.src) === 0);
   }
 
-  /** Does a tunnel of the device's own send from this address and UDP port to that peer (an IPsec one: its IKE, port 500)? */
+  /** Does a tunnel of the device's own send from this address and UDP port to that peer (an IPsec one: its IKE, ports 500 and 4500)? */
   private ownTunnelPort(dev: string, src: IpAddr, dst: IpAddr, port: number): boolean {
-    return this.someOwnTunnel(dev, (o, x) => (o.proto === 'udp' ? o.sport === port : o.num === 50 && port === 500) && compareAddr(x.src, src) === 0 && compareAddr(x.dst, dst) === 0);
+    return this.someOwnTunnel(dev, (o, x, ipsec) => (ipsec ? isIkePort(port) : o.proto === 'udp' && o.sport === port) && compareAddr(x.src, src) === 0 && compareAddr(x.dst, dst) === 0);
   }
 
   /** "VLAN mismatch" notes already written: "<device>:<port>|<from>|<to>" → the time (at most one every 10 s per pair). */
@@ -3313,6 +3320,13 @@ export class Engine {
     return this.peerAt.get(`${dev}|${relation}|${formatAddr(configured)}`);
   }
 
+  /** A relation's peer, configured at that address, is sent to at this one and port from now on (null: as configured again): IPsec behind a NAT. */
+  setPeer(dev: string, relation: string, configured: IpAddr, at: { addr: IpAddr; port: number } | null): void {
+    const k = `${dev}|${relation}|${formatAddr(configured)}`;
+    if (at) this.peerAt.set(k, at);
+    else this.peerAt.delete(k);
+  }
+
   /** The peer of a tunnel interface of a relation was heard from this address and port (a NAT may have given it both). */
   learnPeer(dev: string, relation: string, iface: string, pkt: Pkt): void {
     const rel = this.model.index.relations.get(relation);
@@ -3324,7 +3338,9 @@ export class Engine {
   /** The tunnels a packet's outer header ends at: the inner packet continues as if it came in on the tunnel interface. */
   private decapsulate(dev: string, at: L3Iface, pkt: Pkt): void {
     const sd = this.net.devices.get(dev) as SimDevice;
-    const inner = pkt.inner as Pkt;
+    // (GRE between the ends of the IPsec that carries it: a NAT changed the outer addresses only, and the inner ones follow
+    // them, as ESP in transport mode does; any other packet keeps its own)
+    const inner = (pkt.inner as Pkt).sameEnds ? { ...(pkt.inner as Pkt), src: pkt.src, dst: pkt.dst } : (pkt.inner as Pkt);
     // (who passed the outer packet without a decision passed what it carries without one)
     const marks = inner.msg.unevaluated || [];
     const more = (pkt.msg.unevaluated || []).filter((d) => marks.indexOf(d) < 0);
@@ -3480,7 +3496,10 @@ export class Engine {
       if (this.protocols) this.protocols.ip(dev, own, pkt);
       return;
     }
-    const d = lookup(this.model, dev, pkt.vrf, pkt.dst, this.ctx(dev));
+    let d = lookup(this.model, dev, pkt.vrf, pkt.dst, this.ctx(dev));
+    // (an imported route to a virtual address the device holds in the other VRF: its own there, as an address of an interface)
+    const leak = d.entries.length ? d.entries[0].leak : undefined;
+    if (leak && this.ownsAddress(dev, pkt.dst, leak.vrf)) d = { kind: 'none', entries: [], hops: [], unusable: [], undecided: ownInOtherVrf(dev, formatAddr(pkt.dst), pkt.vrf, leak.vrf) };
     // a tunnel's outer packet that is not routed in the model (or whose route leads back into the tunnel): its declared underlay
     const intoOwn = d.kind === 'forward' && d.hops.length > 0 && d.hops.every((h) => {
       const l = sd.l3.get(h.iface);
@@ -3489,7 +3508,7 @@ export class Engine {
     if ((d.kind !== 'forward' || !d.hops.length || intoOwn) && !came && this.viaUnderlay(dev, pkt)) return;
     if (d.kind !== 'forward' || !d.hops.length) {
       // a blackhole route drops silently (no ICMP error: that is what it is for)
-      const text = `dropped at ${dev}: ${d.kind === 'blackhole' ? 'a blackhole route (silently, no ICMP error)' : 'no route to ' + formatAddr(pkt.dst)}${pkt.vrf ? ' in VRF ' + pkt.vrf : ''} (${pkt.msg.label})`;
+      const text = `dropped at ${dev}: ${d.kind === 'blackhole' ? 'a blackhole route (silently, no ICMP error)' : 'no route to ' + formatAddr(pkt.dst)}${pkt.vrf ? ' in VRF ' + pkt.vrf : ''}${d.undecided ? ': ' + d.undecided : ''} (${pkt.msg.label})`;
       const cause: DropCause = { kind: d.kind === 'blackhole' ? 'blackhole' : 'no-route', vrf: pkt.vrf };
       // (the routes that matched but could not be used now, as this decision found them: what the route needed, recorded)
       if (d.kind === 'none' && d.unusable.length) cause.unusable = d.unusable.map((u) => this.unusableRoute(dev, u.entry, u.detail));
@@ -3553,7 +3572,7 @@ export class Engine {
       return;
     }
     if (out.kind === 'tunnel') {
-      if (came) this.routeNote(dev, pkt, came, out, '', hop.gateway);
+      if (came) this.routeNote(dev, pkt, came, out, '', hop.gateway, leak);
       this.intoTunnel(dev, out, pkt, came ? came.l3 : null);
       return;
     }
@@ -3599,7 +3618,7 @@ export class Engine {
         nh,
         p,
         (mac) => {
-          if (came && p === pkts[0]) this.routeNote(dev, pkt, came, out, mac, nh);
+          if (came && p === pkts[0]) this.routeNote(dev, pkt, came, out, mac, nh, leak);
           this.emit(dev, out, { src: out.mac, dst: mac, msg: p.msg, ip: p });
         },
         !!came,
@@ -3690,7 +3709,7 @@ export class Engine {
   }
 
   /** The event log's line for a routed hop: in and out, the MACs before and after, the TTL. */
-  private routeNote(dev: string, pkt: Pkt, came: { l3: L3Iface; frame: Frame | null }, out: L3Iface, dstMac: string, nh: IpAddr | undefined): void {
+  private routeNote(dev: string, pkt: Pkt, came: { l3: L3Iface; frame: Frame | null }, out: L3Iface, dstMac: string, nh: IpAddr | undefined, leak?: RibEntry['leak']): void {
     const inMacs = came.frame ? `src ${came.frame.src} dst ${came.frame.dst}` : 'decapsulated';
     const outMacs = out.kind === 'tunnel' ? `into tunnel ${out.id}` : `src ${out.mac}${out.macSimulated ? ' (simulated)' : ''} dst ${dstMac}`;
     this.note(
@@ -3700,7 +3719,7 @@ export class Engine {
       '',
       'routed',
       '',
-      `${dev} routes ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}: in ${came.l3.id} (${inMacs}), out ${out.id} (${outMacs})${nh ? ', next hop ' + formatAddr(nh) : ''}, TTL ${pkt.ttl + 1} → ${pkt.ttl} (${pkt.msg.label})`,
+      `${dev} routes ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}: in ${came.l3.id} (${inMacs}), out ${out.id} (${outMacs})${nh ? ', next hop ' + formatAddr(nh) : ''}${leak ? `, by a route of ${vrfName(leak.vrf)} (imported by target ${leak.target})` : ''}, TTL ${pkt.ttl + 1} → ${pkt.ttl} (${pkt.msg.label})`,
     );
   }
 
@@ -3783,9 +3802,12 @@ export class Engine {
     return src ? src.vrf : '';
   }
 
-  /** The formats of a tunnel's layers (encap.ts; one without a known format is taken as GRE), with the outer family. */
-  tunnelFormats(layers: Array<{ relation?: string }>, outer: 4 | 6): Array<{ def: EncapDef; outer: 4 | 6 }> {
-    return layers.map((l) => ({ def: (l.relation ? encapDef(this.relProtocol(l.relation)) : null) || ASSUMED_ENCAP, outer }));
+  /** The formats of a device's tunnel's layers (encap.ts; one without a known format is taken as GRE), each with its ends' family. */
+  tunnelFormats(dev: string, layers: Array<{ relation?: string }>, ends: Array<{ dst: IpAddr }>): Array<{ def: EncapDef; outer: 4 | 6 }> {
+    return layers.map((l, k) => {
+      const l4 = l.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(l.relation, dev, ends[k].dst) : undefined;
+      return { def: (l.relation ? encapDef(this.relProtocol(l.relation), !!l4 && l4.proto === 'udp') : null) || ASSUMED_ENCAP, outer: ends[k].dst.version };
+    });
   }
 
   /** The MTU a device sends out of an interface with: a tunnel's what it takes now (tunnelLimit), any other its MTU. */
@@ -3796,7 +3818,7 @@ export class Engine {
       const layers = rel ? encapStack(this.model, rel) : [{}];
       const ends = e ? this.layerEndsAt(dev, layers, e, this.tunnelVrf(dev, l3.id)) : [];
       const top = ends[ends.length - 1];
-      const lim = e && top ? this.tunnelLimit(dev, l3, this.tunnelFormats(layers, e.dst.version).map((d, k) => ({ ...d, outer: ends[k].dst.version })), top, top.vrf) : null;
+      const lim = e && top ? this.tunnelLimit(dev, l3, this.tunnelFormats(dev, layers, ends), top, top.vrf) : null;
       if (lim) return lim.mtu;
     }
     return Number(this.mtu(dev, l3).value);
@@ -3838,7 +3860,7 @@ export class Engine {
     const ends2 = this.layerEndsAt(dev, layers, e, this.tunnelVrf(dev, tun.id));
     const top = ends2[ends2.length - 1];
     const outerVrf = top.vrf;
-    const defs = this.tunnelFormats(layers, e.dst.version).map((d, k) => ({ ...d, outer: ends2[k].dst.version }));
+    const defs = this.tunnelFormats(dev, layers, ends2);
     // the tunnel's MTU: a larger inner packet is fragmented first (IPv4 without DF), else refused with Fragmentation Needed /
     // Packet Too Big carrying what fits — so its sender learns the inner path MTU (PMTUD through the tunnel, RFC 4459 §3.2)
     const lim = this.tunnelLimit(dev, tun, defs, top, outerVrf);
@@ -3887,10 +3909,11 @@ export class Engine {
       const inner: Pkt = cur === pkt ? cur : { ...cur, layer: true };
       cur = { ...this.newPacket(e.src, e.dst, vrf, msg, rides.slice()), inner, encap: layer.label, encapProto: defs[layers.indexOf(layer)].def.protocol, df: inner.df };
       // (the outer header the relation's own data has — IP-in-IP 4 (an IPv6 inner packet: 41), WireGuard and VXLAN UDP to their
-      // port, IPsec ESP; a tunnel without a relation: GRE)
-      const o = layer.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(layer.relation, dev) : undefined;
+      // port, IPsec ESP or, behind a NAT, UDP 4500; a tunnel without a relation: GRE)
+      const o = layer.relation && this.protocols && this.protocols.outerL4 ? this.protocols.outerL4(layer.relation, dev, set.dst) : undefined;
       cur.l4 = o && o.proto === 'other' && o.num === 4 && inner.dst.version === 6 ? { proto: 'other', num: 41 } : o || (/ESP/i.test(layer.label) ? { proto: 'other', num: 50 } : { proto: 'other', num: 47 });
       if (at && at.addr.version === set.dst.version && cur.l4.proto === 'udp') cur.l4 = { ...cur.l4, dport: at.port };
+      markSameEnds(cur, set.dst);
     }
     this.forward(dev, cur, null);
   }
@@ -4548,6 +4571,7 @@ export class Engine {
       this.failedLinks.set(id, this.now);
       this.note('link', 'link', '', '', 'Cable failed', 'down', `Cable ${id} fails at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'link:' + id, up: false, reason: 'failed (a network event)' } });
       this.updateCable(id);
+      if (this.onPower) this.onPower();
     } else if (ref.indexOf('relation:') === 0) {
       if (!this.model.index.relations.has(id) || this.failedRels.has(id)) return false;
       this.failedRels.set(id, this.now);
@@ -4567,6 +4591,7 @@ export class Engine {
       if (!this.failedLinks.delete(id)) return false;
       this.note('link', 'link', '', '', 'Cable restored', 'up', `Cable ${id} is restored at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'link:' + id, up: true, reason: 'restored' } });
       this.updateCable(id);
+      if (this.onPower) this.onPower();
     } else if (ref.indexOf('relation:') === 0) {
       if (!this.failedRels.delete(id)) return false;
       this.note('link', 'link', '', '', 'Relation restored', 'up', `Relation ${id} is restored at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'relation:' + id, up: true, reason: 'restored' } });
@@ -4736,6 +4761,7 @@ export class Engine {
       this.routingChanged();
     }
     this.stateVersion++;
+    if (this.onPower) this.onPower();
     return true;
   }
 
@@ -4757,6 +4783,7 @@ export class Engine {
       this.routingChanged();
     } else return false;
     this.stateVersion++;
+    if (this.onPower) this.onPower();
     return true;
   }
 
@@ -4789,7 +4816,14 @@ export class Engine {
     const sd = this.net.devices.get(dev);
     if (!sd) return false;
     if (this.off.has(dev)) {
-      if (!this.booting.has(dev)) return false;
+      if (!this.booting.has(dev)) {
+        // off for lack of power, now switched off by hand too: it stays off when the power is back
+        if (why !== '' || !this.unpowered.delete(dev)) return false;
+        this.userStopped.add(dev);
+        this.note('link', 'link', dev, '', 'Powered off', 'off', `${dev} is switched off while it has no power: it stays off when the power is back`);
+        this.stateVersion++;
+        return true;
+      }
       // powered off again while booting
       this.booting.delete(dev);
       this.note('link', 'link', dev, '', 'Powered off', 'off', `${dev} is powered off again while booting`);
@@ -4826,7 +4860,27 @@ export class Engine {
       this.powerOff(g, ` with its host ${dev}`);
       if (isVm(this.model.index.devices.get(g))) this.haRestart(g, dev);
     }
+    // what it supplies goes off with it
+    if (this.onPower) this.onPower();
     return true;
+  }
+
+  /** devices that are off because no power line of theirs has power (power.ts): why */
+  readonly unpowered = new Map<string, string>();
+  /** power.ts: a device went off or on; does a device lack its power now (why) */
+  onPower: (() => void) | null = null;
+  powerLack: ((dev: string) => string | null) | null = null;
+
+  /** A device loses its power: off, until `powerBack` (one that is off already stays off then, unless it was booting). */
+  losePower(dev: string, why: string): void {
+    if (this.unpowered.has(dev) || (this.off.has(dev) && !this.booting.has(dev))) return;
+    this.unpowered.set(dev, why);
+    this.powerOff(dev, `: ${why}`);
+  }
+
+  /** A device has its power back: it boots. */
+  powerBack(dev: string): void {
+    if (this.unpowered.delete(dev)) this.powerOn(dev);
   }
 
   /** The VMs and containers on a device now (a VM restarted on another member counts there). */
@@ -4988,6 +5042,14 @@ export class Engine {
       this.note('link', 'link', dev, host, 'Waits for its host', 'off', `${dev} starts when ${this.enginesOff.has(host) ? 'the container engine of ' + host + ' is started again' : 'its host ' + host + ' is on'}`);
       return true;
     }
+    // a device whose supply is off waits for it
+    const lack = this.powerLack ? this.powerLack(dev) : null;
+    if (lack) {
+      this.unpowered.set(dev, lack);
+      this.note('link', 'link', dev, '', 'Waits for its power', 'off', `${dev} starts when it has power: ${lack}`);
+      return true;
+    }
+    this.unpowered.delete(dev);
     this.userStopped.delete(dev);
     const r = this.containerStart(dev) || this.params.get('boot-time', dev);
     const at = this.now + Number(r.value);
@@ -5009,6 +5071,8 @@ export class Engine {
       this.routingChanged();
       // its VMs start with it, its containers as their restart policy says
       this.wakeGuests(dev);
+      // what it supplies has power again
+      if (this.onPower) this.onPower();
     });
     return true;
   }
@@ -5030,6 +5094,10 @@ export class Engine {
       if (this.hostedOff.has(d) && !this.booting.has(d)) {
         const h = this.hostedOff.get(d) as string;
         out.push({ kind: 'power', ref: 'device:' + d, since: t, state: this.enginesOff.has(h) ? `stopped with the container engine of ${h}` : `down with its host ${h}`, hosted: true });
+        continue;
+      }
+      if (this.unpowered.has(d)) {
+        out.push({ kind: 'power', ref: 'device:' + d, since: t, state: this.unpowered.get(d) as string, hosted: true });
         continue;
       }
       const b = this.booting.get(d);
@@ -5400,9 +5468,15 @@ export class Engine {
   }
 }
 
+/** Marks a tunnel's layer that ESP in UDP carries between the same ends (`configured`: the ESP's destination as configured). */
+export function markSameEnds(outer: Pkt, configured: IpAddr): void {
+  const i = outer.inner;
+  if (i && i.layer && outer.encapProto === 'ipsec' && outer.l4 && outer.l4.proto === 'udp' && compareAddr(i.src, outer.src) === 0 && compareAddr(i.dst, configured) === 0) outer.inner = { ...i, sameEnds: true };
+}
+
 /** The format of a packet's encapsulation (encap.ts; a tunnel without one is taken as GRE). */
 export function encapOf(p: Pkt): EncapDef {
-  return (p.encapProto && encapDef(p.encapProto)) || ASSUMED_ENCAP;
+  return (p.encapProto && encapDef(p.encapProto, !!p.l4 && p.l4.proto === 'udp')) || ASSUMED_ENCAP;
 }
 
 /**

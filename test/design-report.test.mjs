@@ -11,7 +11,7 @@ import { load, root, example, publicExampleNames, validate } from './helpers.mjs
 
 const R = load('ui/design-report.js');
 
-const SECTIONS = ['diagrams', 'locations', 'devices', 'addressing', 'layer2', 'routing', 'services', 'security', 'multicast', 'demands', 'resilience', 'requirements', 'assumptions', 'appendix'];
+const SECTIONS = ['diagrams', 'locations', 'devices', 'addressing', 'layer2', 'routing', 'services', 'security', 'multicast', 'demands', 'resilience', 'findings', 'assumptions', 'appendix'];
 
 /** A report of a model text; `turn` changes the model before the report (e.g. reverses its lists). */
 function reportOf(text, turn = () => {}, diagrams = []) {
@@ -22,7 +22,7 @@ function reportOf(text, turn = () => {}, diagrams = []) {
 }
 
 function reverseAll(m, r) {
-  for (const k of ['devices', 'links', 'networks', 'groups', 'relations', 'interconnects', 'demands', 'failureDomains', 'expectations', 'experiments', 'views']) m[k].reverse();
+  for (const k of ['devices', 'links', 'networks', 'groups', 'relations', 'interconnects', 'demands', 'failureDomains', 'experiments', 'views']) m[k].reverse();
   for (const d of m.devices) {
     d.interfaces.reverse();
     d.logical.reverse();
@@ -74,7 +74,9 @@ test('deterministic: the same model gives the same bytes, also with every list r
 test('the richest example has content in its sections', () => {
   const { html } = reportOf(example('enterprise-campus.yaml'));
   const section = (id) => new RegExp(`<section class="sec[^"]*" id="${id}">([\\s\\S]*?)\\n<section class="sec`).exec(html)[1];
-  for (const id of ['locations', 'devices', 'addressing', 'layer2', 'services', 'requirements']) assert.match(section(id), /<table/, id);
+  for (const id of ['locations', 'devices', 'addressing', 'layer2', 'services']) assert.match(section(id), /<table/, id);
+  assert.match(section('findings'), /The consistency checks find nothing/);
+  assert.match(/id="findings">([\s\S]*?)<section class="sec/.exec(reportOf(example('consistency-checks.yaml')).html)[1], /<table/, 'a model with findings lists them');
   assert.match(section('layer2'), /root bridge|share the lowest configured priority|spanning tree off/);
   assert.match(html, /Results on the configured model/);
 });

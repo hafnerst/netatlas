@@ -272,7 +272,7 @@ devices:
         networks:
           - {id: staff, ssid: MUC-Staff, untagged: true, radio: wlan0, security: wpa2_enterprise}
     interfaces:
-      - {id: eth0, ip: 10.20.0.10/24}
+      - {id: eth0, ip: 10.20.0.10/24, poe_powered: true}
       - {id: wlan0}
 
   - id: ham-rtr
@@ -506,28 +506,12 @@ relations:
     direction: unidirectional
     endpoints: [muc-rtr, hq-rtr1]
 
-# Design checks (`expectations`, evaluated in the design report): the firewall must log to the
-# log server (syslog, UDP 514 as the profile has it), also without HQ rack A
-# (one of the two core switches: the equal-cost path over the other
-# remains), and Munich must not open SSH to the log server (the firewall's
-# communication matrix denies it, and logs it: row cm-1). When the HQ core
-# room fails, both core switches fail together and the firewall can't log.
+# The firewall logs to the log server (syslog, UDP 514 as the profile has it),
+# also without HQ rack A (one of the two core switches: the equal-cost path
+# over the other remains). Munich can't open SSH to the log server: the
+# firewall's communication matrix denies it, and logs it (row cm-1). When the
+# HQ core room fails, both core switches fail together and the firewall can't
+# log.
 failure_domains:
   - {id: hq-rack-a, label: HQ rack A, kind: rack, members: [hq-core1]}
   - {id: hq-core-room, label: HQ core room, kind: room, members: [hq-core1, hq-core2]}
-
-expectations:
-  - {id: fw-logs, name: The firewall logs to the log server, expect: available, from: hq-fw, to: hq-log, service: udp/514}
-  - id: fw-logs-rack-a
-    name: The firewall logs without rack A
-    expect: available
-    from: hq-fw
-    to: hq-log
-    service: udp/514
-    failure: [hq-rack-a]
-  - id: muc-no-ssh
-    name: Munich can't open SSH to the log server
-    expect: blocked
-    from: "muc-rtr:lan0"
-    to: hq-log
-    service: tcp/22

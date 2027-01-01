@@ -65,11 +65,6 @@ export function targetProblem(model: Model, domains: FailureDomain[], kind: Targ
       return ix.links.has(t) ? '' : `"${t}" is no cable of the model`;
     case 'step':
       return (e && e.actions.some((a) => a.id === t)) || app(t) ? '' : `no action of the experiment has the id "${t}"`;
-    case 'expectations': {
-      if (t === '*') return model.expectations.length ? '' : 'the model has no saved expectations';
-      const bad = t.split(/[\s,]+/).filter((x) => x && !model.expectations.some((y) => y.id === x));
-      return bad.length ? `no saved expectation ${bad.map((x) => `"${x}"`).join(', ')}` : '';
-    }
   }
 }
 

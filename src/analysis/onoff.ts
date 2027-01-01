@@ -1,6 +1,6 @@
 /**
  * What breaks when things are turned off (Analyze, "On / off"): a set of
- * devices and cables is taken out of the configured model, and the answer is
+ * devices, cables and interconnects (a power, signal or data line; and a failure domain's relations) is taken out of the configured model, and the answer is
  * counted in paths, the ordered pairs of addressed devices of the whole
  * architecture (at most PAIR_LIMIT of them, the same pairs every time):
  *
@@ -20,9 +20,10 @@
  * no convergence or recovery time). Pure, bounded and deterministic: the
  * result depends on the model and the set, never on the order of the set.
  */
-import { Model } from '../model/types';
+import { FailureDomain, Model } from '../model/types';
 import { nameWithId } from '../model/names';
-import { FailureResult, ReachScope, Spof, failableRef, failureRefs, scopePairs, simulate, structuralImpact } from './failure';
+import { FailureResult, ReachScope, Spof, domainRefs, failableRef, failureRefs, scopePairs, simulate, structuralImpact } from './failure';
+import { WireLosses, wireLosses } from './wire-loss';
 import { PairWay, configuredWay, pairWay, sameWay } from './pair-way';
 
 /** At most this many ordered pairs are traced for one set (the devices named by nothing come last, by id). */
@@ -64,20 +65,35 @@ export interface OnOffImpact {
   affected: Array<[string, string]>;
   /** the structural impact, when something was lost (null: none) */
   structural: Spof | null;
+  /** the data and signals of the non-IP side that no longer arrive at devices that are up */
+  wires: WireLosses;
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const NO_PAIRS: PairCounts = { lost: 0, rerouted: 0, kept: 0, undecided: 0, unsure: 0, total: 0, eligible: 0, omitted: 0 };
 
-/** Can this ref be switched off here? A device or a cable. */
+/** Can this ref be switched off here? A device, a cable or an interconnect. */
 export function switchable(model: Model, ref: string): boolean {
-  return (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0) && failableRef(model, ref);
+  return (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0 || ref.indexOf('interconnect:') === 0) && failableRef(model, ref);
 }
 
-/** What turning off `refs` does (anything but a device or a cable is ignored). */
+/** Can this ref be off here? What has a switch of its own, and a relation: it goes off with a failure domain that lists it. */
+export function canBeOff(model: Model, ref: string): boolean {
+  return switchable(model, ref) || (ref.indexOf('relation:') === 0 && failableRef(model, ref));
+}
+
+/** The failure domains with something to turn off, by id, and what each turns off: the members the failure analysis fails for it. */
+export function domainSwitches(model: Model): Array<{ domain: FailureDomain; refs: string[] }> {
+  return model.failureDomains
+    .map((domain) => ({ domain, refs: domainRefs(model, domain).filter((r) => canBeOff(model, r)).sort(cmp) }))
+    .filter((d) => d.refs.length > 0)
+    .sort((a, b) => cmp(a.domain.id, b.domain.id));
+}
+
+/** What turning off `refs` does (anything but a device, a cable, an interconnect or a relation is ignored). */
 export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { kind: 'entire' }): OnOffImpact {
-  const off = Array.from(new Set(refs.filter((r) => switchable(model, r)))).sort(cmp);
-  const none: OnOffImpact = { off, result: null, lostDevices: [], lostRelations: [], pairs: NO_PAIRS, newWay: new Set(), affected: [], structural: null };
+  const off = Array.from(new Set(refs.filter((r) => canBeOff(model, r)))).sort(cmp);
+  const none: OnOffImpact = { off, result: null, lostDevices: [], lostRelations: [], pairs: NO_PAIRS, newWay: new Set(), affected: [], structural: null, wires: { losses: [], cut: [], more: false } };
   if (!off.length) return none;
   const res = simulate(model, off);
   const structural = structuralImpact(model, { kind: 'device', ref: off[0], fail: off }, res);
@@ -145,7 +161,7 @@ export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { 
       lostPairs.push([a, b]);
     }
   }
-  return { off, result: res, lostDevices: Array.from(lost).sort(cmp), lostRelations: structural ? structural.relations.slice() : [], pairs: counts, newWay, affected: rerouted.concat(lostPairs, endDown), structural };
+  return { off, result: res, lostDevices: Array.from(lost).sort(cmp), lostRelations: structural ? structural.relations.slice() : [], pairs: counts, newWay, affected: rerouted.concat(lostPairs, endDown), structural, wires: wireLosses(model, res.ctx.lost || {}) };
 }
 
 /** Does the way work, on all of its paths or some? */
@@ -165,8 +181,11 @@ export function impactSentence(imp: OnOffImpact, model?: Model): string {
   const what = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
   const p = imp.pairs;
   const bits: string[] = [];
-  if (imp.lostDevices.length) bits.push(`${plural(imp.lostDevices.length, 'device')} lost (${imp.lostDevices.slice(0, 4).map(label).join(', ')}${imp.lostDevices.length > 4 ? ', …' : ''})`);
+  const noPower = imp.result ? imp.result.powerless.size : 0;
+  if (imp.lostDevices.length) bits.push(`${plural(imp.lostDevices.length, 'device')} lost (${imp.lostDevices.slice(0, 4).map(label).join(', ')}${imp.lostDevices.length > 4 ? ', …' : ''})${noPower ? `, ${noPower === imp.lostDevices.length ? (noPower === 1 ? '' : 'all ') : `${noPower} of them `}without power` : ''}`);
   if (imp.lostRelations.length) bits.push(`${plural(imp.lostRelations.length, 'relation')} down`);
+  const noWire = new Set(imp.wires.losses.reduce((l, x) => l.concat(x.devices.map((d) => d.device)), [] as string[])).size;
+  if (noWire) bits.push(`${Array.from(new Set(imp.wires.losses.map((x) => (x.cls === 'data' ? 'data' : 'signals')))).sort(cmp).join(' and ')} lost for ${plural(noWire, 'device')}`);
   if (p.total) bits.push(`${p.lost} of ${plural(p.total, 'path')} lost, ${p.rerouted} rerouted, ${p.kept} kept`);
   if (!bits.length) return `With ${what} off, nothing is lost${p.total ? `: all ${plural(p.total, 'path')} are kept` : ''}.`;
   const more = p.undecided ? ` ${p.undecided} of the paths left cross${p.undecided === 1 ? 'es' : ''} a policy that decides by the service.` : '';

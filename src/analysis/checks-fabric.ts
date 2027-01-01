@@ -12,7 +12,7 @@
 import { Lookup, SettingsDevice, SettingsModel, lookupFor } from '../model/settings-catalog';
 import { canonicalMac } from './mac';
 import { addressKey } from '../model/host-list';
-import { vniTarget, vrfVniDevices } from '../model/fabric';
+import { Named, joinedNames } from '../model/vrf-targets';
 import { Device, Interface, Model, Relation, deviceInterfaces, relationDevices } from '../model/types';
 import type { CheckDef } from './checks';
 import { baseProtocol } from './checks-more';
@@ -158,19 +158,16 @@ export const FABRIC_CHECKS: CheckDef[] = [
     title: 'A VRF imports the routes of another VRF',
     reads: 'devices: vrfs (name, vni, import, export); the AS numbers a target is derived from',
     run(model, emit) {
-      // (an export that is not written follows from the VNI, as the device export derives it)
-      const exported = (d: Device, v: NonNullable<Device['vrfs']>[number]): string[] => {
-        if (v.export) return v.export;
-        const t = v.vni === undefined ? undefined : vniTarget(d, v.vni, vrfVniDevices(model, v.vni));
-        return t === undefined ? [] : [t];
-      };
-      const from = new Map<string, Set<string>>();
-      for (const d of model.devices) for (const v of d.vrfs || []) for (const t of exported(d, v)) (from.get(t) || from.set(t, new Set()).get(t)!).add(v.name);
       for (const d of model.devices)
         for (const v of d.vrfs || []) {
-          const others = new Set<string>();
-          for (const t of v.import || []) for (const n of from.get(t) || []) if (n !== v.name) others.add(n);
-          if (others.size) emit({ message: `${d.id}: VRF ${v.name} imports a route target that VRF ${some(Array.from(others).sort())} exports: the two are joined, while the analysis and the simulation keep them apart`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'vrfs' } });
+          const { here, oneWay, away } = joinedNames(model, d.id, v.name);
+          const all = (l: Named): string => l.names.join(', ') + (l.more ? ' and others' : '');
+          const parts: string[] = [];
+          if (here.names.length) {
+            parts.push(`has the routes of VRF ${all(here)} (it imports a route target exported there)${oneWay.length ? `; ${oneWay.length === here.names.length && !here.more ? 'not the other way round' : `VRF ${oneWay.join(', ')} has none of its routes`}: an answer needs a way back` : ''}`);
+          }
+          if (away.names.length) parts.push(`imports a route target that VRF ${all(away)} exports on other devices: the real network joins them, the analysis and the simulation carry no VPN routes between devices`);
+          if (parts.length) emit({ message: `${d.id}: VRF ${v.name} ${parts.join('; it also ')}`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'vrfs' } });
         }
     },
   },

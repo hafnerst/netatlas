@@ -116,6 +116,8 @@ export interface Pkt {
   encapProto?: string;
   /** a layer of a tunnel that the next layer carries (the GRE packet inside ESP): the device's own rows decide it, too */
   layer?: true;
+  /** … between the same ends as the ESP in UDP around it: it takes that one's addresses when it is taken out (NAT traversal, RFC 3948 §3.1.2) */
+  sameEnds?: true;
   /** for equal-cost path selection: the same flow takes the same path */
   flow: string;
   /** the relations it rides (its session, and the tunnels it is inside), for failures of a relation */

@@ -7,19 +7,20 @@
  * default gateway and DNS servers (the lease time is 1 day unless written);
  * a DNS server its zones, each with its name. With the whole model known
  * (checkNetServices): a range inside its network, without the gateway or a
- * statically assigned address, no overlapping scopes, exclusions inside the
- * range, reservations inside the network; a zone's own records inside it,
+ * statically assigned address and no overlapping scopes in a segment it
+ * serves (checkAddressScopes), exclusions inside the range, reservations inside the network; a zone's own records inside it,
  * no duplicates, no CNAME beside another record, A / AAAA values that are
  * addresses of the model, the listening address one of the server's own.
  * Also a host's static DNS servers (`dns_servers:`) and a routed
  * interface's DHCP relay (`dhcp_relay:`).
  */
 import { formatAddr, inPrefix, networkOf, prefixText } from '../analysis/ipmath';
+import { architectureParts, joined, overlaysOf, relayResolver, segmentOf, separateParts } from '../analysis/scope';
 import { ParamDef, parseValue } from '../analysis/sim/params';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { DEFAULT_LEASE, cmpAddr, derivedRecords, inRange, inZone, recordFqdn } from '../model/netservices';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
-import { Device, DhcpScope, DnsRecord, DnsZone, Model, NetServices, deviceInterfaces } from '../model/types';
+import { Device, DhcpScope, DnsRecord, DnsZone, Interface, Model, NetServices, deviceInterfaces } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, get, isNull } from './reader';
@@ -270,23 +271,195 @@ function netPrefix(model: Model, id: string | undefined, v4 = true): IpPrefix | 
 }
 
 /** Every address configured on an interface of the model, with its owner. */
-function staticAddresses(model: Model): Array<{ a: IpAddr; owner: string }> {
-  const out: Array<{ a: IpAddr; owner: string }> = [];
+function staticAddresses(model: Model): Array<{ a: IpAddr; owner: string; device: string }> {
+  const out: Array<{ a: IpAddr; owner: string; device: string }> = [];
   for (const d of model.devices) {
     for (const i of deviceInterfaces(d)) {
       for (const t of i.addresses) {
         const p = parsePrefix(t, false);
-        if (p) out.push({ a: { version: p.version, bytes: p.bytes }, owner: `${d.id}:${i.id}` });
+        if (p) out.push({ a: { version: p.version, bytes: p.bytes }, owner: `${d.id}:${i.id}`, device: d.id });
       }
     }
   }
   return out;
 }
 
-/** The checks of the servers' services with the whole model (see the top of this file). */
-export function checkNetServices(c: Ctx, model: Model, all: NetServiceNodes[]): void {
+/** What a server's scope of a network serves: the interfaces on its segments, and whether some of them is not known. */
+interface Scope {
+  members: Set<string>;
+  /** the overlays its segments reach into */
+  overlays: Set<string>;
+  unsure: boolean;
+}
+
+/** An address as a text that sorts in address order, IPv4 before IPv6. */
+const addrKeyOf = (a: IpAddr): string => a.version + ':' + a.bytes.map((b) => (b < 16 ? '0' : '') + b.toString(16)).join('');
+
+/** The ranges and reservations of the scopes, to compare with each other and with the static addresses. */
+export interface ScopeUses {
+  ranges: Array<{ dev: string; k: number; net: string; prefix: IpPrefix; range: string; start: IpAddr; end: IpAddr; node: YMap; path: string }>;
+  reserved: Array<{ dev: string; net: string; prefix: IpPrefix; ip: string; mac: string; line: number; node: YMap; path: string }>;
+}
+
+/** A segment a scope serves: where its server has an address of the network, or a relay does. */
+interface Served {
+  /** null: not known (no cable, a port without a VLAN) */
+  members: Set<string> | null;
+  /** false: a relay whose server address several servers have, so it may be another's */
+  sure: boolean;
+}
+
+/**
+ * Overlapping ranges and static addresses in a range or reserved, each only
+ * where they can meet: in a segment the scope serves (relays included). Not
+ * across the whole model, where two sites may use the same private range.
+ * When the segment can't be told it is a warning. Called when the model is
+ * complete (segments are taken from it).
+ */
+export function checkAddressScopes(c: Ctx, model: Model, uses: ScopeUses): void {
+  if (!uses.ranges.length && !uses.reserved.length) return;
   const statics = staticAddresses(model);
-  const ranges: Array<{ dev: string; k: number; start: IpAddr; end: IpAddr; node: YMap; path: string }> = [];
+  const segments = new Map<string, Set<string> | null>();
+  const segment = (dev: string, iface: string): Set<string> | null => {
+    const k = `${dev}:${iface}`;
+    let s = segments.get(k);
+    if (s === undefined) segments.set(k, (s = segmentOf(model, dev, iface)));
+    return s;
+  };
+  const holds = (i: Interface, p: IpPrefix): boolean => i.addresses.some((t) => {
+    const a = parsePrefix(t, false);
+    return !!a && a.version === p.version && inPrefix(p, { version: a.version, bytes: a.bytes });
+  });
+  const relayedTo = relayResolver(model);
+  const relays: Array<{ dev: string; i: Interface; to: string[] }> = [];
+  for (const d of model.devices) {
+    for (const i of deviceInterfaces(d)) {
+      if (!i.dhcpRelay) continue;
+      for (const ra of i.dhcpRelay) relays.push({ dev: d.id, i, to: relayedTo(d.id, ra) });
+    }
+  }
+  const relaysTo = new Map<string, typeof relays>();
+  for (const r of relays) for (const s of r.to) (relaysTo.get(s) || relaysTo.set(s, []).get(s)!).push(r);
+  const servedCache = new Map<string, Scope>();
+  const served = (server: string, net: string, p: IpPrefix): Scope => {
+    const k = `${server}|${net}`;
+    let out = servedCache.get(k);
+    if (out) return out;
+    const at: Served[] = [];
+    for (const i of deviceInterfaces(model.index.devices.get(server) as Device)) if (holds(i, p)) at.push({ members: segment(server, i.id), sure: true });
+    for (const r of relaysTo.get(server) || []) if (holds(r.i, p)) at.push({ members: segment(r.dev, r.i.id), sure: r.to.length === 1 });
+    const members = new Set<string>();
+    for (const x of at) if (x.sure && x.members) x.members.forEach((m) => members.add(m));
+    const overlays = new Set<string>();
+    for (const x of at) if (x.members) overlaysOf(model, x.members).forEach((g) => overlays.add(g));
+    servedCache.set(k, (out = { members, overlays, unsure: !at.length || at.some((x) => !x.members || !x.sure) }));
+    return out;
+  };
+  const shares = (a: Set<string>, b: Set<string>): boolean => {
+    const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+    for (const x of small) if (large.has(x)) return true;
+    return false;
+  };
+
+  // The static addresses are looked up, never gone through once per scope (a file may write thousands of both):
+  // by interface, by device, and in address order per part of the architecture ('loose': joined to nothing).
+  const sorted = statics.map((x) => ({ ...x, key: addrKeyOf(x.a) })).sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : x.owner < y.owner ? -1 : x.owner > y.owner ? 1 : 0));
+  type Static = (typeof sorted)[number];
+  const parts = architectureParts(model);
+  const partOf = (device: string): string => (joined(model, device) ? String(parts.get(device)) : 'loose');
+  const byOwner = new Map<string, Static[]>();
+  const byDevice = new Map<string, Static[]>();
+  const group = (map: Map<string, Static[]>, k: string, x: Static): void => {
+    (map.get(k) || map.set(k, []).get(k)!).push(x);
+  };
+  const everyPart = new Map<string, Static[]>();
+  for (const x of sorted) {
+    group(byOwner, x.owner, x);
+    group(byDevice, x.device, x);
+    group(everyPart, partOf(x.device), x);
+    group(everyPart, '*', x);
+  }
+  // (what may meet a scope whose own segments are all known: those whose segment is not known, and those on a
+  // segment that reaches into the same overlay)
+  let elsewhere: { unknown: Map<string, Static[]>; overlay: Map<string, Static[]> } | null = null;
+  const placed = (): NonNullable<typeof elsewhere> => {
+    if (elsewhere) return elsewhere;
+    const out = (elsewhere = { unknown: new Map<string, Static[]>(), overlay: new Map<string, Static[]>() });
+    const known = new Map<string, Set<string>>();
+    for (const x of sorted) {
+      let over = known.get(x.owner);
+      if (!over) {
+        const own = segment(x.device, x.owner.slice(x.device.length + 1));
+        if (!own) {
+          group(out.unknown, partOf(x.device), x);
+          group(out.unknown, '*', x);
+          continue;
+        }
+        const reached = (over = overlaysOf(model, own));
+        own.forEach((m) => known.set(m, reached));
+      }
+      over.forEach((g) => group(out.overlay, g, x));
+    }
+    return out;
+  };
+  /** The first of a list in address order within start … end. */
+  const within = (list: Static[] | undefined, start: string, end: string): Static | undefined => {
+    if (!list) return undefined;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].key < start) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < list.length && list[lo].key <= end ? list[lo] : undefined;
+  };
+  /** The static address to report in start … end: one on the scope's segment or server, else one that may be. */
+  const clash = (scope: { dev: string; net: string; prefix: IpPrefix }, from: IpAddr, to: IpAddr): { st: Static; sure: boolean } | null => {
+    const start = addrKeyOf(from);
+    const end = addrKeyOf(to);
+    const at = served(scope.dev, scope.net, scope.prefix);
+    let found: Static | undefined;
+    const take = (x: Static | undefined): void => {
+      if (x && (!found || x.key < found.key || (x.key === found.key && x.owner < found.owner))) found = x;
+    };
+    take(within(byDevice.get(scope.dev), start, end));
+    at.members.forEach((m) => take(within(byOwner.get(m), start, end)));
+    if (found) return { st: found, sure: true };
+    const maybe = at.unsure ? everyPart : placed().unknown;
+    const mine = partOf(scope.dev);
+    for (const part of mine === 'loose' ? ['*'] : [mine, 'loose']) take(within(maybe.get(part), start, end));
+    // (an overlay's relation joins its ends into one part)
+    if (!at.unsure) at.overlays.forEach((g) => take(within(placed().overlay.get(g), start, end)));
+    return found ? { st: found, sure: false } : null;
+  };
+  const unknown = ': whether it is on the segment the scope serves can’t be told';
+
+  uses.ranges.forEach((s, n) => {
+    const found = clash(s, s.start, s.end);
+    if (found) (found.sure ? c.error : c.warn).call(c, s.node, s.path + '.range', `the range ${s.range} contains ${formatAddr(found.st.a)}, statically assigned to ${found.st.owner}${found.sure ? '' : unknown}`, { key: 'range' });
+    for (const o of uses.ranges.slice(0, n)) {
+      if (o.start.version !== s.start.version || cmpAddr(s.start, o.end) > 0 || cmpAddr(o.start, s.end) > 0) continue;
+      const here = served(s.dev, s.net, s.prefix);
+      const there = served(o.dev, o.net, o.prefix);
+      // (one network, and one server, which could not tell them apart: wherever they are)
+      const sure = s.net === o.net || s.dev === o.dev || shares(here.members, there.members);
+      if (!sure && (separateParts(model, s.dev, o.dev) || (!here.unsure && !there.unsure && !shares(here.overlays, there.overlays)))) continue;
+      (sure ? c.error : c.warn).call(c, s.node, s.path + '.range', `the range ${s.range} overlaps scope ${o.k + 1} of "${o.dev}" (${formatAddr(o.start)}-${formatAddr(o.end)})${sure ? '' : ': whether they serve the same segment can’t be told'}`, { key: 'range' });
+    }
+  });
+  for (const r of uses.reserved) {
+    const ra = parseAddress(r.ip) as IpAddr;
+    const found = clash(r, ra, ra);
+    if (found) (found.sure ? c.error : c.warn).call(c, r.node, r.path + '.reservations', `the reservation of ${r.ip} (${r.mac}): the address is statically assigned to ${found.st.owner}${found.sure ? '' : unknown}`, { key: 'reservations', line: r.line });
+  }
+}
+
+/** The checks of the servers' services with the whole model (see the top of this file). */
+export function checkNetServices(c: Ctx, model: Model, all: NetServiceNodes[]): ScopeUses {
+  const statics = staticAddresses(model);
+  const ranges: ScopeUses['ranges'] = [];
+  const reserved: ScopeUses['reserved'] = [];
   for (const n of all) {
     const dev = model.index.devices.get(n.device);
     if (!dev) continue;
@@ -324,13 +497,7 @@ export function checkNetServices(c: Ctx, model: Model, all: NetServiceNodes[]): 
         else {
           const gw = sc.gateway ? parseAddress(sc.gateway) : null;
           if (gw && inRange(gw, a, b)) c.error(s.node, s.path + '.range', `the range ${sc.range} contains the default gateway ${sc.gateway}`, { key: 'range' });
-          const st = statics.find((x) => inRange(x.a, a, b));
-          if (st) c.error(s.node, s.path + '.range', `the range ${sc.range} contains ${formatAddr(st.a)}, statically assigned to ${st.owner}`, { key: 'range' });
-          for (const o of ranges) {
-            if (o.start.version !== a.version) continue;
-            if (cmpAddr(a, o.end) <= 0 && cmpAddr(o.start, b) <= 0) c.error(s.node, s.path + '.range', `the range ${sc.range} overlaps scope ${o.k + 1} of "${o.dev}" (${formatAddr(o.start)}-${formatAddr(o.end)})`, { key: 'range' });
-          }
-          ranges.push({ dev: n.device, k, start: a, end: b, node: s.node, path: s.path });
+          ranges.push({ dev: n.device, k, net: sc.network as string, prefix: p, range: sc.range as string, start: a, end: b, node: s.node, path: s.path });
           for (const e of sc.exclude) if (!inRange(parseAddress(e) as IpAddr, a, b)) c.error(s.node, s.path + '.exclude', `the excluded address ${e} is not in the range ${sc.range}`, { key: 'exclude' });
         }
       }
@@ -340,8 +507,7 @@ export function checkNetServices(c: Ctx, model: Model, all: NetServiceNodes[]): 
       for (const rv of sc.reservations) {
         const ra = parseAddress(rv.ip) as IpAddr;
         if (!inPrefix(p, ra)) c.error(s.node, s.path + '.reservations', `the reservation of ${rv.ip} (${rv.mac}) is not in the network ${where}`, { key: 'reservations', line: rv.line });
-        const st = statics.find((x) => x.a.version === ra.version && cmpAddr(x.a, ra) === 0);
-        if (st) c.error(s.node, s.path + '.reservations', `the reservation of ${rv.ip} (${rv.mac}): the address is statically assigned to ${st.owner}`, { key: 'reservations', line: rv.line });
+        reserved.push({ dev: n.device, net: sc.network as string, prefix: p, ip: rv.ip, mac: rv.mac, line: rv.line, node: s.node, path: s.path });
         if (macs.has(rv.mac)) c.error(s.node, s.path + '.reservations', `${rv.mac} is reserved twice`, { key: 'reservations', line: rv.line });
         if (ips.has(rv.ip)) c.error(s.node, s.path + '.reservations', `${rv.ip} is reserved twice`, { key: 'reservations', line: rv.line });
         macs.add(rv.mac);
@@ -387,5 +553,6 @@ export function checkNetServices(c: Ctx, model: Model, all: NetServiceNodes[]): 
       }
     }
   }
+  return { ranges, reserved };
 }
 

@@ -39,7 +39,7 @@ const reportSpec = (r) => captureSpec(() => R.designReportHtml({ model: r.model,
 const planSpec = (r) => captureSpec(() => P.cablePlanHtml(r.model, { version: '9.9.9' }));
 
 function reverseAll(m, r) {
-  for (const k of ['devices', 'links', 'networks', 'groups', 'relations', 'interconnects', 'demands', 'failureDomains', 'expectations', 'experiments', 'views']) m[k].reverse();
+  for (const k of ['devices', 'links', 'networks', 'groups', 'relations', 'interconnects', 'demands', 'failureDomains', 'experiments', 'views']) m[k].reverse();
   for (const d of m.devices) {
     d.interfaces.reverse();
     d.logical.reverse();

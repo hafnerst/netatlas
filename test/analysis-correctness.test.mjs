@@ -1,5 +1,5 @@
 // Targeted analysis correctness: the address family asked for is the one
-// evaluated end to end (endpoints, names, traces, identity, expectations,
+// evaluated end to end (endpoints, names, traces, identity,
 // the simulation's prefill); policy identities by effective addresses;
 // the complete Analyze-to-Simulate identity; incomplete runs never a final
 // agreement; application-derived capacity; NTP chain feasibility; VRF-scoped
@@ -92,7 +92,7 @@ test('family: unavailable in the asked family — said so, no fallback to the ot
   assert.deepEqual(ends(check(m, { from: 'pc', to: 'srv' })), ['10.0.1.10', '10.0.2.20']);
 });
 
-test('family: application endpoints — a client’s ip_version, a listener asked for in a family; identity, expectation and prefill keep it', () => {
+test('family: application endpoints — a client’s ip_version, a listener asked for in a family; identity and prefill keep it', () => {
   const m = model(DUAL);
   const a6 = check(m, { from: 'pc/web6' });
   assert.deepEqual(ends(a6), ['fd00:1::10', 'fd00:2::20']);
@@ -101,11 +101,10 @@ test('family: application endpoints — a client’s ip_version, a listener aske
   assert.deepEqual(ends(a4), ['10.0.1.10', '10.0.2.20']);
   const l6 = check(m, { from: 'pc', to: 'srv/web', family: 6 });
   assert.deepEqual(ends(l6), ['fd00:1::10', 'fd00:2::20']);
-  // the identity, the saved expectation and the simulation's prefill: the same family and addresses
+  // the identity and the simulation's prefill: the same family and addresses
   const id = I.commIdentity(m, l6);
   assert.equal(id.family, 6);
   assert.equal(id.destination.address, 'fd00:2::20');
-  assert.equal(I.expectationFields(id).family, 6);
   const h = I.handoffOf(m, id);
   assert.equal(h.prefill.toAddr, 'fd00:2::20');
   assert.ok(h.carried.some((x) => /IPv6/.test(x)));

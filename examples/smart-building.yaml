@@ -21,8 +21,8 @@
 #   cm-5          a door event marks the recording: access-srv to recorder
 # The small devices and the switches have no default gateway, because they
 # need nothing outside their VLAN. That isn't what keeps them in: with a
-# gateway, fw would still refuse them. The two expectations about a camera and
-# a room sensor hold as it is, for lack of a way out; they don't test fw.
+# gateway, fw would still refuse them. That a camera or a room sensor reaches
+# nothing else is, as it is, for lack of a way out; it doesn't test fw.
 #
 # To fw itself nothing is permitted; how it is managed is left out, and so
 # are names, time, user accounts and a way to the Internet.
@@ -34,7 +34,7 @@
 #   The experiment "The riser to the upper floor fails" shows it.
 #   The firewall isn't in the way of the daily work: without it the heating is
 #   still read, cards are checked and cameras recorded. Only what crosses the
-#   VLANs stops. Three expectations check that.
+#   VLANs stops.
 #
 # What a door or a heating controller does on its own without its server isn't
 # modeled. BACnet/IP and RTSP are only names here: NetAtlas simulates requests
@@ -331,7 +331,7 @@ devices:
       applications:
         - {id: video, name: Video (RTSP), profile: tcp_server, port: 554}
     interfaces:
-      - {id: eth0, ip: 10.60.40.21/24}
+      - {id: eth0, ip: 10.60.40.21/24, poe_powered: true}
   - id: pc-g
     type: endpoint
     kind: pc
@@ -439,70 +439,6 @@ demands:
 
 failure_domains:
   - {id: riser-upper, label: Riser to the upper floor, kind: conduit, members: [l-upper]}
-
-expectations:
-  - {id: temps, name: Staff read the room temperatures, expect: available, from: pc-g/temps}
-  - {id: manage-hvac, name: Management reaches the heating server, expect: available, from: mgmt-pc/hvac}
-  - {id: manage-doors, name: Management reaches the door server, expect: available, from: mgmt-pc/doors}
-  - {id: manage-video, name: Management reaches the recorder, expect: available, from: mgmt-pc/video}
-  - {id: door-mark, name: A door event marks the recording, expect: available, from: access-srv/mark}
-  - {id: read-heating, name: The heating server reads the heating, expect: available, from: bms/heat}
-  - {id: card-check, name: The upper door checks a card, expect: available, from: door-u/cards}
-  - {id: record, name: The recorder gets the upper camera, expect: available, from: recorder/cam-u}
-  - id: office-no-door
-    name: The office can't reach the door server
-    expect: blocked
-    from: pc-u
-    to: access-srv/web
-    enforce: boundary
-    boundary: fw
-  - id: office-no-heating
-    name: The office can't reach the heating controller
-    expect: blocked
-    from: pc-u
-    to: heating/bacnet
-    enforce: boundary
-    boundary: fw
-  - id: heating-no-door
-    name: The heating server can't reach the door server
-    expect: blocked
-    from: bms
-    to: access-srv/web
-    enforce: boundary
-    boundary: fw
-  - id: video-no-office
-    name: The recorder can't reach the office
-    expect: blocked
-    from: recorder
-    to: pc-g
-    service: tcp/443
-    enforce: boundary
-    boundary: fw
-  - id: camera-no-door
-    name: "A camera can't reach the door server (it has no gateway)"
-    expect: blocked
-    from: cam-g
-    to: access-srv/cards
-  - id: sensor-no-video
-    name: "A room sensor can't reach the recorder (it has no gateway)"
-    expect: blocked
-    from: temp-u
-    to: recorder/web
-  - id: manage-no-camera
-    name: Management goes through the recorder and not to a camera
-    expect: blocked
-    from: mgmt-pc
-    to: cam-u/video
-    enforce: boundary
-    boundary: fw
-  - {id: heating-alone, name: The heating is read without the firewall, expect: available, from: bms/heat, failure: [fw]}
-  - {id: doors-alone, name: Cards are checked without the firewall, expect: available, from: door-g/cards, failure: [fw]}
-  - {id: video-alone, name: Cameras are recorded without the firewall, expect: available, from: recorder/cam-g, failure: [fw]}
-  - id: ground-alone
-    name: The ground floor's door works without the riser to the upper floor
-    expect: available
-    from: door-g/cards
-    failure: [riser-upper]
 
 # One cable, four systems: for 60 s the upper floor is on its own.
 experiments:

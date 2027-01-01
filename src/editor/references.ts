@@ -41,7 +41,7 @@ const RULESET_ROWS = [`${D}.communication_matrix.#`, `${D}.nat_rules.#`];
 
 const RULES: Rule[] = [
   ...R('id', 'group', `${D}.group`, 'groups.#.parent', 'views.#.focus.group', 'views.#.collapse.#', 'experiments.#.scope.group'),
-  ...R('id', 'device', `${D}.host`, `${S}.container_engine.networks.#.hosts.#`, `${S}.aaa.clients.#`, `${S}.proxy.clients.#`, `${S}.proxy.published.#.servers.#`, `${S}.syslog.senders.#`, `${S}.monitoring.targets.#`, `${S}.load_balancing.backends.#`, `${S}.wireless.controller`, `${S}.applications.#.broker`, `${D}.protocols.*.import.#.peer`, `${D}.protocols.*.export.#.peer`, 'expectations.#.boundary', 'views.#.devices.#', 'experiments.#.scope.device', 'relations.#.attrs.primary', 'relations.#.attrs.secondary'),
+  ...R('id', 'device', `${D}.host`, `${S}.container_engine.networks.#.hosts.#`, `${S}.aaa.clients.#`, `${S}.proxy.clients.#`, `${S}.proxy.published.#.servers.#`, `${S}.syslog.senders.#`, `${S}.monitoring.targets.#`, `${S}.load_balancing.backends.#`, `${S}.wireless.controller`, `${S}.applications.#.broker`, `${D}.protocols.*.import.#.peer`, `${D}.protocols.*.export.#.peer`, 'views.#.devices.#', 'experiments.#.scope.device', 'relations.#.attrs.primary', 'relations.#.attrs.secondary'),
   ...R('id', 'network', `${S}.dhcp.scopes.#.network`),
   ...R('id', 'relation', ...RULESET_ROWS.map((r) => `${r}.relation`)),
   ...R('id', ['link', 'relation', 'network'], 'relations.#.over.#'),
@@ -50,8 +50,6 @@ const RULES: Rule[] = [
   ...R('object', ['device', 'network'], ...RULESET_ROWS.flatMap((r) => [`${r}.s-host.#`, `${r}.d-host.#`])),
   ...R('object', 'device', 'demands.#.source', 'demands.#.destination'),
   ...R('object', ['device', 'link', 'relation', 'group'], 'failure_domains.#.members.#'),
-  ...R('object', 'device', 'expectations.#.from', 'expectations.#.to'),
-  ...R('object', ['device', 'link', 'relation'], 'expectations.#.failure.#'),
   ...R('object', ['device', 'link', 'relation', 'interconnect'], 'experiments.#.actions.#.target', 'experiments.#.actions.#.to', 'experiments.#.observe.#.target', 'experiments.#.observe.#.to'),
   ...R('object', ['device', 'network', 'group', 'link', 'relation', 'interconnect'], 'views.#.focus.target'),
   ...R('end', 'device', 'links.#.a', 'links.#.b', 'relations.#.endpoints.#', 'interconnects.#.endpoints.#.port', 'interconnects.#.parts.#.legs.#.end', 'interconnects.#.traffic.#.initiator', 'interconnects.#.traffic.#.from', 'interconnects.#.traffic.#.to.#', `${D}.logical_interfaces.#.destination`),

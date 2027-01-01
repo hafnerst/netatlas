@@ -7,7 +7,7 @@
  * Additive to `netatlas: 1`: a VPN without a `wireguard:` or `ipsec:` block means what it always did. Nothing is assumed:
  * what a configuration needs and nobody wrote is a warning at its key and is listed by the export, never filled in.
  * Every private key, pre-shared key and certificate is a secret REFERENCE (model/secret-ref.ts), never the secret.
- * Configuration only: the simulation doesn't use these. Pure, DOM-free; every check is linear, the length first.
+ * Whether the two ends of a tunnel agree on them is decided in analysis/tunnel-settings.ts. Pure, DOM-free; every check is linear, the length first.
  */
 import { parseAddress, parsePrefix } from './ip';
 import { textProblems } from './settings-catalog';

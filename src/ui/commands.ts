@@ -245,11 +245,11 @@ export function buildCommands(): Command[] {
       group: 'Analyze',
       keys: { combos: [{ key: ' ', shift: false }] },
       keyFallback: () => true,
-      keywords: 'switch what if off on outage fail device cable space',
+      keywords: 'switch what if off on outage fail device cable interconnect power line signal bus space',
       state: (app) => {
         if (!app.session) return off(NO_MODEL);
-        if (app.workspace() !== 'analyze' || app.analyzeTask() !== 'analyze') return off('Open Analyze first (Shift+A), then select a device or a cable');
-        return several(app) || (app.selectionSwitchable() ? on('Turn the selected device or cable off, or back on: a what-if only, the model is not changed (Space)') : off('Select a device or a cable'));
+        if (app.workspace() !== 'analyze' || app.analyzeTask() !== 'analyze') return off('Open Analyze first (Shift+A), then select a device, a cable or an interconnect');
+        return several(app) || (app.selectionSwitchable() ? on('Turn the selected device, cable or interconnect off, or back on: a what-if only, the model is not changed (Space)') : off('Select a device, a cable or an interconnect'));
       },
       run: (app) => void app.toggleSelectionOff(),
     },
@@ -269,7 +269,7 @@ export function buildCommands(): Command[] {
       group: 'Analyze',
       mode: true,
       keywords: 'spof single points of failure redundancy partition resilience n-1',
-      state: (app) => needDevices(app, 'The devices and cables whose loss alone cuts something off, most first, each with a Turn off'),
+      state: (app) => needDevices(app, 'The devices, cables and other lines whose loss alone cuts something off, most first, each with a Turn off'),
       run: (app) => app.openWeakSpots(),
     },
     {

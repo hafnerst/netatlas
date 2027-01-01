@@ -11,7 +11,8 @@
  *   ways     (trace.ts returnRequest);
  *   state    'ok' on every equal-cost path in both directions, 'partial' on
  *            some, 'unsure' when the model does not establish it (a cable
- *            that is not drawn, a tunnel end without a known address),
+ *            that is not drawn, a tunnel end without a known address, a
+ *            route that only route targets between devices would bring),
  *            'lost' else. What a policy would decide by the service is
  *            listed in `undecided`: the path counts, with that said.
  *
@@ -52,6 +53,7 @@ function stateOf(t: Trace): { state: State; detail: string } {
     const e = p.end;
     if (e.kind === 'reached' && !e.unsure) reached++;
     else if (e.kind === 'reached') unsure = unsure || (e.unsure as { text: string }).text;
+    else if (e.kind === 'stopped' && e.reason === 'vpn-route') unsure = unsure || e.detail;
     else if (!bad) bad = e.kind === 'stopped' ? `stops at ${e.device}: ${e.detail}` : e.kind === 'exits' ? `leaves the model at ${e.device}` : `delivered by ${e.device}`;
   }
   if (reached === t.paths.length) return { state: 'ok', detail: '' };

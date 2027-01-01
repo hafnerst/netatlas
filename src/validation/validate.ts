@@ -17,11 +17,11 @@ import { FORMAT_VERSION, SCHEMA, formerNow } from '../yaml/schema';
 import { readParts, readSplit } from './cable-parts';
 import type { PartsBudget } from './cable-parts';
 import { readDemands } from './demands';
-import { readExpectations, readFailureDomains } from './expectations';
+import { readFailureDomains } from './failure-domains';
 import { checkRelationSecrets, readDeviceSettings, readSettingsTop, withVendorKeys } from './settings';
 import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
-import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } from './netservices';
+import { NetServiceNodes, checkAddressScopes, checkNetServices, readAddressList, readNetServices } from './netservices';
 import { readVlanRanges, vlanTextOf } from './vlans';
 import { isForeignTunnel, onTheWay } from '../model/underlay';
 import { UNMANAGED_PORT_KEYS } from '../model/unmanaged';
@@ -33,6 +33,7 @@ import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
 import { checkPppoe, readPppoeClient } from './pppoe';
+import { architectureParts, isLinkLocal, joined, overlaysOf, segmentOf } from '../analysis/scope';
 import { checkReferences, readAntenna, readDate, readSignalRole } from './gnss';
 import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
@@ -90,6 +91,107 @@ const ATTRS_HINT = ' (custom data belongs under "attrs:")';
 const OPAQUE_KEYS = ['id', 'label', 'stack', 'signal_role', 'side', 'description', 'attrs'];
 
 // ------------------------------------------------------------ main entry
+
+/** An address as an interface writes it, to compare with the others when the model is complete. */
+interface AddrWritten {
+  device: string;
+  iface: string;
+  where: string;
+  node: YNode;
+  path: string;
+  address: string;
+  linkLocal: boolean;
+  anycast: boolean;
+  vrf: string;
+}
+
+/**
+ * The same address on two interfaces, unless the model separates them: parts
+ * it does not connect, or different links that are link-local or in two VRFs.
+ * (An anycast gateway: every device has the address, and says so.)
+ */
+function checkTwins(c: Ctx, model: Model, uses: Map<string, AddrWritten[]>): void {
+  const parts = architectureParts(model);
+  const segments = new Map<string, Set<string> | null>();
+  const segment = (u: AddrWritten): Set<string> | null => {
+    const k = u.device + ':' + u.iface;
+    let s = segments.get(k);
+    if (s === undefined) segments.set(k, (s = segmentOf(model, u.device, u.iface)));
+    return s;
+  };
+  // (each address's earlier uses are looked up by what could make them meet, never compared pair by pair: a file
+  // may write one address on thousands of interfaces)
+  uses.forEach((list) => {
+    if (list.length < 2) return;
+    // the first use in each bucket, per part ('*': any part), and the first that is no anycast gateway
+    const first = new Map<string, { any: number; plain: number }>();
+    const put = (bucket: string, part: string, k: number): void => {
+      for (const key of [bucket + '|' + part, bucket + '|*']) {
+        const e = first.get(key) || first.set(key, { any: Infinity, plain: Infinity }).get(key)!;
+        e.any = Math.min(e.any, k);
+        if (!list[k].anycast) e.plain = Math.min(e.plain, k);
+      }
+    };
+    const partOf = (u: AddrWritten): string => (joined(model, u.device) ? String(parts.get(u.device)) : 'loose');
+    const find = (u: AddrWritten, bucket: string): number => {
+      // (a device joined to nothing may be anywhere)
+      const mine = partOf(u);
+      let best = Infinity;
+      for (const part of mine === 'loose' ? ['*'] : [mine, 'loose']) {
+        const e = first.get(bucket + '|' + part);
+        if (e) best = Math.min(best, u.anycast ? e.plain : e.any);
+      }
+      return best;
+    };
+    /** interface → the segment of an earlier use that reaches it */
+    const reached = new Map<string, number>();
+    const overlays = new Map<number, Set<string>>();
+    let seen = 0;
+    const takeSegments = (upTo: number): void => {
+      for (; seen < upTo; seen++) {
+        const o = list[seen];
+        const part = partOf(o);
+        const known = reached.get(o.device + ':' + o.iface);
+        if (known !== undefined) {
+          put('segment ' + known, part, seen);
+          overlays.get(known)!.forEach((g) => put('overlay ' + g, part, seen));
+          continue;
+        }
+        const s = segment(o);
+        if (!s) {
+          put('unknown', part, seen);
+          continue;
+        }
+        put('segment ' + seen, part, seen);
+        overlays.set(seen, overlaysOf(model, s));
+        overlays.get(seen)!.forEach((g) => put('overlay ' + g, part, seen));
+        for (const m of s) if (!reached.has(m)) reached.set(m, seen);
+      }
+    };
+    for (let k = 0; k < list.length; k++) {
+      const u = list[k];
+      if (k) {
+        let at = u.linkLocal ? Infinity : find(u, 'vrf ' + u.vrf);
+        if (at === Infinity) {
+          // another VRF, or link-local: they meet on one segment, or where a segment is not known
+          takeSegments(k);
+          const own = segment(u);
+          const seg = reached.get(u.device + ':' + u.iface);
+          at = own ? Math.min(find(u, 'unknown'), seg === undefined ? Infinity : find(u, 'segment ' + seg)) : find(u, 'all');
+          // (a segment that reaches into an overlay may go on at its other ends)
+          if (own) overlaysOf(model, own).forEach((g) => (at = Math.min(at, find(u, 'overlay ' + g))));
+        }
+        if (at !== Infinity) {
+          const other = list[at];
+          const silent = u.anycast ? other.where : u.where;
+          c.warn(u.node, u.path, `address ${u.address} is also assigned to ${other.where}${u.anycast || other.anycast ? `, and ${silent} doesn't say that it is an anycast gateway (anycast: true)` : ''}`);
+        }
+      }
+      put('vrf ' + u.vrf, partOf(u), k);
+      put('all', partOf(u), k);
+    }
+  });
+}
 
 export function loadModel(
   text: string,
@@ -344,6 +446,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   const ifacePaths = new Map<string, string>();
   /** canonical address -> first "device:iface" using it */
   const addrOwner = new Map<string, { where: string; node: YNode; anycast: boolean }>();
+  const addrUses = new Map<string, AddrWritten[]>();
   const isTrue = (n: YNode | undefined): boolean => !!n && n.kind === 'scalar' && n.value === true;
   /** "device:iface" -> the node of a virtual interface's "vlan" */
   const vlanNodes = new Map<string, YNode>();
@@ -570,6 +673,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       const addrNodes = r.list(ipNode, ipath + '.ip', true);
       const addrs: string[] = [];
       const addrsAt: YNode[] = [];
+      const written: AddrWritten[] = [];
       const seenHere = new Set<string>();
       addrNodes.forEach((an, j) => {
         const a = r.str(an, `${ipath}.ip[${j}]`, 64);
@@ -598,14 +702,10 @@ function build(root: YNode | null, c: Ctx): Model | null {
         }
         seenHere.add(k2);
         if (!ownAddrs.has(k2)) ownAddrs.set(k2, iid);
-        const owner = addrOwner.get(k2);
-        // (an anycast gateway: every device has the address, and says so)
-        const any = isTrue(get(im, 'anycast'));
-        if (owner && !(any && owner.anycast)) {
-          const silent = any ? owner.where : key;
-          c.warn(an, `${ipath}.ip[${j}]`, `address ${a.split('/')[0]} is also assigned to ${owner.where}${any || owner.anycast ? `, and ${silent} doesn't say that it is an anycast gateway (anycast: true)` : ''}`);
-        }
-        if (!owner) addrOwner.set(k2, { where: key, node: an, anycast: any });
+        const use: AddrWritten = { device: id, iface: iid, where: key, node: an, path: `${ipath}.ip[${j}]`, address: a.split('/')[0], linkLocal: isLinkLocal(p.bytes, p.version), anycast: isTrue(get(im, 'anycast')), vrf: '' };
+        (addrUses.get(k2) || addrUses.set(k2, []).get(k2)!).push(use);
+        written.push(use);
+        if (!addrOwner.has(k2)) addrOwner.set(k2, { where: key, node: an, anycast: use.anycast });
       });
       if (dhcp && isLoop) {
         // an address of the device itself is always configured; the flag is reported, not dropped
@@ -646,6 +746,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         attrs: r.attrs(get(im, 'attrs'), ipath + '.attrs'),
         line: im.line,
       };
+      for (const u of written) u.vrf = iface.vrf || '';
       // the edges its port sits on in the two views (presentation only: a problem is a warning)
       const side = readSide(c, im, ipath);
       if (side) iface.side = side;
@@ -1398,7 +1499,6 @@ function build(root: YNode | null, c: Ctx): Model | null {
     customSettings: [],
     roles: [],
     hosts: [],
-    expectations: [],
     experiments: [],
     views: [],
     index,
@@ -1409,13 +1509,12 @@ function build(root: YNode | null, c: Ctx): Model | null {
   checkRelationSecrets(r, c, top, model);
   model.demands = readDemands(r, c, top, model);
   model.failureDomains = readFailureDomains(r, c, top, model);
-  model.expectations = readExpectations(r, c, top, model, model.failureDomains);
   model.experiments = readExperiments(r, c, top, model, model.failureDomains);
   model.views = readViews(r, c, top, model);
   // the objects' simulation attributes: does each apply to its object (with the whole model known)?
   checkObjectBlocks(c, model, simBlocks);
   // the servers' scopes and zones with the whole model (ranges, gateways, overlaps, records)
-  checkNetServices(c, model, svcNodes);
+  const scopeUses = checkNetServices(c, model, svcNodes);
   // the network policies' interfaces, zones and objects
   checkNetPolicies(c, model, policyNodes);
   // the routing parameters that name an interface, an area or a peer's address
@@ -1476,6 +1575,10 @@ function build(root: YNode | null, c: Ctx): Model | null {
       }
     }
   }
+
+  // what may share an address is decided with the whole model: segments, relays and the parts it draws apart
+  checkAddressScopes(c, model, scopeUses);
+  checkTwins(c, model, addrUses);
 
   // ------------------------------------------------------ consistency checks
   // They describe the network, not the format, so they run on a model whose format is valid; each finding is

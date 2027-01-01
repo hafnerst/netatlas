@@ -12,8 +12,10 @@ import { compareAddr, formatAddr, inPrefix } from './ipmath';
 import { relationProfile } from './relation-profile';
 import { RoutingCtx, connectedIn } from './routing';
 import type { Hop, Path, Trace } from './trace';
+import { IKE_PORT, NATT_PORT } from './nat-traversal';
 import { forwardsOf } from './trace';
 import { ikeOpener, respondField } from './tunnel-opener';
+import { tunnelRefusal } from './tunnel-settings';
 
 export interface Remedy {
   /** the way it is on: to the destination, or back to the source */
@@ -43,7 +45,8 @@ function natRemedy(device: string, open: string, way: Remedy['way']): Remedy {
 
 /**
  * A tunnel whose packet a NAT stops (trace.ts 'tunnel-nat'): the end behind the NAT opens it, or, where that end does already
- * and the traffic starts outside (GRE and ESP have no port to translate back by), the NAT forwards the tunnel's packets.
+ * and the traffic starts outside (IP-in-IP has no packets of its own that keep a translation), the NAT forwards the tunnel's
+ * packets: IPsec's are UDP 500 and 4500, ESP inside (nat-traversal.ts).
  */
 function tunnelNat(model: Model, hop: Hop, detail: string): { text: string; ref: string } | null {
   const m = /no translation or port forward of (\S+) leads to (\S+)$/.exec(detail);
@@ -53,8 +56,9 @@ function tunnelNat(model: Model, hop: Hop, detail: string): { text: string; ref:
   const other = relationDevices(rel).find((d) => d !== inside);
   const ike = relationProfile(model, rel).behaviour === 'ike';
   const opener = other === undefined ? undefined : ike ? ikeOpener(model, rel, inside, other) : relationDevices(rel)[0];
-  if (opener === inside) return { text: `Start the traffic at ${inside}’s side, or add a port forward for the tunnel’s packets to ${inside} at ${nat}`, ref: 'device:' + nat };
-  return { text: `Let ${inside} open the tunnel from behind the NAT: name it as the first end of ${rel.id}${ike ? ', and don’t set it to wait for the peer' : ''}. Or add a port forward for the tunnel’s packets to ${inside} at ${nat}`, ref: 'relation:' + rel.id };
+  const packets = ike ? `UDP ${IKE_PORT} and ${NATT_PORT}` : 'the tunnel’s packets';
+  if (opener === inside) return { text: `Start the traffic at ${inside}’s side, or add a port forward for ${packets} to ${inside} at ${nat}`, ref: 'device:' + nat };
+  return { text: `Let ${inside} open the tunnel from behind the NAT: name it as the first end of ${rel.id}${ike ? ', and don’t set it to wait for the peer' : ''}. Or add a port forward for ${packets} to ${inside} at ${nat}`, ref: 'relation:' + rel.id };
 }
 
 function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: RoutingCtx): Remedy | null {
@@ -97,12 +101,23 @@ function ofPath(model: Model, p: Path, dest: string, way: Remedy['way'], ctx: Ro
       const wait = /the tunnel (\S+) does not come up: (\S+) and (\S+) both wait for the other/.exec(e.detail);
       const rel = wait ? model.index.relations.get(wait[1]) : undefined;
       if (wait && rel) return r(`Let one end of the tunnel start the connection: both are set to wait for the peer`, 'device:' + wait[2], respondField(model, rel, wait[2], wait[3]) || undefined);
+      const stray = /the tunnel (\S+) does not come up: (\S+) sends its packets inside (\S+) to (\S+), which is no address of ([^\s(]+)/.exec(e.detail);
+      const end = stray ? (model.index.relations.get(stray[1]) || { endpoints: [] }).endpoints.find((x) => x.device === stray[2]) : undefined;
+      if (stray && end) return r(`Write an address of ${stray[5]} itself as the tunnel’s destination at ${stray[2]}: ${stray[3]} carries the packets there unchanged`, end.iface !== undefined ? `iface:${end.device}:${end.iface}` : 'device:' + end.device, 'destination');
+      const off = /the tunnel (\S+) does not come up: /.exec(e.detail);
+      const tun = off ? model.index.relations.get(off[1]) : undefined;
+      for (const far of tun ? relationDevices(tun) : []) {
+        const no = far === dev.id ? null : tunnelRefusal(model, tun!, dev.id, far);
+        if (no && e.detail.indexOf(no.text) >= 0) return r(`Make the two ends of ${tun!.id} agree: ${no.text}`, 'device:' + no.at[0].device, no.at[0].field);
+      }
       return r(`Bring up what this route needs, or add another way to ${dest}`, route || 'device:' + dev.id, route ? undefined : 'routes');
     }
     case 'denied':
       return r(way === 'back' ? `Let ${dev.id} pass the answer: a stateful policy does, a stateless one needs a row for it` : `If this traffic is meant to pass, permit it at ${dev.id}`, 'device:' + dev.id, dev.policy ? 'policy' : undefined);
     case 'runtime-route':
       return r(`Trace in a simulation snapshot: it knows the address and the routes ${dev.id} gets at runtime`, 'device:' + dev.id);
+    case 'vpn-route':
+      return r(`To separate the two, take the route target out of the VRF’s import. To show the way in the model, give ${dev.id} a static route to ${dest}`, 'device:' + dev.id, 'vrfs');
     case 'not-translated':
       return r(`Send the answer back through the device that forwards the port: point ${p.hops[0].device}’s route to ${dest} at it`, 'device:' + p.hops[0].device, 'routes');
     case 'tunnel-nat': {

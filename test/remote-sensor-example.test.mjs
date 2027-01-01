@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { example, load, validate } from './helpers.mjs';
 
-const X = load('analysis/expectations.js');
 const EX = load('analysis/sim/experiment.js');
 const { checkCommunication } = load('analysis/communication.js');
 const { Simulation } = load('analysis/sim/simulation.js');
@@ -14,10 +13,8 @@ const model = result.model;
 const SITES = [['ps', 'cc'], ['cc', 'ps']];
 const up = (s, dev, protocol, peer) => s.sessions(dev, protocol, peer).some((x) => x.up);
 
-test('it loads clean, and its expectations are satisfied', () => {
+test('it loads clean', () => {
   assert.deepEqual([result.errors, result.warnings, result.findings], [[], [], []]);
-  assert.equal(model.expectations.length, 8);
-  assert.deepEqual(X.evaluateExpectations(model).results.map((e) => [e.id, e.verdict]), model.expectations.map((e) => [e.id, 'satisfied']));
 });
 
 test('only the gateways are on the internet line, with no switch between; a router’s only way out is its gateway; its GRE is carried by their IPsec', () => {

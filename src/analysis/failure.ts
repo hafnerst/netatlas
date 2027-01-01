@@ -33,12 +33,17 @@
  *     host's port). A vNIC goes down when every uplink of its virtual switch
  *     is down (degraded while it has failed over to another), or with its
  *     passthrough port; a macvlan / ipvlan container with its parent;
+ *   * power: a device whose power lines are modelled goes down when none of
+ *     them leads to a supply that is on any more (analysis/reference.ts
+ *     `powerlessUnder`, the rule the simulation asks too); one with a second
+ *     supply left, or without a power line in the model, stays up;
  *   * the routing context (analysis/routing.ts RoutingCtx) of the result
  *     lets the routing tables and the path tracer see the failure.
  *
  * Deterministic: the result depends on the set of failed objects and the
  * model, never on the order of either.
  */
+import type { DepKind } from './dependencies';
 import { configuredWay, pairWay } from './pair-way';
 import { lacpHeld, lacpNeverForms } from './lacp';
 import { lookupProtocol, protocolBase } from '../model/protocols';
@@ -47,7 +52,8 @@ import { networkMembers, subinterfaceParent } from '../model/derive';
 import { clusterMembers, hostOf, isGuest, portGroupAttachments, portGroupOf, uplinkPorts, vethNetwork, vnicHost, vnicPortGroup, vswitchRef, isVm } from '../model/virtual';
 import { prefixText } from './ipmath';
 import { RoutingCtx, connectedOf, resolveEntry, routeRef, routeText, staticEntry } from './routing';
-import { referenceInterconnects } from './reference';
+import { powerlessUnder } from './reference';
+import { wireLosses } from './wire-loss';
 import { StaticRouteVerdict, blackholedRoutes, selectedFor } from './static-route';
 import { portsOf, tunnelRelation } from './trace';
 import { capabilities } from '../model/capabilities';
@@ -74,6 +80,8 @@ export interface FailureResult {
   /** the failed objects (refs that exist), sorted */
   failed: string[];
   devices: Map<string, FailState>;
+  /** of the devices that are down: those that lost their power, not failed themselves (why) */
+  powerless: Map<string, string>;
   /** key "device:iface" */
   ifaces: Map<string, FailState>;
   links: Map<string, FailState>;
@@ -138,9 +146,13 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   }
   const why = new Map<string, string>();
   // guests: down with their host, or restarted by its HA cluster (see the module comment)
-  const guests = guestFates(model, fDev);
   const userFailed = new Set(fDev);
+  // (the power first: a host without power takes its guests down)
+  const powerless = powerlessUnder(model, { devices: new Set(fDev), interconnects: fIc, links: fLink, ports: fIf });
+  powerless.forEach((_, id) => fDev.add(id));
+  const guests = guestFates(model, fDev);
   guests.down.forEach((_, id) => fDev.add(id));
+  const downWhy = (id: string): string => (userFailed.has(id) ? `${id} failed` : powerless.has(id) ? `${id} has ${powerless.get(id)}` : (guests.down.get(id) as string));
   // cables: failed, or a device or port at an end failed
   const links = new Map<string, FailState>();
   for (const l of model.links) {
@@ -153,7 +165,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
         if (st === 'down') break;
         if (fDev.has(e.device)) {
           st = 'down';
-          why.set('link:' + l.id, `${e.device} failed`);
+          why.set('link:' + l.id, powerless.has(e.device) ? downWhy(e.device) : `${e.device} failed`);
         } else if (e.iface !== undefined && fIf.has(ifaceKey(e.device, e.iface))) {
           st = 'down';
           why.set('link:' + l.id, `${e.device}:${e.iface} failed`);
@@ -186,7 +198,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
       const key = ifaceKey(i.device, i.id);
       const ref = 'iface:' + key;
       if (fDev.has(i.device)) {
-        changed = set(ifaces, key, 'down', ref, userFailed.has(i.device) ? `${i.device} failed` : (guests.down.get(i.device) as string)) || changed;
+        changed = set(ifaces, key, 'down', ref, downWhy(i.device)) || changed;
         continue;
       }
       if (fIf.has(key)) {
@@ -283,7 +295,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   for (const d of model.devices) {
     if (fDev.has(d.id)) {
       devices.set(d.id, 'down');
-      why.set('device:' + d.id, userFailed.has(d.id) ? 'failed' : (guests.down.get(d.id) as string));
+      why.set('device:' + d.id, userFailed.has(d.id) ? 'failed' : powerless.get(d.id) || (guests.down.get(d.id) as string));
       continue;
     }
     if (guests.moved.has(d.id) || guests.movedWhy.has(d.id)) {
@@ -305,11 +317,11 @@ export function simulate(model: Model, refs: string[]): FailureResult {
     relUp: (id) => relations.get(id) !== 'down',
     linkUp: (id) => links.get(id) !== 'down',
     // (what a clock's reference and a position's source lose: analysis/reference.ts)
-    lost: { devices: fDev, interconnects: fIc },
+    lost: { devices: fDev, interconnects: fIc, links: fLink, ports: fIf },
   };
   if (guests.moved.size) ctx.hostOf = (g) => guests.moved.get(g);
   const routes = routeStates(model, ctx, why);
-  return { failed, devices, ifaces, links, relations, networks, routes, why, ctx };
+  return { failed, devices, powerless, ifaces, links, relations, networks, routes, why, ctx };
 }
 
 /**
@@ -508,9 +520,15 @@ export function lostReachability(model: Model, res: FailureResult, scope: ReachS
 
 // ------------------------------------------------------------ single points of failure
 
+/** A kind of service that is lost, and the devices that are up and depend on it, sorted (breaks.ts counts them). */
+export interface LostService {
+  kind: DepKind;
+  devices: string[];
+}
+
 export interface Spof {
-  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough' | 'interconnect';
-  /** the object (link, device or aggregate interface) */
+  kind: 'cable' | 'device' | 'lag' | 'vswitch' | 'passthrough' | 'interconnect' | 'domain';
+  /** the object (link, device, aggregate interface or failure domain) */
   ref: string;
   /** what the simulation fails for it */
   fail: string[];
@@ -520,8 +538,14 @@ export interface Spof {
   relations: string[];
   /** guests (VMs, containers) that go down or lose every network interface with it, sorted */
   guests: string[];
+  /** devices that go down with their power, sorted */
+  powerless: string[];
+  /** devices that no longer get data or a signal over the non-IP side from a device that is still on, sorted (wire-loss.ts) */
+  wires: string[];
   /** the paths lost between devices that stay up (ordered pairs, there and back; of at most SPOF_PAIRS) */
   paths: number;
+  /** the services lost for devices that stay up and connected (empty when they are not asked for) */
+  services: LostService[];
   /** a virtual switch: why it is one ("one uplink", "its uplinks all go to tor1") */
   note?: string;
 }
@@ -614,8 +638,8 @@ export interface SpofCandidate {
  * The candidates the single-point analysis evaluates: every cable, every
  * device, every LAG (its member cables at once), and for virtualization the
  * virtual switches whose uplinks are one port or all go to one device, and
- * the passthrough ports, and the interconnects a clock's stated reference or a
- * position hangs on (an antenna's cable, its power line). Nothing else is a candidate (a relation, an
+ * the passthrough ports, and every interconnect (a data or signal line, a
+ * bus, a power line). Nothing else is a candidate (a relation, an
  * interface alone, a combination: those are what-if conditions).
  */
 export function spofCandidates(model: Model): SpofCandidate[] {
@@ -637,15 +661,21 @@ export function spofCandidates(model: Model): SpofCandidate[] {
     }
   }
   cands.push(...virtualCandidates(model));
-  for (const id of referenceInterconnects(model)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
+  for (const id of model.interconnects.map((x) => x.id).sort(cmp)) cands.push({ kind: 'interconnect', ref: 'interconnect:' + id, fail: ['interconnect:' + id] });
+  // a failure domain: its members together (one that holds a single thing is that thing's own row)
+  for (const d of model.failureDomains) {
+    const fail = domainRefs(model, d);
+    if (fail.length > 1) cands.push({ kind: 'domain', ref: 'domain:' + d.id, fail });
+  }
   return cands;
 }
 
 /**
  * What one candidate takes down (null: nothing), with the failure it was computed from. `count`: also the paths lost
- * between devices that stay up, which costs a trace per path it touches (false: `paths` stays 0).
+ * between devices that stay up, which costs a trace per path it touches (false: `paths` stays 0), and the services lost
+ * (`services`, breaks.ts `lostServices`).
  */
-export function structuralImpact(model: Model, c: SpofCandidate, res: FailureResult = simulate(model, c.fail), count = false): Spof | null {
+export function structuralImpact(model: Model, c: SpofCandidate, res: FailureResult = simulate(model, c.fail), count = false, services: ((res: FailureResult) => LostService[]) | null = null): Spof | null {
   const before = baseComponents(model);
   const compOf = new Map<string, number>();
   before.forEach((g, i) => g.forEach((d) => compOf.set(d, i)));
@@ -675,7 +705,7 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
     // guests (not the failed object itself) that go down, or keep no network interface that is up
     const failedDevs = new Set(c.fail.filter((f) => f.indexOf('device:') === 0).map((f) => f.slice(7)));
     const guests = model.devices
-      .filter((d) => isGuest(d) && d.host !== undefined && !failedDevs.has(d.id))
+      .filter((d) => isGuest(d) && d.host !== undefined && !failedDevs.has(d.id) && !res.powerless.has(d.id))
       .filter((d) => {
         if (res.devices.get(d.id) === 'down') return true;
         const nics = d.logical.filter((i) => i.type === 'vnic' || i.type === 'veth');
@@ -684,8 +714,15 @@ export function structuralImpact(model: Model, c: SpofCandidate, res: FailureRes
       .map((d) => d.id)
       .sort(cmp);
     const paths = count ? lostPaths(model, res, after) : 0;
-    if (isolated.length || relations.length || guests.length || paths) {
-      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, paths };
+    const powerless = Array.from(res.powerless.keys()).sort(cmp);
+    const wires = wireLosses(model, res.ctx.lost || {}).cut;
+    // (a device that is cut off or down with its host is named as that: it is not listed once more for each service)
+    const cut = new Set(guests.concat(...isolated));
+    const lost = count && services
+      ? services(res).map((s) => ({ kind: s.kind, devices: s.devices.filter((d) => !cut.has(d)) })).filter((s) => s.devices.length)
+      : [];
+    if (isolated.length || relations.length || guests.length || powerless.length || wires.length || paths || lost.length) {
+      const s: Spof = { kind: c.kind, ref: c.ref, fail: c.fail, isolated, relations, guests, powerless, wires, paths, services: lost };
       if (c.note !== undefined) s.note = c.note;
       return s;
     }
@@ -736,16 +773,19 @@ function baseComponents(model: Model): string[][] {
   return b;
 }
 
-/** A single point's structural impact: devices cut off (guests that go down included) plus relations that go down. */
+/** A single point's structural impact: devices cut off (guests that go down and devices that lose their power included), relations that go down, and devices that lose data or a signal. */
 export function structuralWeight(s: Spof): number {
-  return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length;
+  return s.isolated.reduce((n, g) => n + g.length, 0) + s.relations.length + s.guests.length + s.powerless.length + s.wires.length;
 }
 
-const KIND_RANK: { [k in Spof['kind']]: number } = { device: 0, lag: 1, vswitch: 2, passthrough: 3, cable: 4, interconnect: 5 };
+const KIND_RANK: { [k in Spof['kind']]: number } = { domain: 0, device: 1, lag: 2, vswitch: 3, passthrough: 4, cable: 5, interconnect: 6 };
 
-/** Most structural impact first, then most paths lost, then devices before LAGs … cables, then by ref. */
+/** How many devices lose a service, each kind counted apart. */
+const serviceWeight = (s: Spof): number => s.services.reduce((n, x) => n + x.devices.length, 0);
+
+/** Most structural impact first, then most paths lost, then most services, then domains before devices, LAGs … cables, then by ref. */
 export function compareSpofs(a: Spof, b: Spof): number {
-  return structuralWeight(b) - structuralWeight(a) || b.paths - a.paths || KIND_RANK[a.kind] - KIND_RANK[b.kind] || cmp(a.ref, b.ref);
+  return structuralWeight(b) - structuralWeight(a) || b.paths - a.paths || serviceWeight(b) - serviceWeight(a) || KIND_RANK[a.kind] - KIND_RANK[b.kind] || cmp(a.ref, b.ref);
 }
 
 /**
@@ -754,18 +794,21 @@ export function compareSpofs(a: Spof, b: Spof): number {
  * leaving out the failed device itself), bring down relations whose
  * endpoints are still up (no redundant underlay), or end the last way
  * between two devices that stay up (the only router between two VLANs:
- * the cables are whole, the routing is not). Most impact first.
+ * the cables are whole, the routing is not); and the failure domains, whose
+ * members fail together. With `services` (breaks.ts `lostServices`) also what
+ * takes the last provider of a service away. Most impact first.
  */
-export function singlePointsOfFailure(model: Model): Spof[] {
-  const job = new WeakSpotsJob(model);
+export function singlePointsOfFailure(model: Model, services: ((res: FailureResult) => LostService[]) | null = null): Spof[] {
+  const job = new WeakSpotsJob(model, services);
   while (!job.step(Infinity, () => 0));
   return job.spots;
 }
 
 /**
  * The same in slices, for a page that stays responsive: `spots` holds the structural ones at once, and each step counts
- * the lost paths of more candidates; a candidate that only loses paths joins the list then. When `done`, the result is
- * the one `singlePointsOfFailure` returns.
+ * the lost paths and services of more candidates; a candidate that only loses those joins the list then. When `done`, the result is
+ * the one `singlePointsOfFailure` returns. `structuralFirst` false: nothing is listed before the end, and the constructor
+ * does not work out every loss at once (seconds on a large model).
  */
 export class WeakSpotsJob {
   spots: Spof[];
@@ -776,9 +819,10 @@ export class WeakSpotsJob {
   private readonly found = new Map<string, Spof>();
   private next = 0;
 
-  constructor(private readonly model: Model) {
+  constructor(private readonly model: Model, private readonly services: ((res: FailureResult) => LostService[]) | null = null, structuralFirst = true) {
     this.cands = spofCandidates(model);
     this.spots = [];
+    if (!structuralFirst) return;
     for (const c of this.cands) this.put(c, structuralImpact(model, c));
     this.sort();
   }
@@ -791,7 +835,7 @@ export class WeakSpotsJob {
     const end = clock() + budget;
     for (let n = 0; this.next < this.cands.length; ) {
       const c = this.cands[this.next++];
-      this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true));
+      this.put(c, structuralImpact(this.model, c, simulate(this.model, c.fail), true, this.services));
       if (++n >= most || clock() >= end) break;
     }
     this.fraction = this.cands.length ? this.next / this.cands.length : 1;
@@ -863,7 +907,7 @@ export type ReachScope = { kind: 'devices'; devices: string[] } | { kind: 'group
 /**
  * The device pairs of a scope (the devices with an address), with how many
  * pairs the scope has. The whole architecture beyond the limit: the devices
- * that saved expectations and configured dependencies name come first, the
+ * that configured dependencies name come first, the
  * others by id, and the coverage says how many were left out.
  */
 export function scopePairs(model: Model, scope: ReachScope, relevant: string[] = [], limit = REACH_MAX_PAIRS): { pairs: Array<[string, string]>; eligible: number; devices: string[]; omitted: string[] } {

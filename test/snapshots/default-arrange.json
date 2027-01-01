@@ -1024,18 +1024,18 @@
    "um3 333 1052",
    "vpn-fw 580 575"
   ],
-  "scene": "e0fdcb90da929094"
+  "scene": "cb1ad19b5ef0c9d9"
  },
  "consistency-checks.yaml logical": {
   "positions": [
-   "acc-sw 2338 1016",
+   "acc-sw 2568 1032",
    "core-12 445 144",
-   "dhcp-lan 2811 394",
+   "dhcp-lan 3041 394",
    "dhcp-pc 2254 1588",
-   "dhcp-r 2813 94",
-   "dhcp1 2869 689",
+   "dhcp-r 3043 94",
+   "dhcp1 3099 689",
    "edge-fw 2529 1606",
-   "fhrp1 1656 132",
+   "fhrp1 2116 181",
    "gn-gm1 1729 1644",
    "gn-gm2 1959 1644",
    "guest 473 1252",
@@ -1059,9 +1059,9 @@
    "vm-a1 954 1672",
    "vm-a2 562 1880",
    "voice 677 1557",
-   "vpn-fw 1886 187"
+   "vpn-fw 1816 558"
   ],
-  "scene": "ffc064ebd502b728"
+  "scene": "e80d4a4830cbe893"
  },
  "device-types.yaml physical": {
   "positions": [
