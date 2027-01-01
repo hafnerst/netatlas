@@ -110,6 +110,9 @@ test('the supply, the way to it, and why there is none', () => {
     assert.equal(F.simulate(x, ['device:sw']).devices.get('ap') === 'down', false);
   };
   why({ cable: ', medium: fiber' }, /ap:e0 is powered over Ethernet, but the cable l-ap is fiber, which carries no power/);
+  // (the medium is free text: the message says what it is, never what it reads)
+  why({ cable: ', medium: "fiber password=hunter2"' }, /the cable l-ap is fiber, which carries no power/);
+  why({ cable: ', medium: wireless' }, /the cable l-ap is wireless, which carries no power/);
   why({ cable: ', medium: copper, parts: [{converter: "RJ45 / FO MM", label: a}, {segment: fiber-mm}, {converter: "FO MM / RJ45", label: b}]' }, /l-ap/);
   why({ sw1: ', admin_state: down' }, /sw:p1 at the other end is administratively down/);
 });

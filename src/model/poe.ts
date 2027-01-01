@@ -25,6 +25,9 @@ export interface PoeLine {
 /** What a text names a cable without copper pairs: nothing supplies a device over it. */
 const noCopper = (medium: string): boolean => fibreKind(medium) !== null || /^(fib|optic|wireless|wi-?fi|dac|twinax)/i.test(medium.trim());
 
+/** What such a cable is, in our words: its medium is free text, which a message does not quote. */
+const noCopperKind = (medium: string): string => (/^(wireless|wi-?fi)/i.test(medium.trim()) ? 'wireless' : /^(dac|twinax)/i.test(medium.trim()) ? 'a twinax (DAC) cable' : 'fiber');
+
 /** Can a device of this kind be powered by a cable: it has electronics and ports of its own? */
 export function mayBePoePowered(d: Device): boolean {
   const c = capabilities(d);
@@ -49,7 +52,7 @@ function follow(model: Model, device: string, port: string): PoeLine {
     if (!l) return { ...out, problem: out.via.length ? `the way ends at ${at}, which has no cable` : `${at} has no cable` };
     out.links.push(l.id);
     const bad = noCopper(l.medium) ? l.medium : (stretches(partsOf(l), l.medium).find((s) => noCopper(s.medium)) || { medium: '' }).medium;
-    if (bad) return { ...out, problem: `the cable ${l.id} is ${bad.toLowerCase()}, which carries no power` };
+    if (bad) return { ...out, problem: `the cable ${l.id} is ${noCopperKind(bad)}, which carries no power` };
     if (partsOf(l).some((p) => p.kind === 'converter')) return { ...out, problem: `the cable ${l.id} has a media converter, which passes no power on` };
     const far = `${l.a.device}:${l.a.iface}` === at ? l.b : l.a;
     const d = model.index.devices.get(far.device);
