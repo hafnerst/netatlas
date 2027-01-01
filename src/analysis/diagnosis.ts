@@ -403,7 +403,7 @@ function explainAttempt(t: Test, rt: RuntimeEvidence): AttemptView {
       const p = o.cause.policy;
       return out(`rst:policy:${p.device}:${p.rule || (p.byDefault ? 'default' : 'unstated')}`, 'cause', `${p.device} ${verb}: its policy rejected it (${policyBy(p)}) and answered with a RST${via} (${sec(end)})`, byRefs(o.by).concat([policyRef(p)], decision));
     }
-    if (o.reason === 'closed') return out(`rst:closed:${o.by}:${t.port}`, 'cause', `${o.by || 'the destination'} ${verb} with a RST${via}: TCP port ${t.port} is closed there — it recorded no listener on it (${sec(end)})`, byRefs(o.by).concat(decision));
+    if (o.reason === 'closed') return out(`rst:closed:${o.by}:${t.port}`, 'cause', `${o.by || 'the destination'} ${verb} with a RST${via}: TCP port ${t.port} is closed there — ${o.settings || 'it recorded no listener on it'} (${sec(end)})`, byRefs(o.by).concat(decision));
     if (o.reason === 'no-connection') return out(`rst:noconn:${o.by}`, 'cause', `${o.by || 'a device'} answered with a RST${via}: it had no connection for the segment (${sec(end)})`, byRefs(o.by).concat(decision));
     return out(`rst:${o.by}`, 'cause', `${o.by || 'a device'} ${verb} with a RST${via} (${sec(end)}); why it sent the RST is not recorded`, byRefs(o.by));
   }

@@ -128,6 +128,7 @@ export function managementAnswer(m: Model, dev: string, q: ManagementAsk): Manag
   // (a protocol break's relations end at its transfer profiles, never at a login)
   if (!a.used) a.used = c.sessionBreak && c.securityGateway ? [] : relationServerPorts(m, dev, m.relations.concat(serviceRelations(m)));
   const used = !!q.written || portsMatch(a.used, s.proto, s.port);
+  // (`why` of an undecided one is a clause after "TCP 22 at r1: …")
   const of = (verdict: ManagementAnswer['verdict'], why: string, fix?: ManagementAnswer['fix']): ManagementAnswer => ({ verdict, service: s, why, ...(fix ? { fix } : {}) });
   const at = `settings.${s.setting}`;
   // (an IDS/IPS and a Security gateway are managed at their management interfaces only: elsewhere nothing to state, and a protocol break's transfer profiles say what is open there)
@@ -138,11 +139,24 @@ export function managementAnswer(m: Model, dev: string, q: ManagementAsk): Manag
   if (from && from.vrf !== undefined && i && (i.vrf || '') !== from.vrf) return of('closed', `${s.label} answers in VRF ${from.vrf} only, and ${q.iface} is ${i.vrf ? `in VRF ${i.vrf}` : 'in none'}`, { text: `Ask ${dev} at an address in VRF ${from.vrf}, or change the VRF of its management`, field: 'settings.management.vrf' });
   const limit = a.nets.get(s.allowed);
   if (limit) {
-    if (!q.src) return of('undecided', `${s.label} is limited to ${s.allowed} (${limit.written.join(', ')}), and the source address is not known`);
+    if (!q.src) return of('undecided', `not decided, because ${s.label} is limited to ${s.allowed} (${limit.written.join(', ')}) and the source address is not known`);
     const src = q.src;
     if (!limit.nets.some((n) => inPrefix(n, src))) return { ...of('closed', `${s.label} refuses ${formatAddr(src)}: it is outside ${s.allowed} (${limit.written.join(', ')})`, { text: `Ask ${dev} from one of its allowed networks (${limit.written.join(', ')}), or add the network of ${formatAddr(src)} there`, field: `settings.${s.allowed}` }), source: true };
   }
-  if (!used && s.state === 'none') return of('undecided', `whether it answers ${s.label} is not stated (${s.setting}): the device’s own default decides`, { text: `State at ${dev} whether ${s.label} is on`, field: at });
-  if (!used && from && from.interface !== undefined && q.iface !== from.interface) return of('undecided', `its settings state ${from.interface} for ${s.label}; whether it also answers at ${q.iface !== undefined ? q.iface : 'another interface'} is not stated`, { text: `Ask ${dev} at the address of ${from.interface}, or change the interface of its management`, field: 'settings.management.interface' });
+  if (!used && s.state === 'none') return of('undecided', `not stated whether ${s.label} is on (${s.setting}); the device’s own default decides`, { text: `State at ${dev} whether ${s.label} is on`, field: at });
+  if (!used && from && from.interface !== undefined && q.iface !== from.interface) return of('undecided', `not stated whether ${s.label} also answers at ${q.iface !== undefined ? q.iface : 'another interface'}; the settings name ${from.interface} for it`, { text: `Ask ${dev} at the address of ${from.interface}, or change the interface of its management`, field: 'settings.management.interface' });
   return of('open', s.state === 'on' ? `its ${s.label} service (${s.setting})` : `its ${s.label} service, which the model uses there (${s.setting} is not stated)`);
+}
+
+/**
+ * Where SSH is when its well-known port has no listener: the settings name another port for it. Null: they don't, SSH is
+ * switched off, or it doesn't answer at that interface at all. Only for a port that is found closed: it decides nothing.
+ */
+export function movedSsh(m: Model, dev: string, q: Pick<ManagementAsk, 'proto' | 'port' | 'iface'>): { why: string; fix: { text: string; field: string } } | null {
+  const d = m.index.devices.get(dev);
+  const a = d ? accessOf(m, d) : null;
+  const ssh = a ? a.services.find((x) => x.id === 'ssh') : undefined;
+  if (!d || !ssh || q.proto !== 'tcp' || q.port !== SERVICES[0].port || ssh.port === q.port || ssh.state === 'off') return null;
+  if (managementOnly(d) && (q.iface === undefined || !isManagement(m, d, q.iface))) return null;
+  return { why: `the SSH port of ${dev} is TCP ${ssh.port} (management.ssh_port)`, fix: { text: `Ask ${dev} on TCP ${ssh.port}, or change its SSH port`, field: 'settings.management.ssh_port' } };
 }

@@ -44,7 +44,7 @@ const sent = (m, to, service, from = 'pc') => {
   const t = s.sendTest({ from, to, kind, port: Number(port) });
   assert.equal(typeof t, 'object', String(t));
   s.runTo(60000);
-  return { ok: !!t.ok, log: s.engine.log.map((e) => e.detail).join('\n') };
+  return { ok: !!t.ok, result: t.result, log: s.engine.log.map((e) => e.detail).join('\n') };
 };
 /** Both sides: the verdict, and the message that agrees with it (only 'satisfied' gets an answer). */
 const both = (m, to, service, verdict, from) => {
@@ -66,11 +66,44 @@ test('a service that is on answers on its port, one that is off does not, one no
   assert.match(off.l.text, /switched off in its settings \(management\.telnet\)/);
   assert.deepEqual(off.c.remedies.map((r) => r.at), [{ ref: 'device:r1', field: 'settings.management.telnet' }]);
   const open = both(m, '10.0.0.1', 'tcp/80', 'indeterminate');
-  assert.match(open.c.headline, /not stated \(management\.http\)/);
+  assert.match(open.c.headline, /not stated whether HTTP is on \(management\.http\)/);
   assert.doesNotMatch(open.c.headline, /[Nn]othing listens/);
   assert.match(open.r.log, /management\.http/, 'the simulation says why it takes it as closed');
   // SSH moved: nothing of the management is on 22
   assert.equal(listener(check(m, '10.0.0.1', 'tcp/22')).verdict, 'violated');
+});
+
+test('SSH on another port: a question about TCP 22 says where SSH is, with the setting, on both sides', () => {
+  const at = (settings, o) => both(model(NET(settings, o)), '10.0.0.1', 'tcp/22', 'violated');
+  for (const ssh of ['ssh: true, ', '']) {
+    const x = at(`{management: {${ssh}ssh_port: 2222}}`);
+    assert.equal(x.l.text, 'Nothing listens on TCP 22 at r1: the SSH port of r1 is TCP 2222 (management.ssh_port)');
+    assert.deepEqual(x.c.remedies.map((r) => [r.text, r.at]), [['Ask r1 on TCP 2222, or change its SSH port', { ref: 'device:r1', field: 'settings.management.ssh_port' }]]);
+    assert.equal(x.r.result, 'connection refused: RST from 10.0.0.1 (r1): the SSH port of r1 is TCP 2222 (management.ssh_port)');
+  }
+  // SSH off: another port would not help
+  const off = at('{management: {ssh: false, ssh_port: 2222}}');
+  assert.doesNotMatch(off.l.text + off.r.result, /2222/);
+  assert.deepEqual(off.c.remedies.filter((r) => /ssh_port/.test((r.at && r.at.field) || '')), []);
+});
+
+test('what is not stated is said in one clause, and a refused login names its reason in the result', () => {
+  const open = both(model(NET('{management: {https: true}}')), '10.0.0.1', 'tcp/22', 'indeterminate');
+  assert.equal(open.l.text, 'TCP 22 at r1: not stated whether SSH is on (management.ssh); the device’s own default decides');
+  assert.equal(open.r.result, 'connection refused: RST from 10.0.0.1 (r1): not stated whether SSH is on (management.ssh); the device’s own default decides; the simulation takes it as closed');
+  const other = both(model(NET('{management: {ssh: true, interface: lo0}}')), '10.0.0.1', 'tcp/22', 'indeterminate');
+  assert.equal(other.l.text, 'TCP 22 at r1: not stated whether SSH also answers at a; the settings name lo0 for it');
+  const out = both(model(NET('{management: {ssh: true, allowed_networks: [10.9.0.0/24]}}')), '10.0.0.1', 'tcp/22', 'violated');
+  assert.equal(out.r.result, 'connection refused: RST from 10.0.0.1 (r1): SSH refuses 10.0.0.10: it is outside management.allowed_networks (10.9.0.0/24)');
+  // and so does the diagnosis of a send
+  const s = new S.Simulation(model(NET('{management: {ssh: true, allowed_networks: [10.9.0.0/24]}}')));
+  s.runTo(20000);
+  const run = s.sendPlan({ delivery: 'unicast', from: 'pc', kind: 'tcp', to: 'r1', toIface: 'a', toAddr: '10.0.0.1', port: 22 });
+  s.runTo(60000);
+  const d = load('analysis/diagnosis.js').diagnose({ check: out.c, context: load('analysis/result.js').configuredContext('t'), runtime: s.runEvidence(run) });
+  assert.match(JSON.stringify(d), /TCP port 22 is closed there — SSH refuses 10\.0\.0\.10/);
+  const off = both(model(NET('{management: {ssh: false}}')), '10.0.0.1', 'tcp/22', 'violated');
+  assert.match(off.r.result, /\(r1\): SSH is switched off in its settings \(management\.ssh\)$/);
 });
 
 test('the allowed networks decide the source: logins by the management list, SNMP by its own, each family', () => {

@@ -49,7 +49,7 @@ import { autoIpv6 } from '../model/ipv6';
 import { dnsNameProblem } from '../model/dns';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
 import { NamedService, appListeners, boundInterfaces, deviceListening, namedServices, serviceListeners, writtenListening } from './listeners';
-import { ManagementAnswer, managementAnswer } from './management-access';
+import { ManagementAnswer, managementAnswer, movedSsh } from './management-access';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
 import { RoutingCtx, connectedIn, isUp, lookups, ownWays } from './routing';
@@ -691,7 +691,9 @@ function listenerLayer(model: Model, t: Trace, o: TraceOutcome, asked: TraceServ
   const managed = managementLayer(model, t, e.device, proto, port);
   if (managed) return managed;
   const L = deviceListening(model, e.device, writtenListening(d));
-  if (!portsMatch(L.rules, proto, port)) return { layer: { id: 'listener', verdict: 'violated', text: `Nothing listens on ${proto.toUpperCase()} ${port} at ${e.device} (${L.text})`, detail: ['The address is reachable; the port is closed: a TCP RST or an ICMP port unreachable in the simulation.'], refs: ['device:' + e.device] } };
+  const shut = !portsMatch(L.rules, proto, port);
+  const moved = shut && !L.written ? movedSsh(model, e.device, { proto, port, iface: (t.inside && t.inside.iface) || e.iface }) : null;
+  if (shut) return { ...(moved ? { fix: { way: 'there' as const, text: moved.fix.text, at: { ref: 'device:' + e.device, field: moved.fix.field } } } : {}), layer: { id: 'listener', verdict: 'violated', text: `Nothing listens on ${proto.toUpperCase()} ${port} at ${e.device}${moved ? `: ${moved.why}` : ` (${L.text})`}`, detail: ['The address is reachable; the port is closed: a TCP RST or an ICMP port unreachable in the simulation.'], refs: ['device:' + e.device] } };
   const bound = L.written ? null : boundInterfaces(model, e.device, proto, port);
   if (bound && (e.iface === undefined || bound.indexOf(e.iface) < 0)) {
     return { layer: { id: 'listener', verdict: 'violated', text: `${proto.toUpperCase()} ${port} at ${e.device} listens on ${bound.join(', ')} only; the traffic arrives at ${arrives}`, detail: ['A listener bound to an interface takes only what is addressed to that interface’s addresses.'], refs: bound.map((b) => `iface:${e.device}:${b}`) } };
@@ -722,7 +724,7 @@ function managementLayer(model: Model, t: Trace, dev: string, proto: 'tcp' | 'ud
   const refs = ['device:' + dev];
   if (!bad) return { layer: { id: 'listener', verdict: 'satisfied', text: `${name}: ${found[0].why} listens`, detail: ['A configured listener establishes that the configuration is consistent, not that the login or the query succeeds.'], refs } };
   const fix: Remedy | undefined = bad.fix ? { way: 'there', text: bad.fix.text, at: { ref: refs[0], field: bad.fix.field } } : undefined;
-  const text = bad.verdict === 'undecided' ? `Whether ${name} is open is not decided: ${bad.why}` : bad.source ? `${name} does not take this source: ${bad.why}` : `Nothing listens on ${name}: ${bad.why}`;
+  const text = bad.verdict === 'undecided' ? `${name}: ${bad.why}` : bad.source ? `${name} does not take this source: ${bad.why}` : `Nothing listens on ${name}: ${bad.why}`;
   const verdict: Verdict = open && bad.verdict === 'closed' ? 'partial' : bad.verdict === 'closed' && found.every((a) => a.verdict === 'closed') ? 'violated' : 'indeterminate';
   return { layer: { id: 'listener', verdict, text: verdict === 'partial' ? `On some paths: ${text}` : text, detail: bad.verdict === 'undecided' ? ['The simulation takes what is not stated as closed.'] : [], refs }, ...(fix ? { fix } : {}) };
 }
