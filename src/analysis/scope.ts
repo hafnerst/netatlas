@@ -27,6 +27,7 @@
 import { Model, deviceInterfaces, relationDevices } from '../model/types';
 import { parsePrefix } from '../model/ip';
 import { formatAddr } from './ipmath';
+import { normalizeProtocol, protocolBase } from '../model/protocols';
 import { hostOf, isGuest } from '../model/virtual';
 import { L2State, l2Domain, netOf, portKey } from './net';
 import type { RoutingCtx } from './routing';
@@ -191,4 +192,58 @@ export function relayResolver(model: Model): (relay: string, address: string) =>
     const left = near.length ? near : all.filter((s) => !separateParts(model, relay, s.dev));
     return Array.from(new Set(left.map((s) => s.dev)));
   };
+}
+
+/** The relations that can carry a Layer 2 segment from one device to another (`gretap` is GRE that bridges). */
+const L2_OVERLAYS = ['vxlan', 'evpn', 'vpls', 'geneve', 'otv', 'l2tp', 'pseudowire'];
+
+const overlayCache = new WeakMap<Model, Map<string, string>>();
+
+/**
+ * The overlays a segment reaches into, named by their group of ends (empty:
+ * none). A segment follows cables and bridges only, so one that reaches an
+ * end of such an overlay may go on at the group's other ends: whether it
+ * does is not known.
+ */
+export function overlaysOf(model: Model, members: Iterable<string>): Set<string> {
+  let ends = overlayCache.get(model);
+  if (!ends) {
+    const parent = new Map<string, string>();
+    const find = (x: string): string => {
+      let r = x;
+      while (parent.has(r) && parent.get(r) !== r) r = parent.get(r) as string;
+      if (r !== x) parent.set(x, r);
+      return r;
+    };
+    const join = (a: string, b: string): void => {
+      const ra = find(a);
+      const rb = find(b);
+      parent.set(ra, ra);
+      parent.set(rb, ra);
+    };
+    const inRelation = new Set<string>();
+    for (const r of model.relations) {
+      if (L2_OVERLAYS.indexOf(protocolBase(model.protocols, r.protocol)) < 0 && normalizeProtocol(r.protocol) !== 'gretap') continue;
+      const ds = relationDevices(r);
+      for (const d of ds) {
+        inRelation.add(d);
+        join(ds[0], d);
+      }
+    }
+    // (a VXLAN interface that no relation names: its other ends are not drawn, so all of them may belong together)
+    const loose: string[] = [];
+    for (const d of model.devices) if (!inRelation.has(d.id) && d.logical.some((i) => i.tunnelMode === 'vxlan')) loose.push(d.id);
+    for (const d of loose) join(loose[0], d);
+    const map = (ends = new Map<string, string>());
+    for (const d of Array.from(inRelation).concat(loose)) map.set(d, find(d));
+    overlayCache.set(model, ends);
+  }
+  const out = new Set<string>();
+  if (ends.size) {
+    for (const m of members) {
+      const g = ends.get(m.slice(0, m.indexOf(':')));
+      if (g !== undefined) out.add(g);
+    }
+  }
+  return out;
 }

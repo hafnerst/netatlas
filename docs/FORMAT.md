@@ -3289,7 +3289,9 @@ scopes' ranges are compared there only, so two sites may use the same
 private range, each with its own server. Two scopes of one server, or of
 one `networks:` entry, may never overlap. When the segment can't be told
 (a server or a static address without a cable, a port that names no VLAN,
-a relay address that several servers have) it is a warning, not an error,
+a relay address that several servers have, segments that both reach an end
+of a VXLAN, EVPN, VPLS, Geneve, OTV, L2TP, pseudowire or `gretap`
+relation, which may carry them to each other) it is a warning, not an error,
 unless the model draws the two apart: no cable, relation or host leads
 from one to the other. The warning about one address on two interfaces
 follows the same reasoning: none between such separate parts, and none for

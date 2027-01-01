@@ -33,7 +33,7 @@ import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
 import { checkPppoe, readPppoeClient } from './pppoe';
-import { architectureParts, isLinkLocal, joined, segmentOf } from '../analysis/scope';
+import { architectureParts, isLinkLocal, joined, overlaysOf, segmentOf } from '../analysis/scope';
 import { checkReferences, readAntenna, readDate, readSignalRole } from './gnss';
 import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
@@ -145,6 +145,7 @@ function checkTwins(c: Ctx, model: Model, uses: Map<string, AddrWritten[]>): voi
     };
     /** interface → the segment of an earlier use that reaches it */
     const reached = new Map<string, number>();
+    const overlays = new Map<number, Set<string>>();
     let seen = 0;
     const takeSegments = (upTo: number): void => {
       for (; seen < upTo; seen++) {
@@ -153,6 +154,7 @@ function checkTwins(c: Ctx, model: Model, uses: Map<string, AddrWritten[]>): voi
         const known = reached.get(o.device + ':' + o.iface);
         if (known !== undefined) {
           put('segment ' + known, part, seen);
+          overlays.get(known)!.forEach((g) => put('overlay ' + g, part, seen));
           continue;
         }
         const s = segment(o);
@@ -161,6 +163,8 @@ function checkTwins(c: Ctx, model: Model, uses: Map<string, AddrWritten[]>): voi
           continue;
         }
         put('segment ' + seen, part, seen);
+        overlays.set(seen, overlaysOf(model, s));
+        overlays.get(seen)!.forEach((g) => put('overlay ' + g, part, seen));
         for (const m of s) if (!reached.has(m)) reached.set(m, seen);
       }
     };
@@ -174,6 +178,8 @@ function checkTwins(c: Ctx, model: Model, uses: Map<string, AddrWritten[]>): voi
           const own = segment(u);
           const seg = reached.get(u.device + ':' + u.iface);
           at = own ? Math.min(find(u, 'unknown'), seg === undefined ? Infinity : find(u, 'segment ' + seg)) : find(u, 'all');
+          // (a segment that reaches into an overlay may go on at its other ends)
+          if (own) overlaysOf(model, own).forEach((g) => (at = Math.min(at, find(u, 'overlay ' + g))));
         }
         if (at !== Infinity) {
           const other = list[at];

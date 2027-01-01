@@ -179,6 +179,40 @@ test('a relay is not served by another site’s server at the same address', () 
   assert.deepEqual(unserved(r.model), ['pcb:eth0']);
 });
 
+/** Two leaves with a server's scope on one and a static address (or a second server) on the other, joined by an overlay. */
+function stretched(protocol, other) {
+  const leaf = (n) => `  - {id: leaf${n}, type: switch, layer3: true, interfaces: [{id: p1, vlans: [10]}, {id: up, routed: true, ip: 192.0.2.${n}/24}], logical_interfaces: [{id: lo0, type: loopback, ip: 198.51.100.${n}/32}, {id: tn1, type: tunnel, source: lo0}]}
+`;
+  return `netatlas: 1
+devices:
+  - {id: dh, type: server, interfaces: [{id: eth0, ip: 10.0.0.2/24}], services: {dhcp: {scopes: [{network: lan, range: 10.0.0.100-10.0.0.200, gateway: 10.0.0.1, dns: 10.0.0.2}]}}}
+${other}${leaf(1)}${leaf(2)}links:
+  - {id: l1, a: 'dh:eth0', b: 'leaf1:p1'}
+  - {id: l2, a: 'st:eth0', b: 'leaf2:p1'}
+  - {id: l3, a: 'leaf1:up', b: 'leaf2:up'}
+networks:
+  - {id: lan, cidr: 10.0.0.0/24, vlan: 10}
+  - {id: lan2, cidr: 10.0.0.0/24}
+${protocol ? `relations:\n  - {id: ov, protocol: ${protocol}, endpoints: ['leaf1:tn1', 'leaf2:tn1'], over: [l3]}\n` : ''}`;
+}
+const STATIC = `  - {id: st, type: server, interfaces: [{id: eth0, ip: 10.0.0.150/24}]}
+`;
+const SCOPE2 = `  - {id: st, type: server, interfaces: [{id: eth0, ip: 10.0.0.3/24}], services: {dhcp: {scopes: [{network: lan2, range: 10.0.0.150-10.0.0.160, gateway: 10.0.0.1, dns: 10.0.0.2}]}}}
+`;
+
+test('a segment that reaches into a Layer 2 overlay is not known: a clash at its other end is a warning', () => {
+  for (const protocol of ['vxlan', 'l2tp', 'pseudowire', 'gretap']) {
+    const nas = run(stretched(protocol, STATIC));
+    assert.deepEqual(nas.errors, [], protocol);
+    assert.equal(nas.warnings.filter((m) => /10\.0\.0\.150, statically assigned to st:eth0.*can’t be told/.test(m)).length, 1, protocol + ': ' + nas.warnings.join('\n'));
+    const two = run(stretched(protocol, SCOPE2));
+    assert.equal(two.warnings.filter((m) => /overlaps scope 1 of "dh".*can’t be told/.test(m)).length, 1, protocol + ': ' + two.warnings.join('\n'));
+  }
+  // a routed GRE tunnel carries no segment: the two leaves' VLANs stay apart
+  const routed = run(stretched('gre', STATIC));
+  assert.deepEqual(about(routed.warnings).filter((m) => /statically/.test(m)), []);
+});
+
 /** CPU seconds of loading, for files at the format's limits. */
 function loadSeconds(text) {
   const before = process.cpuUsage();

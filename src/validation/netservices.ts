@@ -15,7 +15,7 @@
  * interface's DHCP relay (`dhcp_relay:`).
  */
 import { formatAddr, inPrefix, networkOf, prefixText } from '../analysis/ipmath';
-import { architectureParts, joined, relayResolver, segmentOf, separateParts } from '../analysis/scope';
+import { architectureParts, joined, overlaysOf, relayResolver, segmentOf, separateParts } from '../analysis/scope';
 import { ParamDef, parseValue } from '../analysis/sim/params';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { DEFAULT_LEASE, cmpAddr, derivedRecords, inRange, inZone, recordFqdn } from '../model/netservices';
@@ -287,6 +287,8 @@ function staticAddresses(model: Model): Array<{ a: IpAddr; owner: string; device
 /** What a server's scope of a network serves: the interfaces on its segments, and whether some of them is not known. */
 interface Scope {
   members: Set<string>;
+  /** the overlays its segments reach into */
+  overlays: Set<string>;
   unsure: boolean;
 }
 
@@ -348,7 +350,9 @@ export function checkAddressScopes(c: Ctx, model: Model, uses: ScopeUses): void 
     for (const r of relaysTo.get(server) || []) if (holds(r.i, p)) at.push({ members: segment(r.dev, r.i.id), sure: r.to.length === 1 });
     const members = new Set<string>();
     for (const x of at) if (x.sure && x.members) x.members.forEach((m) => members.add(m));
-    servedCache.set(k, (out = { members, unsure: !at.length || at.some((x) => !x.members || !x.sure) }));
+    const overlays = new Set<string>();
+    for (const x of at) if (x.members) overlaysOf(model, x.members).forEach((g) => overlays.add(g));
+    servedCache.set(k, (out = { members, overlays, unsure: !at.length || at.some((x) => !x.members || !x.sure) }));
     return out;
   };
   const shares = (a: Set<string>, b: Set<string>): boolean => {
@@ -375,22 +379,28 @@ export function checkAddressScopes(c: Ctx, model: Model, uses: ScopeUses): void 
     group(everyPart, partOf(x.device), x);
     group(everyPart, '*', x);
   }
-  // (those whose own segment is not known: only they may meet a scope whose segments are all known)
-  let unplaced: Map<string, Static[]> | null = null;
-  const withoutSegment = (): Map<string, Static[]> => {
-    if (unplaced) return unplaced;
-    const map = (unplaced = new Map<string, Static[]>());
-    const known = new Set<string>();
+  // (what may meet a scope whose own segments are all known: those whose segment is not known, and those on a
+  // segment that reaches into the same overlay)
+  let elsewhere: { unknown: Map<string, Static[]>; overlay: Map<string, Static[]> } | null = null;
+  const placed = (): NonNullable<typeof elsewhere> => {
+    if (elsewhere) return elsewhere;
+    const out = (elsewhere = { unknown: new Map<string, Static[]>(), overlay: new Map<string, Static[]>() });
+    const known = new Map<string, Set<string>>();
     for (const x of sorted) {
-      if (known.has(x.owner)) continue;
-      const own = segment(x.device, x.owner.slice(x.device.length + 1));
-      if (own) own.forEach((m) => known.add(m));
-      else {
-        group(map, partOf(x.device), x);
-        group(map, '*', x);
+      let over = known.get(x.owner);
+      if (!over) {
+        const own = segment(x.device, x.owner.slice(x.device.length + 1));
+        if (!own) {
+          group(out.unknown, partOf(x.device), x);
+          group(out.unknown, '*', x);
+          continue;
+        }
+        const reached = (over = overlaysOf(model, own));
+        own.forEach((m) => known.set(m, reached));
       }
+      over.forEach((g) => group(out.overlay, g, x));
     }
-    return map;
+    return out;
   };
   /** The first of a list in address order within start … end. */
   const within = (list: Static[] | undefined, start: string, end: string): Static | undefined => {
@@ -416,9 +426,11 @@ export function checkAddressScopes(c: Ctx, model: Model, uses: ScopeUses): void 
     take(within(byDevice.get(scope.dev), start, end));
     at.members.forEach((m) => take(within(byOwner.get(m), start, end)));
     if (found) return { st: found, sure: true };
-    const maybe = at.unsure ? everyPart : withoutSegment();
+    const maybe = at.unsure ? everyPart : placed().unknown;
     const mine = partOf(scope.dev);
     for (const part of mine === 'loose' ? ['*'] : [mine, 'loose']) take(within(maybe.get(part), start, end));
+    // (an overlay's relation joins its ends into one part)
+    if (!at.unsure) at.overlays.forEach((g) => take(within(placed().overlay.get(g), start, end)));
     return found ? { st: found, sure: false } : null;
   };
   const unknown = ': whether it is on the segment the scope serves can’t be told';
@@ -432,7 +444,7 @@ export function checkAddressScopes(c: Ctx, model: Model, uses: ScopeUses): void 
       const there = served(o.dev, o.net, o.prefix);
       // (one network, and one server, which could not tell them apart: wherever they are)
       const sure = s.net === o.net || s.dev === o.dev || shares(here.members, there.members);
-      if (!sure && (separateParts(model, s.dev, o.dev) || (!here.unsure && !there.unsure))) continue;
+      if (!sure && (separateParts(model, s.dev, o.dev) || (!here.unsure && !there.unsure && !shares(here.overlays, there.overlays)))) continue;
       (sure ? c.error : c.warn).call(c, s.node, s.path + '.range', `the range ${s.range} overlaps scope ${o.k + 1} of "${o.dev}" (${formatAddr(o.start)}-${formatAddr(o.end)})${sure ? '' : ': whether they serve the same segment can’t be told'}`, { key: 'range' });
     }
   });
