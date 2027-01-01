@@ -34,6 +34,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * Trace path takes an optional source port (TCP and UDP): a rule by source port
   is then decided, on the way there and back, also through a source NAT and a
   port forward.
+* **Management access is checked.** Trace path and the simulation answer SSH,
+  Telnet, HTTP, HTTPS and SNMP as the device's settings say: on or off, on the
+  stated SSH port, VRF and interface, and only from `allowed_networks`. A service
+  that nothing is said about is "not stated", no longer "nothing listens", unless
+  a relation or a monitoring server uses it.
 * **Send network packets** has an optional source port (TCP and UDP), and Trace
   path hands its source port over.
 * Rule import: **Use the row order of the file** takes the file's order with
@@ -64,6 +69,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
   4500, no longer ESP.
 
+* **Results change for questions about management ports** and for models that
+  state these settings, see *Management access is checked*.
 * **Two sites may use the same private DHCP range.** DHCP ranges, reservations and
   static addresses are compared only where they can meet: in a segment the scope
   serves, relays included. When the segment can't be told, it is a warning
@@ -82,6 +89,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * The simulation sent the IKE messages of a tunnel interface without an address
   of its own to the peer's inside address. They go to the tunnel's
   `destination` now.
+* Trace path called GRE or IP-in-IP inside WireGuard, OpenVPN or L2TP reachable
+  when it was sent to the public address of a NAT. Only the outermost packets are
+  translated: the tunnel does not come up, and the remedy names the address to
+  write.
+* The check of rules that admit logins from outside the allowed networks looked
+  at port 22 also where `management.ssh_port` names another.
 * Zoomed out below 60 %, the titles of groups (locations, racks, sites) are
   enlarged like the names of the boxes. They kept their size before and were
   too small to read, 3 to 7 pixels in the built-in examples at Fit.

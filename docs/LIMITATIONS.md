@@ -512,8 +512,7 @@ what the advertisements it received told it (below).
   agreement of both ends, not by the packets' TTL.
 * **The source of a service** (`management.sources`, an AAA server's `interface`
   or `vrf`) is simulated for NTP, syslog and AAA requests. For SSH, HTTPS and SNMP
-  it is configuration only, and so is a `management.interface` that no such row
-  names.
+  it says where the device answers, not what it sends from.
 * **Static routes.** Routes resolve directly or recursively, never through a
   default route. A device of type access point, IDS/IPS or cloud, or
   without a type, can't have routes; a gateway is a static default route.
@@ -597,8 +596,6 @@ it.
   one tunnel destination of a WireGuard, OpenVPN or L2TP hub, or of an IPsec
   hub whose peers are behind one NAT. Trace path says that they share it; the
   simulation answers the one that sent last.
-* **GRE over WireGuard between the same ends, through a NAT:** Trace path calls
-  it reachable, but in the simulation it gets no answer.
 * **At most six tunnels of other devices are drawn around a tunnel.** A deeper
   one, and one whose `over` doesn't say which end is on which side, is drawn
   between its own devices.
@@ -1427,19 +1424,21 @@ helpers and the command palette.
   its peers. A VRF mismatch is reported only where both interfaces name a
   VRF.
 * **Device settings are mostly configuration only.** Of the 134 settings
-  the simulation uses the value of 17 (FORMAT.md's *Device settings* table
+  the simulation uses the value of 28 (FORMAT.md's *Device settings* table
   says which):
   directed broadcasts, proxy ARP, ICMP redirects and unreachables,
   gratuitous ARP sent and accepted, the spanning-tree mode, bridge priority
   (also per VLAN), PortFast, BPDU guard, root guard, a port's STP path
-  cost and priority, the number of ECMP paths, a port's admin state and MTU.
+  cost and priority, the number of ECMP paths, a port's admin state and MTU,
+  and who gets in to the management: SSH and its port, Telnet, HTTP, HTTPS, SNMP,
+  their VRF, interface, sources and allowed networks.
   The AAA, syslog and NTP servers they name (with a server's port, transport,
   NTS and source) also make the device their client in the simulation: it
   sends them requests and messages at a fixed interval, not for real events.
-  The others (management access, users and roles, SNMP, discovery, crypto, port
-  security, 802.1X, storm control …) are validated, compared and exported,
+  The others (users and roles, session limits and timeouts, NETCONF, SNMP
+  communities and traps, discovery, crypto, port security, 802.1X, storm control …) are validated, compared and exported,
   never simulated: no login is checked, no role's permissions are enforced, no
-  password rule, lockout or `allowed_networks` refuses anybody, and no SNMP
+  password rule or lockout refuses anybody, and no SNMP
   trap is sent. A secret reference is never resolved, and nobody checks that it
   exists. Custom settings and `x-<vendor>` passthrough are exported as
   written; passthrough is not validated.
