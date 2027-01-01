@@ -218,8 +218,8 @@ export function scalarText(n: YNode): string | undefined {
   return n.quoted ? String(n.value) : n.raw;
 }
 
-/** An unknown key's message lists the place's keys up to this many (an interface has 27: its keys stay listed). */
-const KNOWN_LISTED = 27;
+/** An unknown key's message lists the place's keys up to this many (an interface has 28: its keys stay listed). */
+const KNOWN_LISTED = 28;
 
 export class Reader {
   constructor(private readonly c: Ctx) {}

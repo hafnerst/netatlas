@@ -91,7 +91,7 @@ export const SCHEMA = {
   dnsZone: ['name', 'records', 'simulation'],
   dnsRecord: ['name', 'type', 'value'],
   /** a physical interface (a port): an entry of a device's `interfaces` */
-  interface: ['id', 'label', 'admin_state', 'stack', 'signal_role', 'vlans', 'native', 'voice_vlan', 'routed', 'ipv4', 'pppoe', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  interface: ['id', 'label', 'admin_state', 'stack', 'signal_role', 'vlans', 'native', 'voice_vlan', 'poe_powered', 'routed', 'ipv4', 'pppoe', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'tcp_mss', 'dhcp_relay', 'protocols', 'multicast', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
   configProfile: ['id', 'label', 'description', 'settings', 'users'],
   portProfile: ['id', 'label', 'description', 'settings'],

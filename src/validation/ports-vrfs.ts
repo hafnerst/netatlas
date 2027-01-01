@@ -1,4 +1,4 @@
-/** Reads an interface's configuration-only keys (`voice_vlan`, `lacp`, `tcp_mss`, `tunnel_mode`, `vtep_source`, `anycast`) and a device's VRFs (`vrfs`). */
+/** Reads an interface's configuration-only keys (`voice_vlan`, `lacp`, `tcp_mss`, `tunnel_mode`, `vtep_source`, `anycast`), `poe_powered` and a device's VRFs (`vrfs`). */
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { capabilities } from '../model/capabilities';
@@ -6,6 +6,7 @@ import { ipConfigured } from '../model/ipv6';
 import { literalSecretIn } from '../model/secret-ref';
 import { textProblems } from '../model/settings-catalog';
 import { mlagAttrProblem } from '../analysis/mlag';
+import { mayBePoePowered } from '../model/poe';
 import { protocolBase } from '../model/protocols';
 import { Device, Interface, Model, TUNNEL_MODES, TunnelMode, deviceInterfaces } from '../model/types';
 import { isVlanInterface, vlanIds } from '../model/derive';
@@ -44,6 +45,11 @@ export function readPortKeys(r: Reader, c: Ctx, im: YMap, path: string, i: Inter
     if (i.type !== 'virtual') c.error(node('vtep_source'), path + '.vtep_source', `"vtep_source" makes a virtual interface the device's VTEP; "${i.id}" is a ${i.type} interface — delete it`);
     else if (i.members.length || i.vlan !== undefined || i.vlans.length || ipConfigured(i)) c.error(node('vtep_source'), path + '.vtep_source', `"${i.id}" is the device's VTEP: it has no members, no VLAN and no address of its own; its address is the one of its source loopback`);
     else if (t !== undefined) i.vtepSource = t;
+  }
+  if (has('poe_powered')) {
+    const b = r.bool(node('poe_powered'), path + '.poe_powered');
+    if (b && !mayBePoePowered(dev)) c.error(node('poe_powered'), path + '.poe_powered', `"${dev.id}" takes no power over Ethernet: "poe_powered" belongs on the port of the device that the cable powers — delete it`);
+    else if (b) i.poePowered = true;
   }
   if (has('anycast')) {
     const b = r.bool(node('anycast'), path + '.anycast');

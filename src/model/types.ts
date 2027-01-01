@@ -202,6 +202,8 @@ export interface Interface {
   vtepSource?: string;
   /** a gateway address that every device of the fabric has (`anycast: true`) */
   anycast?: true;
+  /** a port that takes its device's power from the cable (`poe_powered: true`, model/poe.ts) */
+  poePowered?: true;
   /** a switch port's voice VLAN (`voice_vlan:`): the phone behind it tags it; configuration only */
   voiceVlan?: number;
   /** the largest TCP segment of the connections it routes (`tcp_mss:`), or by the path MTU; configuration only */
