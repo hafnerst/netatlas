@@ -4618,6 +4618,13 @@ own family, and the simulation sends each header between its ends. A
 relation whose endpoints name no interface (or a tunnel interface) rides the
 tunnel's own ends.
 
+Each tunnel in a stack sends its own packets to its own `destination`. A NAT on the
+way translates only the outermost ones: GRE or IP-in-IP inside WireGuard, OpenVPN or
+L2TP arrives with the addresses it was sent with. So the far end writes an address
+the end behind the NAT itself has as the inner tunnel's destination, not the NAT's
+public one; else the tunnel does not come up, and Trace path says so. GRE between
+the ends of the IPsec that carries it follows the IPsec's addresses.
+
 #### A tunnel that other devices end
 
 GRE between two routers can go through the IPsec tunnel of the VPN gateways in
