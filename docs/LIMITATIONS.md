@@ -136,9 +136,12 @@ nested network, unallocated), and suggests only unallocated addresses.
   BGP session, MLAG's domain and an anycast gateway go into the device
   configuration. The simulation carries a VLAN over cables, not over VNIs, and
   each device of an anycast gateway answers with its own MAC address.
-* **Route targets join nothing.** A VRF's `rd`, `import` and `export` go into
-  the device configuration only: a VRF that imports another one's target
-  stays apart from it here, and is joined to it on the real device.
+* **Route targets join VRFs within a device only.** A VRF has the routes of the
+  VRFs of its device whose export target it imports. Between devices no VPN
+  routes are carried: where one would be a better route, the result is
+  undecided. Also undecided: whether a device answers on its own address in the
+  other VRF, and whether a router passes imported routes on to its routing
+  neighbours. Whether a platform needs redistribution for this isn't asked.
 * **One prefix per network.** A segment with an IPv4 and an IPv6 prefix is
   two networks (they may share a VLAN). A device without addresses (an
   unmanaged switch, an access point in bridge mode) is a member of no
@@ -600,7 +603,7 @@ it.
   one, and one whose `over` doesn't say which end is on which side, is drawn
   between its own devices.
 * **Addresses across sites.** DHCP ranges and static addresses are compared per
-  segment. The Addressing view, the design report and the duplicate-address
+  segment; a clash across a Layer 2 overlay (VXLAN, L2TP …) is a warning only. The Addressing view, the design report and the duplicate-address
   warning still call one address used twice in one connected part of the model a
   conflict, also behind different NATs. Two `networks:` entries with the same
   prefix list the same members (membership is by address, not by site): a
@@ -1381,8 +1384,10 @@ report and the cable plan.
   goes off when none of its power lines leads to a supply that is on; one with
   a second supply stays on. A device without a power line in the model stays
   on whatever fails, and so does one that had no power to begin with. Power
-  over Ethernet is not followed (an access point keeps running when its switch
-  is off). No battery run time, load, capacity or fuse: a UPS is a supply that
+  over Ethernet is followed where the powered port says `poe_powered: true`;
+  without it an access point keeps running when its switch is off. No watts, PoE
+  classes or power budget, and a cable that flaps in the simulation doesn't
+  interrupt the power. No battery run time, load, capacity or fuse: a UPS is a supply that
   is on or off, and one with a power line of its own goes off with it. A power
   line has a switch in Analyze, and the simulation can fail it. *Powered by* shows the model, not a failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest

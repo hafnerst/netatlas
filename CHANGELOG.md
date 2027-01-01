@@ -34,6 +34,22 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * Trace path takes an optional source port (TCP and UDP): a rule by source port
   is then decided, on the way there and back, also through a source NAT and a
   port forward.
+* **Power over Ethernet.** `poe_powered: true` on a port says that the device takes
+  its power from the cable. It goes off with the switch, the cable or the
+  supplying port, in What breaks, the weak spots, the failover time and the
+  simulation; with a second supply it stays on. The check `poe-no-supply` names a
+  port whose cable leads to no supply. Three examples use it.
+* **Route targets join VRFs.** A VRF has the routes of the VRFs of its device whose
+  export target it imports, in Trace path, the checks and the simulation. Where
+  only another device exports the target, the answer is "not decided".
+* **Interconnects have a switch in Analyze.** On / off turns a data, signal or power
+  line off like a cable: in the list (chip **Non-IP**), by a click, `Space` or the
+  right-click menu, which now also offers **Turn off** for devices and cables. What
+  breaks names the devices that no longer get their data or signal. Every
+  interconnect is tried among the weak spots, so a model with interconnects lists
+  more of them.
+* The Edit form of an interconnect has its illustrative data (`traffic`): every key,
+  with problems at the field.
 * **Management access is checked.** Trace path and the simulation answer SSH,
   Telnet, HTTP, HTTPS and SNMP as the device's settings say: on or off, on the
   stated SSH port, VRF and interface, and only from `allowed_networks`. A service
@@ -73,8 +89,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   state these settings, see *Management access is checked*.
 * **Two sites may use the same private DHCP range.** DHCP ranges, reservations and
   static addresses are compared only where they can meet: in a segment the scope
-  serves, relays included. When the segment can't be told, it is a warning
-  instead of an error. The duplicate-address warning no longer fires between
+  serves, relays included. When the segment can't be told, or a VXLAN or another
+  Layer 2 overlay stretches it, it is a warning instead of an error. The duplicate-address warning no longer fires between
   parts of the model that nothing connects.
 
 ### Removed
@@ -86,6 +102,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+* A site without a DHCP server counted as served when a server at another, separate
+  site had the address its relay names.
 * The simulation sent the IKE messages of a tunnel interface without an address
   of its own to the peer's inside address. They go to the tunnel's
   `destination` now.
