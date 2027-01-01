@@ -47,6 +47,11 @@
  *              dynamicEntries). The simulation installs the same routes
  *              over the adjacencies that are up (RoutingCtx.adjUp).
  *
+ *   imported   what another VRF of the device has, when this VRF's `import`
+ *              names a target that one exports (model/vrf-targets.ts): its
+ *              own routes, next hops found there, at distance 20
+ *              (importedRoutes).
+ *
  * Selection (lookup): the longest matching prefix among the usable entries
  * of the table; for that prefix the lowest distance, then the lowest
  * metric; every entry left over is used (equal-cost multipath), up to the
@@ -71,6 +76,7 @@ import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, p
 import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
 import { interfaceVlanPorts, subinterfaceParent } from '../model/derive';
+import { vrfImports } from '../model/vrf-targets';
 import { lacpHeld } from './lacp';
 import { l2Domain, netOf } from './net';
 import type { ReferenceLoss } from './reference';
@@ -82,6 +88,11 @@ export const RIP_OWN_METRIC = 1;
 
 /** Distance a static route without `distance` gets in route selection. */
 export const DEFAULT_STATIC_DISTANCE = 1;
+/**
+ * Distance of a route imported from another VRF of the device (`vrfs`: its `import` names a target the other exports):
+ * BGP's for a route from outside, as Cisco IOS gives it. The VRF's own connected and static routes win, an OSPF route loses.
+ */
+export const IMPORTED_DISTANCE = 20;
 /** How deep a next hop may resolve through other routes. */
 const MAX_RECURSION = 8;
 /** How many routes one lookup resolves at most (routes that cover each other's next hops multiply the ways to resolve them). */
@@ -289,6 +300,8 @@ export interface RibEntry {
   policy?: string[];
   /** static, not written: a container's default route via its network's gateway, in words */
   implicit?: string;
+  /** imported from another VRF of the device: which one, by which route target, and the route as that VRF has it (its next hop is found there) */
+  leak?: { vrf: string; target: string; entry: RibEntry };
 }
 
 /** Where a dynamic route came from. */
@@ -322,12 +335,27 @@ export function staticEntry(r: Route): RibEntry | null {
   };
 }
 
+/**
+ * Which of two routes to one prefix a table prefers (0: both are used): the lower distance, then the lower metric. At one
+ * distance a VRF's own route wins over an imported one; of imported ones the better in its own VRF, then the first VRF's.
+ */
+function preference(a: RibEntry, b: RibEntry): number {
+  if (a.distance !== b.distance) return a.distance - b.distance;
+  if (a.leak && b.leak) return a.leak.entry.distance - b.leak.entry.distance || a.metric - b.metric || cmpStr(a.leak.vrf, b.leak.vrf);
+  return a.leak ? 1 : b.leak ? -1 : a.metric - b.metric;
+}
+
+/** The routes a table uses among the usable ones to one prefix. */
+export function preferred(es: RibEntry[]): RibEntry[] {
+  const best = es.reduce<RibEntry | null>((m, e) => (m && preference(m, e) <= 0 ? m : e), null);
+  return best ? es.filter((e) => preference(e, best) === 0) : [];
+}
+
 /** Deterministic order of table entries: prefix, distance, metric, kind, then next hop. */
 export function compareEntries(a: RibEntry, b: RibEntry): number {
   return (
     comparePrefix(a.net, b.net) ||
-    a.distance - b.distance ||
-    a.metric - b.metric ||
+    preference(a, b) ||
     cmpStr(a.kind, b.kind) ||
     cmpStr(a.iface || '', b.iface || '') ||
     (a.via && b.via ? compareAddr(a.via, b.via) : a.via ? 1 : b.via ? -1 : 0) ||
@@ -338,8 +366,32 @@ export function compareEntries(a: RibEntry, b: RibEntry): number {
   );
 }
 
-/** All entries of a device's table for one VRF (connected, static and dynamic), sorted. */
-export function ribOf(model: Model, device: string, vrf: string, ctx0?: RoutingCtx): RibEntry[] {
+/** All entries of a device's table for one VRF (connected, static, dynamic, and those imported from the device's other VRFs), sorted. */
+export function ribOf(model: Model, device: string, vrf: string, ctx?: RoutingCtx): RibEntry[] {
+  const own = ownRib(model, device, vrf, ctx);
+  const more = importedRoutes(model, device, vrf, (v) => ownRib(model, device, v, ctx));
+  return more.length ? own.concat(more).sort(compareEntries) : own;
+}
+
+/**
+ * The routes a VRF imports: what each VRF of the device whose export target it imports has itself — connected, static
+ * (a default or a blackhole route too) and learned ones, of both families —, never what that one imports, and no
+ * link-local network. `keep` leaves out what the caller doesn't ask for.
+ */
+function importedRoutes(model: Model, device: string, vrf: string, table: (vrf: string) => RibEntry[], keep?: (net: IpPrefix) => boolean): RibEntry[] {
+  const out: RibEntry[] = [];
+  for (const from of vrfImports(model, device, vrf).own)
+    for (const e of table(from.vrf)) {
+      if ((keep && !keep(e.net)) || linkLocalNet(e.net)) continue;
+      out.push({ ...e, vrf, distance: IMPORTED_DISTANCE, leak: { vrf: from.vrf, target: from.target, entry: e } });
+    }
+  return out;
+}
+
+const linkLocalNet = (n: IpPrefix): boolean => n.version === 6 && n.prefix >= 10 && n.bytes[0] === 0xfe && (n.bytes[1] & 0xc0) === 0x80;
+
+/** The entries a VRF's table has itself, without imported ones, sorted. */
+export function ownRib(model: Model, device: string, vrf: string, ctx0?: RoutingCtx): RibEntry[] {
   const ctx = deviceCtx(ctx0, device);
   const out: RibEntry[] = [];
   for (const c of connectedIn(model, device, ctx)) {
@@ -444,10 +496,11 @@ function hopText(e: RibEntry): string {
   return e.via ? ' ' + formatAddr(e.via) : '';
 }
 
+/** (a VRF's own routes: a lookup takes the imported ones it needs from the other tables, which it then reads once) */
 function memoRib(model: Model, device: string, vrf: string, ctx: RoutingCtx | undefined, memo: ResolveMemo): RibEntry[] {
   const k = device + '|' + vrf;
   let r = memo.rib.get(k);
-  if (!r) memo.rib.set(k, (r = ribOf(model, device, vrf, ctx)));
+  if (!r) memo.rib.set(k, (r = ownRib(model, device, vrf, ctx)));
   return r;
 }
 
@@ -469,9 +522,11 @@ function memoConn(model: Model, device: string, ctx: RoutingCtx | undefined, mem
  *                   table would use for `via` (not through the route itself,
  *                   and never through a default route: a next hop that only
  *                   a default route would reach counts as unreachable, so a
- *                   floating route can take over).
+ *                   floating route can take over);
+ *   imported        as the VRF it comes from resolves it.
  */
 export function resolveEntry(model: Model, e: RibEntry, ctx0?: RoutingCtx, stack: RibEntry[] = [], memo: ResolveMemo = newMemo()): Resolution {
+  if (e.leak) return resolveEntry(model, e.leak.entry, ctx0, stack, memo);
   const ctx = deviceCtx(ctx0, e.device);
   if (e.kind === 'connected' || e.blackhole) return resolveCore(model, e, ctx, stack, memo);
   if (stack.length >= MAX_RECURSION) {
@@ -575,6 +630,16 @@ export interface Decision {
   unusable: Array<{ entry: RibEntry; detail: string; reason?: ResolveFailure }>;
   /** more equal-cost next hops than the device uses: `max` of `of` kept (the first in the table's order) */
   capped?: { max: number; of: number };
+  /** none, because platforms differ here: what it depends on, in words */
+  undecided?: string;
+}
+
+/** Of the VRFs that have a route to a destination, those a device sends its own traffic in when nothing names one: not by a route that is only imported there. */
+export const ownWays = (vrfs: string[], decision: (vrf: string) => Decision): string[] => vrfs.filter((v) => !decision(v).entries.some((e) => e.leak));
+
+/** The address is one of the device's own, in another VRF than the one asked: whether the device answers there, platforms decide differently. */
+export function ownInOtherVrf(device: string, address: string, vrf: string, owner: string): string {
+  return `${address} is an address of ${device} itself in ${vrfName(owner)}, asked for in ${vrfName(vrf)}: an imported route leads to the network behind it, and whether the device itself answers depends on the platform`;
 }
 
 /** The forwarding decision of `device` in `vrf` for `dest`. */
@@ -593,7 +658,9 @@ function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx
     return { kind: 'local', entries: [], hops: [], unusable: [] };
   }
   // resolving a next hop (stack not empty): default routes don't count
-  const matching = memoRib(model, device, vrf, ctx, memo).filter((e) => inPrefix(e.net, dest) && (!stack.length || e.net.prefix > 0));
+  const covers = (net: IpPrefix): boolean => inPrefix(net, dest) && (!stack.length || net.prefix > 0);
+  const table = (v: string): RibEntry[] => memoRib(model, device, v, ctx, memo);
+  const matching = table(vrf).filter((e) => covers(e.net)).concat(importedRoutes(model, device, vrf, table, covers));
   // longest prefix first; within one prefix by distance and metric (the table's order)
   const byLen = matching.slice().sort((a, b) => b.net.prefix - a.net.prefix || compareEntries(a, b));
   const unusable: Array<{ entry: RibEntry; detail: string; reason?: ResolveFailure }> = [];
@@ -614,10 +681,12 @@ function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx
       else unusable.push({ entry: e, detail: res.detail, reason: res.reason });
     }
     if (!usable.length) continue;
-    const bestD = Math.min(...usable.map((u) => u.e.distance));
-    const atD = usable.filter((u) => u.e.distance === bestD);
-    const bestM = Math.min(...atD.map((u) => u.e.metric));
-    const chosen = atD.filter((u) => u.e.metric === bestM);
+    const used = preferred(usable.map((u) => u.e));
+    const chosen = usable.filter((u) => used.indexOf(u.e) >= 0);
+    const leak = chosen[0].e.leak;
+    if (leak && memoConn(model, device, ctx, memo).some((c) => c.vrf === leak.vrf && compareAddr(c.addr, dest) === 0 && isUp(model, ctx, device, c.iface))) {
+      return { ...none, unusable, undecided: ownInOtherVrf(device, formatAddr(dest), vrf, leak.vrf) };
+    }
     // a blackhole among the best drops the traffic (a black hole can't share a destination)
     if (chosen.some((u) => u.e.blackhole)) return { kind: 'blackhole', entries: chosen.filter((u) => u.e.blackhole).map((u) => u.e), hops: [], unusable };
     const hops: DecisionHop[] = [];

@@ -1,7 +1,7 @@
 /**
  * A device's VRFs (`devices[].vrfs`, docs/FORMAT.md): the route distinguisher and the route targets of each. A VRF exists
- * by its name on an interface or a route; a row only adds what a configuration says about it. Configuration only: the
- * analysis and the simulation keep VRFs apart whatever they import (LIMITATIONS.md). Pure.
+ * by its name on an interface or a route; a row only adds what a configuration says about it. What the targets join:
+ * model/vrf-targets.ts. Pure.
  */
 import { parseAddress } from './ip';
 import { Device, deviceInterfaces } from './types';

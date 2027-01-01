@@ -2,12 +2,13 @@
  * What a device's configuration takes from the fabric around it (device-config.ts writes it): the VNIs of its VLANs and
  * VRFs with their route distinguishers and targets, its MLAG, and which sessions carry EVPN or are watched by BFD.
  */
-import { anyVtep, carriesVlan, vniDistinguisher, vniNetworks, vniTarget, vrfVniDevices, vtepOf } from '../model/fabric';
+import { anyVtep, carriesVlan, vniDistinguisher, vniNetworks, vniTarget, vtepOf } from '../model/fabric';
 import { deviceNetworks } from '../model/derive';
 import { protocolBase } from '../model/protocols';
 import { hasService } from '../model/services';
 import { Device, Model, Relation, relationDevices } from '../model/types';
-import { VrfSettings, vrfSettings } from '../model/vrfs';
+import { vrfFacts } from '../model/vrf-targets';
+import type { VrfSettings } from '../model/vrfs';
 import type { DcFinding, DcObj, DcValue } from './device-config';
 import { Fact, mlagOf } from './mlag';
 
@@ -16,7 +17,7 @@ const list = (l: string[]): string[] | undefined => (l.length ? l : undefined);
 
 /** The VRF rows of a device with what follows from a VNI (model/fabric.ts). */
 export function vrfRows(model: Model, dev: Device, names: readonly string[]): DcValue[] {
-  return vrfSettings(dev, names, (vni) => ({ rd: vniDistinguisher(dev, vni), target: vniTarget(dev, vni, vrfVniDevices(model, vni)) }))
+  return vrfFacts(model, dev, names)
     .map((v: VrfSettings) => entry([['name', v.name], ['vni', v.vni], ['rd', v.rd], ['import', v.import], ['export', v.export], ['not_stated', list(v.notStated)]]));
 }
 
