@@ -76,7 +76,7 @@ import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, p
 import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
 import { interfaceVlanPorts, subinterfaceParent } from '../model/derive';
-import { vrfImports } from '../model/vrf-targets';
+import { importedHere } from '../model/vrf-targets';
 import { lacpHeld } from './lacp';
 import { l2Domain, netOf } from './net';
 import type { ReferenceLoss } from './reference';
@@ -380,7 +380,7 @@ export function ribOf(model: Model, device: string, vrf: string, ctx?: RoutingCt
  */
 function importedRoutes(model: Model, device: string, vrf: string, table: (vrf: string) => RibEntry[], keep?: (net: IpPrefix) => boolean): RibEntry[] {
   const out: RibEntry[] = [];
-  for (const from of vrfImports(model, device, vrf).own)
+  for (const from of importedHere(model, device, vrf))
     for (const e of table(from.vrf)) {
       if ((keep && !keep(e.net)) || linkLocalNet(e.net)) continue;
       out.push({ ...e, vrf, distance: IMPORTED_DISTANCE, leak: { vrf: from.vrf, target: from.target, entry: e } });

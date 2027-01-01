@@ -6,7 +6,7 @@
  */
 import { IpAddr } from '../model/ip';
 import { Model } from '../model/types';
-import { VrfImport, anyVrfRows, vrfImports } from '../model/vrf-targets';
+import { VrfImport, anyVrfRows, importedFromAway, importedHere } from '../model/vrf-targets';
 import { formatAddr, inPrefix, prefixText } from './ipmath';
 import { Adjacency, Decision, RibEntry, RoutingCtx, ownRib, resolveEntry, routingAdjacencies, vrfName } from './routing';
 
@@ -61,7 +61,7 @@ export function vpnUndecided(model: Model, device: string, vrf: string, dest: Ip
   const than = d.entries.length ? d.entries[0].net.prefix : -1;
   if (than === (dest.version === 4 ? 32 : 128)) return null;
   const to = formatAddr(dest);
-  const vpn = better(model, vrfImports(model, device, vrf).others, dest, than, ctx, new Set());
+  const vpn = better(model, importedFromAway(model, device, vrf), dest, than, ctx, new Set());
   if (vpn) return `whether ${device} reaches ${to} in ${vrfName(vrf)} is not known: it imports the route target ${vpn.at.target}, which ${vpn.at.device} exports from ${vrfName(vpn.at.vrf)} with a route to ${prefixText(vpn.e.net)}, and the model carries no VPN routes between devices`;
   const ways = inbound(model, ctx);
   for (const first of ways.get(device + '\0' + vrf) || []) {
@@ -74,8 +74,7 @@ export function vpnUndecided(model: Model, device: string, vrf: string, dest: Ip
       const k = n.device + '\0' + n.vrf;
       if (seen.has(k)) continue;
       seen.add(k);
-      const im = vrfImports(model, n.device, n.vrf);
-      const hit = better(model, im.own.concat(im.others), dest, than, ctx, tried);
+      const hit = better(model, importedHere(model, n.device, n.vrf).concat(importedFromAway(model, n.device, n.vrf)), dest, than, ctx, tried);
       if (hit) return `whether ${device} reaches ${to} in ${vrfName(vrf)} is not known: ${n.device} imports a route to ${prefixText(hit.e.net)} from ${vrfName(hit.at.vrf)}${hit.at.device === n.device ? '' : ` of ${hit.at.device}`} (route target ${hit.at.target}), and the model doesn’t say whether it passes imported routes on over ${first.protocol.toUpperCase()}`;
       for (const a of ways.get(k) || []) if (a.protocol === first.protocol) todo.push({ device: a.to, vrf: a.toVrf });
     }

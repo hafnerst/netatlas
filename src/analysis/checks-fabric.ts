@@ -12,7 +12,7 @@
 import { Lookup, SettingsDevice, SettingsModel, lookupFor } from '../model/settings-catalog';
 import { canonicalMac } from './mac';
 import { addressKey } from '../model/host-list';
-import { vrfImports } from '../model/vrf-targets';
+import { Named, joinedNames } from '../model/vrf-targets';
 import { Device, Interface, Model, Relation, deviceInterfaces, relationDevices } from '../model/types';
 import type { CheckDef } from './checks';
 import { baseProtocol } from './checks-more';
@@ -160,15 +160,13 @@ export const FABRIC_CHECKS: CheckDef[] = [
     run(model, emit) {
       for (const d of model.devices)
         for (const v of d.vrfs || []) {
-          const { own, others } = vrfImports(model, d.id, v.name);
-          const here = own.map((x) => x.vrf);
-          const away = Array.from(new Set(others.map((x) => x.vrf))).filter((n) => n !== v.name && here.indexOf(n) < 0).sort();
+          const { here, oneWay, away } = joinedNames(model, d.id, v.name);
+          const all = (l: Named): string => l.names.join(', ') + (l.more ? ' and others' : '');
           const parts: string[] = [];
-          if (here.length) {
-            const oneWay = here.filter((n) => !vrfImports(model, d.id, n).own.some((x) => x.vrf === v.name));
-            parts.push(`has the routes of VRF ${some(here)} (it imports a route target exported there)${oneWay.length ? `; ${oneWay.length === here.length ? 'not the other way round' : `VRF ${some(oneWay)} has none of its routes`}: an answer needs a way back` : ''}`);
+          if (here.names.length) {
+            parts.push(`has the routes of VRF ${all(here)} (it imports a route target exported there)${oneWay.length ? `; ${oneWay.length === here.names.length && !here.more ? 'not the other way round' : `VRF ${oneWay.join(', ')} has none of its routes`}: an answer needs a way back` : ''}`);
           }
-          if (away.length) parts.push(`imports a route target that VRF ${some(away)} exports on other devices: the real network joins them, the analysis and the simulation carry no VPN routes between devices`);
+          if (away.names.length) parts.push(`imports a route target that VRF ${all(away)} exports on other devices: the real network joins them, the analysis and the simulation carry no VPN routes between devices`);
           if (parts.length) emit({ message: `${d.id}: VRF ${v.name} ${parts.join('; it also ')}`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'vrfs' } });
         }
     },

@@ -10,8 +10,9 @@ const { checkCommunication } = load('analysis/communication.js');
 const { ribOf, lookup } = load('analysis/routing.js');
 const { parseAddress } = load('model/ip.js');
 const { prefixText } = load('analysis/ipmath.js');
-const { vrfImports } = load('model/vrf-targets.js');
+const { importedFromAway, importedHere, joinedNames } = load('model/vrf-targets.js');
 const { onOffImpact } = load('analysis/onoff.js');
+const C = load('analysis/checks.js');
 const { pairWay } = load('analysis/pair-way.js');
 const { Simulation } = load('analysis/sim/simulation.js');
 
@@ -201,9 +202,49 @@ test('256 VRFs that all share one target stay quick', () => {
   const ids = Array.from({ length: n }, (_, k) => k);
   const text = `netatlas: 1\ntitle: t\ndevices:\n  - id: r\n    type: router\n    vrfs: [${ids.map((k) => `{name: v${k}, import: ["1:1"], export: ["1:1"]}`).join(', ')}]\n    logical_interfaces: [${ids.map((k) => `{id: lo${k}, type: loopback, vrf: v${k}, ip: 10.${k}.0.1/24}`).join(', ')}]\n    routes: [${ids.map((k) => `{prefix: 10.${k}.9.0/24, via: 10.${k}.9.5, vrf: v${k}}`).join(', ')}]\n`;
   const m = model(text);
-  assert.equal(vrfImports(m, 'r', 'v0').own.length, n - 1);
+  assert.equal(importedHere(m, 'r', 'v0').length, n - 1);
   const t0 = performance.now();
   for (let k = 0; k < 20; k++) assert.equal(lookup(m, 'r', 'v0', parseAddress(`10.${k + 1}.9.7`)).kind, 'none');
   const ms = performance.now() - t0;
   assert.ok(ms < 2000, `20 lookups took ${ms.toFixed(0)} ms`);
+});
+
+// n VRFs in groups of 20 to a device; `targets(k)`: what VRF k imports and exports
+const many = (n, targets) => `netatlas: 1\ntitle: t\ndevices:\n${Array.from({ length: n / 20 }, (_, d) => `  - {id: r${d}, type: router, vrfs: [${Array.from({ length: 20 }, (_, i) => `{name: v${d}x${i}, ${targets(d * 20 + i)}}`).join(', ')}], interfaces: [{id: p1}]}\n`).join('')}`;
+
+test('10,000 VRFs that share one target: the check names the first ones and keeps no list of pairs', () => {
+  const m = model(many(10000, () => 'import: ["1:1"], export: ["1:1"]'));
+  const check = C.CHECKS.find((c) => c.id === 'vrf-targets-shared');
+  const out = [];
+  const t0 = performance.now();
+  check.run(m, (f) => out.push(f.message));
+  const ms = performance.now() - t0;
+  assert.equal(out.length, 10000);
+  assert.match(out[0], /^r0: VRF v0x0 has the routes of VRF v0x1, v0x10, v0x11, v0x12, v0x13 and others \(.*; it also imports a route target that VRF v100x0, v100x1, v100x10, v100x11, v100x12 and others exports on other devices/);
+  assert.ok(ms < 3000, `the check took ${ms.toFixed(0)} ms`);
+});
+
+test('the names of a message are those of the full lists', () => {
+  // (small random targets, against the lists the tables use)
+  let seed = 7;
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const some = () => `[${Array.from({ length: rnd(4) }, () => `"1:${rnd(6)}"`).join(', ')}]`;
+  const text = `netatlas: 1\ntitle: t\ndevices:\n${Array.from({ length: 12 }, (_, d) => `  - {id: r${d}, type: router, vrfs: [${Array.from({ length: 12 }, (_, i) => `{name: v${i + (d % 3)}, import: ${some()}, export: ${some()}}`).join(', ')}], interfaces: [{id: p1}]}\n`).join('')}`;
+  const m = model(text);
+  let cut = 0;
+  let joined = 0;
+  for (const d of m.devices)
+    for (const { name } of d.vrfs) {
+      const here = importedHere(m, d.id, name).map((x) => x.vrf);
+      const away = [...new Set(importedFromAway(m, d.id, name).map((x) => x.vrf))].filter((n) => n !== name && !here.includes(n)).sort();
+      const j = joinedNames(m, d.id, name);
+      assert.deepEqual(j.here, { names: here.slice(0, 5), more: here.length > 5 }, `${d.id} ${name}`);
+      assert.deepEqual(j.oneWay, here.slice(0, 5).filter((n) => !importedHere(m, d.id, n).some((x) => x.vrf === name)), `${d.id} ${name}`);
+      // (a name that is joined on the device too may be left out of a list that was cut, never one named that isn't there)
+      assert.ok(j.away.names.every((n) => away.includes(n)), `${d.id} ${name}: ${j.away.names} of ${away}`);
+      assert.equal(j.away.names.length > 0, away.length > 0, `${d.id} ${name}`);
+      cut += here.length > 5 ? 1 : 0;
+      joined += here.length || away.length ? 1 : 0;
+    }
+  assert.ok(cut > 10 && joined > 50, `${cut} cut, ${joined} joined`);
 });
