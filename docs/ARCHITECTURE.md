@@ -98,7 +98,9 @@ is shown without its secrets. A file with errors is compared too, so a secret wr
 a value only through those functions. Whether a device's configuration is blocked is decided by `exportDevice`
 (`analysis/device-config.ts`), for the export and the comparison alike.
 `analysis/functional-diff.ts` runs the same analyses on both models (service dependencies, each device's export, the
-consistency findings) and compares the results. `functional-diff-text.ts` and `comparison.ts` hold the words, and the
+consistency findings, the weak spots) and compares the results. The weak spots take seconds on a large model, so the
+window counts them in slices (`WeakSpotsDiff`) and fills in their part (`completed`); the script waits for them. The words
+of a weak spot are in `weak-text.ts`, for Analyze too. `functional-diff-text.ts` and `comparison.ts` hold the words, and the
 HTML and CSV files, that `ui/compare-models.ts` and the script share.
 
 ### The simulation facade
