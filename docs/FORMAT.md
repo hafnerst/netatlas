@@ -4283,6 +4283,13 @@ An interconnect carries data unless its `class` says otherwise:
   the simulation, a device whose power lines all lost their supply is off,
   and what it supplies goes with it. A device with another supply left, or
   with no power line in the model, stays on.
+* **Every interconnect has a switch** in Analyze → On / off, and is a
+  candidate of the weak spots. A power line that is off takes its supply
+  from the devices it feeds. A data or signal line that is off, or a device
+  that passes them on, takes its data and signals along: What breaks names
+  the devices that no longer get them. Data counts as lost where
+  [illustrative data](#illustrative-data-on-interconnects) would no longer
+  arrive; a signal stays while another output still drives it.
 * Signals and power never carry illustrative data, and the data rules (no
   data can move, controller and target) apply to data only. Nothing
   electrical is checked: voltages, currents, impedance, polarity.

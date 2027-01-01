@@ -973,8 +973,8 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services each one breaks are not evaluated.'),
-      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
+      H.para('Each device, cable, aggregate, virtual switch or interconnect whose failure alone cuts devices off from the rest of the network, takes their power, their data or a signal, takes relations down or ends paths between devices that stay up (the weak spots of Analyze; a path is an ordered pair of addressed devices, there and back). The services each one breaks are not evaluated.'),
+      H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down', { label: 'Paths lost', numeric: true }], rows, empty: model.devices.length ? 'No single device, cable, aggregate or interconnect cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
       H.heading('Saved experiments'),
