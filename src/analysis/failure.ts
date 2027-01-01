@@ -148,7 +148,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
   // guests: down with their host, or restarted by its HA cluster (see the module comment)
   const userFailed = new Set(fDev);
   // (the power first: a host without power takes its guests down)
-  const powerless = powerlessUnder(model, { devices: new Set(fDev), interconnects: fIc });
+  const powerless = powerlessUnder(model, { devices: new Set(fDev), interconnects: fIc, links: fLink, ports: fIf });
   powerless.forEach((_, id) => fDev.add(id));
   const guests = guestFates(model, fDev);
   guests.down.forEach((_, id) => fDev.add(id));
@@ -317,7 +317,7 @@ export function simulate(model: Model, refs: string[]): FailureResult {
     relUp: (id) => relations.get(id) !== 'down',
     linkUp: (id) => links.get(id) !== 'down',
     // (what a clock's reference and a position's source lose: analysis/reference.ts)
-    lost: { devices: fDev, interconnects: fIc },
+    lost: { devices: fDev, interconnects: fIc, links: fLink, ports: fIf },
   };
   if (guests.moved.size) ctx.hostOf = (g) => guests.moved.get(g);
   const routes = routeStates(model, ctx, why);

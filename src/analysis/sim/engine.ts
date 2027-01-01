@@ -342,6 +342,10 @@ export class Engine {
   readonly flaps = new Map<string, Flap>();
   /** shut physical ports ("dev|port") and shut layer-3 interfaces ("dev:iface"), with when */
   readonly shutPorts = new Map<string, number>();
+  /** the shut ports as "device:port" */
+  shutNow(): string[] {
+    return Array.from(this.shutPorts.keys(), portRefOf);
+  }
   readonly shutL3 = new Map<string, number>();
   /** devices powered off (or still booting), with when; booting: when they are up */
   readonly off = new Map<string, number>();
@@ -4567,6 +4571,7 @@ export class Engine {
       this.failedLinks.set(id, this.now);
       this.note('link', 'link', '', '', 'Cable failed', 'down', `Cable ${id} fails at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'link:' + id, up: false, reason: 'failed (a network event)' } });
       this.updateCable(id);
+      if (this.onPower) this.onPower();
     } else if (ref.indexOf('relation:') === 0) {
       if (!this.model.index.relations.has(id) || this.failedRels.has(id)) return false;
       this.failedRels.set(id, this.now);
@@ -4586,6 +4591,7 @@ export class Engine {
       if (!this.failedLinks.delete(id)) return false;
       this.note('link', 'link', '', '', 'Cable restored', 'up', `Cable ${id} is restored at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'link:' + id, up: true, reason: 'restored' } });
       this.updateCable(id);
+      if (this.onPower) this.onPower();
     } else if (ref.indexOf('relation:') === 0) {
       if (!this.failedRels.delete(id)) return false;
       this.note('link', 'link', '', '', 'Relation restored', 'up', `Relation ${id} is restored at t = ${fmtSec(this.now)}`, this.now, undefined, { transition: { ref: 'relation:' + id, up: true, reason: 'restored' } });
@@ -4755,6 +4761,7 @@ export class Engine {
       this.routingChanged();
     }
     this.stateVersion++;
+    if (this.onPower) this.onPower();
     return true;
   }
 
@@ -4776,6 +4783,7 @@ export class Engine {
       this.routingChanged();
     } else return false;
     this.stateVersion++;
+    if (this.onPower) this.onPower();
     return true;
   }
 

@@ -109,12 +109,12 @@ export class GnssSim {
   private lost(): ReferenceLoss {
     const e = this.P.e;
     const sorted = (s: Iterable<string>): string[] => Array.from(s).sort(cmp);
-    const parts = [sorted(this.P.m.devices.map((d) => d.id).filter((d) => !e.deviceOn(d))), sorted(this.opaque.failed), sorted(this.opaque.detached), sorted(this.opaque.shut), sorted(this.faults['no-signal']), sorted(this.faults.jammed), sorted(this.faults.spoofed)];
+    const parts = [sorted(this.P.m.devices.map((d) => d.id).filter((d) => !e.deviceOn(d))), sorted(this.opaque.failed), sorted(this.opaque.detached), sorted([...this.opaque.shut, ...e.shutNow()]), sorted(e.failedLinks.keys()), sorted(this.faults['no-signal']), sorted(this.faults.jammed), sorted(this.faults.spoofed)];
     const sig = JSON.stringify(parts);
     if (sig !== this.signature) {
       this.signature = sig;
-      const [devices, interconnects, detached, ports, noSignal, jammed, spoofed] = parts.map((p) => new Set(p));
-      this.loss = { devices, interconnects, detached, ports, noSignal, jammed, spoofed };
+      const [devices, interconnects, detached, ports, links, noSignal, jammed, spoofed] = parts.map((p) => new Set(p));
+      this.loss = { devices, interconnects, detached, ports, links, noSignal, jammed, spoofed };
     }
     return this.loss;
   }

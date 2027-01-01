@@ -36,6 +36,7 @@
 import { attachmentOf, receives, sends } from '../model/interconnect';
 import { splitRefusal } from '../model/cable-parts';
 import { NMEA_PROTOCOL, ReferenceKind, SIGNAL_ROLES, STRATUM_LOST, classAfterLoss, CLASS_LOCKED, hasGnssReceiver, isGnssAntenna, portsWithRole, referenceLabel, signalRoleLabel } from '../model/gnss';
+import { PoeLine, poeLines } from '../model/poe';
 import { protocolBase } from '../model/protocols';
 import { PTP_DEFAULTS } from '../model/ptp';
 import { Device, Interconnect, Model, Relation, SignalRole, relationDevices } from '../model/types';
@@ -48,8 +49,10 @@ export interface ReferenceLoss {
   interconnects?: ReadonlySet<string>;
   /** attachments taken off their interconnect: "ic|device:port" */
   detached?: ReadonlySet<string>;
-  /** opaque ports shut down: "device:port" */
+  /** ports shut down, opaque and network ones: "device:port" */
   ports?: ReadonlySet<string>;
+  /** cables that are cut (link ids): what they supply over Ethernet loses its power */
+  links?: ReadonlySet<string>;
   /** receivers or antennas without a satellite signal, jammed, spoofed (device ids) */
   noSignal?: ReadonlySet<string>;
   jammed?: ReadonlySet<string>;
@@ -110,13 +113,28 @@ export function powerState(model: Model, dev: string, loss: ReferenceLoss = NOTH
       const at = attachmentOf(model.index, k);
       return !!at && at.ic.class === 'power' && at.a.role === 'load';
     }).sort(cmp);
+    const poe = poeLines(model);
+    const all = (d: Device): string[] => loads(d, d.opaquePorts.map((p) => p.id)).concat((poe.loads.get(d.id) || []).map(poeId));
     const me = model.index.devices.get(dev);
-    if (me) layer = loads(me, me.opaquePorts.map((p) => p.id));
+    if (me) layer = all(me);
     modelled = layer.length > 0;
     let live = !modelled;
     while (layer.length) {
       const next: string[] = [];
       for (const key of layer) {
+        const line = poeOf(model, key);
+        if (line) {
+          if (seen.has(key)) continue;
+          seen.add(key);
+          line.links.forEach((l) => refs.push('link:' + l));
+          line.via.concat(line.supply.device).forEach((d) => refs.push('device:' + d));
+          const cut = poeCut(line, loss) || (has(loss.devices, line.supply.device) ? `${line.supply.device} is off` : null);
+          const up = all(model.index.devices.get(line.supply.device) as Device);
+          if (cut) why = why || cut;
+          else if (up.length) next.push(...up);
+          else live = true;
+          continue;
+        }
         const at = attachmentOf(model.index, key);
         if (!at || seen.has(at.ic.id)) continue;
         seen.add(at.ic.id);
@@ -151,7 +169,29 @@ export function powerState(model: Model, dev: string, loss: ReferenceLoss = NOTH
   });
 }
 
-/** One end of a power line at a device: the line, and the ports as attached ("device:port"). */
+/** A line over Ethernet among the power lines (model/poe.ts): its id, the line of an id, and why it carries nothing. */
+type SuppliedPoe = PoeLine & { supply: { device: string; port: string } };
+const poeId = (l: PoeLine): string => `poe ${l.device}:${l.port}`;
+function poeOf(model: Model, id: string): SuppliedPoe | null {
+  const l = id.indexOf('poe ') === 0 ? poeLines(model).byLoad.get(id.slice(4)) : undefined;
+  return l && l.supply ? (l as SuppliedPoe) : null;
+}
+function poeCut(l: SuppliedPoe, loss: ReferenceLoss): string | null {
+  const cable = l.links.find((x) => has(loss.links, x));
+  if (cable !== undefined) return `the cable ${cable} is cut`;
+  const box = l.via.find((d) => has(loss.devices, d));
+  if (box !== undefined) return `${box} is off`;
+  const port = `${l.supply.device}:${l.supply.port}`;
+  return has(loss.ports, port) ? `${port} is shut down` : null;
+}
+
+/** Why a power line carries nothing at one of its ends (null: it does). */
+function lineCut(model: Model, ic: string, key: string, loss: ReferenceLoss): string | null {
+  const l = poeOf(model, ic);
+  return l ? poeCut(l, loss) : cutText(ic, key, loss);
+}
+
+/** One end of a power line at a device: the line (an interconnect, or a port powered over Ethernet: poeId), and the ports as attached ("device:port"). */
 interface PowerEnd {
   ic: string;
   key: string;
@@ -175,6 +215,7 @@ interface PowerNet {
 function powerNetOf(model: Model): PowerNet {
   return kept(model, NOTHING, 'power-net', () => {
     const net: PowerNet = { loads: new Map(), sources: [], onLine: new Map(), fed: [] };
+    const poe = poeLines(model);
     for (const d of model.devices) {
       const loads = new Map<string, PowerEnd>();
       const supplies: Array<PowerEnd & { port: string }> = [];
@@ -185,6 +226,9 @@ function powerNetOf(model: Model): PowerNet {
         if (at.a.role === 'load') loads.set(p.id, { ic: at.ic.id, key });
         else if (at.a.role === 'supply') supplies.push({ ic: at.ic.id, key, port: p.id });
       }
+      // (over Ethernet: one more load, one more supply; what a device supplies this way hangs on all its own lines)
+      for (const l of poe.loads.get(d.id) || []) loads.set(poeId(l), { ic: poeId(l), key: `${d.id}:${l.port}` });
+      for (const l of poe.supplies.get(d.id) || []) supplies.push({ ic: poeId(l), key: `${d.id}:${(l as SuppliedPoe).supply.port}`, port: poeId(l) });
       if (loads.size) net.loads.set(d.id, Array.from(loads.values()).sort((a, b) => cmp(a.key, b.key)));
       // the supplies by what feeds them: their transit group's load ends when it has any, else all of the device's
       const groupOf = new Map<string, number>();
@@ -208,7 +252,7 @@ function powerNetOf(model: Model): PowerNet {
       });
     }
     if (net.loads.size) {
-      const live = liveLines(net, NOTHING);
+      const live = liveLines(model, net, NOTHING);
       net.fed = Array.from(net.loads.keys()).filter((d) => !isGnssAntenna(model.index.devices.get(d) as Device) && (net.loads.get(d) as PowerEnd[]).some((l) => live.has(l.ic))).sort(cmp);
     }
     return net;
@@ -220,17 +264,17 @@ function powerNetOf(model: Model): PowerNet {
  * passes on what reaches it. So supplies in a ring never keep each other up. Every group gets power once and every load
  * end is looked at once: the cost grows with the ends, not with a device's loads times its supplies.
  */
-function liveLines(net: PowerNet, loss: ReferenceLoss): Set<string> {
+function liveLines(model: Model, net: PowerNet, loss: ReferenceLoss): Set<string> {
   const live = new Set<string>();
   const on = new Set<PowerGroup>();
   const power = (g: PowerGroup): void => {
     if (on.has(g) || has(loss.devices, g.device)) return;
     on.add(g);
-    for (const s of g.supplies) if (!cutText(s.ic, s.key, loss)) live.add(s.ic);
+    for (const s of g.supplies) if (!lineCut(model, s.ic, s.key, loss)) live.add(s.ic);
   };
   net.sources.forEach(power);
   // (a set is walked in the order it is filled, what is added on the way included)
-  for (const ic of live) for (const l of net.onLine.get(ic) || []) if (!cutText(ic, l.end.key, loss)) l.feeds.forEach(power);
+  for (const ic of live) for (const l of net.onLine.get(ic) || []) if (!lineCut(model, ic, l.end.key, loss)) l.feeds.forEach(power);
   return live;
 }
 
@@ -244,9 +288,9 @@ export function powerlessUnder(model: Model, loss: ReferenceLoss): Map<string, s
     const out = new Map<string, string>();
     const net = powerNetOf(model);
     if (!net.fed.length) return out;
-    const live = liveLines(net, loss);
+    const live = liveLines(model, net, loss);
     const off: string[] = [];
-    for (const d of net.fed) if (!has(loss.devices, d) && !(net.loads.get(d) as PowerEnd[]).some((l) => live.has(l.ic) && !cutText(l.ic, l.key, loss))) off.push(d);
+    for (const d of net.fed) if (!has(loss.devices, d) && !(net.loads.get(d) as PowerEnd[]).some((l) => live.has(l.ic) && !lineCut(model, l.ic, l.key, loss))) off.push(d);
     const gone = new Set([...(loss.devices || []), ...off]);
     for (const d of off) out.set(d, noPower(model, net.loads.get(d) as PowerEnd[], loss, gone));
     return out;
@@ -256,8 +300,13 @@ export function powerlessUnder(model: Model, loss: ReferenceLoss): Map<string, s
 /** Why no power comes over a device's lines: "no power (pdu is off)". */
 function noPower(model: Model, loads: PowerEnd[], loss: ReferenceLoss, gone: ReadonlySet<string>): string {
   for (const l of loads) {
-    const cut = cutText(l.ic, l.key, loss);
+    const cut = lineCut(model, l.ic, l.key, loss);
     if (cut) return `no power (${cut})`;
+    const poe = poeOf(model, l.ic);
+    if (poe) {
+      if (gone.has(poe.supply.device)) return `no power (${poe.supply.device} is off)`;
+      continue;
+    }
     const ends = (model.index.interconnects.get(l.ic) as Interconnect).endpoints.filter((e) => e.role === 'supply').sort((a, b) => cmp(a.device + ':' + a.port, b.device + ':' + b.port));
     for (const e of ends) {
       if (gone.has(e.device)) return `no power (${e.device} is off)`;
