@@ -582,6 +582,12 @@ function translationsOn(p: Path): AnswerTo['nat'] {
   return out;
 }
 
+/** The source address a path's traffic arrives with at its end: the last translation's, else its own (undefined: not known). */
+export function arrivingSource(t: Trace, p: Path): string | undefined {
+  const nat = translationsOn(p);
+  return nat.length ? nat[0].address : t.source ? t.source.address : undefined;
+}
+
 /** The tunnels the paths that arrive took (nested ones too), and what their outer packets passed. */
 function tunnelsOn(paths: Path[]): AnswerTo['tunnels'] {
   const out: AnswerTo['tunnels'] = [];

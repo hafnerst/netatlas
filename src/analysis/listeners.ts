@@ -12,7 +12,7 @@ import { appProfile } from '../model/applications';
 import { capabilities } from '../model/capabilities';
 import { ptpMode } from '../model/ptp';
 import { SYSLOG_PORTS } from '../model/settings-catalog';
-import { Device, Model, TRANSFER_PROFILES, relationDevices } from '../model/types';
+import { Device, Model, Relation, TRANSFER_PROFILES, relationDevices } from '../model/types';
 import { isContainer } from '../model/virtual';
 import { PortRule, parsePorts, portsMatch } from './ports';
 import { profileTransport, relationProfile } from './relation-profile';
@@ -165,11 +165,11 @@ export interface Listening {
 }
 
 /** The ports of the relations a device serves (a load balancer: also those it passes requests on to). */
-export function relationServerPorts(m: Model, dev: string): PortRule[] {
+export function relationServerPorts(m: Model, dev: string, relations: readonly Relation[] = m.relations): PortRule[] {
   const rules: PortRule[] = [];
   const d = m.index.devices.get(dev);
   const relay = !!d && capabilities(d).loadBalancing;
-  for (const r of m.relations) {
+  for (const r of relations) {
     const devs = relationDevices(r);
     if (devs.indexOf(dev) < 0) continue;
     const prof = relationProfile(m, r);
@@ -226,6 +226,20 @@ export function boundInterfaces(m: Model, dev: string, proto: 'tcp' | 'udp', por
   if (serviceListeners(md).some((x) => x.proto === proto && x.port === port)) return null;
   if (portsMatch(relRules, proto, port)) return null;
   return mine.map((x) => x.bind as string);
+}
+
+/**
+ * Does something of the device itself listen on a port at an interface: a service, an application (at its bind
+ * interface), its DNS or DHCP server, a container's published port, a protocol break's transfer profile? The ports of
+ * the relations it serves are not in it: they say what is asked, not what listens.
+ */
+export function ownListener(d: Device | undefined, proto: string, port: number, iface: string | undefined): boolean {
+  if (!d) return false;
+  const c = capabilities(d);
+  if (c.sessionBreak && c.securityGateway) return (d.separation ? d.separation.profiles : []).some((x) => x.listenPort === port && (x.listenInterface === undefined || x.listenInterface === iface) && TRANSFER_PROFILES.some((k) => k.id === x.type && k.transport === proto));
+  if (deviceListeners(d).some((x) => x.proto === proto && x.port === port && (x.bind === undefined || x.bind === iface))) return true;
+  if (netServiceListeners(d).some((x) => x.proto === proto && x.port === port)) return true;
+  return isContainer(d) && d.logical.some((i) => (i.publish || []).some((p) => p.protocol === proto && p.port === port));
 }
 
 /** The `listening` attribute a device's model writes (its `simulation:` block), undefined when it writes none. */
