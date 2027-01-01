@@ -1,0 +1,167 @@
+// DHCP scopes, static addresses and duplicate addresses are judged where they
+// can meet: in one segment (relays included), not across the whole model. The
+// same private range at two sites passes; what can't be told is a warning.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { load, validate } from './helpers.mjs';
+
+const { Simulation } = load('analysis/sim/simulation.js');
+
+/** One site: a switch with a DHCP server (.2), a client and (more) further devices on it. */
+function site(s, opts = {}) {
+  const range = opts.range || '192.168.1.100-192.168.1.199';
+  return {
+    devices: `  - {id: sw${s}, type: switch, interfaces: [{id: p1, vlans: [1]}, {id: p2, vlans: [1]}, {id: p3, vlans: [1]}, {id: p4, vlans: [1]}]}
+  - id: srv${s}
+    type: server
+    services:
+      dhcp:
+        scopes:
+          - {network: ${opts.network || 'lan' + s}, range: ${range}, gateway: 192.168.1.1, dns: 192.168.1.2}
+    interfaces: [{id: eth0, ip: 192.168.1.2/24}]
+  - {id: pc${s}, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp}]}
+`,
+    links: `  - {id: s${s}, a: 'srv${s}:eth0', b: 'sw${s}:p1'}
+  - {id: c${s}, a: 'pc${s}:eth0', b: 'sw${s}:p2'}
+`,
+    network: `  - {id: lan${s}, cidr: 192.168.1.0/24}
+`,
+  };
+}
+
+function model(parts, more = {}) {
+  return `netatlas: 1
+devices:
+${parts.map((p) => p.devices).join('')}${more.devices || ''}links:
+${parts.map((p) => p.links).join('')}${more.links || ''}networks:
+${parts.map((p) => p.network || '').join('')}${more.networks || ''}`;
+}
+
+const run = (text) => {
+  const r = validate.loadModel(text);
+  return { errors: r.errors.map((e) => e.message), warnings: r.warnings.map((e) => e.message), model: r.model };
+};
+const about = (list) => list.filter((m) => /overlap|statically|also assigned/.test(m));
+
+test('the same range and the same addresses at two separate sites pass, and each client is served at its site', () => {
+  const r = run(model([site('a'), site('b')]));
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(about(r.warnings), []);
+  const sim = new Simulation(r.model, { protocols: ['dhcp'] });
+  sim.runTo(20000);
+  const leases = sim.leases().filter((l) => l.kind === 'dhcp');
+  assert.deepEqual(leases.map((l) => l.dev).sort(), ['pca', 'pcb']);
+  assert.deepEqual(leases.map((l) => l.text), ['192.168.1.100/24', '192.168.1.100/24']);
+});
+
+test('two servers on one segment with overlapping ranges are an error', () => {
+  const two = { devices: `  - id: srv2
+    type: server
+    services: {dhcp: {scopes: [{network: lanz, range: 192.168.1.150-192.168.1.160, gateway: 192.168.1.1, dns: 192.168.1.2}]}}
+    interfaces: [{id: eth0, ip: 192.168.1.3/24}]
+`, links: `  - {id: s2, a: 'srv2:eth0', b: 'swa:p3'}
+`, networks: `  - {id: lanz, cidr: 192.168.1.0/24}
+` };
+  const r = run(model([site('a')], two));
+  assert.equal(r.errors.filter((m) => /overlaps scope 1 of "srva"/.test(m)).length, 1, r.errors.join('\n'));
+});
+
+test('a static address in the range is an error on the scope’s segment only', () => {
+  const host = (sw) => ({ devices: `  - {id: nas, type: server, interfaces: [{id: eth0, ip: 192.168.1.150/24}]}
+`, links: `  - {id: n, a: 'nas:eth0', b: '${sw}:p3'}
+` });
+  const here = run(model([site('a')], host('swa')));
+  assert.equal(here.errors.filter((m) => /192\.168\.1\.150, statically assigned to nas:eth0/.test(m)).length, 1, here.errors.join('\n'));
+  // on site b, whose own range leaves it free: site a's scope doesn't reach it
+  const there = run(model([site('a'), site('b', { range: '192.168.1.10-192.168.1.99' })], host('swb')));
+  assert.deepEqual(there.errors, []);
+  assert.deepEqual(about(there.warnings), []);
+});
+
+test('what can’t be told is a warning: an uncabled static address or an uncabled server', () => {
+  const loose = run(model([site('a')], { devices: `  - {id: spare, type: server, interfaces: [{id: eth0, ip: 192.168.1.150/24}]}
+` }));
+  assert.deepEqual(loose.errors, []);
+  assert.equal(loose.warnings.filter((m) => /192\.168\.1\.150, statically assigned to spare:eth0.*can’t be told/.test(m)).length, 1, loose.warnings.join('\n'));
+  const cut = model([site('a'), site('b')]).replace("  - {id: sb, a: 'srvb:eth0', b: 'swb:p1'}\n", '');
+  const r = run(cut);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.warnings.filter((m) => /overlaps scope 1 of "srva".*can’t be told/.test(m)).length, 1, r.warnings.join('\n'));
+});
+
+/** A site whose server is in its own segment and serves the clients' segment through a relay. */
+function relayed(s, extra = '') {
+  return {
+    devices: `  - id: r${s}
+    type: router
+    interfaces: [{id: e0, ip: 10.0.1.1/24}, {id: e1, ip: 192.168.1.1/24, dhcp_relay: 10.0.1.10}, e2]
+  - id: srv${s}
+    type: server
+    services: {dhcp: {scopes: [{network: lan${s}, range: 192.168.1.100-192.168.1.199, gateway: 192.168.1.1, dns: 10.0.1.10}]}}
+    interfaces: [{id: eth0, ip: 10.0.1.10/24}]
+  - {id: sw${s}, type: switch, interfaces: [{id: p1, vlans: [1]}, {id: p2, vlans: [1]}, {id: p3, vlans: [1]}]}
+  - {id: pc${s}, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp}]}
+${extra}`,
+    links: `  - {id: s${s}, a: 'srv${s}:eth0', b: 'r${s}:e0'}
+  - {id: u${s}, a: 'r${s}:e1', b: 'sw${s}:p1'}
+  - {id: c${s}, a: 'pc${s}:eth0', b: 'sw${s}:p2'}
+`,
+    network: `  - {id: lan${s}, cidr: 192.168.1.0/24}
+`,
+  };
+}
+
+test('relays count: a static address behind the relay is in the scope’s segment, and two identical sites pass', () => {
+  const two = run(model([relayed('a'), relayed('b')]));
+  assert.deepEqual(two.errors, []);
+  assert.deepEqual(about(two.warnings), []);
+  const nas = `  - {id: nas, type: server, interfaces: [{id: eth0, ip: 192.168.1.150/24}]}
+`;
+  const withNas = relayed('a', nas);
+  withNas.links += `  - {id: n, a: 'nas:eth0', b: 'swa:p3'}
+`;
+  const r = run(model([withNas, relayed('b')]));
+  assert.equal(r.errors.filter((m) => /statically assigned to nas:eth0/.test(m)).length, 1, r.errors.join('\n'));
+  assert.equal(r.errors.length, 1);
+});
+
+test('two scopes of one server never overlap, also on separate segments', () => {
+  const two = `netatlas: 1
+devices:
+  - id: srv
+    type: server
+    services:
+      dhcp:
+        scopes:
+          - {network: lana, range: 192.168.1.100-192.168.1.199, gateway: 192.168.1.1, dns: 192.168.1.2}
+          - {network: lanb, range: 192.168.1.100-192.168.1.199, gateway: 192.168.1.1, dns: 192.168.1.2}
+    interfaces: [{id: eth0, ip: 192.168.1.2/24}, {id: eth1, ip: 192.168.1.3/24}]
+  - {id: swa, type: switch, interfaces: [{id: p1, vlans: [1]}]}
+  - {id: swb, type: switch, interfaces: [{id: p1, vlans: [1]}]}
+links:
+  - {id: a, a: 'srv:eth0', b: 'swa:p1'}
+  - {id: b, a: 'srv:eth1', b: 'swb:p1'}
+networks:
+  - {id: lana, cidr: 192.168.1.0/24}
+  - {id: lanb, cidr: 192.168.1.0/24}
+`;
+  const r = run(two);
+  assert.equal(r.errors.filter((m) => /overlaps scope 1 of "srv"/.test(m)).length, 1, r.errors.join('\n'));
+});
+
+test('one address twice: a warning on one segment or when not known, none where the model separates them', () => {
+  const same = run(model([site('a')], { devices: `  - {id: twin, type: server, interfaces: [{id: eth0, ip: 192.168.1.2/24}]}
+`, links: `  - {id: t, a: 'twin:eth0', b: 'swa:p3'}
+` }));
+  assert.equal(same.warnings.filter((m) => /192\.168\.1\.2 is also assigned/.test(m)).length, 1);
+  const vrfs = run(`netatlas: 1
+devices:
+  - {id: r, type: router, interfaces: [{id: e0, ip: 10.0.0.1/24, vrf: red}, {id: e1, ip: 10.0.0.1/24, vrf: blue}]}
+  - {id: s0, type: switch, interfaces: [{id: p1, vlans: [1]}]}
+  - {id: s1, type: switch, interfaces: [{id: p1, vlans: [1]}]}
+links:
+  - {id: a, a: 'r:e0', b: 's0:p1'}
+  - {id: b, a: 'r:e1', b: 's1:p1'}
+`);
+  assert.deepEqual(about(vrfs.warnings), []);
+});

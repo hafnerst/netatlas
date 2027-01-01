@@ -141,3 +141,14 @@ export function joined(model: Model, device: string): boolean {
 export function isLinkLocal(bytes: number[], version: 4 | 6): boolean {
   return version === 6 ? bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80 : bytes[0] === 169 && bytes[1] === 254;
 }
+
+/**
+ * Whether the model draws two devices as separate architectures: each is
+ * joined to something, and no cable, relation or host leads from one to the
+ * other. The same address in both is reuse.
+ */
+export function separateParts(model: Model, a: string, b: string): boolean {
+  if (!joined(model, a) || !joined(model, b)) return false;
+  const parts = architectureParts(model);
+  return parts.get(a) !== parts.get(b);
+}
