@@ -5,12 +5,25 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.16) names
+Two version numbers are involved. The **application version** (0.1.17) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.17] - 2027-01-01
+
+A release about **known limitations**. Analyze follows power, services, failure
+domains and non-IP connections, and Compare with model shows which weak spots a
+change adds or removes. IPsec works through NAT, route targets join VRFs, and the
+settings for management access decide who gets in. The diagram works by
+keyboard. NetAtlas is still one self-contained, offline HTML file. The model
+format is still `netatlas: 1`
+([Changes since 0.1.16](docs/FORMAT.md#changes-since-0116)). A file with
+`expectations:` has to drop that section; every other file valid for 0.1.16
+stays valid. **Some results change**, because more of a model is evaluated (see
+*Changed* and *Fixed*).
 
 ### Added
 
@@ -79,19 +92,22 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
-* **Results of existing models can change:** a device goes off with its last
-  modeled supply (only GNSS receivers and antennas followed it before), and a
-  tunnel whose two ends write settings that can't agree no longer comes up. With a
-  NAT between two IPsec ends, a firewall on the way has to permit UDP 500 and
-  4500, no longer ESP.
-
-* **Results change for questions about management ports** and for models that
-  state these settings, see *Management access is checked*.
+* **Results of existing models can change:**
+  * A device goes off with its last modeled supply; only GNSS receivers and
+    antennas followed it before.
+  * A tunnel whose two ends write settings that can't agree no longer comes up.
+  * With a NAT between two IPsec ends, a firewall on the way has to permit UDP
+    500 and 4500, no longer ESP.
+  * Questions about management ports follow the device's settings, see
+    *Management access is checked*.
+  * A VRF reaches what its imported route targets bring.
+  * The weak spots list more: services, failure domains and interconnects.
 * **Two sites may use the same private DHCP range.** DHCP ranges, reservations and
   static addresses are compared only where they can meet: in a segment the scope
   serves, relays included. When the segment can't be told, or a VXLAN or another
-  Layer 2 overlay stretches it, it is a warning instead of an error. The duplicate-address warning no longer fires between
-  parts of the model that nothing connects.
+  Layer 2 overlay stretches it, it is a warning instead of an error. The
+  duplicate-address warning no longer fires between parts of the model that
+  nothing connects.
 
 ### Removed
 
@@ -121,6 +137,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * Zoomed out below 60 %, the titles of groups (locations, racks, sites) are
   enlarged like the names of the boxes. They kept their size before and were
   too small to read, 3 to 7 pixels in the built-in examples at Fit.
+
+### Known limitations
+
+As in [0.1.16](#0116---2026-12-31), but for IPsec through NAT, which works now.
+New in this area: VPN routes between devices are not followed (route targets join
+VRFs of one device only); no login, role or SNMP community is checked; Power over
+Ethernet has no watts or power budget; Analyze looks for no other way when a data
+line is off. Tunnel peers that share one address are still shown as
+indeterminate. See [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## [0.1.16] - 2026-12-31
 
@@ -5481,6 +5506,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.17]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.17
 [0.1.16]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.16
 [0.1.15]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.15
 [0.1.14]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.14

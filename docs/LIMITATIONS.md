@@ -1401,8 +1401,9 @@ report and the cable plan.
   without a finding.
 * **Equipment is a host on the IP side.** With a network interface it acts
   like a server or storage host (an address, DHCP, ping): it forwards and
-  routes nothing, and does not send test traffic. The Analyze tasks cover
-  its IP side only, apart from satellite time and position.
+  routes nothing, and does not send test traffic. Trace path covers
+  its IP side only; On / off and the weak spots also cover its data, signal and
+  power connections (see [Non-IP interconnects](#non-ip-interconnects)).
 * **Types are a fixed list.** There are no user-defined types: a device that
   fits none is a Component with a kind name.
 
