@@ -179,6 +179,28 @@ test('a relay is not served by another site’s server at the same address', () 
   assert.deepEqual(unserved(r.model), ['pcb:eth0']);
 });
 
+test('dhcp-relay-no-server: a server at a separate site is none, one the relay is connected to is', () => {
+  const { runChecks } = load('analysis/checks.js');
+  const relays = (m) => runChecks(m).filter((f) => f.check === 'dhcp-relay-no-server').map((f) => f.message);
+  assert.deepEqual(relays(run(model([relayed('a'), relayed('b')])).model), []);
+  const without = relayed('b');
+  without.devices = without.devices.replace(/^    services: \{dhcp.*\n/m, '');
+  without.network = '';
+  const apart = relays(run(model([relayed('a'), without])).model);
+  assert.equal(apart.length, 1, apart.join('\n'));
+  assert.match(apart[0], /^\S*b:\S+ relays DHCP to \S+, which is a DHCP server only in a separate part of the model: nothing connects the two$/);
+  // the address is nowhere a DHCP server: the message says so
+  const nowhere = relays(run(model([without])).model);
+  assert.equal(nowhere.length, 1, nowhere.join('\n'));
+  assert.match(nowhere[0], /which is no DHCP server of the model$/);
+  // joined by a cable between the sites, the relay may use site a's server
+  const joined = model([relayed('a'), without], { links: `  - {id: wan, a: 'ra:e2', b: 'rb:e2'}
+` });
+  const r = run(joined);
+  assert.ok(r.model.links.some((l) => l.id === 'wan'), r.errors.join('\n'));
+  assert.deepEqual(relays(r.model), []);
+});
+
 /** Two leaves with a server's scope on one and a static address (or a second server) on the other, joined by an overlay. */
 function stretched(protocol, other) {
   const leaf = (n) => `  - {id: leaf${n}, type: switch, layer3: true, interfaces: [{id: p1, vlans: [10]}, {id: up, routed: true, ip: 192.0.2.${n}/24}], logical_interfaces: [{id: lo0, type: loopback, ip: 198.51.100.${n}/32}, {id: tn1, type: tunnel, source: lo0}]}

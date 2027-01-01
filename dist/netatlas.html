@@ -43458,11 +43458,30 @@ const k = (0, ipmath_1.formatAddr)({ version: 4, bytes: p.bytes });
 }
 }
 }
+const indexes = new Map();
+const parts = architectureParts(model);
 return (relay, address) => {
-const all = servers.get(address) || [];
-const near = all.filter((s) => Array.from(segmentOf(model, s.dev, s.iface) || []).some((m) => m.startsWith(relay + ':')));
-const left = near.length ? near : all.filter((s) => !separateParts(model, relay, s.dev));
-return Array.from(new Set(left.map((s) => s.dev)));
+const all = servers.get(address);
+if (!all)
+return [];
+let ix = indexes.get(address);
+if (!ix) {
+indexes.set(address, (ix = { near: new Map(), far: new Map() }));
+for (const s of all) {
+for (const m of segmentOf(model, s.dev, s.iface) || []) {
+const dev = m.slice(0, m.indexOf(':'));
+(ix.near.get(dev) || ix.near.set(dev, new Set()).get(dev)).add(s.dev);
+}
+}
+}
+const near = ix.near.get(relay);
+if (near)
+return Array.from(near);
+const part = joined(model, relay) ? parts.get(relay) : null;
+let far = ix.far.get(part);
+if (!far)
+ix.far.set(part, (far = Array.from(new Set(all.filter((s) => !separateParts(model, relay, s.dev)).map((s) => s.dev)))));
+return far;
 };
 }
 const L2_OVERLAYS = ['vxlan', 'evpn', 'vpls', 'geneve', 'otv', 'l2tp', 'pseudowire'];
@@ -43992,16 +44011,21 @@ at: { ref: `iface:${d.id}:${i.id}`, field: 'dhcp' },
 {
 id: 'dhcp-relay-no-server',
 severity: 'warning',
-title: 'A DHCP relay to an address that is no DHCP server of the model',
+title: 'A DHCP relay to an address that is no DHCP server it can reach',
 reads: 'interfaces: dhcp_relay; servers: services dhcp',
 run(model, emit) {
-const servers = dhcpServers(model);
+const anywhere = new Set();
+for (const x of dhcpServers(model))
+for (const a of v4Addrs(x.d))
+anywhere.add((0, ipmath_1.formatAddr)(a));
+const relayedTo = (0, scope_1.relayResolver)(model);
 for (const d of model.devices) {
 for (const i of (0, types_1.deviceInterfaces)(d)) {
 for (const ra of i.dhcpRelay || []) {
-if (servers.some((x) => v4Addrs(x.d).some((a) => (0, ipmath_1.formatAddr)(a) === ra)))
+if (relayedTo(d.id, ra).length)
 continue;
-emit({ message: `${d.id}:${i.id} relays DHCP to ${ra}, which is no DHCP server of the model`, refs: ['device:' + d.id, `iface:${d.id}:${i.id}`], at: { ref: `iface:${d.id}:${i.id}`, field: 'dhcp_relay' } });
+const why = anywhere.has(ra) ? 'which is a DHCP server only in a separate part of the model: nothing connects the two' : 'which is no DHCP server of the model';
+emit({ message: `${d.id}:${i.id} relays DHCP to ${ra}, ${why}`, refs: ['device:' + d.id, `iface:${d.id}:${i.id}`], at: { ref: `iface:${d.id}:${i.id}`, field: 'dhcp_relay' } });
 }
 }
 }

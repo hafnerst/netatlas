@@ -102,6 +102,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+* The check `dhcp-relay-no-server` took a server at another, separate site with the
+  same address for the relay's own. It now reports the relay and says that the
+  server is in a separate part of the model.
+* A model with hundreds of DHCP relays and servers at the same address took many
+  seconds to load.
 * A site without a DHCP server counted as served when a server at another, separate
   site had the address its relay names.
 * The simulation sent the IKE messages of a tunnel interface without an address
