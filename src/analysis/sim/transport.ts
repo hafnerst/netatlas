@@ -56,7 +56,7 @@ import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, u
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr, linkLocal as isLinkLocalAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
-import { lookup } from '../routing';
+import { lookup, ownWays } from '../routing';
 import { IcmpKind, fmtSec, hashIndex } from './engine';
 import { isMulticastIp } from '../mac';
 import { L3Iface } from '../net';
@@ -580,7 +580,7 @@ export class Transport {
     if (ctx === undefined) {
       if (vrfs.indexOf('') >= 0 && routed('')) ctx = '';
       else {
-        const others = vrfs.filter((v) => v !== '' && !!routed(v));
+        const others = ownWays(vrfs.filter((v) => v !== '' && !!routed(v)), (v) => lookup(this.P.m, dev, v, dst, this.e.ctx(dev)));
         if (others.length > 1) return { why: `${dev} reaches ${formatAddr(dst)} in VRFs ${others.join(', ')} and not in its default table: ambiguous — choose a source interface (its VRF)` };
         if (others.length === 1) {
           ctx = others[0];
@@ -601,7 +601,8 @@ export class Transport {
       return { why: `${dev} has no ${fam} address to send from` };
     }
     const r = routed(ctx);
-    const out = r ? r.l3 : null;
+    // (by an imported route the traffic leaves through another VRF's interface: its address is none of this one's)
+    const out = r && r.l3 && r.l3.vrf === ctx ? r.l3 : null;
     if (out) {
       const a = out.addrs.find((x) => usable(out, x)) || (ll && out.ll ? out.ll : undefined);
       if (a) return { src: a.addr, vrf: ctx, l3: out, how };
