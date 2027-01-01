@@ -8,8 +8,9 @@
  * added object is listed only. The comparison stays as computed: after an edit the window says so and offers to compare
  * again. Model text reaches the page as text nodes only.
  */
-import { DIRECTION, PART_NONE, Comparison, ComparedSide, cableNotes, changeNote, compareModels, comparisonCsv, comparisonHtml, countsText, issueText, objectName, sideName } from '../analysis/comparison';
+import { DIRECTION, PART_NONE, Comparison, ComparedSide, cableNotes, changeNote, compareModels, completed, comparisonCsv, comparisonHtml, countsText, issueText, objectName, sideName } from '../analysis/comparison';
 import { FunctionalPart, FunctionalRow, PART_TITLE } from '../analysis/functional-diff-text';
+import { WeakSpotsDiff } from '../analysis/functional-diff';
 import { ObjectDiff, fieldText, notComparable } from '../analysis/model-diff';
 import { LoadResult, loadModel } from '../validation/validate';
 import type { DialogOpts } from './dialogs';
@@ -46,6 +47,9 @@ const clip = (t: string): string => (t.length > CLIP ? t.slice(0, CLIP).replace(
 export class CompareModels {
   private other: { result: LoadResult; name: string } | null = null;
   private shown: Comparison | null = null;
+  /** the weak spots still being counted, in slices (null: none), and who waits for them */
+  private counting: WeakSpotsDiff | null = null;
+  private waiting: Array<() => void> = [];
   /** the open model the comparison was computed on */
   private basis: LoadResult['model'] = null;
   private wasOutdated = false;
@@ -89,10 +93,45 @@ export class CompareModels {
       this.refuse(b.name, why.map((w) => `${w.side === 'before' ? 'The open model' : `“${b.name}”`}${w.line ? `, line ${w.line}` : ''}: ${w.message}`));
       return false;
     }
-    this.shown = compareModels(a.result, b.result, { before: a.fileName, after: b.name });
+    this.shown = compareModels(a.result, b.result, { before: a.fileName, after: b.name }, true);
+    this.countWeak(a.result.model as NonNullable<LoadResult['model']>, b.result.model as NonNullable<LoadResult['model']>);
     this.basis = a.result.model;
     this.wasOutdated = false;
     return true;
+  }
+
+  /** Count the weak spots of both models in slices: the window is there at once, and its part follows. */
+  private countWeak(before: NonNullable<LoadResult['model']>, after: NonNullable<LoadResult['model']>): void {
+    const win = this.host.doc.defaultView;
+    const job = new WeakSpotsDiff(before, after);
+    this.counting = job;
+    const tick = (): void => {
+      // (the window was closed, or compares again)
+      if (this.counting !== job) return;
+      if (!job.step()) {
+        (win as Window).setTimeout(tick, 0);
+        return;
+      }
+      this.shown = completed(this.shown as Comparison, job.result as NonNullable<WeakSpotsDiff['result']>);
+      const d = this.host.doc;
+      const part = d.querySelector('[data-cmp-part="weak"]');
+      if (part) part.replaceWith(this.part(this.shown, 'weak'));
+      const counts = d.getElementById('cmp-counts');
+      if (counts) counts.textContent = countsText(this.shown);
+      this.stopCounting();
+    };
+    if (win) win.setTimeout(tick, 0);
+    else while (this.counting) tick();
+  }
+
+  private stopCounting(): void {
+    this.counting = null;
+    for (const f of this.waiting.splice(0)) f();
+  }
+
+  /** Resolves when nothing is being counted any more. */
+  counted(): Promise<void> {
+    return new Promise((done) => (this.counting ? void this.waiting.push(done) : done()));
   }
 
   private refuse(name: string, reasons: string[]): void {
@@ -110,6 +149,7 @@ export class CompareModels {
   }
 
   private closed(): void {
+    this.stopCounting();
     this.shown = null;
     this.other = null;
     this.basis = null;
@@ -149,7 +189,13 @@ export class CompareModels {
       ],
       buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'CSV', value: 'csv' }, { label: 'HTML', value: 'html', kind: 'primary' }],
     });
-    return pick === 'html' || pick === 'csv' ? this.saveAs(c, pick) : false;
+    if (pick !== 'html' && pick !== 'csv') return false;
+    // (the file has the weak spots too)
+    if (this.counting) {
+      this.host.toast('Counting the weak spots, then the file is saved …');
+      await this.counted();
+    }
+    return this.shown ? this.saveAs(this.shown, pick) : false;
   }
 
   private saveAs(c: Comparison, kind: 'html' | 'csv'): boolean {
@@ -209,13 +255,17 @@ export class CompareModels {
   private functionalColumn(c: Comparison): HTMLElement {
     const d = this.host.doc;
     const col = el(d, 'section', { class: 'cmp-col', id: 'cmp-functional', 'aria-labelledby': 'cmp-functional-h' }, [el(d, 'h3', { id: 'cmp-functional-h' }, ['Functional differences'])]);
-    for (const p of ['services', 'configuration', 'findings'] as FunctionalPart[]) {
-      const rows = c.rows.filter((r) => r.part === p);
-      col.appendChild(el(d, 'h4', {}, [PART_TITLE[p]]));
-      if (!rows.length) col.appendChild(el(d, 'p', { class: 'muted cmp-none' }, [PART_NONE[p]]));
-      else this.fill(col, p, rows, PART_TITLE[p], (r) => this.row(r));
-    }
+    for (const p of ['services', 'weak', 'configuration', 'findings'] as FunctionalPart[]) col.appendChild(this.part(c, p));
     return col;
+  }
+
+  private part(c: Comparison, p: FunctionalPart): HTMLElement {
+    const d = this.host.doc;
+    const rows = c.rows.filter((r) => r.part === p);
+    const box = el(d, 'div', { 'data-cmp-part': p }, [el(d, 'h4', {}, [PART_TITLE[p]])]);
+    if (!rows.length) box.appendChild(el(d, 'p', { class: 'muted cmp-none' }, [PART_NONE[p]]));
+    else this.fill(box, p, rows, PART_TITLE[p], (r) => this.row(r));
+    return box;
   }
 
   /** A list, cut after SHOWN_AT_FIRST entries until the button under it is pressed. */

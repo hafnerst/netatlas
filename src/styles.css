@@ -1494,7 +1494,7 @@ body.tw-docked { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .cmp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; align-items: start; }
 .cmp-col { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px 10px; }
 .cmp-col > h3 { margin: 10px 0 4px; }
-.cmp-col > h4 { margin: 12px 0 2px; font-size: 12px; color: var(--muted); }
+.cmp-col h4 { margin: 12px 0 2px; font-size: 12px; color: var(--muted); }
 .cmp-list { list-style: none; margin: 0; padding: 0; }
 .cmp-list li { padding: 4px 0; overflow-wrap: anywhere; }
 .cmp-list .cmp-list { margin-left: 14px; }

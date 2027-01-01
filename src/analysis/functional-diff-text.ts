@@ -4,9 +4,9 @@
  */
 import type { ConfigDiff, ConfigLine, ConfigSide, FindingDiff, FunctionalDiff } from './functional-diff';
 
-export type FunctionalPart = 'services' | 'configuration' | 'findings';
+export type FunctionalPart = 'services' | 'weak' | 'configuration' | 'findings';
 
-export const PART_TITLE: { readonly [k in FunctionalPart]: string } = { services: 'Services', configuration: 'Device configuration', findings: 'Findings' };
+export const PART_TITLE: { readonly [k in FunctionalPart]: string } = { services: 'Services', weak: 'Weak spots', configuration: 'Device configuration', findings: 'Findings' };
 
 export interface FunctionalRow {
   part: FunctionalPart;
@@ -79,6 +79,15 @@ export function functionalRows(d: FunctionalDiff): FunctionalRow[] {
   const u = d.dependencies.unchanged;
   const same = [u.available ? `${u.available} available` : '', u.unavailable ? `${u.unavailable} unavailable` : '', u.undecided ? `${u.undecided} not determined on either side` : ''].filter((x) => x);
   if (same.length) out.push({ part: 'services', kind: 'unchanged', in: 'both', subject: 'Other dependencies', text: `unchanged: ${same.join(', ')}`, details: [] });
+
+  const w = d.weakSpots;
+  if (!w) out.push({ part: 'weak', kind: 'unchanged', in: 'both', subject: 'Weak spots', text: 'counting those of both models …', details: [] });
+  else {
+    for (const s of w.added) out.push({ part: 'weak', kind: 'change', ref: s.ref, in: s.alone ? 'after' : 'both', subject: s.label, text: s.alone ? 'new, and a weak spot' : 'now a weak spot', details: [`its loss alone: ${s.takes.join(', ')}`] });
+    for (const s of w.resolved) out.push({ part: 'weak', kind: 'change', ref: s.ref, in: s.alone ? 'before' : 'both', subject: s.label, text: s.alone ? 'removed, was a weak spot' : 'no longer a weak spot', details: [`before, its loss alone: ${s.takes.join(', ')}`] });
+    const any = w.added.length + w.resolved.length > 0;
+    if (w.unchanged || !any) out.push({ part: 'weak', kind: 'unchanged', in: 'both', subject: any ? 'Other weak spots' : 'No new or resolved weak spots', text: w.unchanged ? `${w.unchanged} on both sides` : 'none on either side', details: [] });
+  }
 
   const quiet: string[] = [];
   const none: string[] = [];
