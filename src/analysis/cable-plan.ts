@@ -22,6 +22,7 @@ import { runtimeIpv4, runtimeIpv4Label } from '../model/pppoe';
 import { Device, IcClass, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
 import { ROLE_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { compareNames } from '../model/order';
+import { PoeLine, poeLines } from '../model/poe';
 import { PART_KIND_TEXT, allParts, channels, endKey, lengthM, partsLine, partsOf, splitName, splitRefusal, totalLengthM } from '../model/cable-parts';
 import { INVISIBLE } from '../model/doc-tree';
 import { lagOf, portL2, vlanRangesShown, endL2 } from '../model/derive';
@@ -639,6 +640,9 @@ export function buildCablePlan(model: Model): CablePlan {
   const add = (category: TestLine['category'], check: string, expected: string): void => {
     tests.push({ id: 'T-' + String(tests.length + 1).padStart(3, '0'), category, check, expected });
   };
+  // (at the cable the powered port is on)
+  const powered = new Map<string, PoeLine[]>();
+  for (const l of poeLines(model).byLoad.values()) if (l.supply) powered.set(l.links[0], (powered.get(l.links[0]) || []).concat(l));
   for (const c of cables) {
     const where = `${c.cableId} (${endName(c.a)} ↔ ${endName(c.b)})`;
     if (c.kind === 'interconnect') {
@@ -655,6 +659,7 @@ export function buildCablePlan(model: Model): CablePlan {
     const sp = c.a.speed || c.b.speed || c.speed;
     const dx = c.a.duplex || c.b.duplex;
     add('link', `Cable ${where}: link up at both ends`, `${sp ? sp : 'speed not set in the model'}${dx ? ', ' + dx + ' duplex' : ', duplex not set in the model'}${c.via ? '; via ' + c.via : ''}`);
+    for (const l of powered.get(c.id) || []) add('link', `Cable ${c.cableId}: ${l.device} (port ${l.port}) is powered over it`, `power over Ethernet from ${l.supply!.device}, port ${l.supply!.port}${l.via.length ? ', through ' + l.via.join(', ') : ''}`);
     for (const [e, o] of [[c.a, c.b], [c.b, c.a]] as Array<[PlanEnd, PlanEnd]>) {
       if (e.port === '' || o.port === '') continue;
       add('neighbor', `Cable ${c.cableId}: neighbor seen at ${endName(e)} (LLDP or CDP)`, `${o.device}${o.deviceLabel ? ' (' + o.deviceLabel + ')' : ''}, port ${o.port}`);

@@ -52,6 +52,7 @@ import { OffRow, offRows, protocolLine } from './service-rows';
 import { CategorySpec, FormKit, FormModule, PortField } from './form-kit';
 import { VrfList } from './vrf-list';
 import { vpnTunnelMode } from '../model/vpn-params';
+import { mayBePoePowered } from '../model/poe';
 import { deviceVrfs, vrfSettings } from '../model/vrfs';
 import { anyVtep, vniDistinguisher, vniTarget, vrfVniDevices } from '../model/fabric';
 import { Fact, mlagOf } from '../analysis/mlag';
@@ -4039,8 +4040,12 @@ export class Editor {
     // a switch's access port: the VLAN its phone tags
     if ((caps.switchFeatures && !plain && !oob && o === 'interface' && (this.cardL2(devIndex, p) || { kind: '' }).kind === 'access') || doc.get(p.concat('voice_vlan')))
       moreKids.push(this.intField(p.concat('voice_vlan'), 'Voice VLAN', o, 'A phone on this port tags its traffic with it; the VLAN above stays untagged.'));
+    // the cable powers the device: a port of its own, on a device that takes its power so
+    const poeDev = model && devName ? model.index.devices.get(devName) : undefined;
+    if ((o === 'interface' && !plain && !!poeDev && mayBePoePowered(poeDev)) || doc.get(p.concat('poe_powered')))
+      moreKids.push(this.field('Powered over Ethernet', this.selectEl(p.concat('poe_powered'), 'yesno', o, ['true', 'false'], doc.text(p.concat('poe_powered')) || '', '(not stated)'), p.concat('poe_powered'), 'This device gets power from the cable: it goes off with the switch there.'));
     if (isLagCard || doc.get(p.concat('lacp'))) moreKids.push(this.field('Aggregation protocol', this.labelledSelect(p.concat('lacp'), o, [['static', 'None: a static aggregate']], 'As its LACP relation says'), p.concat('lacp'), 'Static: its members are bundled without LACP, on both ends.'));
-    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay', 'tcp_mss', 'voice_vlan', 'lacp'];
+    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay', 'tcp_mss', 'voice_vlan', 'poe_powered', 'lacp'];
     const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
     const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
     more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));

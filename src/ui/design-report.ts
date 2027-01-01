@@ -47,6 +47,7 @@ import { capabilities } from '../model/capabilities';
 import { NO_DEVICE_TYPE, deviceTypeLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { docHref } from '../model/doc-link';
 import { fingerprintId } from '../model/fingerprint';
+import { poeLines } from '../model/poe';
 import { ANTENNA_POWER, ANTENNA_TYPES, ANTI_JAM, Choice, GNSS_CONSTELLATIONS, GNSS_MODES, OSCILLATORS, SECURE_MODES, SECURE_SIGNALS, hasGnssReceiver, isGnssAntenna, referenceLabel } from '../model/gnss';
 import * as H from '../model/html-doc';
 import { pdfDocument } from '../model/pdf-doc';
@@ -889,6 +890,7 @@ function multicastSection(model: Model): H.DocSection {
   // the class column and the power summary only when a model has a signal or power interconnect (a data-only model's report stays as it was)
   const classes = ics.some((c) => c.class !== 'data');
   const power = ics.filter((c) => c.class === 'power');
+  const poe = byKey(Array.from(poeLines(model).byLoad.values()), (l) => l.device + ':' + l.port);
   // the parts columns and tables only when a cable has parts or a split (a model without them keeps its report as it was)
   const withParts = ics.some((c) => partsOf(c).length || c.split);
   const partsCell = (c: Model['interconnects'][number]): H.Inline => {
@@ -927,6 +929,13 @@ function multicastSection(model: Model): H.DocSection {
             caption: 'Power: supplies and the loads they feed',
             columns: ['Power line', 'Technology', 'Supplied by', 'Feeds'],
             rows: power.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, c.technology.name, H.join(byKey(c.endpoints.filter((e) => e.role === 'supply'), (e) => e.device + ':' + e.port).map((e) => ifName(e.device, e.port)), H.br()), H.join(byKey(c.endpoints.filter((e) => e.role === 'load'), (e) => e.device + ':' + e.port).map((e) => ifName(e.device, e.port)), H.br())]),
+          })]
+        : []),
+      ...(poe.length
+        ? [H.table({
+            caption: 'Devices powered over Ethernet',
+            columns: ['Device and port', 'Supplied by', 'Through'],
+            rows: poe.map((l) => [ifName(l.device, l.port), l.supply ? ifName(l.supply.device, l.supply.port) : H.span('muted', l.problem || ''), l.via.join(', ')]),
           })]
         : []),
     ],
