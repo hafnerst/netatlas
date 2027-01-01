@@ -1410,6 +1410,7 @@ fieldset.locked-form { margin: 0; padding: 0; border: 0; min-width: 0; }
 .trace-key .tk-stop { border-style: double; border-width: 3px; border-color: var(--error); }
 
 /* ---- the Edit tab: routing services (protocols) of a device, their parameters, suggestions */
+.ic-refused { color: var(--warn); font-size: 12px; margin: 4px 0 0; overflow-wrap: anywhere; }
 .svc-card { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px 2px; margin: 6px 0 8px; }
 .svc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .svc-name { font-weight: 600; }

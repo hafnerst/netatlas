@@ -41,7 +41,7 @@ import { SelectionContext, contextState } from '../model/queries';
 import { DEVICE_TYPES, TYPE_GROUPS, isDeviceType, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES, typeDef } from '../model/device-types';
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
-import { Endpoint, IcClass, IcRole, PartKind, endpointText } from '../model/types';
+import { Endpoint, IcAttachment, IcClass, IcRole, Interconnect, PartKind, endpointText } from '../model/types';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, PART_KIND_TEXT } from '../model/cable-parts';
 import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
@@ -62,7 +62,7 @@ import { CLOCK_KEYS, GNSS_FORM, referenceGroup, signalRoleField } from './form-g
 import { DeviceForm, FormPart, ownCategory } from '../model/form-parts';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
-import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
+import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT, firstTransfer, initiates, joinedPorts, opaqueRoute, sends } from '../model/interconnect';
 import { technologySuggestions } from './ic-class';
 import { deviceAttributes, relationAttributes, vlanAttributes } from '../analysis/sim/attrs';
 import { ParamDef as SimParamDef, ParamValue, SimParams, ceRef, deviceParamByYaml, fieldText, fieldUnit, formatValue, hvRef, parseValue, relRef, scopeRef, serviceParams, vlanRef, vswRef, zoneRef } from '../analysis/sim/params';
@@ -1787,6 +1787,8 @@ export class Editor {
       g('Endpoints', [this.icEndpoints(base)], 'endpoints');
       const iparts = this.partsGroup(base, 'interconnect');
       if (iparts) w.appendChild(iparts);
+      const data = this.icTraffic(base);
+      if (data) w.appendChild(data);
       // the protocol it carries and its connector: optional, folded until they are used
       const more = !!doc.get(base.concat('protocol')) || !!doc.get(base.concat('connector'));
       const det = this.e('details', { class: 'fgroup ic-more', 'data-group': 'ic-more' }, [
@@ -6469,6 +6471,74 @@ export class Editor {
     return box;
   }
 
+  /**
+   * An interconnect's illustrative data (`traffic:`): what runs on it whenever the simulation runs, one card per transfer
+   * with every key of the format. Folded while there is none. What the interconnect's rules refuse is said under the
+   * recipients, by the rule the simulation asks (opaqueRoute): the model stays valid, the transfer does not arrive.
+   */
+  private icTraffic(base: Path): HTMLElement | null {
+    const doc = this.doc;
+    const tp = base.concat('traffic');
+    const n = doc.get(tp);
+    const cls = this.icClassOf(base);
+    if (cls !== 'data') {
+      // (written in the YAML: it can't be here, and this is its way out)
+      if (!n) return null;
+      return this.group('Illustrative data', [...doc.issuesAt(tp).map((x) => this.issueMsg(x)), this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(tp) }, ['Remove the illustrative data'])])], 'ic-traffic');
+    }
+    const model = doc.result.model;
+    const ic = model ? model.index.interconnects.get(doc.text(base.concat('id')) || '') : undefined;
+    const own = this.listTextsAt(base.concat('endpoints'), 'port');
+    const joined = model && ic ? joinedPorts(model.index, ic) : [];
+    const at = (k: string): IcAttachment | undefined => (ic ? ic.endpoints.find((x) => `${x.device}:${x.port}` === k) : undefined);
+    // (a port that can't do what the field asks is offered with its reason, never hidden)
+    const starts = own.map((k) => { const a = at(k); return [k, a && ic && !initiates(ic, a) ? `${k} (${a.role === 'monitor' ? 'a monitor' : 'no controller'}: can’t start)` : k] as [string, string]; });
+    const gives = own.map((k) => { const a = at(k); return [k, a && !sends(a) ? `${k} (receives only)` : k] as [string, string]; });
+    const count = n && n.kind === 'seq' ? n.items.length : 0;
+    const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, ['Data that runs along it whenever the simulation runs. Illustrative: no protocol is simulated.'])];
+    if (n && n.kind !== 'seq') kids.push(this.field('Illustrative data', this.generic(tp, n, 0), tp, 'Not a list: shown as a structure.'));
+    for (let j = 0; j < count; j++) kids.push(this.transferCard(tp.concat(j), j, { ic, own, joined, starts, gives }));
+    kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'ic-transfer-add', 'data-p': J(base), ...(own.length < 2 ? { disabled: '', title: 'Give it two endpoints first' } : { title: 'Add data that this interconnect carries' }) }, ['+ Add illustrative data'])]));
+    return this.group('Illustrative data', kids, 'ic-traffic', count ? plural(count, 'transfer') : 'none');
+  }
+
+  /** One entry of an interconnect's `traffic`. */
+  private transferCard(p: Path, j: number, o: { ic: Interconnect | undefined; own: string[]; joined: string[]; starts: Array<[string, string]>; gives: Array<[string, string]> }): HTMLElement {
+    const doc = this.doc;
+    const name = `Transfer ${j + 1}`;
+    const initiator = doc.text(p.concat('initiator')) || '';
+    const from = doc.text(p.concat('from')) || initiator;
+    const tn = doc.get(p.concat('to'));
+    const to: Array<{ id: string; path: Path }> = tn && tn.kind === 'seq' ? tn.items.map((x, k) => ({ id: scalarText(x) || '', path: p.concat('to', k) })) : tn && tn.kind === 'scalar' ? [{ id: scalarText(tn) || '', path: p.concat('to', 0) }] : [];
+    const box = this.e('div', { class: 'chips-ed' });
+    for (const x of to) box.appendChild(this.e('span', { class: 'ref-chip', 'data-member': x.id }, [x.id, this.e('button', { type: 'button', class: 'mini', 'data-act': 'ic-entry-del', 'data-p': J(tn && tn.kind === 'scalar' ? p.concat('to') : x.path), 'data-what': 'recipient', title: `Remove ${x.id}`, 'aria-label': `${name}: remove the recipient ${x.id}` }, ['×'])]));
+    const left = (l: string[]): string[] => l.filter((k) => k !== from && !to.some((x) => x.id === k));
+    const add = this.e('select', { class: 'unset', 'data-p': J(p.concat('to')), 'data-t': 'ic-to-append', 'data-o': 'icTraffic', 'aria-label': `${name}: add a recipient` }) as HTMLSelectElement;
+    const near = left(o.own);
+    const far = left(o.joined);
+    add.appendChild(this.e('option', { value: '' }, [near.length || far.length ? '+ add a recipient…' : '(none left to add)']));
+    const opts = (l: string[]): HTMLElement[] => l.map((k) => this.e('option', { value: k }, [k]));
+    if (near.length) add.appendChild(this.e('optgroup', { label: 'On this interconnect' }, opts(near)));
+    if (far.length) add.appendChild(this.e('optgroup', { label: 'Through a device that passes it on' }, opts(far)));
+    box.appendChild(add);
+    const recipients = this.field('To *', box, p.concat('to'), 'Who gets it: one recipient or several.');
+    const model = doc.result.model;
+    if (model && o.ic && initiator) for (const x of to) {
+      const way = opaqueRoute(model.index, from, x.id, initiator);
+      if (typeof way === 'string') recipients.appendChild(this.e('div', { class: 'field-note ic-refused', 'data-refused': x.id }, [`Never arrives at ${x.id}: ${way}.`]));
+    }
+    return this.e('div', { class: 'svc-card ic-transfer', role: 'group', 'aria-label': `${name}${from && to.length ? `: ${from} to ${to.map((x) => x.id).join(', ')}` : ''}` }, [
+      this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [name]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'ic-entry-del', 'data-p': J(p), 'data-what': 'transfer', title: 'Remove this transfer', 'aria-label': `Remove ${name.toLowerCase()}` }, ['×'])]),
+      ...doc.issuesAt(p, true).filter((x) => !x.key).map((x) => this.issueMsg(x)),
+      this.field('Started by *', this.labelledSelect(p.concat('initiator'), 'icTraffic', o.starts, 'Select an endpoint'), p.concat('initiator'), 'The endpoint that starts each transfer.'),
+      this.field('Data from', this.labelledSelect(p.concat('from'), 'icTraffic', o.gives, 'The endpoint that starts it'), p.concat('from'), 'A controller reads from a target by naming the target here.'),
+      recipients,
+      this.textField(p.concat('interval'), 'Interval *', 'icTraffic', 'text', ['100ms', '500ms', '1s', '5s', '1min'], 'Simulated time from one transfer to the next, 100ms to 1d.', '1s'),
+      this.intField(p.concat('count'), 'Count', 'icTraffic', 'Transfers in all, 1 to 10000.', 'until the simulation ends'),
+      this.intField(p.concat('size'), 'Size (bytes)', 'icTraffic', 'A label only, 0 to 65536.', '64'),
+    ]);
+  }
+
   /** An interconnect's class as written (data when none, or an unknown one). */
   private icClassOf(base: Path): IcClass {
     const c = this.doc.text(base.concat('class'));
@@ -7647,6 +7717,11 @@ export class Editor {
         doc.appendText(p, val, 'Draw an attribute on the diagram');
         note = `${val} is drawn on the diagram where a device or cable has it.`;
         break;
+      case 'ic-to-append':
+        if (!val) return true;
+        doc.appendText(p, val, 'Add a recipient');
+        note = `${val} gets this data too.`;
+        break;
       case 'member-append':
         if (!val) return true;
         doc.appendText(p, val, 'Add member port');
@@ -8259,6 +8334,21 @@ export class Editor {
         doc.removeDnsName(index, Number(btn.getAttribute('data-k')));
         this.host.changed('DNS name deleted.');
         return true;
+      case 'ic-transfer-add': {
+        // (it starts as the first transfer the interconnect's rules allow, so that it runs as it is)
+        const m = doc.result.model;
+        const ic = m ? m.index.interconnects.get(doc.text(p.concat('id')) || '') : undefined;
+        const first = ic ? firstTransfer(ic) : null;
+        const k = doc.addTransfer(p, first ? { ...first, interval: '1s' } : null);
+        this.didCreate(p.concat('traffic', k), first ? `Illustrative data added: ${first.from || first.initiator} to ${first.to}, every second.` : 'Illustrative data added: choose who starts it and where it goes.', btn, { sel: this.sel || undefined });
+        return true;
+      }
+      case 'ic-entry-del': {
+        const what = btn.getAttribute('data-what') || 'entry';
+        doc.removeEntry(p, `Remove ${what}`);
+        this.host.changed(`${what[0].toUpperCase()}${what.slice(1)} removed.`);
+        return true;
+      }
       case 'del-item':
         doc.remove(p);
         this.host.changed();
